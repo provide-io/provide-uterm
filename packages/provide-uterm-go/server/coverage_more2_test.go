@@ -160,9 +160,11 @@ func TestProfileConnectForbiddenAndUsername(t *testing.T) {
 		t.Fatalf("connect forbidden: %d", rec.Code)
 	}
 	// Admin connect → session created with the profile host/port/username.
-	if rec := ts.do("POST", "/api/profiles/pf/connect", `{"password":"pw"}`, adminHeaders()); rec.Code != http.StatusOK {
+	rec := ts.do("POST", "/api/profiles/pf/connect", `{"password":"pw"}`, adminHeaders())
+	if rec.Code != http.StatusOK {
 		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
 	}
+	assertConnectAnswer(t, ts, decode(t, rec.Body.Bytes()))
 	if len(ts.reg.created) == 0 {
 		t.Fatal("no session created")
 	}

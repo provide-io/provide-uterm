@@ -37,6 +37,13 @@ MAX_ESCAPE_CARRY = 64
 _BARE_SGR_RE = re.compile(r"(?:(?<=^)|(?<=\n)|(?<=\r)|(?<=\s))(?:\d{1,3}(?:;\d{1,3})*)m(?=\x1b|\s|$)")
 _BARE_SGR_LINE_PREFIX_RE = re.compile(r"(?m)^(?:\d{1,3}(?:;\d{1,3})*)m(?=[A-Z<])")
 _ACTION_TAG_RE = re.compile(r"<([^<>\r\n]{1,80})>")
+# ``<A> Option``, ``[A] Option``, ``(A) Option``: the option runs to the next
+# opener or to the end of the text, but never across a line break unless only
+# whitespace separates the two. Every repeat is possessive (``++``/``*+``), so a
+# whitespace run is scanned once. With plain ``\s+`` and a lazy description the
+# three repeats backtracked against each other, and 2000 spaces after a menu key
+# took seven seconds; the text is whatever the session printed.
+_MENU_OPTION_RE = re.compile(r"[<\[\(]([A-Z0-9])[>\]\)]\s++([^<\[\(\n]++)(?=\s*+[<\[\(]|$)")
 
 
 def normalize_terminal_text(text: str) -> str:
@@ -165,16 +172,15 @@ def extract_menu_options(screen: str, pattern: str | None = None) -> list[tuple[
     Args:
         screen: Screen text containing menu options.
         pattern: Optional custom regex with two capture groups (key, description).
+            Its running time on hostile text is the caller's concern; the
+            default is linear in the length of *screen*.
 
     Returns:
         List of (key, description) tuples.
     """
-    if pattern is None:
-        pattern = r"[<\[\(]([A-Z0-9])[>\]\)]\s+([^<\[\(\n]+?)(?=\s*[<\[\(]|$)"
-
     options = []
     try:
-        for match in re.finditer(pattern, screen):
+        for match in re.finditer(_MENU_OPTION_RE if pattern is None else pattern, screen):
             key = match.group(1)
             description = match.group(2).strip()
             if description:

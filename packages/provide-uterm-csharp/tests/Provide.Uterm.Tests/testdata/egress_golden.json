@@ -190,8 +190,8 @@
   "malformed": {
     "peer_error": "ValueError",
     "peer_is_block": false,
-    "webhook_empty": null,
-    "webhook_no_scheme": null
+    "webhook_empty": "webhook target '' has no host",
+    "webhook_no_scheme": "webhook target 'not a url' has no host"
   },
   "metadata_ips": [
     "100.100.100.200",
@@ -295,9 +295,19 @@
       "url": "http://[64:ff9b::169.254.169.254]/token"
     },
     {
-      "blocked": null,
+      "blocked": "webhook target 'file:///etc/passwd' has no host",
       "name": "a url with no host at all",
       "url": "file:///etc/passwd"
+    },
+    {
+      "blocked": "webhook target 'https:///decide' has no host",
+      "name": "an https url with an empty host",
+      "url": "https:///decide"
+    },
+    {
+      "blocked": "webhook target '' has no host",
+      "name": "no url",
+      "url": ""
     },
     {
       "blocked": "webhook target 'https://metadata.example/decide' resolves to a blocked metadata address",

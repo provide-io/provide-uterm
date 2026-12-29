@@ -26,6 +26,7 @@ class _FakeHub(DeckMuxMixin):
 class _FakePrincipal:
     subject_id: str
     display_name: str = ""
+    tenant_id: str = "acme"
 
 
 class _FakeWS:
@@ -124,7 +125,7 @@ async def test_deckmux_handle_message_resolves_user_id_from_principal() -> None:
     # The broadcast payload should carry the principal's subject_id, proving
     # the handler resolved user_id via the subject_id branch.
     broadcast_msg = hub.broadcast.call_args[0][1]
-    assert broadcast_msg["user_id"] == "user-abc"
+    assert broadcast_msg["user_id"] == "acme/user-abc"
 
 
 @pytest.mark.asyncio
@@ -153,29 +154,6 @@ async def test_queued_input_unknown_user_ignored() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cleanup_removes_state() -> None:
-    hub = _FakeHub()
-    ws = _FakeWS()
-    await hub.deckmux_on_browser_connect("w1", ws, "viewer")
-    # Force transfer manager creation
-    hub._get_transfer_manager("w1")
-    assert "w1" in hub._presence_stores
-    assert "w1" in hub._transfer_managers
-
-    hub.deckmux_cleanup("w1")
-
-    assert "w1" not in hub._presence_stores
-    assert "w1" not in hub._transfer_managers
-
-
-@pytest.mark.asyncio
-async def test_cleanup_idempotent() -> None:
-    hub = _FakeHub()
-    hub.deckmux_cleanup("nonexistent")
-    # Should not raise
-
-
-@pytest.mark.asyncio
 async def test_identity_jwt_user() -> None:
     hub = _FakeHub()
     ws = _FakeWS()
@@ -185,7 +163,7 @@ async def test_identity_jwt_user() -> None:
     assert result is not None
     user = result["users"][0]
     assert user["name"] == "Alice Smith"
-    assert user["user_id"] == "user-123"
+    assert user["user_id"] == "acme/user-123"
     assert user["initials"] == "AS"
 
 
@@ -200,7 +178,7 @@ async def test_identity_jwt_user_no_display_name() -> None:
     user = result["users"][0]
     # Falls back to subject_id as name
     assert user["name"] == "svc-456"
-    assert user["user_id"] == "svc-456"
+    assert user["user_id"] == "acme/svc-456"
 
 
 @pytest.mark.asyncio
@@ -352,28 +330,6 @@ async def test_unknown_message_type_ignored() -> None:
 
     await hub.deckmux_handle_message("w1", ws, {"type": "unknown_msg"})
     hub.broadcast.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_connect_prunes_idle_users() -> None:
-    """Stale users (idle > 60 s) are removed before sync is built for new connector."""
-    import time
-
-    hub = _FakeHub()
-    ws_stale = _FakeWS()
-    # Connect a user, then backdate their activity to make them appear idle
-    await hub.deckmux_on_browser_connect("w1", ws_stale, "viewer")
-    store = hub._get_presence_store("w1")
-    stale_id = ws_stale._deckmux_anon_id
-    store._users[stale_id].last_activity_at = time.time() - 60  # 60 s ago (> 30 s threshold)
-
-    # New user connects — stale user should be pruned from the sync
-    ws_new = _FakeWS()
-    result = await hub.deckmux_on_browser_connect("w1", ws_new, "operator")
-    assert result is not None
-    user_ids = [u["user_id"] for u in result["users"]]
-    assert stale_id not in user_ids
-    assert ws_new._deckmux_anon_id in user_ids
 
 
 @pytest.mark.asyncio

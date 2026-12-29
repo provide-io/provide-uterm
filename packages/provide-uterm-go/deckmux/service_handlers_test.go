@@ -7,6 +7,7 @@ package deckmux
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -28,10 +29,88 @@ func TestPresenceUpdateBroadcast(t *testing.T) {
 	}
 }
 
+// TestGoldenPresenceUpdateWire replays browser updates as wire text and compares
+// the broadcast, number literals included, with Python's.
+func TestGoldenPresenceUpdateWire(t *testing.T) {
+	var cases []struct {
+		Raw          string         `json:"raw"`
+		Broadcast    map[string]any `json:"broadcast"`
+		Raised       bool           `json:"raised"`
+		WarningReset bool           `json:"warning_reset"`
+	}
+	decodeUseNumber(t, string(golden["presence_update_wire"]), &cases)
+	if len(cases) == 0 {
+		t.Fatal("no presence_update_wire golden")
+	}
+	for _, c := range cases {
+		d, h := newService()
+		ws, who := &fakeWS{}, fakePrincipal{subjectID: "u1", displayName: "Alice"}
+		_, _ = d.OnBrowserConnect("w", ws, "operator", who)
+		d.GetPresenceStore("w").SetOwner("/u1")
+		tm := d.GetTransferManager("w", nil)
+		tm.CheckAutoTransfer(25, []string{"u2"})
+		h.reset()
+		var msg map[string]any
+		decodeUseNumber(t, c.Raw, &msg)
+		if err := d.HandleMessage("w", ws, msg, who); err != nil {
+			t.Fatalf("%s: %v", c.Raw, err)
+		}
+		if c.Broadcast == nil {
+			if h.count() != 0 {
+				t.Errorf("%s: broadcast %v, Python sends none", c.Raw, h.last().msg)
+			}
+			continue
+		}
+		if h.count() == 0 {
+			t.Errorf("%s: no broadcast, Python sends %v", c.Raw, c.Broadcast)
+			continue
+		}
+		jsonEqualValue(t, c.Raw, h.last().msg, c.Broadcast)
+		if got, _ := tm.CheckAutoTransfer(25, []string{"u2"}); got != c.WarningReset {
+			t.Errorf("%s: warning reset = %v, Python %v", c.Raw, got, c.WarningReset)
+		}
+	}
+}
+
+// TestPresenceUpdateUnusableRangeLeavesState: Python stores a scroll_range that
+// is not iterable and then raises on every later to_dict; Go refuses it.
+func TestPresenceUpdateUnusableRangeLeavesState(t *testing.T) {
+	d, h := newService()
+	ws := &fakeWS{}
+	_, _ = d.OnBrowserConnect("w1", ws, "operator", nil)
+	h.reset()
+	msg := map[string]any{"type": "presence_update", "scroll_line": 9, "scroll_range": nil}
+	if err := d.HandleMessage("w1", ws, msg, nil); err != nil || h.count() != 0 {
+		t.Fatalf("err = %v, broadcasts = %d", err, h.count())
+	}
+	if u := d.GetPresenceStore("w1").GetAll()[0]; u.ToDict()["scroll_line"] != 0 {
+		t.Errorf("rejected update changed scroll_line to %v", u.ScrollLine)
+	}
+}
+
+// TestPresenceUpdateFieldsAreSizeCapped: values are re-broadcast to every viewer
+// as sent, so each is held to the selection/pin cap.
+func TestPresenceUpdateFieldsAreSizeCapped(t *testing.T) {
+	for _, field := range presenceUpdateInputFields {
+		d, h := newService()
+		ws := &fakeWS{}
+		_, _ = d.OnBrowserConnect("w1", ws, "operator", nil)
+		h.reset()
+		var big any = strings.Repeat("x", 4096)
+		if field == "selection" || field == "pin" {
+			big = map[string]any{"a": big}
+		}
+		_ = d.HandleMessage("w1", ws, map[string]any{"type": "presence_update", field: big}, nil)
+		if h.count() != 0 {
+			t.Errorf("oversized %s was broadcast", field)
+		}
+	}
+}
+
 func TestPresenceUpdateAllCursorFields(t *testing.T) {
 	d, h := newService()
 	ws := &fakeWS{}
-	p := fakePrincipal{"sre:alice", "Alice"}
+	p := fakePrincipal{subjectID: "sre:alice", displayName: "Alice"}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
 	fields := map[string]any{
@@ -49,7 +128,7 @@ func TestPresenceUpdateAllCursorFields(t *testing.T) {
 			t.Errorf("field %q = %v, want %v", k, m[k], v)
 		}
 	}
-	if u, _ := d.GetPresenceStore("w1").Get("sre:alice"); u.TotalLines != 9 {
+	if u, _ := d.GetPresenceStore("w1").Get("/sre:alice"); u.TotalLines != 9 {
 		t.Error("total_lines not stored")
 	}
 }
@@ -69,11 +148,11 @@ func TestPresenceUpdateUnknownUserIgnored(t *testing.T) {
 func TestPresenceUpdateResolvesPrincipalUserID(t *testing.T) {
 	d, h := newService()
 	ws := &fakeWS{}
-	p := fakePrincipal{"user-abc", "Alice"}
+	p := fakePrincipal{subjectID: "user-abc", displayName: "Alice"}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
 	_ = d.HandleMessage("w1", ws, map[string]any{"type": "presence_update", "scroll_line": 99}, p)
-	if h.last().msg["user_id"] != "user-abc" {
+	if h.last().msg["user_id"] != "/user-abc" {
 		t.Error("principal user_id")
 	}
 }
@@ -81,7 +160,7 @@ func TestPresenceUpdateResolvesPrincipalUserID(t *testing.T) {
 func TestPresenceUpdateOversizedSelectionDropped(t *testing.T) {
 	d, h := newService()
 	ws := &fakeWS{}
-	p := fakePrincipal{"sre:alice", "Alice"}
+	p := fakePrincipal{subjectID: "sre:alice", displayName: "Alice"}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
 	big := map[string]any{}
@@ -96,7 +175,7 @@ func TestPresenceUpdateOversizedSelectionDropped(t *testing.T) {
 	if h.count() != 0 {
 		t.Error("dropped update must not broadcast")
 	}
-	if u, _ := d.GetPresenceStore("w1").Get("sre:alice"); u.Selection != nil {
+	if u, _ := d.GetPresenceStore("w1").Get("/sre:alice"); u.Selection != nil {
 		t.Error("dropped update mutated state")
 	}
 }
@@ -248,14 +327,14 @@ func TestControlRequestIgnoredWhenOtherOwns(t *testing.T) {
 
 func TestControlRequestToRealSubject(t *testing.T) {
 	d, h := newService()
-	pa := fakePrincipal{"sre:alice", "Alice"}
-	pb := fakePrincipal{"sre:bob", "Bob"}
+	pa := fakePrincipal{subjectID: "sre:alice", displayName: "Alice"}
+	pb := fakePrincipal{subjectID: "sre:bob", displayName: "Bob"}
 	_, _ = d.OnBrowserConnect("w1", &fakeWS{}, "operator", pa)
 	wsB := &fakeWS{}
 	_, _ = d.OnBrowserConnect("w1", wsB, "viewer", pb)
 	h.reset()
 	_ = d.HandleMessage("w1", wsB, map[string]any{"type": "control_request"}, pb)
-	if h.last().msg["to_user_id"] != "sre:bob" {
+	if h.last().msg["to_user_id"] != "/sre:bob" {
 		t.Error("control to real subject")
 	}
 }
@@ -296,25 +375,7 @@ func TestUnknownMessageTypeIgnored(t *testing.T) {
 	}
 }
 
-// --- cleanup + managers ---
-
-func TestCleanup(t *testing.T) {
-	d, _ := newService()
-	ws := &fakeWS{}
-	_, _ = d.OnBrowserConnect("w1", ws, "viewer", nil)
-	d.GetTransferManager("w1", nil)
-	if _, ok := d.presenceStores["w1"]; !ok {
-		t.Fatal("store missing")
-	}
-	d.Cleanup("w1")
-	if _, ok := d.presenceStores["w1"]; ok {
-		t.Error("store not cleaned")
-	}
-	if _, ok := d.transferManagers["w1"]; ok {
-		t.Error("manager not cleaned")
-	}
-	d.Cleanup("nonexistent") // idempotent, must not panic
-}
+// --- managers ---
 
 func TestGetTransferManagerConfig(t *testing.T) {
 	d, _ := newService()

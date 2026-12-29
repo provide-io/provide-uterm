@@ -10,6 +10,11 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bodylimit"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // Server wires an AgentManager to an http.ServeMux, mirroring the FastAPI app
@@ -17,6 +22,7 @@ import (
 type Server struct {
 	M      *AgentManager
 	getenv func(string) string
+	routes *routetable.Table
 }
 
 // AppOptions configures CreateManagerApp.
@@ -34,7 +40,7 @@ type AppOptions struct {
 
 // CreateManagerApp builds a wired manager + HTTP handler, mirroring
 // create_manager_app. It returns the Server, the fully-wrapped handler
-// (CORS → auth → routes), and any configuration error.
+// (foreign pages → body limit → CORS → auth → routes), and any configuration error.
 func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler, error) {
 	getenv := opts.Getenv
 	if getenv == nil {
@@ -43,8 +49,17 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 	m := NewAgentManager(cfg, opts.TimeseriesPlugin, opts.Now)
 	pm := NewAgentProcessManager(m, opts.WorkerRegistry, cfg.LogDir)
 	pm.getenv = getenv
+	guard := egress.NewGuard(nil, nil)
+	if cfg.EgressProxyURL != "" {
+		proxy, err := egress.ParseProxyURL(cfg.EgressProxyURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		guard.Proxy = proxy
+	}
 	if cfg.SpawnPolicyWebhookURL != "" {
-		pm.SetPolicyGate(NewWebhookAgentSpawnPolicyGate(cfg.SpawnPolicyWebhookURL, cfg.SpawnPolicyWebhookSecret, cfg.SpawnPolicyWebhookTimeoutS))
+		pm.SetPolicyGate(NewWebhookAgentSpawnPolicyGate(
+			cfg.SpawnPolicyWebhookURL, cfg.SpawnPolicyWebhookSecret, cfg.SpawnPolicyWebhookTimeoutS, guard))
 	}
 	m.PM = pm
 
@@ -79,19 +94,21 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 	if auth != nil {
 		handler = auth.Wrap(handler)
 	}
-	handler = corsMiddleware(origins, handler)
+	handler = bodylimit.Wrap(corsMiddleware(origins, handler))
+	handler = refuseForeignPages(origins, admitsAnybodyHere(cfg.AuthTokenEnvVar, getenv), handler, getLogger("provide.uterm.manager.foreign_pages"))
 
 	m.LoadState()
 	return s, handler, nil
 }
 
 // Routes registers every manager REST route on a fresh mux and returns it
-// wrapped in routeFallback, so an unrouted path or a wrong method answers with
+// wrapped in [webserver.Routes], so an unrouted path or a wrong method answers with
 // the reference's JSON envelope rather than net/http's plain text. It returns
 // an http.Handler, not the *ServeMux, precisely so that wrapper cannot be
 // dropped by a caller that mounts the routes itself.
 func (s *Server) Routes() http.Handler {
-	mux := http.NewServeMux()
+	mux := routetable.New()
+	s.routes = mux
 	// Health + swarm control (spawn.py).
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("POST /swarm/spawn", s.handleSpawn)
@@ -124,7 +141,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /agent/{agent_id}/events", s.handleAgentEvents)
 	// Worker status self-report (agent_update.py).
 	mux.HandleFunc("POST /agent/{agent_id}/status", s.handleUpdateStatus)
-	return routeFallback(mux)
+	// The sockets (app.py): the fleet for dashboards, and who wants the manager.
+	mux.HandleFunc("/ws/swarm", s.handleSwarmSocket)
+	mux.HandleFunc("/ws/mcp-client", s.handleMCPClientSocket)
+	return webserver.Routes(mux.ServeMux)
 }
 
 // corsMiddleware applies a credentialed CORS policy for the given allowlist.

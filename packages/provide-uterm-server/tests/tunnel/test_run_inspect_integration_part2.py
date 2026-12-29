@@ -9,12 +9,13 @@ from __future__ import annotations
 import asyncio
 import json
 from contextlib import suppress
+from pathlib import Path
 
 import httpx2
 import pytest
 import websockets.server
 
-from provide.uterm.cli.inspect import _run_inspect
+from provide.uterm.cli.inspect import _decode_action_message, _run_inspect
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     CHANNEL_HTTP,
@@ -27,6 +28,23 @@ from .test_run_inspect_integration_part1 import (
     _free_port,
     _wait_for_port,
 )
+
+
+def _action_cases() -> list[dict[str, str | bool]]:
+    path = Path(__file__).resolve().parents[4] / "spec/inspect_actions.json"
+    cases: list[dict[str, str | bool]] = json.loads(path.read_text())
+    assert len(cases) == 46
+    return cases
+
+
+def test_inspect_action_messages() -> None:
+    for case in _action_cases():
+        text = str(case["text"])
+        for raw in (text, encode_frame(CHANNEL_HTTP, text.encode())):
+            assert (_decode_action_message(raw) is not None) == case["accept"], case
+    invalid = b'{"type":"http_action","id":"\xff"}'
+    assert _decode_action_message(encode_frame(CHANNEL_HTTP, invalid)) is None
+
 
 target_server = pytest.fixture(_part1.target_server.__wrapped__)
 mock_tunnel_ws = pytest.fixture(_part1.mock_tunnel_ws.__wrapped__)
@@ -150,6 +168,12 @@ class TestRunInspectIntegration:
         req_task = asyncio.create_task(_do_request())
 
         req_frame = await mock_tunnel_ws.wait_for_frame("http_req")
+        await mock_tunnel_ws.send_text_action({"type": "http_intercept_toggle"})
+        await mock_tunnel_ws.send_action({"type": "http_inspect_toggle", "enabled": 0})
+        await mock_tunnel_ws.send_action({"type": "http_action", "id": req_frame["id"], "action": "other"})
+        await mock_tunnel_ws.send_action(
+            {"type": "http_action", "id": req_frame["id"], "action": "modify", "body_b64": "?"}
+        )
         await mock_tunnel_ws.send_action({"type": "http_action", "id": req_frame["id"], "action": "drop"})
 
         resp = await asyncio.wait_for(req_task, timeout=5.0)
@@ -239,11 +263,26 @@ class TestRunInspectIntegration:
     async def test_ws_receiver_handles_invalid_json(self, inspect_proxy: int, mock_tunnel_ws: TunnelWSServer):
         """Invalid JSON on the WS channel doesn't crash the receiver."""
         assert mock_tunnel_ws._ws is not None
+        for case in _action_cases():
+            if not case["accept"]:
+                text = str(case["text"])
+                await mock_tunnel_ws._ws.send(encode_frame(CHANNEL_HTTP, text.encode()))
+                await mock_tunnel_ws._ws.send(text)
         # Send garbage binary frame
         await mock_tunnel_ws._ws.send(encode_frame(CHANNEL_HTTP, b"not json"))
         # Send garbage text frame
         await mock_tunnel_ws._ws.send("not json at all")
-        await asyncio.sleep(0.2)
+        # Nor what nests too deep.
+        await mock_tunnel_ws._ws.send(encode_frame(CHANNEL_HTTP, b"[" * 200_000))
+        await mock_tunnel_ws._ws.send("[" * 200_000)
+        await mock_tunnel_ws.send_action({"type": "http_intercept_toggle", "enabled": True})
+        async with asyncio.timeout(3):
+            while not any(frame.get("enabled") for frame in mock_tunnel_ws.frames_of_type("http_intercept_state")):
+                await asyncio.sleep(0.01)
+        await mock_tunnel_ws.send_text_action({"type": "http_intercept_toggle", "enabled": False})
+        async with asyncio.timeout(3):
+            while mock_tunnel_ws.frames_of_type("http_intercept_state")[-1].get("enabled"):
+                await asyncio.sleep(0.01)
 
         # Proxy should still work
         async with httpx2.AsyncClient() as client:

@@ -71,7 +71,7 @@ async def test_up_to_cap_succeeds() -> None:
     for _i in range(3):
         ws = _make_ws("alice")
         await _register_ws(hub, ws)
-    assert hub._principal_browser_counts.get("alice") == 3
+    assert hub._principal_browser_counts.get("/alice") == 3
 
 
 async def test_cap_plus_one_rejected_with_1008() -> None:
@@ -87,7 +87,7 @@ async def test_cap_plus_one_rejected_with_1008() -> None:
         await _register_ws(hub, ws3)
     assert exc_info.value.code == 1008
     # Count must NOT have been incremented
-    assert hub._principal_browser_counts["alice"] == 2
+    assert hub._principal_browser_counts["/alice"] == 2
     # Rejected ws must NOT be in st.browsers
     async with hub._lock:
         st = hub.registry._workers["w1"]
@@ -107,8 +107,8 @@ async def test_different_principals_independent() -> None:
     await _register_ws(hub, ws_b1)
     await _register_ws(hub, ws_b2)
 
-    assert hub._principal_browser_counts["alice"] == 2
-    assert hub._principal_browser_counts["bob"] == 2
+    assert hub._principal_browser_counts["/alice"] == 2
+    assert hub._principal_browser_counts["/bob"] == 2
 
     # alice is now at cap — rejecting one more
     with pytest.raises(WebSocketException) as exc_info:
@@ -190,11 +190,11 @@ async def test_disconnect_decrements_count() -> None:
     ws2 = _make_ws("alice")
     await _register_ws(hub, ws1)
     await _register_ws(hub, ws2)
-    assert hub._principal_browser_counts["alice"] == 2
+    assert hub._principal_browser_counts["/alice"] == 2
 
     # Disconnect ws1
     await hub.cleanup_browser_disconnect("w1", ws1, owned_hijack=False)
-    assert hub._principal_browser_counts["alice"] == 1
+    assert hub._principal_browser_counts["/alice"] == 1
 
 
 async def test_disconnect_allows_new_registration_after_cap() -> None:
@@ -215,7 +215,7 @@ async def test_disconnect_allows_new_registration_after_cap() -> None:
     # Now one slot free — a new ws must succeed
     ws3 = _make_ws("alice")
     await _register_ws(hub, ws3)
-    assert hub._principal_browser_counts["alice"] == 2
+    assert hub._principal_browser_counts["/alice"] == 2
 
 
 async def test_count_dict_cleaned_up_when_last_connection_closes() -> None:
@@ -223,11 +223,11 @@ async def test_count_dict_cleaned_up_when_last_connection_closes() -> None:
     hub = _make_hub(cap=5)
     ws1 = _make_ws("alice")
     await _register_ws(hub, ws1)
-    assert "alice" in hub._principal_browser_counts
+    assert "/alice" in hub._principal_browser_counts
 
     await hub.cleanup_browser_disconnect("w1", ws1, owned_hijack=False)
     # Key should be removed (not left as 0)
-    assert "alice" not in hub._principal_browser_counts
+    assert "/alice" not in hub._principal_browser_counts
 
 
 async def test_anonymous_not_decremented_on_disconnect() -> None:

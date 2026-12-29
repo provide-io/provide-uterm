@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Gateway classes: TelnetWsGateway and SshWsGateway."""
+"""What the telnet gateway is made of: tokens, control frames, telnet bytes, the pump and the reconnects."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 from typing import TYPE_CHECKING, Any, Protocol, cast
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     import collections.abc
@@ -29,6 +30,7 @@ from provide.uterm.control_channel import (
     encode_control_frame,
     encode_terminal_data,
 )
+from provide.uterm.file_io import keep_to_owner, write_private
 from provide.uterm.gateway._iac_negotiate import IacNegotiator
 
 logger = get_logger(__name__)
@@ -38,16 +40,6 @@ class _GatewayWebSocket(Protocol):
     async def send(self, message: str) -> None: ...
 
     def __aiter__(self) -> AsyncIterator[Any]: ...
-
-
-class _SshProcessLike(Protocol):
-    @property
-    def stdin(self) -> Any: ...
-
-    @property
-    def stdout(self) -> Any: ...
-
-    def exit(self, status: int) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -63,6 +55,7 @@ def _read_token(path: Path) -> dict[str, Any] | None:
     keyed by player id. Returns ``None`` if the file is missing, empty, or
     unparseable (stale format, partial write, etc).
     """
+    keep_to_owner(path)
     try:
         raw = path.read_text().strip()
     except (FileNotFoundError, OSError):
@@ -84,7 +77,7 @@ def _write_token(path: Path, token: str, player_id: int | None = None) -> None:
     """Persist a token record to disk with 0600 file / 0700 parent perms.
 
     The parent dir and the file are created at their restrictive modes
-    atomically — a umask-guarded ``mkdir`` and an ``os.open(..., 0o600)`` — not
+    atomically — a umask-guarded ``mkdir`` and :func:`write_private` — not
     created at the process umask and chmod-ed afterwards. The old
     create-then-chmod sequence left a brief window in which the bearer token
     was world-readable on a shared host (TOCTOU).
@@ -92,7 +85,6 @@ def _write_token(path: Path, token: str, player_id: int | None = None) -> None:
     payload: dict[str, object] = {"token": token}
     if player_id is not None:
         payload["player_id"] = player_id
-    data = json.dumps(payload).encode()
     old_umask = os.umask(0o077)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -100,11 +92,7 @@ def _write_token(path: Path, token: str, player_id: int | None = None) -> None:
         # newly created paths).
         with contextlib.suppress(OSError):
             path.parent.chmod(0o700)
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, data)
-        finally:
-            os.close(fd)
+        write_private(path, json.dumps(payload))
     finally:
         os.umask(old_umask)
 
@@ -286,13 +274,16 @@ def _require_websockets() -> None:
 # ---------------------------------------------------------------------------
 
 
-# Capability hello the telnet/SSH gateways send upstream on every (re)connect to
-# advertise their OWN redirect-follow support (the ``_run_gateway_session`` loop):
+# Capability hello the telnet gateway sends upstream on every (re)connect to
+# advertise its OWN redirect-follow support (the ``_run_gateway_session`` loop):
 # a redirect-aware server (e.g. a uwarp picker) then hands off via a ``redirect``
 # control frame instead of proxying; servers that don't understand it ignore it.
-# Shared by both transports so the wire shape can never drift. Deliberately
-# generic — transport capabilities only, never app/game-specific feature names.
+# Deliberately generic — transport capabilities only, never app/game-specific feature names.
 _GATEWAY_HELLO_FRAME: dict[str, Any] = {"type": "hello", "v": 1, "features": ["supports_redirect"]}
+
+
+_MAX_REDIRECT_BYTES = 8 * 1024
+_INVALID_REDIRECT = re.compile(r"[#\x00-\x20\x7f-\x9f\ud800-\udfff]")
 
 
 def _apply_redirect(current_url: str, path: str) -> str | None:
@@ -303,23 +294,15 @@ def _apply_redirect(current_url: str, path: str) -> str | None:
 
     - does not start with ``/`` (relative path — open-redirect risk)
     - starts with ``//`` (protocol-relative — could redirect to a different host)
-    - contains ``://`` (absolute URL — explicit cross-origin attempt)
+    - contains ``://`` or a space, control, fragment or invalid Unicode
+    - exceeds the UTF-8 byte limit
     """
-    if not path:
+    if len(path) > _MAX_REDIRECT_BYTES or not path.startswith("/") or path.startswith("//"):
         return None
-    if path.startswith("//"):
-        return None
-    if "://" in path:
-        return None
-    if not path.startswith("/"):
+    if "://" in path or _INVALID_REDIRECT.search(path) or len(path.encode()) > _MAX_REDIRECT_BYTES:
         return None
     parsed = urlsplit(current_url)
-    # Split off the query string from the path if present.
-    if "?" in path:
-        new_path, new_query = path.split("?", 1)
-    else:
-        new_path, new_query = path, ""
-    return urlunsplit((parsed.scheme, parsed.netloc, new_path, new_query, ""))
+    return f"{parsed.scheme}://{parsed.netloc}{path}"
 
 
 async def _run_gateway_session(
@@ -333,7 +316,7 @@ async def _run_gateway_session(
     reconnect_delay: float = 3.0,
     max_redirects: int = 5,
 ) -> None:
-    """Shared reconnect/redirect loop for telnet and SSH gateways.
+    """Reconnect and follow redirects until the client goes or the server closes for good.
 
     Args:
         ws_url: Initial WebSocket URL.
@@ -344,7 +327,7 @@ async def _run_gateway_session(
         pump: Async callable that connects to *url* and runs the bidirectional
             pipe. Returns the WS close code (or None) when it ends.
         client_connected: Callable that returns False when the downstream
-            client (TCP reader / SSH stdin) has disconnected.
+            client (TCP reader) has disconnected.
         show_reconnecting: Async callable to display a "reconnecting…"
             indicator to the downstream client.
         max_reconnects: Maximum consecutive reconnect attempts before giving up.
@@ -364,7 +347,8 @@ async def _run_gateway_session(
         try:
             close_code = await pump(current)
         except Exception as exc:
-            logger.debug("gateway_pump_error attempt=%d: %s", attempt, exc)
+            # Connection errors can include the entire redirect URL.
+            logger.debug("gateway_pump_error", attempt=attempt, error_type=type(exc).__name__)
 
         if not client_connected():
             break
@@ -373,13 +357,13 @@ async def _run_gateway_session(
         if redirect_holder[0]:  # ty:ignore[redundant-condition]
             new = _apply_redirect(current, redirect_holder[0])
             if new is None:
-                logger.warning("gateway_redirect_rejected", target=redirect_holder[0])
+                logger.warning("gateway_redirect_rejected", count=redirects)
                 break
             redirects += 1
             if redirects > max_redirects:
                 logger.warning("gateway_redirect_cap_exceeded", count=redirects)
                 break
-            logger.debug("gateway_redirect_follow", target=new)
+            logger.debug("gateway_redirect_follow", count=redirects)
             current = new
             attempt = 0
             continue  # immediate reconnect, NO delay
@@ -551,6 +535,8 @@ async def _pipe_ws(
     """
     import websockets
 
+    from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
+
     negotiator: IacNegotiator | None = None
     if telnet and iac_negotiate:
         negotiator = IacNegotiator()
@@ -594,11 +580,11 @@ async def _pipe_ws(
                 colorterm=negotiator.env.get("COLORTERM", ""),
             )
 
-    connect_kwargs: dict[str, object] = {}
+    connect_kwargs: dict[str, object] = {"create_connection": NoRedirectConnection}
     if ws_ssl is not None:
         connect_kwargs["ssl"] = ws_ssl
 
-    async with websockets.connect(ws_url, **connect_kwargs) as ws:  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
+    async with unquoted(ws_url), websockets.connect(ws_url, **connect_kwargs) as ws:  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
         gateway_ws = cast("_GatewayWebSocket", ws)
         token_data = token_holder[0]
         if token_data:
@@ -631,60 +617,3 @@ async def _pipe_ws(
     # The context manager has closed the WS; surface its close code so the
     # caller can avoid reconnecting after a deliberate (1000) server close.
     return getattr(ws, "close_code", None)
-
-
-# ---------------------------------------------------------------------------
-# SSH pump helpers
-# ---------------------------------------------------------------------------
-
-
-async def _ssh_to_ws(process: _SshProcessLike, ws: _GatewayWebSocket) -> None:
-    """Forward SSH stdin → WebSocket text frames."""
-    stdin = process.stdin
-    while True:
-        try:
-            data = await stdin.read(4096)
-        except Exception:
-            break
-        if not data:
-            break
-        payload = data if isinstance(data, str) else data.decode("latin-1", errors="replace")
-        await ws.send(encode_terminal_data(payload))
-
-
-async def _ws_to_ssh(
-    ws: _GatewayWebSocket,
-    process: _SshProcessLike,
-    *,
-    token_holder: list[dict[str, Any] | None],
-    color_mode: ColorMode = "passthrough",
-    token_file: Path | None = None,
-    redirect_holder: list[str | None] | None = None,
-) -> None:
-    """Forward WebSocket messages → SSH stdout."""
-    stdout = process.stdout
-    decoder = ControlFrameDecoder()
-
-    async def _write_fn(data: bytes) -> None:
-        stdout.write(data.decode("utf-8", errors="replace"))
-
-    async for message in ws:
-        if isinstance(message, str):
-            try:
-                events = decoder.feed(message)
-            except ControlFrameProtocolError:
-                continue
-            for event in events:
-                if isinstance(event, ControlChunk):
-                    await _handle_ws_control_frame(
-                        event.control, token_holder, _write_fn, token_file=token_file, redirect_holder=redirect_holder
-                    )
-                    if redirect_holder is not None and redirect_holder[0]:
-                        return
-                    continue
-                raw = event.data.encode("latin-1", errors="replace")
-                raw = apply_color_mode(raw, color_mode)
-                stdout.write(raw.decode("latin-1", errors="replace"))
-        else:
-            raw = apply_color_mode(message, color_mode)
-            stdout.write(raw.decode("latin-1", errors="replace"))

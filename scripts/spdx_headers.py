@@ -92,7 +92,9 @@ def find_python_files(root: Path, *, skip_globs: tuple[str, ...] = (), respect_g
     submodules = submodule_dirs(root)
     files: list[Path] = []
     for path in root.rglob("*.py"):
-        if any(part in EXCLUDED_DIRS for part in path.parts):
+        # A checkout can itself live under .worktrees or build.
+        relative = path.relative_to(root)
+        if any(part in EXCLUDED_DIRS for part in relative.parts):
             continue
         # Submodules are another repository's files, with their own headers and
         # their own checker. Dropping them here is also what keeps the git call
@@ -103,8 +105,9 @@ def find_python_files(root: Path, *, skip_globs: tuple[str, ...] = (), respect_g
         # fall back to reporting everything, virtualenvs included.
         if is_under(path, submodules):
             continue
-        path_str = str(path)
-        if any(fnmatch(path_str, pattern) for pattern in skip_globs):
+        # Include a leading slash for globs like **/__init__.py at the root.
+        name = relative.as_posix()
+        if any(fnmatch(name, pattern) or fnmatch("/" + name, pattern) for pattern in skip_globs):
             continue
         files.append(path)
     if respect_gitignore:

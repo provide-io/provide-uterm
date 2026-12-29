@@ -149,6 +149,14 @@ describe("StateStore hijack predicates", () => {
     expect(store.hasValidRestLease(state)).toBe(true);
   });
 
+  it("counts the characters it holds, not the halves of one", () => {
+    const store = makeStore({ maxBufferChars: 2 });
+    const ws = { id: "ws" };
+    expect(store.bufferAndGetCommand(ws, "\u{1f511}")).toBeUndefined();
+    expect(store.bufferAndGetCommand(ws, "\n")).toBe("\u{1f511}\n");
+    expect(store.bufferAndGetCommand(ws, "\u{1f511}\u{1f511}\n")).toBeUndefined();
+  });
+
   it("reads the default monotonic clock in seconds, not milliseconds", () => {
     // The predicate test above only bounds the clock loosely — zero and
     // MAX_SAFE_INTEGER survive dividing *or* multiplying performance.now() by
@@ -217,6 +225,19 @@ describe("StateStore worker lifecycle", () => {
     expect(state.lastActivityAt).toBe(424242);
   });
 
+  it("tells the workers nobody watches that have been silent for longer", () => {
+    let clock = NOW;
+    const registry = new WorkerRegistry<WorkerTermState>();
+    const store = new StateStore({ registry, maxBufferChars: golden.max_buffer_chars, now: () => clock });
+    store.getOrCreate("silent");
+    store.getOrCreate("watched").browsers.set({} as never, "viewer");
+    clock = NOW + 1;
+    store.getOrCreate("younger");
+    clock = NOW + 60;
+    expect(store.idleFor(59)).toEqual([{ workerId: "silent", idleS: 60 }]);
+    expect(store.idleFor(60)).toEqual([]);
+  });
+
   it("does nothing when stamping an unknown worker", () => {
     // The worker can disconnect between a frame arriving and being handled,
     // so this must not create state for a worker that has gone.
@@ -281,7 +302,7 @@ describe("StateStore metric fan-out", () => {
     // name and the original error must both reach the logger, tagged with
     // the reference's own event name.
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith({ metric: "raises", error: thrown }, "metric_callback_failed");
+    expect(warn).toHaveBeenCalledWith({ metric: "raises", error: "Error" }, "metric_callback_failed");
   });
 });
 
@@ -343,7 +364,7 @@ describe("StateStore hijack-changed fan-out", () => {
     // The exact payload too: the worker id and the original error must both
     // reach the logger.
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith({ workerId: "w4", error: thrown }, "on_hijack_changed callback raised");
+    expect(warn).toHaveBeenCalledWith({ workerId: "w4", error: "Error" }, "on_hijack_changed callback raised");
   });
 
   it("lets a synchronously throwing callback propagate", () => {

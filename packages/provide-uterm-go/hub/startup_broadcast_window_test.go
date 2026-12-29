@@ -5,21 +5,22 @@
 
 package hub
 
-// Frames broadcast while a browser is still starting up must not be lost.
-//
-// A browser registers with deferBroadcast so its hello, hijack_state and
-// presence_sync arrive before anything else; until it is activated it is not
-// in the broadcast set at all, and what was broadcast meanwhile used to be
-// dropped. That is right for frames the startup sequence already carries and
-// wrong for the inspect channel, which has no replay: the browser builds that
-// list from nothing, so a dropped http_req is a row missing for the rest of
-// the session. Port of test_startup_broadcast_window.py.
+// What is broadcast to a session while a browser of it is still being greeted reaches
+// that browser once it is.
 
 import (
+	"encoding/json"
 	"errors"
-	"fmt"
+	"math"
+	"os"
+	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 )
 
 func httpReqFrame(id, url string) map[string]any {
@@ -45,246 +46,271 @@ func sentURLs(ws *fakeBrowserWS, urls ...string) []string {
 	return seen
 }
 
-func TestInspectFrameDuringStartupIsDeliveredOnActivation(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
+type connectingRow struct {
+	Name   string
+	Screen bool
+	Frames [][2]any
+	Got    []any
+	Closed []any
+	Asked  int
+}
 
-	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
-	if got := len(ws.payloads()); got != 0 {
-		t.Fatalf("a browser mid-startup must not be written to yet, got %d payload(s)", got)
+func readSlowBrowserCorpus(t *testing.T, into any) {
+	t.Helper()
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/slowbrowser_golden.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := sentURLs(ws, "/api/users"); len(got) != 1 {
-		t.Fatalf("buffered inspect frame not delivered on activation, got %v", got)
+	if err := json.Unmarshal(raw, into); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestBufferedInspectFramesKeepTheirOrder(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
+// decodeAll is what payloads say, with output that is one after the other as one.
+func decodeAll(t *testing.T, payloads []string) []any {
+	t.Helper()
+	events, err := controlchannel.NewDecoder(controlchannel.DecoderOptions{}).Feed(strings.Join(payloads, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []any
+	for _, event := range events {
+		switch event := event.(type) {
+		case controlchannel.DataChunk:
+			got = append(got, event.Data)
+		case controlchannel.ControlChunk:
+			got = append(got, event.Control)
+		}
+	}
+	return got
+}
 
-	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r0", "/api/zero"))
-	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/one"))
-	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r2", "/api/two"))
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	got := sentURLs(ws, "/api/zero", "/api/one", "/api/two")
-	want := []string{"/api/zero", "/api/one", "/api/two"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("buffered frames reordered: got %v want %v", got, want)
+// TestConnectingCorpus replays slowbrowser_golden § connecting.
+func TestConnectingCorpus(t *testing.T) {
+	var corpus struct {
+		Limits     struct{ Waiting int }
+		Connecting []connectingRow
+	}
+	readSlowBrowserCorpus(t, &corpus)
+	if corpus.Limits.Waiting != MaxWaitingChars || len(corpus.Connecting) < 16 {
+		t.Fatalf("%d may wait, %d rows", corpus.Limits.Waiting, len(corpus.Connecting))
+	}
+	for _, row := range corpus.Connecting {
+		t.Run(row.Name, func(t *testing.T) { replayConnecting(t, row) })
 	}
 }
 
-// TestSnapshotFromTheWindowIsDeliveredOnActivation: dropping snapshots assumed
-// a newer one would follow. A terminal that emits one burst and goes idle
-// produces exactly one, and losing it leaves the browser on the pre-burst
-// screen its hello handed over.
-func TestSnapshotFromTheWindowIsDeliveredOnActivation(t *testing.T) {
+func replayConnecting(t *testing.T, row connectingRow) {
 	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	_ = h.Router.Broadcast(bg(), "w1", map[string]any{"type": "snapshot", "screen": "ECHO_BANNER", "ts": 1.0})
-	if got := len(ws.payloads()); got != 0 {
-		t.Fatalf("a browser mid-startup must not be written to yet, got %d payload(s)", got)
+	worker, browser := &fakeWorkerWS{}, newBrowserWS("b")
+	if _, err := h.RegisterWorker(bg(), "w", worker); err != nil {
+		t.Fatal(err)
 	}
-
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := sentURLs(ws, "ECHO_BANNER"); len(got) != 1 {
-		t.Fatalf("buffered snapshot not delivered on activation, got %v", got)
+	state := h.registry.Get("w")
+	if row.Screen {
+		state.LastSnapshot = map[string]any{"type": "snapshot", "x": "last|"}
+	}
+	_, _ = h.Conn.RegisterBrowser(bg(), "w", browser, "viewer", true)
+	before := len(worker.sent)
+	greeted := false
+	greet := func() {
+		greeted = true
+		err := h.ActivateBrowserBroadcasts(bg(), "w", browser)
+		if (err != nil) != (row.Closed != nil) || err != nil && !errors.Is(err, ErrTooSlow) {
+			t.Errorf("greeted: %v", err)
+		}
+	}
+	for number, frame := range row.Frames {
+		kind, characters := frame[0].(string), int(frame[1].(float64))
+		head := strconv.Itoa(number) + "|"
+		if kind == "live" && !greeted {
+			greet()
+		}
+		switch kind {
+		case "hijack_state":
+			_ = h.BroadcastHijackState(bg(), "w")
+		case "term", "live":
+			data := head + strings.Repeat(".", max(0, characters-len(head)))
+			_ = h.Broadcast(bg(), "w", map[string]any{"type": "term", "data": data})
+		default:
+			msg := map[string]any{"type": kind, "x": head}
+			if kind == "http_req" {
+				msg["_channel"] = "http"
+			}
+			bare, _ := encodeBrowserFrame(msg)
+			msg["x"] = head + strings.Repeat(".", characters-len(bare))
+			if kind == "snapshot" {
+				state.LastSnapshot = msg
+			}
+			_ = h.Broadcast(bg(), "w", msg)
+		}
+	}
+	if !greeted {
+		greet()
+	}
+	got := []any{}
+	for _, sent := range decodeAll(t, browser.payloads()) {
+		switch sent := sent.(type) {
+		case string:
+			for _, match := range regexp.MustCompile(`(\d+)\|`).FindAllStringSubmatch(sent, -1) {
+				number, _ := strconv.ParseFloat(match[1], 64)
+				got = append(got, number)
+			}
+		case map[string]any:
+			head, _, _ := strings.Cut(str(sent["x"]), "|")
+			if number, err := strconv.ParseFloat(head, 64); err == nil {
+				got = append(got, number)
+			} else if head == "last" {
+				got = append(got, "last screen")
+			} else {
+				got = append(got, sent["type"])
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, row.Got) || len(worker.sent)-before != row.Asked {
+		t.Errorf("got %v, asked %d; want %v, %d", got, len(worker.sent)-before, row.Got, row.Asked)
+	}
+	var closed []any
+	if browser.closed {
+		closed = []any{float64(browser.closeCode), browser.closeMsg}
+	}
+	if !reflect.DeepEqual(closed, row.Closed) {
+		t.Errorf("closed %v, want %v", closed, row.Closed)
 	}
 }
 
-// TestOnlyTheNewestBufferedSnapshotSurvives pins the coalescing.
-func TestOnlyTheNewestBufferedSnapshotSurvives(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	for index := range 5 {
-		_ = h.Router.Broadcast(bg(), "w1", map[string]any{
-			"type": "snapshot", "screen": fmt.Sprintf("screen-%d", index), "ts": float64(index),
-		})
+// TestConnectingPolicyCorpus replays slowbrowser_golden § connecting_policy.
+func TestConnectingPolicyCorpus(t *testing.T) {
+	var corpus struct {
+		Rows []struct {
+			Role   string
+			Fail   bool
+			Frames []map[string]any
+			Got    []any
+			Ended  bool
+		} `json:"connecting_policy"`
 	}
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := sentURLs(ws, "screen-0", "screen-3", "screen-4"); len(got) != 1 || got[0] != "screen-4" {
-		t.Fatalf("expected only the newest screen, got %v", got)
+	readSlowBrowserCorpus(t, &corpus)
+	if len(corpus.Rows) < 4 {
+		t.Fatalf("%d rows", len(corpus.Rows))
 	}
-}
-
-func TestTerminalOutputFromTheWindowIsNotReplayed(t *testing.T) {
-	// The hello's initial_snapshot already covers it; replaying prints twice.
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	_ = h.Router.Broadcast(bg(), "w1", map[string]any{"type": "term", "data": "ls -la\r\n"})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := len(ws.payloads()); got != 0 {
-		t.Fatalf("terminal output must not be replayed, got %d payload(s)", got)
-	}
-}
-
-// TestPresenceSyncFromTheWindowIsDeliveredOnActivation pins the roster gap:
-// the startup sequence sends each browser its own presence_sync, but that sync
-// is computed at the browser's OWN join, so it cannot carry a user who arrives
-// while the browser is still starting up. Dropping it left the roster one user
-// short until some later presence event corrected it -- the failure behind
-// TestDeckPresenceBroadcastSecondBrowser.
-func TestPresenceSyncFromTheWindowIsDeliveredOnActivation(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	_ = h.Router.Broadcast(bg(), "w1", map[string]any{
-		"type":   "presence_sync",
-		"users":  []any{map[string]any{"user_id": "a"}, map[string]any{"user_id": "b"}},
-		"config": map[string]any{},
-	})
-	if got := len(ws.payloads()); got != 0 {
-		t.Fatalf("a browser mid-startup must not be written to yet, got %d payload(s)", got)
-	}
-
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := sentURLs(ws, "presence_sync"); len(got) != 1 {
-		t.Fatalf("buffered presence_sync not delivered on activation, got %v", got)
+	down := errors.New("no answer")
+	for at, row := range corpus.Rows {
+		policy := roleRules{rules: map[string][]RedactionRule{"viewer": {{Pattern: "SECRET", Replacement: "[X]"}}}}
+		if row.Fail {
+			policy.err = down
+		}
+		h, _ := newTestHub(t, func(cfg *TermHubConfig) { cfg.OutputPolicyGate = policy })
+		browser := newBrowserWS("b")
+		_, _ = h.Conn.RegisterBrowser(bg(), "w", browser, row.Role, true)
+		for _, frame := range row.Frames {
+			_ = h.Broadcast(bg(), "w", frame)
+		}
+		if err := h.ActivateBrowserBroadcasts(bg(), "w", browser); errors.Is(err, down) != row.Ended {
+			t.Errorf("row %d: greeted: %v", at, err)
+		}
+		if got := decodeAll(t, browser.payloads()); len(got)+len(row.Got) > 0 && !reflect.DeepEqual(got, row.Got) {
+			t.Errorf("row %d:\n  go:     %v\n  python: %v", at, got, row.Got)
+		}
 	}
 }
 
-// TestPresenceLeaveFromTheWindowIsDeliveredOnActivation: worse than a missed
-// sync, because a leave is a delta -- dropping it keeps a ghost user in the
-// list with nothing to reconcile it against.
-func TestPresenceLeaveFromTheWindowIsDeliveredOnActivation(t *testing.T) {
+// What is said while a browser is told what was held takes its place behind that.
+func TestWhatIsSaidMeanwhileComesAfterWhatWasHeld(t *testing.T) {
 	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
+	ws := newHookBrowser("b")
 	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	_ = h.Router.Broadcast(bg(), "w1", map[string]any{"type": "presence_leave", "user_id": "departed"})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := sentURLs(ws, "departed"); len(got) != 1 {
-		t.Fatalf("buffered presence_leave not delivered on activation, got %v", got)
+	_ = h.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/one"))
+	_ = h.Broadcast(bg(), "w1", httpReqFrame("r2", "/api/two"))
+	ws.onSend = func(string) error {
+		ws.onSend = nil
+		return h.Broadcast(bg(), "w1", httpReqFrame("r3", "/api/three"))
+	}
+	if err := h.ActivateBrowserBroadcasts(bg(), "w1", ws); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.Broadcast(bg(), "w1", httpReqFrame("r4", "/api/four"))
+	want := []string{"/api/one", "/api/two", "/api/three", "/api/four"}
+	if got := sentURLs(ws.fakeBrowserWS, want...); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	if len(h.startupPendingFrames) != 0 {
+		t.Error("something is held for a browser that has been greeted")
 	}
 }
 
-// TestControlTransferFromTheWindowIsDeliveredOnActivation: who is driving is a
-// delta too. The startup presence_sync stamps is_owner as of this browser's
-// join, and nothing restates a handover that happens inside the window.
-func TestControlTransferFromTheWindowIsDeliveredOnActivation(t *testing.T) {
+// Whoever only watches is not told of the people afterwards either.
+func TestWhatIsForThePeopleIsNotHeldForAWatcher(t *testing.T) {
 	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	_ = h.Router.Broadcast(bg(), "w1", map[string]any{
-		"type": "control_transfer", "from_user_id": "a", "to_user_id": "b", "reason": "handover",
-	})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := sentURLs(ws, "control_transfer"); len(got) != 1 {
-		t.Fatalf("buffered control_transfer not delivered on activation, got %v", got)
-	}
-}
-
-// TestPresenceUpdateFromTheWindowIsNotReplayed pins the deliberate exclusion:
-// transient per-user state that the next update supersedes, frequent enough to
-// crowd out the buffer's cap.
-func TestPresenceUpdateFromTheWindowIsNotReplayed(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	_ = h.Router.Broadcast(bg(), "w1", map[string]any{
-		"type": "presence_update", "user_id": "a", "name": "A", "color": "#fff", "role": "viewer",
-	})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	if got := len(ws.payloads()); got != 0 {
-		t.Fatalf("presence_update must stay dropped, got %d payload(s)", got)
-	}
-}
-
-func TestActivatedBrowserReceivesInspectFramesDirectly(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
-
-	if got := sentURLs(ws, "/api/users"); len(got) != 1 {
-		t.Fatalf("activated browser missed a live inspect frame, got %v", got)
-	}
-	h.lock.Lock()
-	_, buffered := h.startupPendingFrames[ws]
-	h.lock.Unlock()
-	if buffered {
-		t.Fatal("an activated browser must not accumulate a backlog")
-	}
-}
-
-func TestStartupBufferIsCappedRatherThanUnbounded(t *testing.T) {
-	// A browser that never activates must not be able to grow this forever.
-	h, _ := newTestHub(t, nil)
-	ws := newBrowserWS("b")
-	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-
-	for i := 0; i < startupBufferMaxFrames+25; i++ {
-		_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r", "/api/x"))
-	}
-
-	h.lock.Lock()
-	queued := len(h.startupPendingFrames[ws])
-	h.lock.Unlock()
-	if queued != startupBufferMaxFrames {
-		t.Fatalf("buffer not capped: got %d want %d", queued, startupBufferMaxFrames)
+	watcher := watchingBrowser{newBrowserWS("w")}
+	_, _ = h.Conn.RegisterBrowser(bg(), "w1", watcher, "viewer", true)
+	_ = h.Broadcast(bg(), "w1", map[string]any{"type": "presence_leave", "user_id": "departed"})
+	_ = h.Broadcast(bg(), "w1", map[string]any{"type": "status", "state": "running"})
+	_ = h.ActivateBrowserBroadcasts(bg(), "w1", watcher)
+	if got := decodeAll(t, watcher.payloads()); len(got) != 1 || got[0].(map[string]any)["type"] != "status" {
+		t.Errorf("got %v", got)
 	}
 }
 
 func TestDisconnectingBrowserDropsItsBacklog(t *testing.T) {
-	// Nothing will ever flush it, so holding it is a leak.
 	h, _ := newTestHub(t, nil)
 	ws := newBrowserWS("b")
 	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
-
+	_ = h.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
 	_, _ = h.Conn.CleanupBrowserDisconnect(bg(), "w1", ws, false)
-
-	h.lock.Lock()
-	_, buffered := h.startupPendingFrames[ws]
-	h.lock.Unlock()
-	if buffered {
-		t.Fatal("a disconnected browser kept its backlog")
+	if len(h.startupPendingFrames)+len(h.startupPendingBrowsers) != 0 {
+		t.Error("a browser that has gone kept its backlog")
 	}
 }
 
+// It stays pending, so that no broadcast is sent to it; its disconnect clears both.
 func TestSocketThatCannotTakeItsBacklogDropsIt(t *testing.T) {
-	// Pending is the right resting state for a socket that just failed a
-	// write: the broadcast path skips it rather than retrying into a dead
-	// connection, and the disconnect path clears both.
 	h, _ := newTestHub(t, nil)
+	ws := newHookBrowser("b")
+	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
+	_ = h.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
+	ws.onSend = func(string) error {
+		_ = h.Broadcast(bg(), "w1", httpReqFrame("r2", "/api/more"))
+		return errors.New("socket gone")
+	}
+	if err := h.ActivateBrowserBroadcasts(bg(), "w1", ws); err != nil {
+		t.Errorf("greeted: %v", err)
+	}
+	if len(h.startupPendingFrames) != 0 {
+		t.Error("it kept its backlog")
+	}
+	if !h.startupPendingBrowsers[ws] {
+		t.Error("it is sent more")
+	}
+}
+
+// The last screen in place of output that was dropped, which cannot be sent.
+func TestALastScreenThatCannotBeWritten(t *testing.T) {
+	h, _ := newTestHub(t, nil)
+	registerWorkerState(h, "w1", &fakeWorkerWS{}).LastSnapshot = map[string]any{"cursor": math.NaN()}
 	ws := newBrowserWS("b")
 	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
-	ws.failSend = errors.New("socket gone")
-
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
-
-	h.lock.Lock()
-	_, buffered := h.startupPendingFrames[ws]
-	stillPending := h.startupPendingBrowsers[ws]
-	h.lock.Unlock()
-	if buffered {
-		t.Fatal("a failed flush must drop the backlog")
+	_ = h.Broadcast(bg(), "w1", map[string]any{"type": "term", "data": strings.Repeat(".", MaxWaitingChars+1)})
+	if err := h.ActivateBrowserBroadcasts(bg(), "w1", ws); err == nil {
+		t.Error("it is taken for told")
 	}
-	if !stillPending {
-		t.Fatal("a socket that failed a write must stay skipped")
+}
+
+// Without knowing who it is, the policy cannot be asked for them.
+func TestOutputIsNotToldToWhoeverCannotBeIdentified(t *testing.T) {
+	h, _ := newTestHub(t, func(cfg *TermHubConfig) {
+		cfg.OutputPolicyGate = roleRules{}
+		cfg.IdentityProvider = errIdentityProvider{}
+	})
+	ws := newBrowserWS("b")
+	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
+	_ = h.Broadcast(bg(), "w1", map[string]any{"type": "term", "data": "x"})
+	if err := h.ActivateBrowserBroadcasts(bg(), "w1", ws); err == nil || ws.count() != 0 {
+		t.Errorf("greeted: %v, sent %d", err, ws.count())
 	}
+}
+
+func TestWSIdleTimeoutIsTheConfiguredOne(t *testing.T) {
+	h, _ := newTestHub(t, func(cfg *TermHubConfig) { cfg.WSIdleTimeoutS = 12.5 })
+	mustEqual(t, h.WSIdleTimeout(), 12500*time.Millisecond, "idle timeout")
 }

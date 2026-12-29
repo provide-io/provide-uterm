@@ -82,3 +82,13 @@ func TestSanitizePrimitivePassthrough(t *testing.T) {
 		t.Fatal("short string changed")
 	}
 }
+
+func TestSanitizeCountsCharacters(t *testing.T) {
+	text := strings.Repeat("é", 500)
+	if got := sanitize(text); got != text {
+		t.Errorf("500 characters became %d bytes", len(got.(string)))
+	}
+	if got := sanitize(text + "é"); got != text+"..." {
+		t.Errorf("501 characters became %d bytes", len(got.(string)))
+	}
+}

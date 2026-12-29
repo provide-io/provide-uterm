@@ -10,24 +10,29 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // sseHeartbeatInterval matches the Python _HEARTBEAT_S. A var so tests can
 // observe a heartbeat without waiting 15 s.
 var sseHeartbeatInterval = 15 * time.Second
 
-// sseOpenHook runs after a share viewer's stream registers and before its
-// cutoff is checked: a test seam for the revoke-in-between race.
-var sseOpenHook = func(string) {}
-
 // registerSSERoutes wires the SSE event stream. Port of sse.py.
-func (s *Server) registerSSERoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.authenticated(s.handleEventStream))
+func (s *Server) registerSSERoutes(mux *routetable.Table) {
+	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.atReaderDoor("session_id", s.shared(s.handleEventStream)))
 }
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
+	a := asked{r: r}
+	types, wanted := a.text("event_types", 500), a.text("pattern", 200)
+	if a.refused(w) {
+		return
+	}
 	id, ok := s.readableSession(w, r)
+	if !ok {
+		return
+	}
+	pattern, ok := watchPattern(w, wanted)
 	if !ok {
 		return
 	}
@@ -43,35 +48,11 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	var eventTypes []string
-	if et := r.URL.Query().Get("event_types"); et != "" {
-		eventTypes = splitCSV(et)
-	}
-	var pattern *string
-	if pat := r.URL.Query().Get("pattern"); pat != "" {
-		pattern = &pat
-	}
-	// A share viewer's stream is registered so a revoke can end it, then checked
-	// once registered: a revoke between the read check and here would otherwise
-	// miss it.
-	var revoked chan struct{}
-	if p := principalOf(r); serverauth.IsShareViewer(p, id) {
-		var release func()
-		revoked, release = s.viewerStreams.register(id, p)
-		defer release()
-		sseOpenHook(id)
-		if s.deps.Authz.ShareViewerRevoked(p, id) {
-			w.WriteHeader(http.StatusOK)
-			sseWrite(w, flusher, canFlush, []byte(viewerRevokedEvent))
-			return
-		}
-	}
-	sub, cancel, err := bus.Watch(id, eventTypes, pattern)
-	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+	source, ok := s.openEvents(w, r, bus, id, types, pattern)
+	if !ok {
 		return
 	}
-	defer cancel()
+	defer source.Close()
 	w.WriteHeader(http.StatusOK)
 	// Flush the headers immediately so the client's response is delivered before
 	// the first event (SSE clients block on Do() until headers arrive).
@@ -85,22 +66,26 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-revoked:
-			sseWrite(w, flusher, canFlush, []byte(viewerRevokedEvent))
-			return
 		case <-ticker.C:
 			if !sseWrite(w, flusher, canFlush, []byte(`{"type":"heartbeat"}`)) {
 				return
 			}
-		case evt, open := <-sub.Queue:
-			if !open || evt == nil {
+		case <-source.Ready():
+			evt := source.Take()
+			if evt == nil {
 				sseWrite(w, flusher, canFlush, []byte(`{"type":"worker_disconnected"}`))
 				return
 			}
-			data, mErr := json.Marshal(evt)
-			if mErr != nil {
+			evt, err := source.show(r.Context(), evt)
+			if err != nil {
+				// What must be hidden is no longer known; the reader may ask again.
+				s.logger.Warn("events_output_policy_unavailable", "worker_id", id, "error", err.Error())
+				return
+			}
+			if evt == nil {
 				continue
 			}
+			data, _ := json.Marshal(evt) // the bus holds nothing that is not JSON
 			if !sseWrite(w, flusher, canFlush, data) {
 				return
 			}
@@ -111,13 +96,8 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 // sseWrite writes one `data: <payload>\n\n` SSE frame, flushing when possible.
 // Returns false when the write fails (client gone).
 func sseWrite(w http.ResponseWriter, flusher http.Flusher, canFlush bool, payload []byte) bool {
-	if _, err := w.Write([]byte("data: ")); err != nil {
-		return false
-	}
-	if _, err := w.Write(payload); err != nil {
-		return false
-	}
-	if _, err := w.Write([]byte("\n\n")); err != nil {
+	// In one piece: what ends the stream goes out between two of them.
+	if _, err := w.Write(append(append([]byte("data: "), payload...), "\n\n"...)); err != nil {
 		return false
 	}
 	if canFlush {

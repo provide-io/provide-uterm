@@ -20,6 +20,8 @@
  * half-updated.
  */
 
+import type { Connection } from "./models.ts";
+
 /** The lifecycle states an approval request moves through. */
 export const APPROVAL_STATUSES = ["pending", "resolving", "approved", "rejected", "refused", "timeout"] as const;
 
@@ -40,8 +42,10 @@ export interface ApprovalRequest {
   id: string;
   /** Worker the command would be injected into. */
   workerId: string;
-  /** Who submitted the command. */
+  /** Who submitted the command: a name within `submitterTenantId`. */
   submitterId: string;
+  /** The tenant they are of, if any. */
+  submitterTenantId: string | null;
   /** The command text held for review. */
   command: string;
   /** Current lifecycle state; the store mutates only its internal copy. */
@@ -54,6 +58,14 @@ export interface ApprovalRequest {
   groupId?: string | undefined;
   /** Whether the command was submitted to a fan-out group. */
   isFanout?: boolean | undefined;
+  /** The sessions a fan-out command would type in, which are told of it. */
+  workerIds?: readonly string[] | undefined;
+  /** The browser the command was typed in, which waits for the decision. */
+  originBrowser?: Connection | undefined;
+  /** What the worker's ownership was then: the command is delivered under it or not at all. */
+  ownershipGeneration?: number | undefined;
+  /** The REST lease the command was typed through, and is delivered through or not at all. */
+  restHijackId?: string | undefined;
 }
 
 /** A stored request carrying the opaque generation that fences stale work. */
@@ -144,6 +156,13 @@ export class InMemoryApprovalStore {
   get(requestId: string): StoredApprovalRequest | undefined {
     const request = this.#requests.get(requestId);
     return request === undefined ? undefined : { ...request };
+  }
+
+  /** Snapshots of every request that waits for a decision, oldest first. */
+  pending(): StoredApprovalRequest[] {
+    return [...this.#requests.values()]
+      .filter((request) => request.status === "pending")
+      .map((request) => ({ ...request }));
   }
 
   /**

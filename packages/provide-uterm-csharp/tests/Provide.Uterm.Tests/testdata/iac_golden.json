@@ -260,10 +260,10 @@
       "start": "ÿý\u0018ÿý'",
       "cleaned": "",
       "reply": "",
-      "term": "",
+      "term": "xterm-256color",
       "env": {},
       "done": false,
-      "colormode": null
+      "colormode": "256"
     },
     {
       "name": "a terminal type in capitals",
@@ -284,10 +284,10 @@
       "start": "ÿý\u0018ÿý'",
       "cleaned": "",
       "reply": "",
-      "term": "",
+      "term": "xterm-256color",
       "env": {},
       "done": false,
-      "colormode": null
+      "colormode": "256"
     },
     {
       "name": "a plain terminal type",
@@ -308,10 +308,10 @@
       "start": "ÿý\u0018ÿý'",
       "cleaned": "",
       "reply": "",
-      "term": "",
+      "term": "vt100",
       "env": {},
       "done": false,
-      "colormode": null
+      "colormode": "16"
     },
     {
       "name": "a terminal type of nothing",
@@ -359,9 +359,11 @@
       "cleaned": "",
       "reply": "",
       "term": "",
-      "env": {},
+      "env": {
+        "COLORTERM": "truecolor"
+      },
       "done": false,
-      "colormode": null
+      "colormode": "passthrough"
     },
     {
       "name": "an environment with several",
@@ -386,9 +388,12 @@
       "cleaned": "",
       "reply": "",
       "term": "",
-      "env": {},
+      "env": {
+        "COLORTERM": "truecolor",
+        "LANG": "en_GB"
+      },
       "done": false,
-      "colormode": null
+      "colormode": "passthrough"
     },
     {
       "name": "a user variable",
@@ -412,9 +417,11 @@
       "cleaned": "",
       "reply": "",
       "term": "",
-      "env": {},
+      "env": {
+        "COLORTERM": "24bit"
+      },
       "done": false,
-      "colormode": null
+      "colormode": "passthrough"
     },
     {
       "name": "a terminal type then an environment",
@@ -437,10 +444,12 @@
       "start": "ÿý\u0018ÿý'",
       "cleaned": "",
       "reply": "",
-      "term": "",
-      "env": {},
-      "done": false,
-      "colormode": null
+      "term": "xterm",
+      "env": {
+        "COLORTERM": "truecolor"
+      },
+      "done": true,
+      "colormode": "passthrough"
     },
     {
       "name": "an environment then a terminal type",
@@ -463,10 +472,12 @@
       "start": "ÿý\u0018ÿý'",
       "cleaned": "",
       "reply": "",
-      "term": "",
-      "env": {},
-      "done": false,
-      "colormode": null
+      "term": "xterm",
+      "env": {
+        "COLORTERM": "truecolor"
+      },
+      "done": true,
+      "colormode": "passthrough"
     },
     {
       "name": "text around a subnegotiation",
@@ -485,12 +496,12 @@
       "chunked": true,
       "stream": "beforeÿú\u0018\u0000xtermÿðafter",
       "start": "ÿý\u0018ÿý'",
-      "cleaned": "before",
+      "cleaned": "beforeafter",
       "reply": "",
-      "term": "",
+      "term": "xterm",
       "env": {},
       "done": false,
-      "colormode": null
+      "colormode": "16"
     },
     {
       "name": "a subnegotiation nobody handles",
@@ -559,8 +570,60 @@
       "start": "ÿý\u0018ÿý'",
       "cleaned": "",
       "reply": "",
-      "term": "",
+      "term": "aÿb",
       "env": {},
+      "done": false,
+      "colormode": null
+    },
+    {
+      "name": "escaped IAC immediately before a split terminator",
+      "chunked": false,
+      "stream": "ÿú\u0018\u0000xtermÿÿÿðtyped",
+      "start": "ÿý\u0018ÿý'",
+      "cleaned": "typed",
+      "reply": "",
+      "term": "xtermÿ",
+      "env": {},
+      "done": false,
+      "colormode": null
+    },
+    {
+      "name": "escaped IAC immediately before a split terminator",
+      "chunked": true,
+      "stream": "ÿú\u0018\u0000xtermÿÿÿðtyped",
+      "start": "ÿý\u0018ÿý'",
+      "cleaned": "typed",
+      "reply": "",
+      "term": "xtermÿ",
+      "env": {},
+      "done": false,
+      "colormode": null
+    },
+    {
+      "name": "an escaped IAC followed by a payload SE in an environment value",
+      "chunked": false,
+      "stream": "ÿú'\u0000\u0000X\u0001ÿÿðÿðafter",
+      "start": "ÿý\u0018ÿý'",
+      "cleaned": "after",
+      "reply": "",
+      "term": "",
+      "env": {
+        "X": "ÿð"
+      },
+      "done": false,
+      "colormode": null
+    },
+    {
+      "name": "an escaped IAC followed by a payload SE in an environment value",
+      "chunked": true,
+      "stream": "ÿú'\u0000\u0000X\u0001ÿÿðÿðafter",
+      "start": "ÿý\u0018ÿý'",
+      "cleaned": "after",
+      "reply": "",
+      "term": "",
+      "env": {
+        "X": "ÿð"
+      },
       "done": false,
       "colormode": null
     },
@@ -583,10 +646,10 @@
       "start": "ÿý\u0018ÿý'",
       "cleaned": "",
       "reply": "",
-      "term": "",
+      "term": "vt100",
       "env": {},
       "done": false,
-      "colormode": null
+      "colormode": "16"
     },
     {
       "name": "an empty subnegotiation",

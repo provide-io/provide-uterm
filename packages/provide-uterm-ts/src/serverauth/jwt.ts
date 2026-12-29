@@ -24,23 +24,17 @@
 
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { parseJson } from "../control-channel/index.ts";
+import { pyInt } from "../pycompat/index.ts";
+import { JwtError } from "./jwt-error.ts";
+import { type PublishedKey, signatureHolds } from "./signature-key.ts";
 
-/** A token this server will not act on, and PyJWT's name for the reason. */
-export class JwtError extends Error {
-  /** The reference's exception class name, e.g. `ExpiredSignatureError`. */
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "JwtError";
-    this.code = code;
-  }
-}
+export { JwtError } from "./jwt-error.ts";
 
 /** How a token is read. Mirrors the reference's `jwt.decode` arguments. */
 export interface JwtDecodeOptions {
-  /** The HMAC shared secret. Only symmetric keys are supported here. */
-  key: string;
+  /** The shared secret or the text of a public key, or a key out of a key set. */
+  key: string | PublishedKey;
   /** The algorithms this deployment allows, from `auth.jwt_algorithms`. */
   algorithms: readonly string[];
   /** The issuer every token must name, or nothing to accept any. */
@@ -58,7 +52,7 @@ export interface JwtDecodeOptions {
 /** The claims of a token that verified. */
 export type JwtClaims = Record<string, unknown>;
 
-/** The only algorithm this server signs and verifies with. */
+/** The only algorithm this server signs with. */
 const HS256 = "HS256";
 
 /** Base64url with the padding stripped, as a JWT segment is written. */
@@ -83,26 +77,20 @@ export function encodeJwt(claims: JwtClaims, secret: string): string {
   return `${header}.${payload}.${b64urlEncode(signature)}`;
 }
 
-/** The characters an unpadded base64url segment may hold, and nothing else. */
-const BASE64URL_SEGMENT = /^[A-Za-z0-9_-]*$/;
-
 /**
  * Decode one segment, refusing anything that is not canonical base64url.
  *
- * PyJWT 2.14 (`_decode_base64url_segment`) stopped leaning on the lenient
- * stdlib decoder: a segment is refused as `Invalid <what> padding` when its
- * length leaves a lone trailing character, when it holds anything outside the
- * url-safe alphabet (padding `=` included), or when it does not re-encode to
- * itself — i.e. its final character carries set bits past the last whole
- * byte. The last rule is what refuses `not.a.real.token` at the header now,
- * before any JSON is attempted.
+ * As PyJWT's `_decode_base64url_segment`, which does not lean on the lenient
+ * decoder of the standard library: a segment is refused as `Invalid <what>
+ * padding` when its length leaves a lone trailing character, when it holds
+ * anything outside the url-safe alphabet, when it is padded and not to four, or
+ * when it does not re-encode to itself, so that its last character carries bits
+ * past the last whole byte. The last of these finds all but the padding.
  */
 function segment(text: string, what: string): Uint8Array {
-  if (text.length % 4 === 1 || !BASE64URL_SEGMENT.test(text)) {
-    throw new JwtError("DecodeError", `Invalid ${what} padding`);
-  }
-  const decoded = Buffer.from(text, "base64url");
-  if (b64urlEncode(decoded) !== text) {
+  const digits = text.replace(/={1,2}$/, "");
+  const decoded = Buffer.from(digits, "base64url");
+  if (b64urlEncode(decoded) !== digits || (digits !== text && text.length % 4 !== 0)) {
     throw new JwtError("DecodeError", `Invalid ${what} padding`);
   }
   return decoded;
@@ -112,7 +100,7 @@ function segment(text: string, what: string): Uint8Array {
 function jsonSegment(bytes: Uint8Array, what: string): unknown {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+    parsed = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch (error) {
     throw new JwtError("DecodeError", `Invalid ${what} string: ${(error as Error).message}`);
   }
@@ -131,37 +119,26 @@ function split(token: string): [string, string, string] {
   // and is refused as bad padding rather than as a missing segment.
   const lastDot = token.lastIndexOf(".");
   const firstDot = token.indexOf(".");
-  if (lastDot === -1 || firstDot === lastDot) {
+  // One dot, or none.
+  if (firstDot === lastDot) {
     throw new JwtError("DecodeError", "Not enough segments");
   }
   return [token.slice(0, firstDot), token.slice(firstDot + 1, lastDot), token.slice(lastDot + 1)];
 }
 
-/** Whether two byte strings are equal, without telling anyone how far it got. */
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  // Every byte of the expected digest is looked at whatever the supplied one
-  // holds: a verifier that returned early would leak a signature one byte at
-  // a time to whoever kept guessing.
-  let differs = left.length ^ right.length;
-  for (const [index, byte] of right.entries()) {
-    differs |= (left[index] ?? 0) ^ byte;
-  }
-  return differs === 0;
-}
-
 /** Read a claim as an integer, as the reference's `int(...)` does. */
 function integerClaim(value: unknown, code: string, message: string): number {
-  const number = typeof value === "number" ? value : Number(String(value));
+  const number = pyInt(value) ?? Number.NaN;
   if (!Number.isFinite(number)) {
     throw new JwtError(code, message);
   }
-  return Math.trunc(number);
+  return number;
 }
 
 /** Every claim the caller said must be there, checked before any of them is read. */
 function requiredClaims(claims: JwtClaims, required: readonly string[]): void {
   for (const name of required) {
-    if (claims[name] === undefined || claims[name] === null) {
+    if ((claims[name] ?? null) === null) {
       throw new JwtError("MissingRequiredClaimError", `Token is missing the "${name}" claim`);
     }
   }
@@ -213,7 +190,8 @@ function issuerClaim(claims: JwtClaims, issuer: string | undefined): void {
  */
 function audienceClaim(claims: JwtClaims, audience: string | undefined): void {
   const claimed = claims.aud;
-  const absent = !("aud" in claims) || claimed === "" || claimed === null || claimed === undefined;
+  // What Python takes for nothing: an empty list and an empty object too.
+  const absent = !claimed || (typeof claimed === "object" && Object.keys(claimed).length === 0);
   if (audience === undefined) {
     if (absent) {
       return;
@@ -232,6 +210,81 @@ function audienceClaim(claims: JwtClaims, audience: string | undefined): void {
   }
 }
 
+/** The subject and the token's own name are texts, where a token has them. */
+function textClaims(claims: JwtClaims): void {
+  if ("sub" in claims && typeof claims.sub !== "string") {
+    throw new JwtError("InvalidSubjectError", "Subject must be a string");
+  }
+  if ("jti" in claims && typeof claims.jti !== "string") {
+    throw new JwtError("InvalidJTIError", "JWT ID must be a string");
+  }
+}
+
+/** The extensions a token may insist on. That one it may not use either: its payload stands elsewhere. */
+const KNOWN_EXTENSIONS: readonly unknown[] = ["b64"];
+
+/** Refuse a header that asks for something this server does not do. */
+function checkHeader(header: JwtClaims): void {
+  if ("kid" in header && typeof header.kid !== "string") {
+    throw new JwtError("InvalidTokenError", "Key ID header parameter must be a string");
+  }
+  const { crit } = header;
+  if ("crit" in header) {
+    if (!Array.isArray(crit) || crit.length === 0) {
+      throw new JwtError("InvalidTokenError", "Invalid 'crit' header: must be a non-empty list");
+    }
+    for (const extension of crit) {
+      if (typeof extension !== "string") {
+        throw new JwtError("InvalidTokenError", "Invalid 'crit' header: values must be strings");
+      }
+      if (!KNOWN_EXTENSIONS.includes(extension)) {
+        throw new JwtError("InvalidTokenError", `Unsupported critical extension: ${extension}`);
+      }
+      if (!(extension in header)) {
+        throw new JwtError("InvalidTokenError", `Critical extension '${extension}' is missing from headers`);
+      }
+    }
+  }
+  if (header.b64 === false) {
+    throw new JwtError("InvalidTokenError", "A token has to hold its own payload");
+  }
+}
+
+/** The parts of a token, of which nothing is known to be true. */
+interface UnverifiedToken {
+  header: JwtClaims;
+  payload: Uint8Array;
+  signature: Uint8Array;
+  /** What the signature is of. */
+  signed: string;
+}
+
+/**
+ * Take a token apart.
+ *
+ * All three segments are decoded before anything is decided about them, exactly
+ * as the reference's loader does. The order is observable: a token whose payload
+ * is unpaddable *and* whose signature is wrong is refused for the padding, and a
+ * port that verified first would say the other thing.
+ */
+function load(token: string): UnverifiedToken {
+  const [headerSegment, payloadSegment, signatureSegment] = split(token);
+  const header = jsonSegment(segment(headerSegment, "header"), "header") as JwtClaims;
+  const payload = segment(payloadSegment, "payload");
+  const signature = segment(signatureSegment, "crypto");
+  checkHeader(header);
+  return { header, payload, signature, signed: `${headerSegment}.${payloadSegment}` };
+}
+
+/**
+ * The name of the key a token says it is signed with, for finding that key.
+ *
+ * @throws {JwtError} When it is no token at all.
+ */
+export function unverifiedKeyId(token: string): string | undefined {
+  return load(token).header.kid as string | undefined;
+}
+
 /**
  * Verify a token and return its claims.
  *
@@ -243,38 +296,15 @@ function audienceClaim(claims: JwtClaims, audience: string | undefined): void {
  * @throws {JwtError} With PyJWT's exception name as its `code`.
  */
 export function decodeJwt(token: string, options: JwtDecodeOptions): JwtClaims {
-  const [headerSegment, payloadSegment, signatureSegment] = split(token);
-
-  // All three segments are decoded before anything is decided about them,
-  // exactly as the reference's loader does. The order is observable: a token
-  // whose payload is unpaddable *and* whose signature is wrong is refused for
-  // the padding, and a port that verified first would say the other thing.
-  const header = jsonSegment(segment(headerSegment, "header"), "header") as JwtClaims;
-  const payload = segment(payloadSegment, "payload");
-  const signature = segment(signatureSegment, "crypto");
-
+  const { header, payload, signature, signed } = load(token);
   const algorithm = header.alg;
   if (algorithm === undefined) {
     throw new JwtError("InvalidAlgorithmError", "Algorithm not specified");
   }
-  if (algorithm === "" || !options.algorithms.includes(String(algorithm))) {
+  if (!(options.algorithms as readonly unknown[]).includes(algorithm)) {
     throw new JwtError("InvalidAlgorithmError", "The specified alg value is not allowed");
   }
-  // Only the symmetric algorithm the stub IdP mints is verifiable here. An
-  // asymmetric one is refused rather than skipped — the one thing a verifier
-  // must never do is let a token through because it could not check it.
-  //
-  // The wording is the reference's, and for the same reason: what it has to
-  // work with is a shared secret, and a shared secret is not a public key.
-  // A deployment that configured RS256 against a real PEM is not supported by
-  // this port either, and fails closed here rather than anywhere later.
-  if (algorithm !== HS256) {
-    throw new JwtError("InvalidKeyError", "Could not parse the provided public key.");
-  }
-
-  const bytes = new TextEncoder();
-  const expected = hmac(sha256, bytes.encode(options.key), bytes.encode(`${headerSegment}.${payloadSegment}`));
-  if (!sameBytes(signature, expected)) {
+  if (!signatureHolds(algorithm as string, options.key, Buffer.from(signed), signature)) {
     throw new JwtError("InvalidSignatureError", "Signature verification failed");
   }
 
@@ -283,5 +313,6 @@ export function decodeJwt(token: string, options: JwtDecodeOptions): JwtClaims {
   timeClaims(claims, (options.now ?? (() => Date.now() / 1000))(), options.leeway ?? 0);
   issuerClaim(claims, options.issuer);
   audienceClaim(claims, options.audience);
+  textClaims(claims);
   return claims;
 }

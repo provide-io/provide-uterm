@@ -6,11 +6,14 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -19,6 +22,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 )
 
@@ -26,14 +30,14 @@ import (
 // surface the Go client.HijackClient targets). Port of bridge/routes/rest.py +
 // rest_workerctl.py. Each route is authenticated then per-path authorized
 // (hub_authz.py).
-func (s *Server) registerBridgeRESTRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(s.handleHijackAcquire))
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(s.handleHijackHeartbeat))
-	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.authenticated(s.handleHijackSnapshot))
+func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(timedOperation("lease.acquire", s.handleHijackAcquire)))
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(timedOperation("lease.heartbeat", s.handleHijackHeartbeat)))
+	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.atReaderDoor("worker_id", s.authenticated(s.handleHijackSnapshot)))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/events", s.authenticated(s.handleHijackEvents))
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/send", s.authenticated(s.handleHijackSend))
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/send", s.authenticated(timedOperation("lease.send", s.handleHijackSend)))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/step", s.authenticated(s.handleHijackStep))
-	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/release", s.authenticated(s.handleHijackRelease))
+	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/release", s.authenticated(timedOperation("lease.release", s.handleHijackRelease)))
 
 	mux.HandleFunc("POST /worker/{worker_id}/gui/attach", s.authenticated(s.handleGUIAttach))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot", s.authenticated(s.handleHijackGUIScreenshot))
@@ -41,8 +45,8 @@ func (s *Server) registerBridgeRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/type", s.authenticated(s.handleHijackGUIType))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/key", s.authenticated(s.handleHijackGUIKey))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/drag", s.authenticated(s.handleHijackGUIDrag))
-	// Browser human-relay WebSocket (ServeHumanRelay) — upgrade after authz gate.
-	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/gui/vnc", s.authenticated(s.handleHumanVnc))
+	// Browser human-relay WebSocket (ServeHumanRelay).
+	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/gui/vnc", s.authenticated(observe("ws.vnc", s.handleHumanVnc)))
 
 	s.registerWorkerCtlRoutes(mux)
 }
@@ -62,36 +66,52 @@ const (
 // error and returns false on denial; the worker id must already be pattern-valid.
 func (s *Server) authorizeHubRoute(w http.ResponseWriter, r *http.Request, workerID string, kind hubAuthKind) bool {
 	p := principalOf(r)
+	deny := func(status int, detail, reason string) bool {
+		s.deps.Hub.EmitTelemetry(r.Context(), "auth.denied", workerID, &p.SubjectID, nil,
+			map[string]any{"status": status, "reason": reason})
+		detailError(w, status, detail)
+		return false
+	}
 	if kind == hubAdmin {
 		if !s.deps.Authz.IsAdmin(p) {
-			detailError(w, http.StatusForbidden, "admin role required")
-			return false
+			return deny(http.StatusForbidden, "admin role required", "admin_required")
+		}
+		if p.TenantID == nil {
+			return true // the hub knows workers that no session describes, and says which it does not
+		}
+	}
+	def, ok := s.deps.Registry.GetDefinition(r.Context(), workerID)
+	if !ok || !s.deps.Authz.CanKnowOf(p, def) {
+		return deny(http.StatusNotFound, "unknown session: "+workerID, "unknown_session")
+	}
+	if kind == hubAdmin {
+		if !s.deps.Authz.Belongs(p, def) {
+			return deny(http.StatusForbidden, "admin role required", "admin_required")
 		}
 		return true
 	}
-	def, ok := s.deps.Registry.GetDefinition(r.Context(), workerID)
-	if !ok {
-		detailError(w, http.StatusNotFound, "unknown session: "+workerID)
-		return false
-	}
-	switch kind {
-	case hubRead:
+	if kind == hubRead {
 		if !s.deps.Authz.CanReadSession(p, def) {
-			detailError(w, http.StatusForbidden, "insufficient privileges")
-			return false
+			return deny(http.StatusForbidden, "insufficient privileges", "read_denied")
 		}
-	case hubMode:
-		if !s.deps.Authz.CanMutateSession(p, def, "session.control.mode") {
-			detailError(w, http.StatusForbidden, "insufficient privileges")
-			return false
-		}
-	default: // hubHijack
-		if !s.deps.Authz.CanMutateSession(p, def, "session.control.hijack") {
-			detailError(w, http.StatusForbidden, "insufficient privileges")
-			return false
-		}
+		return true
+	}
+	capability := "session.control.hijack"
+	if kind == hubMode {
+		capability = "session.control.mode"
+	}
+	if !s.deps.Authz.CanDriveSession(p, def, capability) {
+		return deny(http.StatusForbidden, "insufficient privileges", "mutate_denied")
 	}
 	return true
+}
+
+// refuseRate answers a request that comes too soon after the client's last.
+func (s *Server) refuseRate(w http.ResponseWriter, r *http.Request, workerID, kind string) {
+	s.deps.Hub.Metric(kind+"_rate_limited_total", 1)
+	s.deps.Hub.EmitTelemetry(r.Context(), "rate_limit.triggered", workerID, nil, nil,
+		map[string]any{"client_id": sourceIP(r), "limit_type": kind})
+	bridgeError(w, http.StatusTooManyRequests, "rate_limited")
 }
 
 // monoToWall converts a hub monotonic timestamp to wall-clock using the shared
@@ -103,19 +123,12 @@ func (s *Server) monoToWall(mono float64) float64 {
 // bridgeParams validates the worker_id (+ optional hijack_id) path params,
 // writing a 422 on mismatch. hijackID is "" when the route has no hijack id.
 func bridgeParams(w http.ResponseWriter, r *http.Request, withHijack bool) (workerID, hijackID string, ok bool) {
-	workerID = r.PathValue("worker_id")
-	if !validID(workerID) {
-		write422PathParam(w, "worker_id")
-		return "", "", false
-	}
+	a := asked{r: r}
+	workerID = a.id("worker_id")
 	if withHijack {
-		hijackID = r.PathValue("hijack_id")
-		if !hijackIDPattern.MatchString(hijackID) {
-			write422PathParam(w, "hijack_id")
-			return "", "", false
-		}
+		hijackID = a.lease()
 	}
-	return workerID, hijackID, true
+	return workerID, hijackID, !a.refused(w)
 }
 
 func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
@@ -126,31 +139,37 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
 		return
 	}
-	clientID := sourceIP(r)
-	if !s.deps.Hub.AllowRESTAcquireFor(clientID) {
-		s.deps.Hub.Metric("rest_acquire_rate_limited_total", 1)
-		bridgeError(w, http.StatusTooManyRequests, "rate_limited")
+	if !s.deps.Hub.AllowRESTAcquireFor(sourceIP(r)) {
+		s.refuseRate(w, r, workerID, "rest_acquire")
 		return
 	}
-	body, _ := decodeJSONBody(r)
-	owner := strings.TrimSpace(stringField(body, "owner"))
-	if owner == "" {
-		owner = "operator"
+	body, ok := optionalBody(w, r)
+	if !ok {
+		return
 	}
-	leaseS := hubClampLease(intField(body, "lease_s", 90))
+	owner, badOwner := boundedText(body, "owner", "operator", 1, longestOwner)
+	leaseS, badLease := readLease(body)
+	if !refuseField(w, cmp.Or(badOwner, badLease)) {
+		return
+	}
 	ctx := r.Context()
 	_, _ = s.deps.Hub.CleanupExpiredHijack(ctx, workerID)
 
 	hijackID := newHijackID()
 	wallNow := s.clock.Wall()
 	monoNow := s.clock.Monotonic()
+	acquirer := identityOf(principalOf(r))
 
-	okAcq, errKind, err := s.deps.Hub.TryAcquireRestHijack(ctx, workerID, owner, leaseS, hijackID, monoNow)
+	okAcq, errKind, err := s.deps.Hub.TryAcquireRestHijack(
+		ctx, workerID, owner, leaseS, hijackID, monoNow, &acquirer)
 	if err != nil {
 		s.hideError(w, detailError, http.StatusInternalServerError, hubOperationFailed, "hijack_acquire_failed", err, "worker_id", workerID)
 		return
 	}
 	if !okAcq {
+		if errKind == "already_hijacked" {
+			s.deps.Hub.Metric("hijack_conflicts_total", 1)
+		}
 		bridgeError(w, http.StatusConflict, acquireErrorMessage(errKind))
 		return
 	}
@@ -160,10 +179,7 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_acquired",
 		map[string]any{"hijack_id": hijackID, "owner": owner, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
-	if acquired, aerr := s.deps.Hub.GetRestSession(ctx, workerID, hijackID); aerr == nil && acquired != nil {
-		subj := principalOf(r).SubjectID
-		acquired.AcquiredBy = &subj
-	}
+	s.endWithTheRight(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"worker_id":        workerID,
@@ -187,13 +203,20 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	body, _ := decodeJSONBody(r)
-	leaseS := hubClampLease(intField(body, "lease_s", 90))
+	body, ok := optionalBody(w, r)
+	if !ok {
+		return
+	}
+	leaseS, err := readLease(body)
+	if !refuseField(w, err) {
+		return
+	}
 	newExpires := s.deps.Hub.ExtendHijackLease(workerID, hijackID, hs.Owner, leaseS, s.clock.Monotonic())
 	if newExpires == nil {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_heartbeat",
 		map[string]any{"hijack_id": hijackID, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
@@ -206,21 +229,27 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
+	a := asked{r: r}
+	workerID, hijackID, waitMS := a.id("worker_id"), a.lease(), a.number("wait_ms", 1500, 50, maxSnapshotWaitMS)
+	if a.refused(w) {
 		return
 	}
 	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
 		return
 	}
+	s.letReaderIn(r, workerID)
 	ctx := r.Context()
 	hs, _ := s.deps.Hub.GetRestSession(ctx, workerID, hijackID)
 	if hs == nil {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	waitMS := queryInt(r, "wait_ms", 1500, 50, 10000)
-	snapshot, _ := s.deps.Hub.WaitForSnapshot(ctx, workerID, waitMS)
+	snapshot, _ := s.deps.Hub.WaitForSnapshot(ctx, workerID, hs, waitMS)
+	// Holding the lease grants input, not a way around the output policy.
+	snapshot, ok := s.redactedSnapshot(w, r, workerID, snapshot)
+	if !ok {
+		return
+	}
 	freshExpires := s.deps.Hub.GetFreshHijackExpiry(workerID, hijackID, hs.LeaseExpiresAt)
 	leaseExpiresAt := s.monoToWall(freshExpires)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -228,14 +257,16 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 		"worker_id":        workerID,
 		"hijack_id":        hijackID,
 		"snapshot":         snapshot,
-		"prompt_id":        extractPromptID(snapshot),
+		"prompt_id":        hub.SnapshotPromptID(snapshot),
 		"lease_expires_at": leaseExpiresAt,
 	})
 }
 
 func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
+	a := asked{r: r}
+	workerID, hijackID := a.id("worker_id"), a.lease()
+	afterSeq, limit := a.number("after_seq", 0, 0, math.MaxInt), a.number("limit", 200, 1, 2000)
+	if a.refused(w) {
 		return
 	}
 	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
@@ -247,10 +278,12 @@ func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	afterSeq := queryInt(r, "after_seq", 0, 0, 1<<30)
-	limit := queryInt(r, "limit", 200, 1, 2000)
 	data := s.deps.Hub.GetHijackEventsData(workerID, hijackID, hs, afterSeq, limit)
 	rows, _ := data["rows"].([]map[string]any)
+	rows, ok := s.redactedEvents(w, r, workerID, rows)
+	if !ok {
+		return
+	}
 	freshExpires, _ := data["fresh_expires"].(float64)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
@@ -276,22 +309,26 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Gate 1: the graphical.session.attach capability (RBAC), independent of the
-	// per-session hijack grant below.
+	// From before the session is looked at: one deleted while its console is dialled
+	// must not get it.
+	over, stop := s.deps.Hub.Registry.UntilSessionEnds(workerID)
+	defer stop()
 	p := principalOf(r)
-	if !s.deps.Authz.HasCapability(p, "graphical.session.attach") {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return
-	}
-	// Gate 2: session.control.hijack on this worker's session.
 	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
 		return
 	}
+	if !s.deps.Authz.HasCapability(p, "graphical.session.attach") {
+		bridgeError(w, http.StatusForbidden, "insufficient privileges")
+		return
+	}
 
-	body, _ := decodeJSONBody(r)
+	body, ok := jsonObjectBody(w, r)
+	if !ok {
+		return
+	}
 	targetID := strings.TrimSpace(stringField(body, "target_id"))
 	if targetID == "" {
-		detailError(w, http.StatusUnprocessableEntity, "target_id is required for gui attach")
+		bridgeError(w, http.StatusUnprocessableEntity, "target_id is required for gui attach")
 		return
 	}
 
@@ -302,7 +339,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	}
 	scope, scopeOK := graphical.ScopeForTenant(tenant)
 	if !scopeOK {
-		detailError(w, http.StatusForbidden, "graphical target access denied")
+		bridgeError(w, http.StatusForbidden, "graphical target access denied")
 		return
 	}
 
@@ -312,29 +349,37 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if target == nil {
-		detailError(w, http.StatusNotFound, "target not found")
+		bridgeError(w, http.StatusNotFound, "target not found")
 		return
 	}
 
-	session, closer, cancel, ready := s.buildGraphicalSession(w, r, target)
-	if !ready {
+	attaching, attached := context.WithTimeout(r.Context(), attachLimit)
+	defer attached()
+	session, closer, cancel, refused := s.buildGraphicalSession(attaching, target)
+	if refused != nil {
+		if errors.Is(attaching.Err(), context.DeadlineExceeded) {
+			s.logger.Info("gui_attach_timed_out", "target", target.TargetID)
+			refused = &consoleRefusal{http.StatusBadGateway, attachHandshakeFailed}
+		}
+		bridgeError(w, refused.status, refused.detail)
 		return
 	}
 
-	st := s.deps.Hub.Registry.SetDefault(workerID, hub.NewWorkerTermState())
-	var mgr *GraphicalSessionManager
-	if m, ok := st.GraphicalSession.(*GraphicalSessionManager); ok {
-		mgr = m
-	} else {
-		mgr = NewGraphicalSessionManager()
-		st.GraphicalSession = mgr
+	console := NewGraphicalSessionManager()
+	console.Attach(session, closer, cancel)
+	if !s.deps.Hub.Registry.AttachConsole(workerID, console, over) {
+		bridgeError(w, http.StatusNotFound, "session not found")
+		return
 	}
-	mgr.Replace(session, closer, cancel)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "target_id": targetID})
 }
 
-// How long an rfb console has to answer before attach gives up.
-const rfbDialTimeout = 10 * time.Second
+// attachLimit is how long attaching to a console, or a person to one, may take from looking up its host until
+// it is ready, over all addresses of the host; shorter in tests.
+var attachLimit = 15 * time.Second
+
+// consoleDialTimeout is how much of that one address of a litevirt console has to answer.
+const consoleDialTimeout = 10 * time.Second
 
 // What a refused or failed attach tells the caller, matching the reference's
 // ATTACH_EGRESS_REFUSED / ATTACH_RFB_FAILED. Fixed text on purpose: the caller
@@ -353,8 +398,8 @@ const (
 )
 
 // buildGraphicalSession dispatches on the target protocol, returning the live
-// session or writing the error response and returning ready=false. memory,
-// litevirt and rfb are wired; anything else is 501.
+// session or why there is none. memory, litevirt and rfb are wired; anything else is
+// 501.
 //
 // rfb was 501 here until vnc.RFBClient landed, described then as "a documented
 // gap mirroring C#'s 501 for litevirt". That mirror held while the two ports
@@ -362,89 +407,64 @@ const (
 // this the only served backend that could register an rfb target and never open
 // it. litevirt remains the protocol only this port speaks.
 func (s *Server) buildGraphicalSession(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
-) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
-	protocol := strings.ToLower(strings.TrimSpace(target.Protocol))
-	switch protocol {
+	ctx context.Context, target *graphical.Definition,
+) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
+	switch target.Protocol {
 	case graphical.ProtocolMemory:
-		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, true
+		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, nil
 	case graphical.ProtocolLitevirt:
-		return s.buildLitevirtSession(w, r, target)
+		return s.buildLitevirtSession(ctx, target)
 	case graphical.ProtocolRfb:
-		return s.buildRfbSession(w, r, target)
+		return s.buildRfbSession(ctx, target)
 	default:
-		detailError(w, http.StatusNotImplemented, "graphical protocol not supported: "+protocol)
-		return nil, nil, nil, false
+		return nil, nil, nil, &consoleRefusal{http.StatusNotImplemented, "graphical protocol not supported: " + target.Protocol}
 	}
+}
+
+// buildRfbSession dials an RFB console for a target, guarding egress first.
+func (s *Server) buildRfbSession(
+	ctx context.Context, target *graphical.Definition,
+) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
+	conn, refused := s.dialRfbTarget(ctx, target)
+	if refused != nil {
+		return nil, nil, nil, refused
+	}
+	client, err := vnc.NewRFBClient(ctx, conn)
+	if err != nil {
+		// The registry entry is valid and the console is not answering, so this
+		// is a gateway failure rather than a bad request.
+		s.logger.Info("gui_attach_rfb_failed", "target", target.TargetID, "error", err.Error())
+		return nil, nil, nil, &consoleRefusal{http.StatusBadGateway, attachRfbFailed}
+	}
+	return client, client, nil, nil
 }
 
 // buildLitevirtSession dials the target's gRPC endpoint and starts the headless
 // AI VNC client, now driven entirely from the registry-backed target (endpoint +
 // config.vm_name) rather than from client-supplied request fields.
-// buildRfbSession dials an RFB console for a target, guarding egress first.
-func (s *Server) buildRfbSession(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
-) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
-	host, port, err := graphical.ParseRfbEndpoint(target.Endpoint)
-	if err != nil {
-		detailError(w, http.StatusForbidden, "invalid endpoint: "+err.Error())
-		return nil, nil, nil, false
-	}
-
-	// Connector-grade egress before the dial, as every other port does: a
-	// tenant who can name a target must not be able to name 169.254.169.254.
-	// block_private_connector_targets stays off by default, because reaching an
-	// internal console is the point; cloud-metadata is refused either way.
-	guard := s.egress
-	if guard == nil {
-		guard = NewEgressGuard(nil, nil)
-	}
-	blockPrivate := false
-	if s.cfg != nil {
-		blockPrivate = s.cfg.Security.BlockPrivateConnectorTargets
-	}
-	if err := guard.AssertConnectorTargetAllowed(r.Context(), host, blockPrivate); err != nil {
-		s.logger.Info("gui_attach_egress_blocked", "target", target.TargetID, "host", host, "reason", err.Error())
-		detailError(w, http.StatusForbidden, attachEgressRefused)
-		return nil, nil, nil, false
-	}
-
-	client, err := vnc.DialRFB(host, port, rfbDialTimeout, nil)
-	if err != nil {
-		// The registry entry is valid and the console is not answering, so this
-		// is a gateway failure rather than a bad request.
-		s.logger.Info("gui_attach_rfb_failed", "target", target.TargetID, "error", err.Error())
-		detailError(w, http.StatusBadGateway, attachRfbFailed)
-		return nil, nil, nil, false
-	}
-	return client, client, nil, true
-}
-
 func (s *Server) buildLitevirtSession(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
-) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
-	cc, vmName, ok := s.dialLitevirtTarget(w, r, target)
-	if !ok {
-		return nil, nil, nil, false
+	ctx context.Context, target *graphical.Definition,
+) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
+	cc, vmName, refused := s.dialLitevirtTarget(ctx, target)
+	if refused != nil {
+		return nil, nil, nil, refused
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	client, err := newLitevirtSession(ctx, cc, vmName)
+	running, cancel := context.WithCancel(context.Background())
+	inTime := context.AfterFunc(ctx, cancel)
+	client, err := newLitevirtSession(running, cc, vmName)
 	if err != nil {
 		cancel()
 		_ = cc.Close()
 		s.logger.Info("gui_attach_litevirt_failed", "target", target.TargetID, "error", err.Error())
-		detailError(w, http.StatusInternalServerError, attachLitevirtFailed)
-		return nil, nil, nil, false
+		return nil, nil, nil, &consoleRefusal{http.StatusInternalServerError, attachLitevirtFailed}
 	}
 	done := make(chan error, 1)
 	go func() {
 		done <- client.RunHandshakeAndLoop()
 	}()
 	// Wait for RFB ServerInit readiness (or early failure) before returning ok.
-	readyCtx, readyCancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer readyCancel()
-	if err := client.WaitReady(readyCtx); err != nil {
+	if err := client.WaitReady(ctx); err != nil || !inTime() {
 		cancel()
 		_ = cc.Close()
 		// Drain the loop goroutine.
@@ -452,9 +472,8 @@ func (s *Server) buildLitevirtSession(
 		case <-done:
 		case <-time.After(litevirtDrainTimeout):
 		}
-		s.logger.Info("gui_attach_handshake_failed", "target", target.TargetID, "error", err.Error())
-		detailError(w, http.StatusBadGateway, attachHandshakeFailed)
-		return nil, nil, nil, false
+		s.logger.Info("gui_attach_handshake_failed", "target", target.TargetID, "error", errors.Join(err, ctx.Err()))
+		return nil, nil, nil, &consoleRefusal{http.StatusBadGateway, attachHandshakeFailed}
 	}
 	// Keep the loop running; cancel closes the stream. Connection close is
 	// owned by GraphicalSessionManager via the returned closer.
@@ -465,7 +484,7 @@ func (s *Server) buildLitevirtSession(
 		}
 		cancel()
 	}()
-	return client, cc, cancel, true
+	return client, cc, cancel, nil
 }
 
 func (s *Server) handleHijackGUIScreenshot(w http.ResponseWriter, r *http.Request) {
@@ -473,21 +492,11 @@ func (s *Server) handleHijackGUIScreenshot(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
+	hs, sess, ok := s.leasedGraphicalSession(w, r, workerID, hijackID, hubRead)
+	if !ok {
 		return
 	}
-	ctx := r.Context()
-	hs, _ := s.deps.Hub.GetRestSession(ctx, workerID, hijackID)
-	if hs == nil {
-		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
-		return
-	}
-	st, err := s.deps.Hub.Registry.Require(workerID)
-	if err != nil || st.GraphicalSession == nil {
-		bridgeError(w, http.StatusNotFound, "No graphical session attached.")
-		return
-	}
-	img, err := st.GraphicalSession.Screenshot()
+	img, err := sess.Screenshot()
 	if err != nil {
 		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_screenshot_failed", err, "worker_id", workerID)
 		return
@@ -510,161 +519,11 @@ func (s *Server) handleHijackGUIScreenshot(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// requireGraphicalSession returns the graphical session behind the caller's own
+// lease, for a route that drives it, or writes the refusal.
 func (s *Server) requireGraphicalSession(w http.ResponseWriter, r *http.Request, workerID, hijackID string) (gui.GraphicalSession, bool) {
-	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
-		return nil, false
-	}
-	hs, _ := s.deps.Hub.GetRestSession(r.Context(), workerID, hijackID)
-	if hs == nil {
-		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
-		return nil, false
-	}
-	// Bind inject to the principal that acquired the lease (AcquiredBy),
-	// not merely a non-empty hijack_id capability or display Owner string.
-	p := principalOf(r)
-	if p == nil || hs.AcquiredBy == nil || *hs.AcquiredBy != p.SubjectID {
-		bridgeError(w, http.StatusForbidden, "hijack lease not owned by caller")
-		return nil, false
-	}
-	st, err := s.deps.Hub.Registry.Require(workerID)
-	if err != nil || st.GraphicalSession == nil {
-		bridgeError(w, http.StatusNotFound, "No graphical session attached.")
-		return nil, false
-	}
-	return st.GraphicalSession, true
-}
-
-func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := decodeJSONBody(r)
-	x := intField(body, "x", 0)
-	y := intField(body, "y", 0)
-	button := stringField(body, "button")
-	var mask uint8
-	switch button {
-	case "left", "":
-		mask = 1
-	case "middle":
-		mask = 2
-	case "right":
-		mask = 4
-	default:
-		detailError(w, http.StatusUnprocessableEntity, "invalid button: must be left, middle, or right")
-		return
-	}
-	if err := sess.InjectPointer(x, y, mask); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_click_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectPointer(x, y, 0); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_click_failed", err, "worker_id", workerID)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleHijackGUIType(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := decodeJSONBody(r)
-	text := stringField(body, "text")
-	for _, r := range text {
-		// Basic uint32 translation for standard ASCII
-		if err := sess.InjectKey(uint32(r), true); err != nil {
-			s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_type_failed", err, "worker_id", workerID)
-			return
-		}
-		if err := sess.InjectKey(uint32(r), false); err != nil {
-			s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_type_failed", err, "worker_id", workerID)
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleHijackGUIKey(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := decodeJSONBody(r)
-	keyName := stringField(body, "key_name")
-	var sym uint32
-	switch keyName {
-	case "Enter":
-		sym = 0xFF0D
-	case "Tab":
-		sym = 0xFF09
-	case "Esc":
-		sym = 0xFF1B
-	case "Backspace":
-		sym = 0xFF08
-	case "Up":
-		sym = 0xFF52
-	case "Down":
-		sym = 0xFF54
-	case "Left":
-		sym = 0xFF51
-	case "Right":
-		sym = 0xFF53
-	default:
-		sym = 0
-	}
-	if err := sess.InjectKey(sym, true); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_key_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectKey(sym, false); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_key_failed", err, "worker_id", workerID)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleHijackGUIDrag(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := decodeJSONBody(r)
-	startX := intField(body, "start_x", 0)
-	startY := intField(body, "start_y", 0)
-	endX := intField(body, "end_x", 0)
-	endY := intField(body, "end_y", 0)
-	if err := sess.InjectPointer(startX, startY, 1); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_drag_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectPointer(endX, endY, 1); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_drag_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectPointer(endX, endY, 0); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_drag_failed", err, "worker_id", workerID)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	_, sess, ok := s.leasedGraphicalSession(w, r, workerID, hijackID, hubHijack)
+	return sess, ok
 }
 
 type GraphicalSessionManager struct {
@@ -684,20 +543,6 @@ func (m *GraphicalSessionManager) Attach(sess gui.GraphicalSession, closer io.Cl
 	m.sess = sess
 	m.closer = closer
 	m.cancel = cancel
-}
-
-func (m *GraphicalSessionManager) Replace(sess gui.GraphicalSession, closer io.Closer, cancel context.CancelFunc) {
-	_ = m.Close()
-	m.Attach(sess, closer, cancel)
-}
-
-func (m *GraphicalSessionManager) Detach() {
-	_ = m.Close()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sess = nil
-	m.closer = nil
-	m.cancel = nil
 }
 
 func (m *GraphicalSessionManager) Close() error {

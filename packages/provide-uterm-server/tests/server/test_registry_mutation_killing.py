@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
@@ -273,11 +273,11 @@ class TestValidateCreatePayload:
     def test_defaults_when_omitted(self) -> None:
         assert self._v({"session_id": "x"}) == ("x", "shell", "open", "public")
 
-    def test_bad_session_id_rejected_with_message(self) -> None:
+    @pytest.mark.parametrize("session_id", ["has space", "x\n"])
+    def test_bad_session_id_rejected_with_message(self, session_id: str) -> None:
         with pytest.raises(SessionValidationError) as exc:
-            self._v({"session_id": "has space"})
-        assert "session_id must match" in str(exc.value)
-        assert "has space" in str(exc.value)
+            self._v({"session_id": session_id})
+        assert str(exc.value) == f"session_id must match ^[\\w\\-]+$, got: {session_id!r}"
 
     def test_unknown_connector_type_rejected_with_sorted_known(self) -> None:
         with pytest.raises(SessionValidationError) as exc:
@@ -319,7 +319,7 @@ class TestCreateSession:
                 "input_mode": "hijack",
                 "visibility": "private",
                 "auto_start": True,
-                "tags": ["a", 2],
+                "tags": ["a", "2"],
                 "recording_enabled": True,
                 "owner": "alice",
                 "ephemeral": True,
@@ -331,7 +331,7 @@ class TestCreateSession:
         assert s.input_mode == "hijack"
         assert s.visibility == "private"
         assert s.auto_start is True
-        assert s.tags == ["a", "2"]  # each tag str()-ed
+        assert s.tags == ["a", "2"]
         assert s.recording_enabled is True
         assert s.owner == "alice"
         assert s.ephemeral is True
@@ -431,6 +431,17 @@ class TestUpdateSession:
         await reg.update_session("a", {"input_mode": "hijack"})
         runtime.set_mode.assert_awaited_once_with("hijack")
         reg._hub.set_input_mode.assert_awaited_once_with("a", "hijack")
+
+        reg._hub.force_release_hijack.assert_not_awaited()
+
+    async def test_input_mode_update_to_open_releases_the_hijack_first(self, runtime: MagicMock) -> None:
+        reg = _make_registry([_session("a")])
+        order = MagicMock()
+        order.attach_mock(reg._hub.force_release_hijack, "release")
+        order.attach_mock(runtime.set_mode, "connector")
+        order.attach_mock(reg._hub.set_input_mode, "hub")
+        await reg.update_session("a", {"input_mode": "open"})
+        assert order.mock_calls == [call.release("a"), call.connector("open"), call.hub("a", "open")]
 
     async def test_non_input_mode_update_skips_set_mode(self, runtime: MagicMock) -> None:
         reg = _make_registry([_session("a")])
@@ -791,13 +802,13 @@ class TestPassThroughReads:
         """
         from types import SimpleNamespace
 
-        from provide.uterm.server import registry as registry_module
+        from provide.uterm.server import snapshot_freshness
 
         snapshot_ts = 1_700_000_000.0
         reg = _make_registry()
         reg._hub.get_last_snapshot = AsyncMock(return_value={"snap": 1, "ts": snapshot_ts})
         frozen = SimpleNamespace(time=lambda: snapshot_ts + 12.5)
-        with patch.object(registry_module, "time", frozen):
+        with patch.object(snapshot_freshness, "time", frozen):
             result = await reg.last_snapshot("a")
 
         assert result is not None
@@ -831,7 +842,7 @@ class TestPassThroughReads:
         reg = _make_registry()
         result = await reg.events("a", limit=42)
         assert result == [{"ev": 1}]
-        reg._hub.get_recent_events.assert_awaited_once_with("a", 42)
+        reg._hub.get_recent_events.assert_awaited_once_with("a", 42, None)
 
     async def test_force_release_hijack_delegates(self) -> None:
         reg = _make_registry()
@@ -915,9 +926,13 @@ class TestRecording:
         assert result == {"bytes": 7, "enabled": True}
         recstore.recording_meta.assert_awaited_once_with("a")
 
-    async def test_recording_path_delegates(self, recstore: MagicMock) -> None:
-        reg = _make_registry(recstore=recstore)
+    async def test_recording_path_flushes_then_delegates(self, runtime: MagicMock, recstore: MagicMock) -> None:
+        """A download has what was recorded before it was asked for."""
+        reg = _make_registry([_session("a")], recstore=recstore)
+        reg._runtimes["a"] = runtime
+        runtime.flush_recording.side_effect = lambda: recstore.get_path.assert_not_awaited()
         assert await reg.recording_path("a") == "/rec/path"
+        runtime.flush_recording.assert_awaited_once()
         recstore.get_path.assert_awaited_once_with("a")
 
     async def test_recording_entries_flushes_then_reads(self, runtime: MagicMock, recstore: MagicMock) -> None:
@@ -962,7 +977,7 @@ class TestWatchSessionEvents:
         reg = _make_registry(hub=hub)
         result = await reg.watch_session_events("a", max_events=9)
         assert result == {"events": [{"r": 1}], "dropped_count": 0, "timed_out": False}
-        hub.get_recent_events.assert_awaited_once_with("a", limit=9)
+        hub.get_recent_events.assert_awaited_once_with("a", limit=9, recipient=None)
 
     async def test_collects_until_sentinel(self) -> None:
         bus, _sub = _bus_with([{"e": 1}, {"e": 2}, None], dropped=3)
@@ -989,6 +1004,45 @@ class TestWatchSessionEvents:
         reg = _make_registry(hub=_make_hub(event_bus=bus))
         await asyncio.wait_for(reg.watch_session_events("a", event_types=["snapshot"], pattern=r"\$"), timeout=5.0)
         bus.watch.assert_called_once_with("a", event_types=["snapshot"], pattern=r"\$")
+
+
+class _View:
+    """Shows ``keep`` events, marked as seen through the view."""
+
+    async def show(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        return {**event, "shown": True} if event["keep"] else None
+
+
+def _viewed_registry(items: list[Any]) -> tuple[Any, MagicMock]:
+    bus, _sub = _bus_with(items)
+    hub = _make_hub(event_bus=bus)
+    hub.router.event_view = AsyncMock(return_value=_View())
+    return _make_registry(hub=hub), hub
+
+
+class TestAReadersView:
+    """With a recipient, what it may see decides, and its pattern is the view's to apply."""
+
+    async def test_long_poll(self) -> None:
+        reg, hub = _viewed_registry([{"keep": False}, {"keep": True, "n": 1}, {"keep": True, "n": 2}, None])
+        result = await asyncio.wait_for(reg.watch_session_events("a", pattern="p", recipient="who"), timeout=5.0)
+        assert result["events"] == [{"keep": True, "n": 1, "shown": True}, {"keep": True, "n": 2, "shown": True}]
+        hub.router.event_view.assert_awaited_once_with("a", "who", "p")
+        hub.event_bus.watch.assert_called_once_with("a", event_types=None, pattern=None)
+
+    async def test_stream(self) -> None:
+        reg, hub = _viewed_registry([{"keep": False}, {"keep": True}, None])
+        chunks = await _collect_sse(reg.stream_session_events("a", pattern="p", recipient="who"))
+        assert chunks == ['data: {"keep": true, "shown": true}\n\n', 'data: {"type":"worker_disconnected"}\n\n']
+        hub.router.event_view.assert_awaited_once_with("a", "who", "p")
+        hub.event_bus.watch.assert_called_once_with("a", event_types=None, pattern=None)
+
+    async def test_the_ring(self) -> None:
+        reg = _make_registry(hub=_make_hub(event_bus=None))
+        await reg.events("a", limit=3, recipient="who")
+        reg._hub.get_recent_events.assert_awaited_once_with("a", 3, "who")
+        await reg.watch_session_events("a", max_events=4, recipient="who")
+        reg._hub.get_recent_events.assert_awaited_with("a", limit=4, recipient="who")
 
 
 # ===========================================================================
@@ -1121,6 +1175,13 @@ class TestKills:
             await reg.create_session({"session_id": "n", "connector_type": "ssh", "connector_config": {"host": "h"}})
         egress.assert_awaited_once_with("ssh", {"host": "h"}, block_private=True)
         assert reg._sessions["n"].connector_config == {"host": "h"}
+
+    async def test_a_field_of_the_wrong_type_is_named_in_the_refusal(self) -> None:
+        reg = _make_registry([_session("a")])
+        with pytest.raises(SessionValidationError, match=r"^tags must be a list of strings$"):
+            await reg.create_session({"session_id": "n", "tags": "x"})
+        with pytest.raises(SessionValidationError, match=r"^tags must be a list of strings$"):
+            await reg.update_session("a", {"tags": "x"})
 
     async def test_create_omitted_flags_default_false(self, runtime: MagicMock) -> None:
         reg = _make_registry()

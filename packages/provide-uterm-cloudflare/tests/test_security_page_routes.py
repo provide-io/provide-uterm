@@ -4,8 +4,8 @@ import json
 import time
 from types import SimpleNamespace
 
-import jwt
 import pytest
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.entry import Default
 
@@ -17,11 +17,10 @@ class _Req:
         self.headers = headers or {}
 
 
-def _jwt_env(public_key: str = "test-secret-key-32-bytes-minimum!") -> SimpleNamespace:
+def _jwt_env() -> SimpleNamespace:
     return SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=public_key,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         SESSION_RUNTIME=None,
         SESSION_REGISTRY=None,
@@ -78,10 +77,9 @@ async def test_page_routes_invalid_jwt_returns_401() -> None:
 @pytest.mark.asyncio
 async def test_page_routes_valid_jwt_returns_non_401() -> None:
     """In JWT mode, /app with a valid token must NOT return 401."""
-    signing_key = "test-secret-key-32-bytes-minimum!"
     now = int(time.time())
-    token = jwt.encode({"sub": "u1", "exp": now + 600}, signing_key, algorithm="HS256")
-    worker = _worker(_jwt_env(signing_key))
+    token = signed({"sub": "u1", "exp": now + 600})
+    worker = _worker(_jwt_env())
     req = _Req(
         "https://example.invalid/app",
         headers={"Authorization": f"Bearer {token}"},

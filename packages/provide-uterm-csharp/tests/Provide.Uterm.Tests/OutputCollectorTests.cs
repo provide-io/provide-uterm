@@ -125,12 +125,21 @@ public sealed class OutputCollectorTests
     }
 
     [Fact]
-    public async Task Propagates_Cancellation_When_The_Budget_Cuts_The_Read_Short()
+    public async Task A_Member_That_Says_Nothing_Has_Finished_Even_If_The_Cap_Cut_Its_Window_Short()
     {
-        // remaining < quiesceMs: the read never got its window, so the silence
-        // does not mean the member quiesced, and the caller is owed the throw.
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => OutputCollector.CollectAsync(
-            new QueuedSubscription(), quiesceMs: 1_000, maxResponseMs: 1, CancellationToken.None));
+        var (output, _, deadlineExceeded) = await OutputCollector.CollectAsync(
+            new QueuedSubscription(), quiesceMs: 1_000, maxResponseMs: 1, CancellationToken.None);
+
+        Assert.Equal(("", false), (output, deadlineExceeded));
+    }
+
+    [Fact]
+    public async Task Propagates_The_Cancellation_Of_The_Caller()
+    {
+        using var caller = new CancellationTokenSource();
+        var collecting = OutputCollector.CollectAsync(new QueuedSubscription(), 60_000, 60_000, caller.Token);
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => collecting);
     }
 
     [Fact]
@@ -179,5 +188,30 @@ public sealed class OutputCollectorTests
             EmptyFanoutOutputSubscription.Instance, quiesceMs: 1, maxResponseMs: 5_000, CancellationToken.None);
 
         Assert.Equal("", output);
+    }
+
+    /// <summary>A member that floods is cut to the newest mebibyte, and no character is cut in two.</summary>
+    [Theory]
+    [InlineData("term", 1)]
+    [InlineData("term", 5)]
+    [InlineData("snapshot", 1)]
+    public async Task Keeps_The_Newest_Mebibyte(string type, int times)
+    {
+        // Three bytes each, which do not divide the limit.
+        var many = new string('\u20ac', 600_000) + "end";
+        var subscription = new QueuedSubscription([.. Enumerable.Repeat(new FanoutOutputEvent(type, many), times)]);
+
+        var (output, _, _) = await OutputCollector.CollectAsync(subscription, quiesceMs: 1, maxResponseMs: 20_000, CancellationToken.None);
+
+        Assert.Equal(new string('\u20ac', (OutputCollector.MaxOutputBytes - 3) / 3) + "end", output);
+    }
+
+    [Fact]
+    public async Task Keeps_All_Of_What_Fits()
+    {
+        var all = new string('a', OutputCollector.MaxOutputBytes);
+        var (output, _, _) = await OutputCollector.CollectAsync(
+            new QueuedSubscription(new FanoutOutputEvent("term", all)), quiesceMs: 1, maxResponseMs: 20_000, CancellationToken.None);
+        Assert.Equal(all, output);
     }
 }

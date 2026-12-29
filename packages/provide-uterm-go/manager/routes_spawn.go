@@ -6,23 +6,30 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 )
 
 // spawnFailedMessage is what a failed single spawn tells the caller, mirroring
-// SPAWN_FAILED_MESSAGE. The cause — max agents, a missing config, or the
-// process launch's error (with its paths and errno) — goes to the manager log,
-// not the response.
+// SPAWN_FAILED_MESSAGE. Only a fixed classification goes to diagnostics.
 const spawnFailedMessage = "agent spawn failed; the manager log has the cause"
 
 // handleSpawn serves POST /swarm/spawn, mirroring spawn.
 func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	configPath := r.URL.Query().Get("config_path")
 	agentID := r.URL.Query().Get("agent_id")
-	if _, rejected := validateConfigPath(configPath, s.M.Config.SpawnConfigDir, s.getenv); rejected != nil {
+	// The path as it was given may lead somewhere else a moment later.
+	checked, rejected := validateConfigPath(configPath, s.M.Config.SpawnConfigDir, s.getenv)
+	if rejected != nil {
 		jsonError(w, http.StatusBadRequest, rejected.public)
 		return
 	}
@@ -31,9 +38,16 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.M.PM.NoteAgentID(agentID)
 	}
-	spawned, err := s.M.SpawnAgent(r.Context(), configPath, agentID)
+	spawned, err := s.M.SpawnAgent(r.Context(), checked, agentID)
 	if err != nil {
-		s.M.logger.Warn("swarm_spawn_failed", "config_path", configPath, "agent_id", agentID, "error", err.Error())
+		reason := "launch_failed"
+		switch {
+		case strings.HasPrefix(err.Error(), "Max agents ("):
+			reason = "max_agents"
+		case strings.HasPrefix(err.Error(), "Config not found:"):
+			reason = "config_missing"
+		}
+		s.M.logger.Warn("swarm_spawn_failed", "reason", reason)
 		jsonError(w, http.StatusBadRequest, spawnFailedMessage)
 		return
 	}
@@ -51,7 +65,12 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSpawnBatch(w http.ResponseWriter, r *http.Request) {
 	req := SpawnBatchRequest{GroupSize: 1, GroupDelay: 12.0, NameStyle: "random"}
 	if r.Body != nil {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err.Error() != "EOF" {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil || !boundedjson.Within(raw, boundedjson.MaxDepth) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid request body"})
+			return
+		}
+		if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&req); err != nil && err.Error() != "EOF" {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid request body"})
 			return
 		}
@@ -68,21 +87,20 @@ func (s *Server) handleSpawnBatch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "group_delay must be >= 0"})
 		return
 	}
-	for _, p := range req.ConfigPaths {
-		if _, rejected := validateConfigPath(p, s.M.Config.SpawnConfigDir, s.getenv); rejected != nil {
-			jsonError(w, http.StatusBadRequest, rejected.public)
-			return
-		}
+	if err := s.M.refuseOversizedBatch(len(req.ConfigPaths)); err != nil {
+		jsonError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
-	total := len(req.ConfigPaths)
+	configPaths, rejected := checkedConfigPaths(req.ConfigPaths, s.M.Config.SpawnConfigDir, s.getenv)
+	if rejected != nil {
+		jsonError(w, http.StatusBadRequest, rejected.public)
+		return
+	}
+	total := len(configPaths)
 	groups := (total + req.GroupSize - 1) / req.GroupSize
 
-	s.M.PM.StartSpawnSwarm(req.ConfigPaths, req.GroupSize, req.GroupDelay, true, req.NameStyle, req.NameBase)
-
-	s.M.mu.Lock()
-	s.M.DesiredAgents = total
-	s.M.mu.Unlock()
-	s.M.PM.SyncNextAgentIndex()
+	s.M.PM.StartSpawnSwarm(configPaths, req.GroupSize, req.GroupDelay, true, req.NameStyle, req.NameBase)
+	_ = s.M.SetDesired(total) // no larger than the batch may be
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":                 "spawning",
@@ -102,24 +120,17 @@ func (s *Server) handleSetDesired(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "count must be an integer")
 		return
 	}
-	raw, present := body["count"]
 	count := 0
-	if present {
-		f, isNum := raw.(float64)
-		if !isNum {
+	if raw, present := body["count"]; present {
+		if count, ok = wholeNumber(raw); !ok {
 			jsonError(w, http.StatusBadRequest, "count must be an integer")
 			return
 		}
-		count = int(f)
 	}
-	if count < 0 {
-		jsonError(w, http.StatusBadRequest, "count must be >= 0")
+	if err := s.M.SetDesired(count); err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.M.mu.Lock()
-	s.M.DesiredAgents = count
-	s.M.mu.Unlock()
-	s.M.PM.SyncNextAgentIndex()
 	writeJSON(w, http.StatusOK, map[string]any{"desired_agents": count})
 }
 
@@ -129,8 +140,8 @@ func (s *Server) handleBustRespawn(w http.ResponseWriter, r *http.Request) {
 	body, _ := decodeJSONMap(r)
 	s.M.mu.Lock()
 	enabled := !s.M.BustRespawn
-	if v, ok := body["enabled"].(bool); ok {
-		enabled = v
+	if v, ok := body["enabled"]; ok {
+		enabled = deckmux.PythonTruthy(v)
 	}
 	s.M.BustRespawn = enabled
 	s.M.mu.Unlock()
@@ -213,46 +224,56 @@ func (s *Server) handleRestartAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	s.M.mu.Unlock()
 	if config != "" {
-		go s.respawnAfterRestartExit(agentID, config, 60.0, 0.5)
+		s.M.PM.restartWith(agentID, func(ctx context.Context) {
+			s.respawnAfterRestartExit(ctx, agentID, config, restartExitTimeoutS, restartPollS)
+		})
 	}
 	s.M.BroadcastStatus()
 	writeJSON(w, http.StatusOK, buildActionResponse(agentID, "restart", "worker_queue", false, true,
 		map[string]any{"queued_command": queued}, state))
 }
 
-// respawnAfterRestartExit waits for agentID to exit, then re-spawns it from
-// configPath, mirroring _respawn_after_restart_exit.
-func (s *Server) respawnAfterRestartExit(agentID, configPath string, exitTimeoutS, pollIntervalS float64) {
+// How long an agent that was told to restart may take to end, and how often it is looked
+// at meanwhile.
+const (
+	restartExitTimeoutS = 60.0
+	restartPollS        = 0.5
+)
+
+// respawnAfterRestartExit waits for agentID to end, then starts it again from configPath,
+// mirroring _respawn_after_restart_exit.
+func (s *Server) respawnAfterRestartExit(ctx context.Context, agentID, configPath string, exitTimeoutS, pollIntervalS float64) {
 	deadline := time.Now().Add(time.Duration(exitTimeoutS * float64(time.Second)))
-	exited := false
-	for time.Now().Before(deadline) {
-		time.Sleep(time.Duration(pollIntervalS * float64(time.Second)))
-		s.M.mu.Lock()
-		agent, ok := s.M.Agents[agentID]
-		if !ok {
-			s.M.mu.Unlock()
+	for state := ""; !isTerminalState(state); {
+		if !time.Now().Before(deadline) {
+			s.M.logger.Warn("respawn_after_restart_exit_timeout", "agent_id", agentID, "timeout_s", exitTimeoutS)
 			return
 		}
-		st := agent.State
+		if !sleptFor(ctx, pollIntervalS) {
+			return
+		}
+		s.M.mu.Lock()
+		agent, ok := s.M.Agents[agentID]
+		if ok {
+			state = agent.State
+		}
 		s.M.mu.Unlock()
-		if st == "completed" || st == "error" || st == "stopped" {
-			exited = true
-			break
+		if !ok {
+			return
 		}
 	}
-	if !exited {
-		s.M.logger.Warn("respawn_after_restart_exit_timeout", "agent_id", agentID, "timeout_s", exitTimeoutS)
-		return
-	}
+	// A worker may say that it has finished before its process has.
+	s.M.PM.endProcess(agentID)
 	s.M.mu.Lock()
 	if agent, ok := s.M.Agents[agentID]; ok {
+		// The new process would take the command as its own, and end.
 		agent.PendingCommandSeq = 0
 		agent.PendingCommandType = nil
 		agent.PendingCommandPayload = map[string]any{}
 	}
 	s.M.mu.Unlock()
-	if _, err := s.M.SpawnAgent(context.Background(), configPath, agentID); err != nil {
-		s.M.logger.Warn("respawn_after_restart_failed", "agent_id", agentID, "config_path", configPath, "error", err.Error())
+	if _, err := s.M.SpawnAgent(ctx, configPath, agentID); err != nil {
+		s.M.logger.Warn("respawn_after_restart_failed", "agent_id", agentID, "error_type", fmt.Sprintf("%T", err))
 		return
 	}
 	s.M.logger.Info("respawn_after_restart_complete", "agent_id", agentID)

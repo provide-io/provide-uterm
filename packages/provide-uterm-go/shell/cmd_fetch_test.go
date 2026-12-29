@@ -17,7 +17,7 @@ import (
 // method and body; it returns a dispatcher wired to the server's client.
 func serveFetch(t *testing.T, status int, body string, lastMethod, lastBody *string) (*CommandDispatcher, string) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if lastMethod != nil {
 			*lastMethod = r.Method
 		}
@@ -28,9 +28,8 @@ func serveFetch(t *testing.T, status int, body string, lastMethod, lastBody *str
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
 	}))
-	t.Cleanup(srv.Close)
 	d := newDispatcher(nil)
-	d.client = srv.Client()
+	d.web = srv.Client().Transport
 	return d, srv.URL
 }
 
@@ -108,10 +107,10 @@ func TestFetchError(t *testing.T) {
 	// Start then close a server so the request is refused.
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := srv.URL
-	client := srv.Client()
+	web := srv.Client().Transport
 	srv.Close()
 	d := newDispatcher(nil)
-	d.client = client
+	d.web = web
 	got := dispatchText(t, d, "fetch "+url)
 	if !strings.Contains(got, "error:") {
 		t.Fatalf("= %q", got)

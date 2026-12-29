@@ -13,7 +13,12 @@
 
 export * from "./host-key.ts";
 export * from "./iac.ts";
+export * from "./key-files.ts";
+export * from "./server-client.ts";
+export * from "./session.ts";
+export * from "./ssh-gateway.ts";
 export * from "./ssh-policy.ts";
 export * from "./ssh-server.ts";
 export * from "./telnet-gateway.ts";
+export * from "./upstream.ts";
 export * from "./ws-server.ts";

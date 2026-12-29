@@ -1,0 +1,721 @@
+{
+  "commands": [
+    {
+      "command": "",
+      "arguments": []
+    },
+    {
+      "command": "proxy",
+      "arguments": [
+        {
+          "name": "HOST",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "PORT",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--port",
+          "short": "-p",
+          "takes": "value",
+          "required": false,
+          "default": "8765",
+          "choices": null
+        },
+        {
+          "name": "--bind",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "0.0.0.0",
+          "choices": null
+        },
+        {
+          "name": "--path",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "/ws/terminal",
+          "choices": null
+        },
+        {
+          "name": "--transport",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "telnet",
+          "choices": [
+            "telnet",
+            "ssh"
+          ]
+        }
+      ]
+    },
+    {
+      "command": "listen",
+      "arguments": [
+        {
+          "name": "WS_URL",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--port",
+          "short": "-p",
+          "takes": "value",
+          "required": false,
+          "default": "2112",
+          "choices": null
+        },
+        {
+          "name": "--bind",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "0.0.0.0",
+          "choices": null
+        },
+        {
+          "name": "--color-mode",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "passthrough",
+          "choices": [
+            "passthrough",
+            "256",
+            "16"
+          ]
+        },
+        {
+          "name": "--text-encoding",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "latin-1",
+          "choices": null
+        },
+        {
+          "name": "--no-iac-negotiate",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--allow-unauthenticated-telnet",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "share",
+      "arguments": [
+        {
+          "name": "CMD",
+          "short": null,
+          "takes": "rest",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": "-s",
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--attach",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--display-name",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "tunnel",
+      "arguments": [
+        {
+          "name": "PORT",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": "-s",
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--display-name",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "inspect",
+      "arguments": [
+        {
+          "name": "PORT",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": "-s",
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--listen-port",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "0",
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--display-name",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--intercept",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--intercept-timeout",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "30",
+          "choices": null
+        },
+        {
+          "name": "--intercept-timeout-action",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "forward",
+          "choices": [
+            "forward",
+            "drop"
+          ]
+        }
+      ]
+    },
+    {
+      "command": "watch",
+      "arguments": [
+        {
+          "name": "TUNNEL",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": "-s",
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--layout",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "horizontal",
+          "choices": [
+            "horizontal",
+            "vertical",
+            "modal"
+          ]
+        },
+        {
+          "name": "--max-message-bytes",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "1048576",
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "audit",
+      "arguments": []
+    },
+    {
+      "command": "audit verify",
+      "arguments": [
+        {
+          "name": "PATH",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--expected-seq",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--expected-hash",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "gateway",
+      "arguments": []
+    },
+    {
+      "command": "gateway init",
+      "arguments": [
+        {
+          "name": "DIR",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "gateway run",
+      "arguments": [
+        {
+          "name": "--server",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--id",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--keys",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--ca",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--bind",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "0.0.0.0",
+          "choices": null
+        },
+        {
+          "name": "--port",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "2222",
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "ssh-key",
+      "arguments": []
+    },
+    {
+      "command": "ssh-key add",
+      "arguments": [
+        {
+          "name": "FILE",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--name",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--subject",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--role",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": [
+            "viewer",
+            "operator",
+            "admin"
+          ]
+        },
+        {
+          "name": "--days",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": "-s",
+          "takes": "value",
+          "required": false,
+          "default": "http://127.0.0.1:8780",
+          "choices": null
+        },
+        {
+          "name": "--ca",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "ssh-key list",
+      "arguments": [
+        {
+          "name": "--all",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": "-s",
+          "takes": "value",
+          "required": false,
+          "default": "http://127.0.0.1:8780",
+          "choices": null
+        },
+        {
+          "name": "--ca",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "ssh-key remove",
+      "arguments": [
+        {
+          "name": "KEY",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": "-s",
+          "takes": "value",
+          "required": false,
+          "default": "http://127.0.0.1:8780",
+          "choices": null
+        },
+        {
+          "name": "--ca",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "server",
+      "arguments": [
+        {
+          "name": "--config",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--host",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--port",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    }
+  ],
+  "differences": [
+    {
+      "ports": [
+        "csharp",
+        "go",
+        "rust",
+        "ts"
+      ],
+      "command": "proxy",
+      "name": "--frontend-dir",
+      "why": "the reference has the built frontend in its package; a port is told where it is"
+    },
+    {
+      "ports": [
+        "csharp",
+        "go",
+        "rust",
+        "ts"
+      ],
+      "command": "server",
+      "name": "--frontend-dir",
+      "why": "the reference has the built frontend in its package; a port is told where it is"
+    },
+    {
+      "ports": [
+        "csharp",
+        "go",
+        "rust"
+      ],
+      "command": "",
+      "name": "--version",
+      "why": "a single program has no package manager to ask for its version"
+    },
+    {
+      "ports": [
+        "go"
+      ],
+      "command": "help",
+      "name": null,
+      "why": "the parser of the Go port brings it: it is another way to say --help"
+    },
+    {
+      "ports": [
+        "ts"
+      ],
+      "command": "manager",
+      "name": null,
+      "why": "the package has one program; elsewhere the manager is a program of its own, uterm-manager"
+    }
+  ]
+}

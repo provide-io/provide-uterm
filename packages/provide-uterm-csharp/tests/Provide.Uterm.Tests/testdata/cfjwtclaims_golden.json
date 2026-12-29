@@ -877,6 +877,1180 @@
       "token": "WzEsMl0.eyJzdWIiOiJ1MSJ9.c2ln"
     }
   ],
+  "principals": [
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "an admin of everything",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "an admin of one session",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": " s1 ",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "space around the session",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin",
+          "operator"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "another role beside it",
+      "roles": [
+        "operator"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "viewer"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "no admin role to confine",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claims": {
+        "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "the longest session id",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "one character more"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "an empty confinement"
+    },
+    {
+      "claims": {
+        "admin_session_scope": " ",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a blank confinement"
+    },
+    {
+      "claims": {
+        "admin_session_scope": null,
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement of null"
+    },
+    {
+      "claims": {
+        "admin_session_scope": 1,
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement that is a number"
+    },
+    {
+      "claims": {
+        "admin_session_scope": [
+          "s1"
+        ],
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement that is a list"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "a/b",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "a confinement that is no id"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "",
+        "roles": [
+          "viewer"
+        ],
+        "sub": "u1"
+      },
+      "config": {},
+      "error": "invalid admin_session_scope claim",
+      "name": "an unreadable one without the role"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "common_name": "ci"
+      },
+      "config": {
+        "jwt_service_token_admin": true
+      },
+      "name": "a service token",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "ci",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "common_name": "ci"
+      },
+      "config": {
+        "jwt_service_token_admin": true
+      },
+      "name": "a service token of one session",
+      "roles": [],
+      "subject_id": "ci",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ]
+      },
+      "config": {},
+      "error": "missing sub",
+      "name": "nobody"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "acme"
+      },
+      "config": {},
+      "name": "somebody of a tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": " acme "
+      },
+      "config": {},
+      "name": "space around the tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": 7
+      },
+      "config": {},
+      "name": "a tenant that is a number",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "7"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": ""
+      },
+      "config": {},
+      "name": "an empty tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": null
+      },
+      "config": {},
+      "name": "a tenant of null",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "a/b"
+      },
+      "config": {},
+      "error": "invalid tenant_id claim",
+      "name": "a tenant that is no id"
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": [
+          "acme"
+        ]
+      },
+      "config": {},
+      "error": "invalid tenant_id claim",
+      "name": "a tenant that is a list"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "config": {},
+      "name": "the longest tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "config": {},
+      "error": "invalid tenant_id claim",
+      "name": "one character more in a tenant"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "org": "acme",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "globex"
+      },
+      "config": {
+        "jwt_tenant_claim": "org"
+      },
+      "name": "a tenant under another claim",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "tenant_id": "acme"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "globex"
+      },
+      "config": {
+        "jwt_tenant_claim": "custom.tenant_id"
+      },
+      "name": "a tenant below another claim",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "claims": {
+        "custom": {
+          "tenant_id": "a/b"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_tenant_claim": "custom.tenant_id"
+      },
+      "error": "invalid custom.tenant_id claim",
+      "name": "a tenant below another claim that is no id"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {},
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_tenant_claim": "custom.tenant_id"
+      },
+      "name": "no tenant below another claim",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: the address",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "bob@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: the second address",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "Alice@Example.COM",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: in capitals",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": " alice@example.com ",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: space around it",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "roles": [
+          "viewer"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: another role beside it",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "carol@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: another address",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "malice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address that ends the same",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com.example.net",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address that begins the same",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: the domain alone",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an empty address",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": null,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address of null",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": [
+          "alice@example.com"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a list of addresses",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "Kim@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a letter that only looks the same in lower case",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": true,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": "true",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified, as text",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": null,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified or not is null",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": false,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: not verified",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": "false",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: not verified, as text",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "email_verified": 1,
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: verified by a number",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "email_verified": false
+        },
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: not verified, below",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "email": "alice@example.com"
+        },
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: an address below",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "common_name": "ci",
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a service with an address",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "common_name": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: a service",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "email": "alice@example.com",
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: of one session",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "alice@example.com",
+        "sub": "u1",
+        "tenant_id": "acme"
+      },
+      "config": {
+        "jwt_admin_emails": [
+          "alice@example.com",
+          "bob@example.com",
+          "kim@example.com"
+        ]
+      },
+      "name": "an admin by address: of a tenant",
+      "roles": [
+        "admin",
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "email": "",
+        "sub": "u1"
+      },
+      "config": {},
+      "name": "no address, and none is an admin",
+      "roles": [
+        "viewer"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s2",
+        "custom": {
+          "only": "s1"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: said",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "custom": {
+          "only": "a/b"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "error": "invalid custom.only claim",
+      "name": "one session below another claim: no id"
+    },
+    {
+      "claims": {
+        "custom": {
+          "only": null
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "error": "invalid custom.only claim",
+      "name": "one session below another claim: null"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "other": "s1"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: not said",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: not said, but at the top",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": "only",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: no object",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "custom": {
+          "only": "s2"
+        },
+        "custom.only": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: the name with its dot comes first",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "custom": {
+          "only": "s2"
+        },
+        "custom.only": null,
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "error": "invalid custom.only claim",
+      "name": "one session below another claim: the name with its dot, null"
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "acme"
+      },
+      "config": {},
+      "name": "a tenant and one session",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "common_name": "ci",
+        "tenant_id": "acme"
+      },
+      "config": {
+        "jwt_service_token_admin": true
+      },
+      "name": "a service token of a tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "ci",
+      "tenant_id": "acme"
+    }
+  ],
   "resolve": [
     {
       "name": "admin",
@@ -1094,6 +2268,190 @@
       "name": "a mapping that empties nothing",
       "result": [
         "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a role below another claim",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "a": {
+          "b": {
+            "roles": "admin"
+          }
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "a.b.roles"
+      },
+      "name": "a role two levels below",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        }
+      },
+      "config": {},
+      "name": "a role below, that no setting names",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "https://claims.example.com/roles": [
+          "admin"
+        ]
+      },
+      "config": {
+        "jwt_roles_claim": "https://claims.example.com/roles"
+      },
+      "name": "a role under a name with dots",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "https://claims.example.com/roles": [
+            "admin"
+          ]
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "custom.https://claims.example.com/roles"
+      },
+      "name": "a name with dots below another claim",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        },
+        "custom.roles": [
+          "viewer"
+        ]
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a name with dots, and a path of the same text",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        },
+        "custom.roles": null
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a name with dots that says nothing, and a path of the same text",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {}
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a path that ends early",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": [
+          {
+            "roles": [
+              "admin"
+            ]
+          }
+        ]
+      },
+      "config": {
+        "jwt_roles_claim": "custom.0.roles"
+      },
+      "name": "a path through a list",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": "roles"
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a path through a text",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "": [
+            "admin"
+          ]
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "custom."
+      },
+      "name": "a path that ends with a dot",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "scp": "operator"
+        }
+      },
+      "config": {
+        "jwt_scopes_claim": "custom.scp"
+      },
+      "name": "a scope below another claim",
+      "result": [
+        "operator"
       ]
     },
     {

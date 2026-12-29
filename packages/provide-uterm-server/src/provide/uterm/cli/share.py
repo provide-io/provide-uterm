@@ -19,28 +19,31 @@ from __future__ import annotations
 import asyncio
 import getpass
 import json
-import logging
 import platform
 import sys
-import urllib.error
 import urllib.request
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 if TYPE_CHECKING:
     import argparse
 
     from provide.uterm.tunnel.pty_capture import SpawnedPty
 
+from provide.uterm.cli._opener import register_tunnel
+from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, tunnel_socket
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     FLAG_EOF,
+    decode_frame,
     encode_frame,
 )
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 def _default_token_file_hint() -> str:
@@ -88,18 +91,7 @@ def _create_tunnel(server: str, display_name: str, token: str | None) -> dict[st
         headers["Authorization"] = f"Bearer {token}"
 
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
-    try:
-        with urllib.request.urlopen(req) as resp:  # noqa: S310  # nosec B310
-            return json.loads(resp.read())  # type: ignore[no-any-return]
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        with suppress(Exception):
-            detail = exc.read().decode(errors="replace")
-        print(f"error: tunnel creation failed (HTTP {exc.code}): {detail}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    except urllib.error.URLError as exc:
-        print(f"error: cannot reach server: {exc.reason}", file=sys.stderr)
-        raise SystemExit(1) from exc
+    return register_tunnel(req)
 
 
 def _display_name(args: argparse.Namespace) -> str:
@@ -125,43 +117,56 @@ async def _bridge_loop(
     ws_recv: Any,
     *,
     is_attach: bool = False,
-) -> None:
-    """Bridge PTY ↔ WebSocket until one side closes.
+) -> bool:
+    """Bridge PTY ↔ WebSocket until one side ends. True when that was the WebSocket.
 
     Args:
         pty_source: Object with async ``read()`` and ``write()``/``write_local()`` methods.
         ws_send: Coroutine to send bytes to the WebSocket.
-        ws_recv: Coroutine to receive bytes from the WebSocket.
-        is_attach: If True, also write received data to local stdout via ``write_local``.
+        ws_recv: Coroutine to receive a tunnel frame, as its bytes, from the WebSocket;
+            none at all is the end. Only the terminal's own channel is for the PTY.
+        is_attach: If True, received data goes to local stdout via ``write_local``.
     """
 
-    async def pty_to_ws() -> None:
-        try:
-            while True:
+    async def pty_to_ws() -> bool:
+        while True:
+            try:
                 data = await pty_source.read(4096)
-                if not data:
-                    break
-                frame = encode_frame(CHANNEL_DATA, data)
-                await ws_send(frame)
-        except (OSError, EOFError):
-            # The PTY closed (child exited); stop relaying its output to the WebSocket.
-            pass
+            except (OSError, EOFError):
+                return False
+            if not data:
+                return False
+            try:
+                await ws_send(encode_frame(CHANNEL_DATA, data))
+            except (OSError, EOFError):
+                return True
 
-    async def ws_to_pty() -> None:
-        try:
-            while True:
-                data = await ws_recv()
-                if not data:
-                    break
-                if is_attach:
-                    await pty_source.write_local(data)
-                else:
-                    await pty_source.write(data)
-        except (OSError, EOFError):
-            # The PTY closed (child exited); stop relaying WebSocket input into it.
-            pass
+    async def ws_to_pty() -> bool:
+        while True:
+            try:
+                message = await ws_recv()
+            except (OSError, EOFError):
+                return True
+            if not message:
+                return True
+            if len(message) < 2:
+                continue
+            frame = decode_frame(message)
+            if frame.channel != CHANNEL_DATA or not frame.payload:
+                continue
+            # A program that has ended takes nothing more, but its last output
+            # may still be on its way out: the reading of that says when it is over.
+            with suppress(OSError, EOFError):
+                await (pty_source.write_local if is_attach else pty_source.write)(frame.payload)
 
-    await asyncio.gather(pty_to_ws(), ws_to_pty())
+    directions = [asyncio.create_task(pty_to_ws()), asyncio.create_task(ws_to_pty())]
+    try:
+        ended, _ = await asyncio.wait(directions, return_when=asyncio.FIRST_COMPLETED)
+        return any(direction.result() for direction in ended)
+    finally:
+        for direction in directions:
+            direction.cancel()
+        await asyncio.gather(*directions, return_exceptions=True)
 
 
 # ---------------------------------------------------------------------------
@@ -210,6 +215,7 @@ def _cmd_share(args: argparse.Namespace) -> None:
     print("Sharing terminal session...")
     print(f"  View:    {share_url}")
     print(f"  Control: {control_url}")
+    say_how_long(tunnel_info)
     print()
     print("Connected. Press Ctrl+C to stop sharing.")
 
@@ -218,11 +224,16 @@ def _cmd_share(args: argparse.Namespace) -> None:
         pty_source: SpawnedPty | TtyProxy = TtyProxy()
         pty_source.start()  # type: ignore[union-attr]
     else:
-        pty_source = spawn_pty(cmd)
+        try:
+            pty_source = spawn_pty(cmd)
+        except OSError as exc:
+            print(f"error: cannot start {exc.filename}: {exc.strerror}", file=sys.stderr)
+            sys.exit(1)
 
     # 4. Run the bridge
+    lost: str | None = None
     try:
-        asyncio.run(
+        lost = asyncio.run(
             _run_share(pty_source, ws_endpoint, worker_token, attach=attach),
         )
     except KeyboardInterrupt:
@@ -230,16 +241,18 @@ def _cmd_share(args: argparse.Namespace) -> None:
         pass
     finally:
         pty_source.close()
+    if lost is not None:
+        say_ended(lost)
 
 
-async def _run_share(  # pragma: no cover — integration; tested via E2E
+async def _run_share(
     pty_source: Any,
     ws_endpoint: str,
     worker_token: str,
     *,
     attach: bool = False,
-) -> None:
-    """Connect to the tunnel WebSocket and run the bridge loop.
+) -> str | None:
+    """Connect to the tunnel WebSocket and run the bridge loop. When the server has ended it, why.
 
     Args:
         pty_source: SpawnedPty or TtyProxy instance.
@@ -247,37 +260,14 @@ async def _run_share(  # pragma: no cover — integration; tested via E2E
         worker_token: Bearer token for the worker connection.
         attach: Whether in attach mode (mirror to local stdout).
     """
-    try:
-        import websockets
-    except ImportError:
-        print(
-            "error: missing dependency — websockets\ninstall the cli extra: pip install 'provide-uterm[cli]'",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    headers = {}
-    if worker_token:
-        headers["Authorization"] = f"Bearer {worker_token}"
-
-    async with websockets.connect(ws_endpoint, additional_headers=headers) as ws:
-
-        async def ws_send(data: bytes) -> None:
-            await ws.send(data)
-
-        async def ws_recv() -> bytes:
-            msg = await ws.recv()
-            if isinstance(msg, str):
-                return msg.encode()
-            return msg
-
+    async with tunnel_socket(ws_endpoint, worker_token) as tunnel:
         try:
-            await _bridge_loop(pty_source, ws_send, ws_recv, is_attach=attach)
-        except KeyboardInterrupt:
-            # Send EOF frame and close gracefully
-            eof = encode_frame(CHANNEL_DATA, b"", flags=FLAG_EOF)
-            with suppress(Exception):
-                await ws.send(eof)
+            ended = await _bridge_loop(pty_source, tunnel.send, tunnel.recv, is_attach=attach)
+            return tunnel.why if ended else None
+        finally:
+            # However it ends, the viewers' side is told, if it is still there.
+            with suppress(ConnectionError):
+                await tunnel.send(encode_frame(CHANNEL_DATA, b"", flags=FLAG_EOF))
 
 
 # ---------------------------------------------------------------------------

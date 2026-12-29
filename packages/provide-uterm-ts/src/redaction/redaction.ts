@@ -17,6 +17,7 @@ export type Redactor = (text: string) => string;
 
 /** The literal text every matched span is replaced with. */
 const REPLACEMENT = "[REDACTED]";
+const identity: Redactor = (text) => text;
 
 /**
  * Build a text redactor from regex patterns.
@@ -32,7 +33,7 @@ const REPLACEMENT = "[REDACTED]";
 export function makeRedactor(patterns: readonly string[] = []): Redactor {
   const compiled = patterns.map((pattern) => compilePyPattern(pattern));
   if (compiled.length === 0) {
-    return (text) => text;
+    return identity;
   }
   return (text) => {
     let result = text;
@@ -130,17 +131,18 @@ function isLowerOrDigit(ch: string): boolean {
 /** Split a key into lower-case segments, exactly as the reference `key_segments` does. */
 export function keySegments(key: string): string[] {
   let out = "";
-  const last = key.length - 1;
-  for (let i = 0; i < key.length; i++) {
-    const ch = key.charAt(i);
-    if (i > 0 && isUpper(ch)) {
+  let i = 0;
+  for (const ch of key) {
+    if (isUpper(ch)) {
+      // charAt returns the empty string beyond either end of the key.
       const prev = key.charAt(i - 1);
-      const next = i < last ? key.charAt(i + 1) : "";
+      const next = key.charAt(i + 1);
       if (isLowerOrDigit(prev) || (isUpper(prev) && next >= "a" && next <= "z")) {
         out += "_";
       }
     }
     out += ch;
+    i += ch.length;
   }
   return out
     .toLowerCase()
@@ -154,16 +156,13 @@ export function keySegments(key: string): string[] {
 /** Whether `key` names a credential field (see {@link SENSITIVE_KEY_SEGMENTS}). */
 export function isSensitiveKey(key: string): boolean {
   const segments = keySegments(key);
-  const lastSegment = segments.at(-1);
-  if (lastSegment === undefined || NON_SECRET_KEY_SUFFIXES.has(lastSegment)) {
-    return false;
-  }
-  if (segments.some((segment) => SENSITIVE_KEY_SEGMENTS.has(segment))) {
-    return true;
-  }
-  return segments.some((segment, i) =>
-    SENSITIVE_KEY_PAIRS.some(([first, second]) => segment === first && segments[i + 1] === second),
+  const sensitive = segments.some(
+    (segment, i) =>
+      SENSITIVE_KEY_SEGMENTS.has(segment) ||
+      SENSITIVE_KEY_PAIRS.some(([first, second]) => segment === first && segments[i + 1] === second),
   );
+  // A match guarantees at least one segment.
+  return sensitive && !NON_SECRET_KEY_SUFFIXES.has(segments.at(-1) as string);
 }
 
 /** Options for {@link redactStructure}. */

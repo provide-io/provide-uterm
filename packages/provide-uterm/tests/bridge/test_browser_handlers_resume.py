@@ -36,7 +36,7 @@ from provide.uterm.server.bridge.routes.browser_handlers import (
 
 
 def _make_hub(resume_store: InMemoryResumeStore | None = None) -> TermHub:
-    return TermHub(resume_store=resume_store)
+    return TermHub(resume_store=resume_store, allow_workers_without_token=True)
 
 
 def _make_ws() -> MagicMock:
@@ -64,10 +64,7 @@ class TestHandleResumeTokenLogic:
     """Verify resume token logic mutations."""
 
     def _make_app_client(self, role: str, store: InMemoryResumeStore):
-        hub = TermHub(
-            resolve_browser_role=lambda _ws, _wid: role,
-            resume_store=store,
-        )
+        hub = TermHub(resolve_browser_role=lambda _ws, _wid: role, resume_store=store, allow_workers_without_token=True)
         app = FastAPI()
         app.include_router(hub.create_router())
         return TestClient(app), hub
@@ -147,7 +144,9 @@ class TestHandleResumeTokenLogic:
     def test_resume_can_hijack_false_for_operator(self) -> None:
         """mutmut_27: can_hijack must be False for operator."""
         store = InMemoryResumeStore()
-        hub = TermHub(resolve_browser_role=lambda _ws, _wid: "operator", resume_store=store)
+        hub = TermHub(
+            resolve_browser_role=lambda _ws, _wid: "operator", resume_store=store, allow_workers_without_token=True
+        )
         app = FastAPI()
         app.include_router(hub.create_router())
         client = TestClient(app)
@@ -206,7 +205,9 @@ class TestHandleResumeTokenLogic:
     def test_resume_role_restored_from_token(self) -> None:
         """mutmut_30-32: role priority check must gate the restore."""
         store = InMemoryResumeStore()
-        hub1 = TermHub(resolve_browser_role=lambda _ws, _wid: "viewer", resume_store=store)
+        hub1 = TermHub(
+            resolve_browser_role=lambda _ws, _wid: "viewer", resume_store=store, allow_workers_without_token=True
+        )
         app1 = FastAPI()
         app1.include_router(hub1.create_router())
         client1 = TestClient(app1)
@@ -216,7 +217,9 @@ class TestHandleResumeTokenLogic:
             token = hello["resume_token"]
             assert hello["role"] == "viewer"
 
-        hub2 = TermHub(resolve_browser_role=lambda _ws, _wid: "admin", resume_store=store)
+        hub2 = TermHub(
+            resolve_browser_role=lambda _ws, _wid: "admin", resume_store=store, allow_workers_without_token=True
+        )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
         client2 = TestClient(app2)
@@ -267,7 +270,7 @@ class TestHandleResumeTokenLogic:
 
         asyncio.run(store.mark_hijack_owner(token, True))
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             msg = worker.receive_json()
             assert msg["type"] == "snapshot_req"
             worker.send_json({"type": "snapshot", "screen": "", "ts": 1.0})
@@ -281,7 +284,7 @@ class TestHandleResumeTokenLogic:
 
     def test_resume_store_none_returns_unchanged_owned_hijack(self) -> None:
         """mutmut_1-2: no store → return owned_hijack unchanged."""
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         assert hub._resume_store is None
 
         async def _run():
@@ -302,7 +305,7 @@ class TestHandleResumeTokenLogic:
 
         asyncio.run(store.mark_hijack_owner(token, True))
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             msg = worker.receive_json()
             assert msg["type"] == "snapshot_req"
             worker.send_json({"type": "snapshot", "screen": "", "ts": 1.0})

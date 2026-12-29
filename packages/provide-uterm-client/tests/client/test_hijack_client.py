@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
@@ -236,7 +238,17 @@ class TestWorkerControl:
 
 
 class TestSanitize:
-    """Unit tests for the `_sanitize` helper that scrubs log payloads."""
+    """Check the reference transformation used to generate the client corpus."""
+
+    def test_shared_sanitized_values(self) -> None:
+        from provide.uterm.client.hijack import _sanitize
+
+        packages = next(parent for parent in Path(__file__).resolve().parents if parent.name == "packages")
+        corpus = packages / "provide-uterm-ts" / "testdata" / "hijackclient_golden.json"
+        cases = json.loads(corpus.read_text(encoding="utf-8"))["sanitized"]
+        assert len(cases) == 26
+        for case in cases:
+            assert _sanitize(case["value"]) == case["sanitized"], case["name"]
 
     def test_long_list_truncated_to_first_10(self) -> None:
         from provide.uterm.client.hijack import _sanitize

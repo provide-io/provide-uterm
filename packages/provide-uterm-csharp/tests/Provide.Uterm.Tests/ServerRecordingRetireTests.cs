@@ -37,15 +37,6 @@ public sealed class ServerRecordingRetireTests : IDisposable
         }
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     internal static async Task<(UtermServer Server, HttpClient Client)> StartAsync(
         IRecordingStore store, Func<ISessionRegistry, ISessionRegistry>? wrapRegistry = null)
     {
@@ -68,7 +59,7 @@ public sealed class ServerRecordingRetireTests : IDisposable
             Auth = new LocalIdentityProvider(cfg.Auth, new ApiKeyStore()),
             Authz = new AuthorizationService(),
             Config = cfg,
-            Registry = (wrapRegistry ?? (r => r))(new InMemorySessionRegistry(cfg.Sessions)),
+            Registry = (wrapRegistry ?? (r => r))(new InMemorySessionRegistry(cfg.Sessions, recordingEnabledByDefault: true)),
             Version = "test",
             Clock = clock,
             Recording = store,
@@ -359,14 +350,13 @@ public sealed class ServerRecordingRetireTests : IDisposable
             return inner.Delete(sessionId);
         }
 
-        public SessionStatus? StartSession(string sessionId) => inner.StartSession(sessionId);
+        public SessionStatus? Report(string sessionId, Action<SessionStatus> change) => inner.Report(sessionId, change);
         public SessionStatus? StopSession(string sessionId) => inner.StopSession(sessionId);
-        public SessionStatus? RestartSession(string sessionId) => inner.RestartSession(sessionId);
         public SessionStatus? ClearSession(string sessionId) => inner.ClearSession(sessionId);
         public SessionStatus? SetMode(string sessionId, string inputMode) => inner.SetMode(sessionId, inputMode);
 
-        public SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags) =>
-            inner.PatchSession(sessionId, displayName, visibility, tags);
+        public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change) =>
+            inner.PatchSession(sessionId, change);
     }
 
     [Fact]

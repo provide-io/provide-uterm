@@ -26,7 +26,10 @@ import {
   type RecordingStore,
 } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import { noopLogger } from "../telemetry/index.ts";
+import { expectLinear } from "../testing/cpu-time.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { WebhookRecordingStore } from "./recording-webhook.ts";
 import {
   atPasswordPrompt,
   buildRecordingStore,
@@ -326,6 +329,8 @@ describe("recording settings", () => {
       storeType: "local",
       directory: ".uterm-recordings",
       webhookUrl: null,
+      webhookSecret: null,
+      webhookTimeoutS: 2,
       maxBytes: 0,
       controlChannelMode: "exclude",
       redactSensitive: true,
@@ -335,12 +340,19 @@ describe("recording settings", () => {
     });
   });
 
-  it("carries a configured webhook address", () => {
-    expect(settings({ webhook_url: "https://hooks.example/r" }).webhookUrl).toBe("https://hooks.example/r");
+  it("carries where a service is that keeps the recordings", () => {
+    const service = { webhook_url: "https://hooks.example/r", webhook_secret: "s", webhook_timeout_s: 3 };
+    expect(settings(service)).toMatchObject({
+      webhookUrl: "https://hooks.example/r",
+      webhookSecret: "s",
+      webhookTimeoutS: 3,
+    });
   });
 });
 
 describe("choosing a store", () => {
+  const chosen = (section: Record<string, unknown>) =>
+    buildRecordingStore(settings(section), { logger: noopLogger, onMetric: () => undefined });
   let dir: string | undefined;
   afterEach(() => {
     if (dir !== undefined) {
@@ -351,7 +363,7 @@ describe("choosing a store", () => {
 
   it("records to JSONL files under the configured directory by default", async () => {
     dir = mkdtempSync(join(tmpdir(), "uterm-rec-"));
-    const store = buildRecordingStore(settings({ directory: dir }));
+    const store = chosen({ directory: dir });
     expect(store).toBeInstanceOf(LocalFileRecordingStore);
     await store.startSession("s1", {});
     expect(await store.getPath("s1")).toBe(join(dir, "s1.jsonl"));
@@ -361,23 +373,22 @@ describe("choosing a store", () => {
     ["memory", InMemoryRecordingStore],
     ["null", NullRecordingStore],
   ] as const)("builds the %s store when asked for it", (storeType, kind) => {
-    expect(buildRecordingStore(settings({ store_type: storeType }))).toBeInstanceOf(kind);
+    expect(chosen({ store_type: storeType })).toBeInstanceOf(kind);
   });
 
   it("ignores a webhook address configured for a store that is not a webhook", () => {
-    expect(
-      buildRecordingStore(settings({ store_type: "memory", webhook_url: "https://hooks.example/r" })),
-    ).toBeInstanceOf(InMemoryRecordingStore);
+    expect(chosen({ store_type: "memory", webhook_url: "https://hooks.example/r" })).toBeInstanceOf(
+      InMemoryRecordingStore,
+    );
   });
 
   it("falls back to files for a webhook store with nowhere to send, as the reference does", () => {
-    expect(buildRecordingStore(settings({ store_type: "webhook" }))).toBeInstanceOf(LocalFileRecordingStore);
+    expect(chosen({ store_type: "webhook" })).toBeInstanceOf(LocalFileRecordingStore);
   });
 
-  it("refuses a webhook store it cannot deliver to, rather than recording nowhere", () => {
-    expect(() =>
-      buildRecordingStore(settings({ store_type: "webhook", webhook_url: "https://hooks.example/r" })),
-    ).toThrow(/webhook/);
+  it("hands them to a service that is named", () => {
+    const service = { store_type: "webhook", webhook_url: "https://hooks.example/r" };
+    expect(chosen(service)).toBeInstanceOf(WebhookRecordingStore);
   });
 });
 
@@ -402,8 +413,18 @@ describe("recognising a password prompt", () => {
     ["Password:\n$ ", false],
     ["login:", false],
     ["", false],
+    ["Password:\n \n", true],
+    ["PASSPHRASE for: x:  ", true],
+    ["pa\u017fsword:", true],
+    ["password:\ufeff", false],
+    ["password", false],
+    ["password\nname:", false],
   ])("%j is a prompt: %s", (screen, expected) => {
     expect(atPasswordPrompt(screen)).toBe(expected);
+  });
+
+  it.each(["password ", " "])("takes time by the length of a screen of many %j, and no more", (again) => {
+    expectLinear((screen) => atPasswordPrompt(`${screen}!`), again);
   });
 });
 

@@ -1,12 +1,15 @@
 {
   "name": "provide-uterm-ts",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "TypeScript port of the provide-uterm terminal session platform",
   "license": "AGPL-3.0-or-later",
   "engines": {
     "node": ">=26"
+  },
+  "bin": {
+    "uterm-ts": "./bin/uterm-ts.mjs"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -19,22 +22,24 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:workerd": "vitest run --config vitest.workerd.config.ts",
     "test:mutation": "stryker run",
     "lint": "biome lint src/",
-    "fix": "biome check --write --unsafe src/",
-    "ensure:pty": "node scripts/ensure-pty-helper.mjs",
-    "pretest": "node scripts/ensure-pty-helper.mjs",
-    "pretest:coverage": "node scripts/ensure-pty-helper.mjs"
+    "fix": "biome check --write --unsafe src/"
   },
   "dependencies": {
+    "@jsquash/jpeg": "1.6.0",
+    "@jsquash/webp": "1.5.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/hashes": "^2.5.0",
-    "node-pty": "^1.1.0",
+    "@provide-io/telemetry": "0.12.0",
+    "js-yaml": "^5.4.3",
+    "node-pty": "1.2.0-beta.19",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "smol-toml": "^1.9.1",
     "ssh2": "^1.17.0",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

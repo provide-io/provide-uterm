@@ -61,7 +61,7 @@ func TestWatchWSLoopDeliversFrames(t *testing.T) {
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
 	p, modelCh := runWatchProgram(t, "horizontal")
-	watchWSLoop(context.Background(), wsURL, http.Header{}, p)
+	watchWSLoop(context.Background(), wsURL, http.Header{}, p, 1<<20)
 	p.Quit()
 
 	select {
@@ -86,7 +86,7 @@ func TestWatchWSLoopDialFailure(t *testing.T) {
 	wsURL := "ws://127.0.0.1:" + strconv.Itoa(port) + "/ws"
 
 	p, modelCh := runWatchProgram(t, "horizontal")
-	watchWSLoop(context.Background(), wsURL, http.Header{}, p)
+	watchWSLoop(context.Background(), wsURL, http.Header{}, p, 1<<20)
 	p.Quit()
 
 	select {
@@ -221,45 +221,22 @@ func TestWatchModelInitNil(t *testing.T) {
 	}
 }
 
-// TestParseOneHTTPFrameShortHeader covers the malformed-header early return when
-// the 8-byte length header is truncated at the end of the buffer.
-func TestParseOneHTTPFrameShortHeader(t *testing.T) {
-	if _, _, ok := parseOneHTTPFrame("\x10\x02abc", 0); ok {
-		t.Error("truncated header should report not-ok")
-	}
-	// Header present but the length separator ':' is missing.
-	if _, _, ok := parseOneHTTPFrame("\x10\x0200000008X", 0); ok {
-		t.Error("missing ':' separator should report not-ok")
-	}
-}
-
-// TestReadWatchTokenEmpty covers the empty token-file branch (no token at all).
-func TestReadWatchTokenEmpty(t *testing.T) {
-	if got := readWatchToken("", ""); got != "" {
-		t.Errorf("no token/file should yield empty, got %q", got)
-	}
-}
-
 // TestRunWatchNilContext covers the nil-context guard: runWatch defaults to
 // context.Background() before validating, which then fails on a bare id.
 func TestRunWatchNilContext(t *testing.T) {
 	//nolint:staticcheck // deliberately passing a nil context to exercise the guard
-	if err := runWatch(nil, "bare-id", "", "horizontal", "", ""); err == nil {
+	if err := runWatch(nil, "bare-id", "", "horizontal", "", "", 1<<20); err == nil {
 		t.Fatal("bare id without --server should error even with a nil context")
 	}
 }
 
-// TestParseHex8Cases covers the lower- and upper-case hex digit branches.
-func TestParseHex8Cases(t *testing.T) {
-	v, err := parseHex8("0000000f")
-	if err != nil || v != 15 {
-		t.Fatalf("lowercase hex = %d err=%v", v, err)
-	}
-	v, err = parseHex8("0000000A")
-	if err != nil || v != 10 {
-		t.Fatalf("uppercase hex = %d err=%v", v, err)
-	}
-	if _, err := parseHex8("0000000g"); err == nil {
-		t.Error("invalid digit should error")
+// TestWatchSaysWhyItIsNotLetIn: the reason of the server is on the screen.
+func TestWatchSaysWhyItIsNotLetIn(t *testing.T) {
+	p, modelCh := runWatchProgram(t, "horizontal")
+	server := refusingServer(t, `{"detail": "insufficient privileges"}`)
+	watchWSLoop(t.Context(), "ws"+strings.TrimPrefix(server, "http"), http.Header{}, p, 1<<20)
+	p.Quit()
+	if m := (<-modelCh).(watchModel); m.connected || m.endedBecause != "insufficient privileges" {
+		t.Errorf("connected %t, because %q", m.connected, m.endedBecause)
 	}
 }

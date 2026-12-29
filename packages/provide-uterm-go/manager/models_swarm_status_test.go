@@ -7,11 +7,13 @@ package manager
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"log/slog"
 	"math"
 	"strings"
 	"testing"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 )
 
 // A non-finite uptime must not collapse the whole status to {}: it is
@@ -59,9 +61,14 @@ func TestSwarmStatusToMapKeepsFiniteUptime(t *testing.T) {
 // minus the agent rows.
 func TestSwarmStatusToMapLogsAndDropsAgentsOnEncodeFailure(t *testing.T) {
 	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
+	if _, err := ptel.SetupTelemetry(ptel.WithLogOutput(&buf)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := ptel.ShutdownTelemetry(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
 
 	bad := newAgentStatus("agent_001")
 	bad.Extra = map[string]any{"score": math.NaN()}

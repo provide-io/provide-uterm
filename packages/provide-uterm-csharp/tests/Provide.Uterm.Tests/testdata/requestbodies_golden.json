@@ -1,0 +1,2718 @@
+{
+  "bodies": [
+    {
+      "body": "@good",
+      "name": "the good one",
+      "type": "application/json"
+    },
+    {
+      "body": "@good",
+      "name": "the good one with a charset",
+      "type": "application/json; charset=utf-8"
+    },
+    {
+      "body": "@good",
+      "name": "the good one as another JSON type",
+      "type": "application/problem+json"
+    },
+    {
+      "body": "@good",
+      "name": "the good one as plain text",
+      "type": "text/plain"
+    },
+    {
+      "body": "@good",
+      "name": "the good one as a form",
+      "type": "application/x-www-form-urlencoded"
+    },
+    {
+      "body": "@good",
+      "name": "the good one of no type",
+      "type": null
+    },
+    {
+      "body": null,
+      "name": "none",
+      "type": null
+    },
+    {
+      "body": null,
+      "name": "none as JSON",
+      "type": "application/json"
+    },
+    {
+      "body": "7b7d",
+      "name": "an empty object",
+      "type": "application/json"
+    },
+    {
+      "body": "200a",
+      "name": "white space",
+      "type": "application/json"
+    },
+    {
+      "body": "6e756c6c",
+      "name": "null",
+      "type": "application/json"
+    },
+    {
+      "body": "5b5d",
+      "name": "a list",
+      "type": "application/json"
+    },
+    {
+      "body": "227822",
+      "name": "text",
+      "type": "application/json"
+    },
+    {
+      "body": "30",
+      "name": "a number",
+      "type": "application/json"
+    },
+    {
+      "body": "66616c7365",
+      "name": "false",
+      "type": "application/json"
+    },
+    {
+      "body": "7b",
+      "name": "an object that does not end",
+      "type": "application/json"
+    },
+    {
+      "body": "7b7d2078",
+      "name": "an object and more",
+      "type": "application/json"
+    },
+    {
+      "body": "696e7075745f6d6f64653d6f70656e",
+      "name": "no JSON",
+      "type": "application/json"
+    },
+    {
+      "body": "7b2261223a22ff227d",
+      "name": "no UTF-8",
+      "type": "application/json"
+    }
+  ],
+  "limits": [
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 422,
+      "value": 0
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200,
+      "value": 1
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200,
+      "value": 2
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200,
+      "value": 14399
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200,
+      "value": 14400
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 422,
+      "value": 14401
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/heartbeat",
+      "status": 422,
+      "value": 0
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/heartbeat",
+      "status": 200,
+      "value": 1
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/heartbeat",
+      "status": 200,
+      "value": 2
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/heartbeat",
+      "status": 200,
+      "value": 14399
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/heartbeat",
+      "status": 200,
+      "value": 14400
+    },
+    {
+      "detail": null,
+      "field": "lease_s",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/heartbeat",
+      "status": 422,
+      "value": 14401
+    },
+    {
+      "detail": null,
+      "field": "timeout_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x"
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422,
+      "value": 99
+    },
+    {
+      "detail": null,
+      "field": "timeout_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x"
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 100
+    },
+    {
+      "detail": null,
+      "field": "timeout_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x"
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 101
+    },
+    {
+      "detail": null,
+      "field": "timeout_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x"
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 29999
+    },
+    {
+      "detail": null,
+      "field": "timeout_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x"
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 30000
+    },
+    {
+      "detail": null,
+      "field": "timeout_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x"
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422,
+      "value": 30001
+    },
+    {
+      "detail": null,
+      "field": "poll_interval_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422,
+      "value": 49
+    },
+    {
+      "detail": null,
+      "field": "poll_interval_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 50
+    },
+    {
+      "detail": null,
+      "field": "poll_interval_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 51
+    },
+    {
+      "detail": null,
+      "field": "poll_interval_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 4999
+    },
+    {
+      "detail": null,
+      "field": "poll_interval_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200,
+      "value": 5000
+    },
+    {
+      "detail": null,
+      "field": "poll_interval_ms",
+      "method": "POST",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422,
+      "value": 5001
+    },
+    {
+      "count": 0,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 422
+    },
+    {
+      "count": 1,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200
+    },
+    {
+      "count": 1,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200
+    },
+    {
+      "count": 199,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200
+    },
+    {
+      "count": 199,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200
+    },
+    {
+      "count": 200,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200
+    },
+    {
+      "count": 200,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 200
+    },
+    {
+      "count": 201,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 422
+    },
+    {
+      "count": 201,
+      "detail": null,
+      "field": "owner",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/acquire",
+      "status": 422
+    },
+    {
+      "count": 0,
+      "detail": "keys must not be empty.",
+      "field": "keys",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 400
+    },
+    {
+      "count": 1,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 1,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 9999,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 9999,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 10000,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 10000,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 10001,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "x",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422
+    },
+    {
+      "count": 10001,
+      "detail": null,
+      "field": "keys",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {},
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422
+    },
+    {
+      "count": 0,
+      "detail": null,
+      "field": "expect_prompt_id",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 199,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_prompt_id",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 199,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_prompt_id",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 200,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_prompt_id",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 200,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_prompt_id",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 201,
+      "detail": null,
+      "field": "expect_prompt_id",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422
+    },
+    {
+      "count": 201,
+      "detail": null,
+      "field": "expect_prompt_id",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422
+    },
+    {
+      "count": 0,
+      "detail": null,
+      "field": "expect_regex",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 200
+    },
+    {
+      "count": 199,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_regex",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 199,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_regex",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 200,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_regex",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 200,
+      "detail": "prompt_guard_not_satisfied",
+      "field": "expect_regex",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 409
+    },
+    {
+      "count": 201,
+      "detail": null,
+      "field": "expect_regex",
+      "method": "POST",
+      "of": "x",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422
+    },
+    {
+      "count": 201,
+      "detail": null,
+      "field": "expect_regex",
+      "method": "POST",
+      "of": "\ud83d\udd11",
+      "others": {
+        "keys": "x",
+        "timeout_ms": 100
+      },
+      "path": "/worker/s1/hijack/{lease}/send",
+      "status": 422
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/api/sessions/s1/mode",
+      "status": 200,
+      "value": "hijack"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/api/sessions/s1/mode",
+      "status": 200,
+      "value": "open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/api/sessions/s1/mode",
+      "status": 422,
+      "value": ""
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/api/sessions/s1/mode",
+      "status": 422,
+      "value": "Open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/api/sessions/s1/mode",
+      "status": 422,
+      "value": "open\n"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/api/sessions/s1/mode",
+      "status": 422,
+      "value": " open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/api/sessions/s1/mode",
+      "status": 422,
+      "value": "opened"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/input_mode",
+      "status": 200,
+      "value": "hijack"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/input_mode",
+      "status": 200,
+      "value": "open"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/input_mode",
+      "status": 422,
+      "value": ""
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/input_mode",
+      "status": 422,
+      "value": "Open"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/input_mode",
+      "status": 422,
+      "value": "open\n"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/input_mode",
+      "status": 422,
+      "value": " open"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {},
+      "path": "/worker/s1/input_mode",
+      "status": 422,
+      "value": "opened"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 200,
+      "value": "hijack"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 200,
+      "value": "open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: ''",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": ""
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: 'Open'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": "Open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: 'open\\n'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": "open\n"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: ' open'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": " open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: 'opened'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": "opened"
+    },
+    {
+      "detail": null,
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 200,
+      "value": "shell"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: ' shell'",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": " shell"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: 'shell\\n'",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": "shell\n"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: 'SHELL'",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": "SHELL"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: ''",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": ""
+    },
+    {
+      "detail": null,
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 200,
+      "value": [
+        "admin"
+      ]
+    },
+    {
+      "detail": "invalid role scopes:  admin (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        " admin"
+      ]
+    },
+    {
+      "detail": "invalid role scopes: admin\n (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        "admin\n"
+      ]
+    },
+    {
+      "detail": "invalid role scopes: ADMIN (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        "ADMIN"
+      ]
+    },
+    {
+      "detail": "invalid role scopes:  (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        ""
+      ]
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 201,
+      "value": "rfb"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 422,
+      "value": " rfb"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 422,
+      "value": "rfb\n"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 422,
+      "value": "RFB"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 201,
+      "value": ""
+    }
+  ],
+  "needed": [
+    {
+      "body": {
+        "worker_ids": [
+          "s1"
+        ]
+      },
+      "detail": "name is required",
+      "method": "POST",
+      "path": "/api/fanout/groups",
+      "status": 422
+    },
+    {
+      "body": {
+        "name": "",
+        "worker_ids": [
+          "s1"
+        ]
+      },
+      "detail": "name is required",
+      "method": "POST",
+      "path": "/api/fanout/groups",
+      "status": 422
+    },
+    {
+      "body": {
+        "name": "g"
+      },
+      "detail": "worker_ids is required",
+      "method": "POST",
+      "path": "/api/fanout/groups",
+      "status": 422
+    },
+    {
+      "body": {
+        "name": "g",
+        "worker_ids": []
+      },
+      "detail": "worker_ids is required",
+      "method": "POST",
+      "path": "/api/fanout/groups",
+      "status": 422
+    },
+    {
+      "body": {},
+      "detail": "data is required",
+      "method": "POST",
+      "path": "/api/fanout/groups/{group}/send",
+      "status": 422
+    },
+    {
+      "body": {
+        "data": ""
+      },
+      "detail": null,
+      "method": "POST",
+      "path": "/api/fanout/groups/{group}/send",
+      "status": 200
+    },
+    {
+      "body": {},
+      "detail": "grantee is required",
+      "method": "POST",
+      "path": "/api/fanout/groups/{group}/grants",
+      "status": 422
+    },
+    {
+      "body": {
+        "grantee": ""
+      },
+      "detail": "grantee is required",
+      "method": "POST",
+      "path": "/api/fanout/groups/{group}/grants",
+      "status": 422
+    },
+    {
+      "body": {},
+      "detail": "label is required",
+      "method": "POST",
+      "path": "/api/sessions/s1/annotate",
+      "status": 422
+    },
+    {
+      "body": {
+        "label": ""
+      },
+      "detail": "label is required",
+      "method": "POST",
+      "path": "/api/sessions/s1/annotate",
+      "status": 422
+    },
+    {
+      "body": {
+        "label": "  "
+      },
+      "detail": "label is required",
+      "method": "POST",
+      "path": "/api/sessions/s1/annotate",
+      "status": 422
+    }
+  ],
+  "routes": [
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "session_id is required",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "auto_start": false,
+        "connector_type": "shell",
+        "session_id": "s2"
+      },
+      "method": "POST",
+      "path": "/api/sessions",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "display_name": "d"
+      },
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "filter must be an object",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "filter": {
+          "state": "error"
+        }
+      },
+      "method": "DELETE",
+      "path": "/api/sessions",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "input_mode must be 'open' or 'hijack'",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "input_mode": "hijack"
+      },
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "label is required",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "label": "x"
+      },
+      "method": "POST",
+      "path": "/api/sessions/s1/annotate",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        null,
+        null,
+        null,
+        null,
+        null,
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "subject": "share:s1:a"
+      },
+      "method": "POST",
+      "path": "/api/sessions/s1/viewers/revoke",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        200,
+        200,
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "a previous session takes owner and/or visibility, nothing else",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "invalid request body",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "owner": "carol"
+      },
+      "method": "PATCH",
+      "path": "/api/previous-sessions/pam-bob-capture-4-10",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "unknown_event",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "invalid_json",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "event": "open",
+        "tty": "/dev/pts/3",
+        "username": "bob"
+      },
+      "method": "POST",
+      "path": "/api/pam-events",
+      "statuses": [
+        200,
+        200,
+        200,
+        400,
+        400,
+        400,
+        400,
+        400,
+        422,
+        400,
+        400,
+        400,
+        400,
+        400,
+        400,
+        400,
+        400,
+        400,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "url is required",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "url": "https://8.8.8.8/hook"
+      },
+      "method": "POST",
+      "path": "/api/sessions/s1/webhooks",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "connector_type": "shell"
+      },
+      "method": "POST",
+      "path": "/api/connect",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "display_name": "t"
+      },
+      "method": "POST",
+      "path": "/api/tunnels",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "name is required",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "name": "k",
+        "scopes": [
+          "viewer"
+        ]
+      },
+      "method": "POST",
+      "path": "/api/keys",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "connector_type": "shell",
+        "name": "p"
+      },
+      "method": "POST",
+      "path": "/api/profiles",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "name": "q"
+      },
+      "method": "PUT",
+      "path": "/api/profiles/{profile}",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "password": "pw"
+      },
+      "method": "POST",
+      "path": "/api/profiles/{profile}/connect",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "worker_ids is required",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "name": "g",
+        "worker_ids": [
+          "s1"
+        ]
+      },
+      "method": "POST",
+      "path": "/api/fanout/groups",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "data is required",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "data": "x"
+      },
+      "method": "POST",
+      "path": "/api/fanout/groups/{group}/send",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "grantee is required",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "grantee": "bob"
+      },
+      "method": "POST",
+      "path": "/api/fanout/groups/{group}/grants",
+      "statuses": [
+        204,
+        204,
+        204,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "method": "POST",
+      "path": "/api/graphical-targets",
+      "statuses": [
+        201,
+        201,
+        201,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "display_name": "u",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "method": "PUT",
+      "path": "/api/graphical-targets/{target}",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "input_mode": "hijack"
+      },
+      "method": "POST",
+      "path": "/worker/s1/input_mode",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "lease_s": 60,
+        "owner": "o"
+      },
+      "method": "POST",
+      "path": "/worker/s1/hijack/acquire",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        200,
+        200,
+        200,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "lease_s": 60
+      },
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/heartbeat",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        200,
+        200,
+        200,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "keys": "x"
+      },
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/send",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "good": {},
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/step",
+      "statuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "good": {},
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/release",
+      "statuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "details": [
+        "target not found",
+        "target not found",
+        "target not found",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "target_id is required for gui attach",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "target_id": "none"
+      },
+      "method": "POST",
+      "path": "/worker/s1/gui/attach",
+      "statuses": [
+        404,
+        404,
+        404,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "x": 1,
+        "y": 1
+      },
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/gui/click",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "text": "x"
+      },
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/gui/type",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "key_name": "Enter"
+      },
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/gui/key",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    },
+    {
+      "details": [
+        null,
+        null,
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        null,
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "request body must be a JSON object",
+        "There was an error parsing the body"
+      ],
+      "good": {
+        "end_x": 1,
+        "end_y": 1
+      },
+      "method": "POST",
+      "path": "/worker/s1/hijack/{lease}/gui/drag",
+      "statuses": [
+        200,
+        200,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        200,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        422,
+        400
+      ]
+    }
+  ]
+}

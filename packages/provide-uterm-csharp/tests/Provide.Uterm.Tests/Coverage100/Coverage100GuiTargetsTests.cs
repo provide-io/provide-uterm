@@ -4,6 +4,7 @@
 //
 
 using System.Net;
+using System.Text.Json;
 using Provide.Uterm.Client;
 using Provide.Uterm.ControlPlane;
 using Provide.Uterm.Gui;
@@ -50,7 +51,11 @@ public sealed class Coverage100GuiTargetsTests
     private static Task<C100Server> StartAsync(StubTargets targets) =>
         C100Server.StartAsync(new C100Server.Options
         {
-            Configure = c => c.Security.BlockPrivateConnectorTargets = false,
+            Configure = c =>
+            {
+                c.Security.BlockPrivateConnectorTargets = false;
+                (c.Sessions[^1].TenantId, c.Sessions[^1].InputMode) = (Tenant, "hijack");
+            },
             Deps = (cfg, hub) =>
             {
                 var d = C100Server.Default(cfg, hub);
@@ -86,8 +91,31 @@ public sealed class Coverage100GuiTargetsTests
         targets.Get = _ => throw new ArgumentException("bad target");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await AttachAsync(admin)).StatusCode);
 
-        targets.Get = _ => Def("rfb", endpoint: "no-port-here");
+        targets.Get = _ => throw new GraphicalTargetException(GraphicalTargetErrorCode.Invalid, "bad target");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await AttachAsync(admin)).StatusCode);
+
+        // A stored console address is the server's configuration, not a field of the attach request.
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(directory.FullName, "spec", "gui_attach.json")))
+            directory = directory.Parent ?? throw new FileNotFoundException("Missing gui_attach.json");
+        using var corpus = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(directory.FullName, "spec", "gui_attach.json")));
+        var row = corpus.RootElement.GetProperty("invalid_endpoint");
+        var protocols = row.GetProperty("protocols").EnumerateArray().ToArray();
+        var endpoints = row.GetProperty("endpoints").EnumerateArray().ToArray();
+        Assert.Equal(2, protocols.Length);
+        Assert.Equal(2, endpoints.Length);
+        foreach (var protocol in protocols)
+        foreach (var endpoint in endpoints)
+        {
+            targets.Get = _ => Def(protocol.GetString()!, endpoint.GetString());
+            using var response = await AttachAsync(admin);
+            Assert.Equal(row.GetProperty("status").GetInt32(), (int)response.StatusCode);
+            var body = await C100Server.ReadJsonAsync(response);
+            Assert.Single(body.EnumerateObject());
+            Assert.Equal(row.GetProperty("error").GetString(), body.GetProperty("error").GetString());
+            Assert.Null(s.Hub.Registry.Get(C100Server.Session)!.GraphicalSession);
+        }
     }
 
     [Fact]

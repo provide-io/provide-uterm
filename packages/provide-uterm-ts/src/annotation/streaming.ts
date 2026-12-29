@@ -49,13 +49,12 @@ export class StreamingDetector {
    * match that already finished.
    */
   detect(eventType: string, text: string, seq: number): Annotation[] {
-    // An empty read happens. Skipping it keeps the carry intact — which is
-    // also what re-scanning it would do, since the carry never holds a
-    // completed match — but it says that an empty chunk is not an event.
+    // A truncated tail may match an anchored rule that the original text did not.
+    // Wait for more input before scanning it again.
     if (text === "") {
       return [];
     }
-    const window = this.#carry === "" ? text : this.#carry + text;
+    const window = this.#carry + text;
     const { annotations, matchEnd } = this.#detector.scan(eventType, window, seq);
     this.#carry = window.slice(matchEnd).slice(-this.#maxCarry);
     return annotations;

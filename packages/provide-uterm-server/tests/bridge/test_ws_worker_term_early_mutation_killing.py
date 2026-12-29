@@ -92,6 +92,7 @@ reports the *inner* (``frames``) clock. Killed below by
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -179,12 +180,17 @@ class _WorkerWebSocket:
     ) -> None:
         self.headers: dict[str, str] = dict(headers or {})
         self.accepted = 0
+        self.scope = {"extensions": {"websocket.http.response": {}}}
+        self.denials: list[tuple[int, Any]] = []
         self.closes: list[tuple[int, str | None]] = []
         self._recv = list(recv or [])
         self._raise_on_close = raise_on_close
 
     async def accept(self) -> None:
         self.accepted += 1
+
+    async def send_denial_response(self, response: Any) -> None:
+        self.denials.append((response.status_code, json.loads(response.body)))
 
     async def close(self, code: int = 1000, reason: str | None = None) -> None:
         if self._raise_on_close is not None:
@@ -216,12 +222,16 @@ class _FakeHub:
         ws_idle_timeout_s: float = 30.0,
         deregister_result: tuple[bool, bool] = (False, False),
     ) -> None:
+        self._background_tasks: set[Any] = set()
         self._worker_token = worker_token
         self._prev_was_hijacked = prev_was_hijacked
         self._is_active = is_active
         self.max_ws_message_bytes = max_ws_message_bytes
         self.ws_idle_timeout_s = ws_idle_timeout_s
         self._deregister_result = deregister_result
+
+        # Whoever is not active was replaced by another.
+        self.registry = {WORKER_ID: SimpleNamespace(worker_ws=object())}
 
         self.touch_activity_calls: list[str] = []
         self.register_worker_calls: list[tuple[str, Any]] = []
@@ -234,13 +244,13 @@ class _FakeHub:
         self.deregister_worker_calls: list[tuple[str, Any]] = []
         self.prune_if_idle_calls: list[str] = []
 
-    def worker_token(self) -> str | None:
-        return self._worker_token
+    def admits_worker(self, provided: str) -> bool:
+        return self._worker_token is None or provided == self._worker_token
 
     async def touch_activity(self, worker_id: str) -> None:
         self.touch_activity_calls.append(worker_id)
 
-    async def register_worker(self, worker_id: str, ws: Any, *, is_tunnel_worker: bool = False) -> bool:
+    async def register_worker(self, worker_id: str, ws: Any, *, arrival: int) -> bool:
         self.register_worker_calls.append((worker_id, ws))
         return self._prev_was_hijacked
 
@@ -281,30 +291,29 @@ class _FakeHub:
 
 
 # ---------------------------------------------------------------------------
-# Auth gate (mutmut_1, 5, 7, 9, 13, 23, 29-35)
+# Auth gate
 # ---------------------------------------------------------------------------
 
 
 async def test_auth_required_but_missing_closes_with_policy_violation() -> None:
-    """Kills mutmut_1 (``worker_token`` forced to ``None``, which would skip
-    the entire auth gate and let registration through), mutmut_5/7 (the
-    ``.get`` default forced to ``None``/dropped, which -- with the header
+    """Kills the mutants of the ``.get`` call (its
+    default forced to ``None``/dropped, which -- with the header
     absent -- makes ``auth_header`` ``None`` and crashes on
-    ``.startswith()`` instead of closing cleanly) and mutmut_29-35 (every
+    ``.startswith()`` instead of closing cleanly) and of the refusal (every
     argument, including arity drops and literal-text mutations, of the
-    ``websocket.close(code=1008, reason=...)`` call)."""
+    ``refuse_handshake`` call)."""
     hub = _FakeHub(worker_token="secret-token")
     ws = _WorkerWebSocket(headers={}, recv=[])
 
     await _run(hub, ws)
 
-    assert ws.accepted == 1
-    assert ws.closes == [(1008, "authentication required")]
+    assert ws.accepted == 0
+    assert ws.denials == [(401, {"detail": "authentication required"})]
     assert hub.register_worker_calls == []
 
 
 async def test_auth_header_key_lookup_is_case_sensitive() -> None:
-    """Kills mutmut_9: the ``.get`` key forced to ``"AUTHORIZATION"``. With a
+    """Kills the ``.get`` key forced to ``"AUTHORIZATION"``. With a
     correct token supplied under the real lowercase ``"authorization"`` key,
     the mutant's uppercase lookup misses entirely, falls back to the
     default, and rejects a request the real code accepts."""
@@ -318,24 +327,23 @@ async def test_auth_header_key_lookup_is_case_sensitive() -> None:
 
 
 async def test_bearer_prefix_check_gates_the_removeprefix_branch() -> None:
-    """Kills mutmut_13: the ``if auth_header.startswith("Bearer ") ... else
+    """Kills the ``if auth_header.startswith("Bearer ") ... else
     ""`` condition forced to always take the ``if`` branch (``or True``). A
     header value equal to the worker token but missing the ``"Bearer "``
     prefix must be rejected by the real code (the un-prefixed value never
     reaches ``provided``); the mutant's forced-``if`` branch runs
-    ``removeprefix`` as a no-op and lets the raw value straight through to
-    ``compare_digest``, wrongly succeeding."""
+    ``removeprefix`` as a no-op and lets the raw value straight through."""
     hub = _FakeHub(worker_token="plain-value-no-bearer")
     ws = _WorkerWebSocket(headers={"authorization": "plain-value-no-bearer"}, recv=[])
 
     await _run(hub, ws)
 
-    assert ws.closes == [(1008, "authentication required")]
+    assert ws.denials == [(401, {"detail": "authentication required"})]
     assert hub.register_worker_calls == []
 
 
 async def test_missing_header_else_branch_literal_is_the_empty_string() -> None:
-    """Kills mutmut_23: the ternary's ``else`` literal forced from ``""`` to
+    """Kills the ternary's ``else`` literal forced from ``""`` to
     ``"XXXX"``. Choosing a worker token that equals that exact literal turns
     an absent header into a wrongly-accepted request under the mutant, while
     the real code's true empty string never matches a non-empty token."""
@@ -344,7 +352,7 @@ async def test_missing_header_else_branch_literal_is_the_empty_string() -> None:
 
     await _run(hub, ws)
 
-    assert ws.closes == [(1008, "authentication required")]
+    assert ws.denials == [(401, {"detail": "authentication required"})]
     assert hub.register_worker_calls == []
 
 
@@ -411,7 +419,7 @@ async def test_connect_bookkeeping_spans_logs_and_hijack_notify(
     assert tracer_calls[0] == websockets_impl.__name__
     assert span_name_calls[0] == "uterm.ws.worker.connect"
     assert span_attr_calls[0] == (sentinel_span, {"worker_id": WORKER_ID, "operation": "ws.worker.connect"})
-    assert fake_logger.infos == [("term_worker_connected worker_id=%s", WORKER_ID)]
+    assert fake_logger.infos == [("term_worker_connected",)]
     assert hub.notify_hijack_changed_calls == [(WORKER_ID, False, None)]
     assert hub.broadcast_hijack_state_calls == [WORKER_ID]
     assert cleanup_calls == [(hub, WORKER_ID, websockets_impl._WORKER_HIJACK_CLEANUP_INTERVAL_S)]
@@ -439,8 +447,8 @@ async def test_idle_timeout_fires_from_the_configured_timeout_value(fake_logger:
     # The connect-time "term_worker_connected" info log always fires first;
     # the idle-timeout log is the one under test here.
     assert fake_logger.infos == [
-        ("term_worker_connected worker_id=%s", WORKER_ID),
-        ("ws_worker_idle_timeout worker_id=%s", WORKER_ID),
+        ("term_worker_connected",),
+        ("ws_worker_idle_timeout",),
     ]
     assert hub.is_active_worker_calls == []
 
@@ -473,7 +481,7 @@ async def test_oversized_message_is_dropped_with_the_correct_log(fake_logger: _F
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [("ws_worker_oversized worker_id=%s size=%d", WORKER_ID, 10)]
+    assert fake_logger.warnings == [("ws_worker_oversized size=%d", 10)]
     assert hub.append_event_calls == []
 
 
@@ -492,26 +500,19 @@ async def test_inactive_worker_closes_and_logs_then_stops(fake_logger: _FakeLogg
 
     await _run(hub, ws)
 
-    assert ws.closes == [(1000, None)]
-    assert fake_logger.debugs == [("ws_worker_closed_inactive worker_id=%s", WORKER_ID)]
+    assert ws.closes == [(4409, "another connection of this worker took over")]
+    assert fake_logger.debugs == [("ws_worker_closed_inactive",)]
 
 
 async def test_inactive_worker_close_failure_is_suppressed(fake_logger: _FakeLogger) -> None:
-    """Kills mutmut_118: ``with suppress(Exception):`` mutated to
-    ``suppress(None)``. Forcing ``websocket.close()`` to raise: the real
-    code's ``suppress(Exception)`` swallows it and reaches ``break``
-    cleanly, so the outer ``except Exception`` handler (which logs
-    ``term_worker_ws_error``) is never reached; the mutant's
-    ``suppress(None)`` cannot swallow anything (``issubclass(exc, (None,))``
-    itself raises ``TypeError``), and that new exception propagates straight
-    into the outer handler."""
+    """A worker that is gone already ends the loop as well, not as an error."""
     hub = _FakeHub(worker_token=None, is_active=False)
     ws = _WorkerWebSocket(headers={}, recv=[_RecvItem(text="x")], raise_on_close=RuntimeError("boom"))
 
     await _run(hub, ws)
 
     assert fake_logger.warnings == []
-    assert fake_logger.debugs == []
+    assert fake_logger.debugs == [("ws_worker_closed_inactive",)]
 
 
 # ---------------------------------------------------------------------------
@@ -520,36 +521,20 @@ async def test_inactive_worker_close_failure_is_suppressed(fake_logger: _FakeLog
 
 _DLE = "\x10"
 _STX = "\x02"
-# A structurally-invalid control header (8 non-hex digits where the length
-# field must be); padded well past 256 chars so the real code's
-# `raw[:256]` preview and a hypothetical `raw[:257]` slice are distinguishable.
-_BAD_STREAM_RAW = f"{_DLE}{_STX}GGGGGGGG:" + ("A" * 300)
+_BAD_STREAM_RAW = f"{_DLE}{_STX}GGGGGGGG:é"
 
 
-async def test_bad_control_stream_logs_closes_and_previews_correctly(fake_logger: _FakeLogger) -> None:
-    """Kills mutmut_128 (``preview`` forced to ``None``), mutmut_129
-    (``raw[:256]`` widened to ``raw[:257]``), mutmut_130-141 (every argument
-    and the format string, including arity drops and literal-text
-    mutations, of the ``ws_worker_bad_stream`` warning log), mutmut_143-148
-    (every argument, including arity drops, of the
-    ``websocket.close(code=1003, reason=str(exc))`` call) and mutmut_149-154
-    (every argument, including arity drops and literal-text mutations, of
-    the ``ws_worker_closed_protocol_error`` debug log)."""
+async def test_bad_control_stream_reports_length_and_closes(fake_logger: _FakeLogger) -> None:
+    """Give the operator a size and the peer a close reason without logging the payload."""
     hub = _FakeHub(worker_token=None, is_active=True)
     ws = _WorkerWebSocket(headers={}, recv=[_RecvItem(text=_BAD_STREAM_RAW)])
 
     await _run(hub, ws)
 
     assert len(fake_logger.warnings) == 1
-    fmt, worker_id, exc, raw_len, preview = fake_logger.warnings[0]
-    assert fmt == "ws_worker_bad_stream worker_id=%s: %s raw_len=%d preview=%r"
-    assert worker_id == WORKER_ID
-    assert str(exc) == "invalid control header"
-    assert raw_len == len(_BAD_STREAM_RAW)
-    assert preview == _BAD_STREAM_RAW[:256]
-
+    assert fake_logger.warnings == [("ws_worker_bad_stream raw_len=%d", len(_BAD_STREAM_RAW.encode("utf-8")))]
     assert ws.closes == [(1003, "invalid control header")]
-    assert fake_logger.debugs == [("ws_worker_closed_protocol_error worker_id=%s", WORKER_ID)]
+    assert fake_logger.debugs == [("ws_worker_closed_protocol_error",)]
 
 
 async def test_bad_control_stream_close_failure_is_suppressed(fake_logger: _FakeLogger) -> None:

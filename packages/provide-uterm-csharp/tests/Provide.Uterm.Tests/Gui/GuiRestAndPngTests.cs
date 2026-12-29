@@ -280,22 +280,14 @@ public class GuiRestAndPngTests
     }
 
     [Fact]
-    public async Task Gui_Attach_Litevirt_Returns_501()
+    public async Task Gui_Attach_Litevirt_Respects_Egress_Guards()
     {
-        // litevirt is a canonical protocol, but this C# port ships no litevirt
-        // client → attach must fail closed with 501 (not supported).
         var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync();
         await using (server)
         {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var targetId = await CreateGraphicalTargetAsync(
-                graphicalTargets,
-                protocol: "litevirt",
-                endpoint: "10.0.0.5:7443");
-
-            var notSupported = await Assert.ThrowsAsync<ApiException>(() =>
-                client.GuiAttachAsync("demo", new Dictionary<string, object?> { ["target_id"] = targetId }));
-            Assert.Equal(501, notSupported.StatusCode);
+            var targetId = await CreateGraphicalTargetAsync(graphicalTargets, protocol: "litevirt", endpoint: "169.254.169.254:7443");
+            var (status, _) = await RawAttachAsync(baseUrl, token, targetId);
+            Assert.Equal(403, status);
         }
     }
 
@@ -313,7 +305,7 @@ public class GuiRestAndPngTests
 
             Assert.Equal(502, status);
             Assert.Equal(
-                "{\"detail\":\"rfb connect failed: the console did not accept a session\"}", body);
+                "{\"error\":\"rfb connect failed: the console did not accept a session\"}", body);
             Assert.DoesNotContain("127.0.0.1", body);
             Assert.DoesNotContain(closed.ToString(System.Globalization.CultureInfo.InvariantCulture), body);
         }
@@ -335,7 +327,7 @@ public class GuiRestAndPngTests
 
             Assert.Equal(403, status);
             Assert.Equal(
-                "{\"detail\":\"invalid endpoint: the target's host is not an allowed destination\"}", body);
+                "{\"error\":\"invalid endpoint: the target's host is not an allowed destination\"}", body);
             Assert.DoesNotContain(leaked, body);
             Assert.DoesNotContain("resolve", body);
         }
@@ -354,7 +346,7 @@ public class GuiRestAndPngTests
         {
             var (status, body) = await RawAttachAsync(baseUrl, token, "gt-any");
             Assert.Equal(500, status);
-            Assert.Equal("{\"detail\":\"attach failed: internal error\"}", body);
+            Assert.Equal("{\"error\":\"attach failed: internal error\"}", body);
             Assert.DoesNotContain("10.9.8.7", body);
         }
     }
@@ -395,15 +387,6 @@ public class GuiRestAndPngTests
         var resp = await raw.PostAsync("/worker/demo/gui/attach",
             new StringContent("{\"target_id\":\"" + targetId + "\"}", System.Text.Encoding.UTF8, "application/json"));
         return ((int)resp.StatusCode, await resp.Content.ReadAsStringAsync());
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
     }
 
     private const string TestTenant = "acme";
@@ -448,7 +431,9 @@ public class GuiRestAndPngTests
         cfg.Auth.Mode = "dev_token";
         cfg.Sessions.Add(new SessionDefinition
         {
+            InputMode = "hijack",
             SessionId = "demo",
+            TenantId = tenant,
             DisplayName = "Demo",
             ConnectorType = "shell",
             Visibility = "public",

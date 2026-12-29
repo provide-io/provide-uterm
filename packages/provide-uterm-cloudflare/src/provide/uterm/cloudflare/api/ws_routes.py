@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Browser and worker WebSocket message dispatch for the Cloudflare backend.
 
 The Cloudflare backend supports identity-bound browser WebSocket hijack
@@ -7,24 +11,22 @@ Object's input-delivery guard so ownership cannot change across worker I/O.
 
 from __future__ import annotations
 
-import logging
-import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 
-from provide.uterm.bridge.contracts import (
-    CURRENT_PROTOCOL_VERSION,
-    MAX_PROTOCOL_VERSION,
-    MIN_PROTOCOL_VERSION,
-    PREFERRED_PROTOCOL_VERSION,
-    negotiate_protocol_version,
-)
+from provide.telemetry import get_logger
+from provide.uterm.cloudflare.api._hello import hello_frame
+from provide.uterm.cloudflare.auth.resume_token import is_resume_token_of, resume_token_for
+from provide.uterm.cloudflare.auth.visitor import NOBODY
+
+from provide.uterm.bridge.contracts import MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, negotiate_protocol_version
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
+_OPEN = 1
 _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
 try:
@@ -53,13 +55,16 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
         return
 
     for frame in frames:
+        if getattr(ws, "readyState", _OPEN) != _OPEN:
+            # It was closed from here, and what else came with the message counts no more.
+            return
         if is_worker:
             # Declared str | None (not the narrow wire Literal) so the browser
             # branch below can hold runtime-only control types like "ack".
             frame_type: str | None = frame.get("type")
             if frame_type == "snapshot":
-                runtime.last_snapshot = {"type": "snapshot", "screen": frame.get("screen", ""), "ts": frame.get("ts")}
-                runtime.store.save_snapshot(runtime.worker_id, runtime.last_snapshot)
+                if not await runtime.take_screen(cast("dict[str, Any]", frame)):
+                    continue
             elif frame_type == "worker_hello":
                 mode = frame.get("mode")
                 # Protocol range negotiation. Accept the new {min,max,preferred}
@@ -136,24 +141,12 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             continue
 
         if frame_type == "input":
-            refusal: str | None = None
             async with runtime.input_delivery_guard():
-                # Open mode: operator and admin browsers can send input without an active hijack.
-                if runtime.input_mode == "open":
-                    browser_role = runtime._socket_browser_role(ws)
-                    if browser_role in {"operator", "admin"}:
-                        await runtime.push_worker_input(str(frame.get("data", "")))
-                    else:
-                        refusal = "viewer_cannot_send"
-                else:
-                    # Hijack mode: must hold the active hijack lease.
-                    active = runtime.hijack.session
-                    if active is None:
-                        refusal = "not_hijacked"
-                    elif runtime.browser_hijack_owner.get(runtime.ws_key(ws)) != active.hijack_id:
-                        refusal = "not_owner"
-                    else:
-                        await runtime.push_worker_input(str(frame.get("data", "")))
+                refusal = _refusal_to_drive(runtime, ws)
+                if refusal is None:
+                    if turns := getattr(runtime, "turns", None):
+                        turns.activity(ws)
+                    await runtime.push_worker_input(str(frame.get("data", "")))
             if refusal is not None:
                 await runtime.send_ws(ws, {"type": "error", "message": refusal})
             continue
@@ -162,9 +155,24 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
         elif frame_type in {"presence_update", "queued_input", "control_request"}:
             await _handle_presence_message(runtime, ws, cast("dict[str, Any]", frame))
         elif frame_type in {"http_action", "http_intercept_toggle", "http_inspect_toggle"}:
-            # Relay intercept/inspect commands from browser back to the worker
-            if runtime.worker_ws is not None:
-                await runtime.send_ws(runtime.worker_ws, cast("dict[str, object]", frame))
+            # An intercepted request waits for this answer: whoever gives it
+            # drives the session as much as whoever types.
+            async with runtime.input_delivery_guard():
+                refusal = _refusal_to_drive(runtime, ws)
+                if refusal is None:
+                    await runtime._send_worker_frame(cast("dict[str, object]", frame))
+            if refusal is not None:
+                await runtime.send_ws(ws, {"type": "error", "message": refusal})
+        elif frame_type == "heartbeat":
+            await _keep_hijack(runtime, ws)
+        elif frame_type == "snapshot_req":
+            # During a hijack only for the one who drives: a screen in between
+            # would answer the prompt that he waits for.
+            if runtime.hijack.session is None or _drives(runtime, ws):
+                await runtime.request_snapshot()
+        elif frame_type == "analyze_req":
+            if _drives(runtime, ws):
+                await runtime.request_analysis()
         elif frame_type == "ping":
             await runtime.send_ws(
                 ws,
@@ -182,7 +190,36 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             await runtime.note_browser_ack(runtime.ws_key(ws), acked)
 
 
-# heartbeat / ping: keep-alive frames, no response required.
+def _drives(runtime: RuntimeProtocol, ws: CFWebSocket) -> bool:
+    """Whether a browser holds the hijack."""
+    active = runtime.hijack.session
+    return active is not None and runtime.browser_hijack_owner.get(runtime.ws_key(ws)) == active.hijack_id
+
+
+async def _keep_hijack(runtime: RuntimeProtocol, ws: CFWebSocket) -> None:
+    """Extend the lease of the browser that drives, which says every few seconds that it is still there."""
+    async with runtime.input_delivery_guard():
+        if not _drives(runtime, ws):
+            return
+        active = runtime.hijack.session
+        runtime.hijack.heartbeat(active.hijack_id, int(runtime.config.hijack_lease_s))
+        runtime.persist_lease(active)
+        left_s = active.lease_expires_at - time.monotonic()
+    now = time.time()
+    await runtime.send_ws(ws, {"type": "heartbeat_ack", "lease_expires_at": now + left_s, "ts": now})
+    await runtime.broadcast_hijack_state()
+
+
+def _refusal_to_drive(runtime: RuntimeProtocol, ws: CFWebSocket) -> str | None:
+    """Why a browser may not have the worker do something just now, or ``None`` if it may.
+
+    In open mode an operator may. In hijack mode it takes the hijack.
+    """
+    if runtime.input_mode == "open":
+        return None if runtime._socket_browser_role(ws) in {"operator", "admin"} else "viewer_cannot_send"
+    if runtime.hijack.session is None:
+        return "not_hijacked"
+    return None if _drives(runtime, ws) else "not_owner"
 
 
 def _browser_owner_identity(runtime: RuntimeProtocol, ws: CFWebSocket) -> str:
@@ -262,14 +299,24 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
 
     The DO acts as a message router only — browser-side coordinators own state.
     Presence messages are silently dropped when the session has not been
-    configured with ``presence: true`` in its KV metadata.
+    configured with ``presence: true`` in its KV metadata, and those of whoever
+    only watches a session of another tenant always are. After a sleep nobody
+    but the registry knows whether it was.
     """
-    if not runtime.meta.get("presence"):
+    await runtime._ensure_entry()
+    if not runtime._meets_people(ws):
         return
     frame_type = frame.get("type")
     sender_key = runtime.ws_key(ws)
 
-    # control_request: relay only to the current hijack owner (if any).
+    turns = getattr(runtime, "turns", None)
+    if frame_type == "queued_input" or (frame_type == "control_request" and runtime.hijack.session is None and turns):
+        if turns:
+            await turns.handle(ws, frame)
+        return
+    if turns and frame.get("typing") is True:
+        turns.activity(ws)
+    # Preserve requests to the real lease holder. Never send somebody's keys along.
     if frame_type == "control_request":
         owner_key = None
         active = runtime.hijack.session
@@ -281,17 +328,19 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
                     break
         if owner_key is not None and owner_key != sender_key:
             try:
-                await runtime.send_ws(target_ws, frame)
+                await runtime.send_ws(target_ws, {"type": "control_request"})
             except Exception:
                 await runtime.remove_browser_socket(target_ws)
         return
 
-    # presence_update / queued_input: relay to all other browsers.
+    # A browser cannot impersonate another participant or supply a queue here.
+    frame = {k: v for k, v in frame.items() if k not in {"keys", "queued_keys", "is_owner"}}
+    frame["user_id"] = sender_key
     all_ws = runtime._all_live_sockets()  # type: ignore[attr-defined]  # ty:ignore[missing-union-attribute]
     for other_ws in all_ws:
         if runtime._socket_role(other_ws) != "browser":  # type: ignore[attr-defined]  # ty:ignore[missing-union-attribute]
             continue
-        if runtime.ws_key(other_ws) == sender_key:
+        if runtime.ws_key(other_ws) == sender_key or not runtime._meets_people(other_ws):
             continue
         try:
             await runtime.send_ws(other_ws, frame)
@@ -315,7 +364,11 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
         record = runtime.store.get_resume_token(old_token)
         if record is None or record.get("worker_id") != runtime.worker_id:
             return
-        runtime.store.revoke_resume_token(old_token)
+        visitor = runtime._visitor_on(ws) or NOBODY
+        if not is_resume_token_of(old_token, visitor):
+            # Whoever else shows it has seen it: from then on it is good for nobody.
+            runtime.store.revoke_resume_token(old_token)
+            return
 
         stored_role = str(record.get("role", "viewer"))
         current_role = runtime._socket_browser_role(ws)
@@ -365,9 +418,11 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
                 rejected_stale_owner = True
 
         if rejected_stale_owner:
+            # The token is good for another try.
             return
 
-        new_token = secrets.token_urlsafe(32)
+        runtime.store.revoke_resume_token(old_token)
+        new_token = resume_token_for(visitor)
         resume_ttl_s = float(getattr(runtime.config, "resume_ttl_s", 300))
         runtime.store.create_resume_token(new_token, runtime.worker_id, effective_role, resume_ttl_s)
         runtime.browser_resume_tokens[runtime.ws_key(ws)] = new_token
@@ -396,31 +451,9 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
 
     # Send updated hello with resumed=True
     await runtime.send_ws(
-        ws,
-        {
-            "type": "hello",
-            "worker_id": runtime.worker_id,
-            "worker_online": runtime.worker_ws is not None,
-            "can_hijack": effective_role == "admin",
-            "input_mode": runtime.input_mode,
-            "role": effective_role,
-            "hijack_control": "ws",
-            "hijack_step_supported": True,
-            "resume_supported": True,
-            "resume_token": new_token,
-            "resumed": True,
-            "protocol_version": CURRENT_PROTOCOL_VERSION,
-            "protocol": {
-                "selected": PREFERRED_PROTOCOL_VERSION,
-                "server_min": MIN_PROTOCOL_VERSION,
-                "server_max": MAX_PROTOCOL_VERSION,
-            },
-            "ts": time.time(),
-        },
+        ws, hello_frame(runtime, effective_role, new_token, presence=runtime._meets_people(ws), resumed=True)
     )
-    await runtime.send_hijack_state(ws)  # type: ignore[attr-defined]  # ty:ignore[missing-union-attribute]
-    if runtime.last_snapshot is not None:
-        await runtime.send_ws(ws, runtime.last_snapshot)
+    await runtime.send_hijack_state(ws)
     logger.info(
         "ws_browser_resumed worker_id=%s role=%s hijack_owner=%s reclaimed=%s",
         runtime.worker_id,

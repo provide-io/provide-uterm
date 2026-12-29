@@ -6,6 +6,9 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.RegularExpressions;
+using Provide.Uterm.Defaults;
+using Provide.Uterm.Transports;
 
 namespace Provide.Uterm.TunnelClient;
 
@@ -20,8 +23,15 @@ public sealed class Client : IAsyncDisposable
     private ClientWebSocket? _conn;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
-    public Client(string wsUrl, string token = "")
+    /// <summary>The controls, the breaks of lines and paragraphs, and the marks of direction.</summary>
+    private const string UnseenPattern = @"[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]";
+
+    /// <summary>Maximum size of one inbound message across all fragments, including the tunnel header.</summary>
+    public int MaxMessageBytes { get; }
+
+    public Client(string wsUrl, string token = "", int maxMessageBytes = WebSocketTransport.DefaultMaxMessageBytes)
     {
+        MaxMessageBytes = WebSocketTransport.MessageLimit(maxMessageBytes);
         _wsUrl = wsUrl;
         _token = token;
     }
@@ -37,21 +47,49 @@ public sealed class Client : IAsyncDisposable
         }
     }
 
-    public async Task ConnectAsync(CancellationToken cancellationToken = default)
+    /// <summary>How long the server has to say goodbye.</summary>
+    private static readonly TimeSpan ToSayGoodbye = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long it may take in one message. One that takes nothing is as good as gone.</summary>
+    private static readonly TimeSpan ToTakeIn = TimeSpan.FromSeconds(30);
+
+    /// <summary>Whether an error of sending or receiving says that the tunnel has ended, or that nobody waits for it any more.</summary>
+    internal static bool IsEnd(Exception error) =>
+        error is WebSocketException or IOException or InvalidOperationException or OperationCanceledException;
+
+    public Task ConnectAsync(CancellationToken cancellationToken = default) => ConnectPinnedAsync(null, cancellationToken);
+
+    internal async Task ConnectPinnedAsync(HttpMessageInvoker? invoker, CancellationToken cancellationToken)
     {
         var ws = new ClientWebSocket();
+        // One that does not answer to that has gone without a word.
+        ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(TerminalDefaults.WsPingInterval);
+        ws.Options.KeepAliveTimeout = TimeSpan.FromSeconds(TerminalDefaults.WsPingTimeout);
         if (!string.IsNullOrEmpty(_token))
         {
             ws.Options.SetRequestHeader("Authorization", "Bearer " + _token);
         }
 
-        await ws.ConnectAsync(new Uri(_wsUrl), cancellationToken).ConfigureAwait(false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(TerminalDefaults.WsOpenTimeout));
+        try
+        {
+            if (invoker is null) await Transports.WebSocketDial.ConnectToldAsync(ws, new Uri(_wsUrl), limit.Token).ConfigureAwait(false);
+            else await ws.ConnectAsync(new Uri(_wsUrl), invoker, limit.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            ws.Dispose();
+            throw;
+        }
+
         lock (_gate)
         {
             _conn = ws;
         }
     }
 
+    /// <summary>End the tunnel. The server is told, and not waited for long.</summary>
     public async Task CloseAsync()
     {
         ClientWebSocket? conn;
@@ -66,11 +104,12 @@ public sealed class Client : IAsyncDisposable
             return;
         }
 
+        using var limit = new CancellationTokenSource(ToSayGoodbye);
         try
         {
             if (conn.State == WebSocketState.Open)
             {
-                await conn.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None)
+                await conn.CloseAsync(WebSocketCloseStatus.NormalClosure, "", limit.Token)
                     .ConfigureAwait(false);
             }
         }
@@ -89,7 +128,9 @@ public sealed class Client : IAsyncDisposable
         await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await conn.SendAsync(frame, WebSocketMessageType.Binary, true, cancellationToken)
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(ToTakeIn);
+            await conn.SendAsync(frame, WebSocketMessageType.Binary, true, limit.Token)
                 .ConfigureAwait(false);
         }
         finally
@@ -104,7 +145,11 @@ public sealed class Client : IAsyncDisposable
     public Task SendControlAsync(IReadOnlyDictionary<string, object?> msg, CancellationToken cancellationToken = default) =>
         SendFrameAsync(TunnelCodec.EncodeControl(msg), cancellationToken);
 
-    public async Task<TunnelFrame> RecvAsync(CancellationToken cancellationToken = default)
+    public async Task<TunnelFrame> RecvAsync(CancellationToken cancellationToken = default) =>
+        TunnelCodec.DecodeFrame(await RecvMessageAsync(cancellationToken).ConfigureAwait(false));
+
+    /// <summary>The next message as it came, which need not be a frame.</summary>
+    internal async Task<byte[]> RecvMessageAsync(CancellationToken cancellationToken = default)
     {
         var conn = Current();
         var buffer = new ArraySegment<byte>(new byte[64 * 1024]);
@@ -118,11 +163,29 @@ public sealed class Client : IAsyncDisposable
                 throw new InvalidOperationException("tunnelclient: connection closed");
             }
 
+            if (ms.Length + result.Count > MaxMessageBytes)
+            {
+                conn.Abort();
+                throw new IOException("tunnelclient: message exceeds receive limit");
+            }
+
             ms.Write(buffer.Array!, buffer.Offset, result.Count);
         }
         while (!result.EndOfMessage);
 
-        return TunnelCodec.DecodeFrame(ms.ToArray());
+        return ms.ToArray();
+    }
+
+    /// <summary>
+    /// What the server said when it ended the tunnel; often nothing at all. It is shown in a
+    /// terminal, so without what one would act on or what would hide the text beside it.
+    /// </summary>
+    internal string WhyEnded
+    {
+        get
+        {
+            lock (_gate) return Regex.Replace(_conn?.CloseStatusDescription ?? "", UnseenPattern, "").Trim();
+        }
     }
 
     private ClientWebSocket Current()
@@ -139,232 +202,4 @@ public sealed class Client : IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
-}
-
-/// <summary>
-/// HTTP reverse-proxy intercept helper used by `uterm inspect`.
-/// Port of packages/provide-uterm-go/tunnelclient/httpproxy.go (core surface).
-/// </summary>
-public sealed class HttpInspectProxy : IAsyncDisposable
-{
-    private readonly string _upstreamBase;
-    private HttpListener? _listener;
-    private CancellationTokenSource? _cts;
-    private Task? _loop;
-    public int Port { get; private set; }
-    public List<(string Method, string Path, int Status)> Transactions { get; } = new();
-
-    public HttpInspectProxy(string upstreamBase) => _upstreamBase = upstreamBase.TrimEnd('/');
-
-    public Task StartAsync(string host = "127.0.0.1", int port = 0, CancellationToken ct = default)
-    {
-        var listener = new HttpListener();
-        if (port == 0)
-        {
-            // Bind ephemeral via TcpListener then use that port for HttpListener.
-            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-            probe.Start();
-            port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-        }
-
-        listener.Prefixes.Add($"http://{host}:{port}/");
-        listener.Start();
-        Port = port;
-        _listener = listener;
-        _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _loop = AcceptLoopAsync(_cts.Token);
-        return Task.CompletedTask;
-    }
-
-    private async Task AcceptLoopAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested && _listener is not null)
-        {
-            HttpListenerContext ctx;
-            try
-            {
-                ctx = await _listener.GetContextAsync().WaitAsync(ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                break;
-            }
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await HandleAsync(ctx, ct).ConfigureAwait(false);
-                }
-                catch
-                {
-                    ctx.Response.Abort(); // Abort never throws
-                }
-            }, ct);
-        }
-    }
-
-    private async Task HandleAsync(HttpListenerContext ctx, CancellationToken ct)
-    {
-        var req = ctx.Request;
-        var path = req.Url?.PathAndQuery ?? "/";
-        using var client = new HttpClient();
-        using var upstream = new HttpRequestMessage(new HttpMethod(req.HttpMethod), _upstreamBase + path);
-        if (req.HasEntityBody)
-        {
-            await using var body = req.InputStream;
-            using var ms = new MemoryStream();
-            await body.CopyToAsync(ms, ct).ConfigureAwait(false);
-            upstream.Content = new ByteArrayContent(ms.ToArray());
-            if (!string.IsNullOrEmpty(req.ContentType))
-            {
-                upstream.Content.Headers.TryAddWithoutValidation("Content-Type", req.ContentType);
-            }
-        }
-
-        using var resp = await client.SendAsync(upstream, ct).ConfigureAwait(false);
-        ctx.Response.StatusCode = (int)resp.StatusCode;
-        var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-        lock (Transactions)
-        {
-            Transactions.Add((req.HttpMethod, path, (int)resp.StatusCode));
-        }
-
-        ctx.Response.ContentLength64 = bytes.Length;
-        await ctx.Response.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
-        ctx.Response.Close();
-    }
-
-    public async Task StopAsync()
-    {
-        if (_cts is not null)
-        {
-            await _cts.CancelAsync().ConfigureAwait(false);
-        }
-
-        _listener?.Stop();
-        if (_loop is not null)
-        {
-            // The accept loop turns every accept failure into a break.
-            await _loop.ConfigureAwait(false);
-        }
-
-        _cts?.Dispose();
-        _listener = null;
-    }
-
-    public ValueTask DisposeAsync() => new(StopAsync());
-}
-
-/// <summary>
-/// Local PTY capture share session used by `uterm share`.
-/// Captures a child process stdout/stderr and streams tunnel data frames.
-/// </summary>
-public sealed class PtyShareSession : IAsyncDisposable
-{
-    private System.Diagnostics.Process? _proc;
-    public string Command { get; }
-    public bool Running => _proc is { HasExited: false };
-
-    public PtyShareSession(string command = "/bin/sh")
-    {
-        Command = command;
-    }
-
-    public async Task StartAsync(Client? tunnel = null, CancellationToken ct = default)
-    {
-        // Portable launch:
-        // - "cmd /c exit 0" / multi-token → FileName + Arguments
-        // - absolute/relative path → as-is
-        // - bare name on Unix → /usr/bin/env (PATH lookup for true/sh/echo)
-        // - bare name on Windows → PATH via ProcessStartInfo.FileName
-        string file;
-        string args;
-        if (Command.Contains(' ', StringComparison.Ordinal))
-        {
-            var parts = Command.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            file = parts[0];
-            args = parts.Length > 1 ? parts[1] : "";
-        }
-        else if (Path.IsPathRooted(Command)
-                 || Command.Contains('/', StringComparison.Ordinal)
-                 || Command.Contains('\\', StringComparison.Ordinal))
-        {
-            file = Command;
-            args = "";
-        }
-        else if (Platform.OsPlatform.IsWindows)
-        {
-            file = Command;
-            args = "";
-        }
-        else
-        {
-            file = "/usr/bin/env";
-            args = Command;
-        }
-
-        var psi = new System.Diagnostics.ProcessStartInfo
-        {
-            FileName = file,
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            UseShellExecute = false,
-        };
-        var proc = System.Diagnostics.Process.Start(psi)
-            ?? throw new InvalidOperationException("share: failed to start process");
-        _proc = proc;
-        _ = Task.Run(async () =>
-        {
-            var buf = new char[4096];
-            while (!ct.IsCancellationRequested && !proc.HasExited)
-            {
-                var n = await proc.StandardOutput.ReadAsync(buf.AsMemory(0, buf.Length), ct)
-                    .ConfigureAwait(false);
-                if (n <= 0)
-                {
-                    break;
-                }
-
-                if (tunnel is { Connected: true })
-                {
-                    var bytes = Encoding.UTF8.GetBytes(buf.AsSpan(0, n).ToString());
-                    await tunnel.SendDataAsync(bytes, ct).ConfigureAwait(false);
-                }
-            }
-        }, ct);
-    }
-
-    public async Task WriteAsync(string data, CancellationToken ct = default)
-    {
-        if (_proc is null || _proc.HasExited)
-        {
-            throw new InvalidOperationException("share: process not running");
-        }
-
-        await _proc.StandardInput.WriteAsync(data.AsMemory(), ct).ConfigureAwait(false);
-        await _proc.StandardInput.FlushAsync(ct).ConfigureAwait(false);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_proc is null)
-        {
-            return;
-        }
-
-        // Our own started child: Kill does not throw for it, and is a no-op
-        // once it has exited.
-        if (!_proc.HasExited)
-        {
-            _proc.Kill(entireProcessTree: true);
-        }
-
-        _proc.Dispose();
-        _proc = null;
-        await Task.CompletedTask;
-    }
 }

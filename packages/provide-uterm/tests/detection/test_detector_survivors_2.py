@@ -53,21 +53,21 @@ class TestCompileLogEventNames:
             PromptDetector([{"id": "p", "regex": "x"}])
         msgs = _messages(caplog, "pattern_compile_ok")
         assert msgs
-        assert msgs[0].startswith("pattern_compile_ok pattern_id=")
+        assert msgs[0].startswith("pattern_compile_ok index=")
 
     def test_compile_failed_event_name_is_exact(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.ERROR, logger=DETECTOR_LOGGER):
             PromptDetector([{"id": "p", "regex": "[bad"}])
         msgs = _messages(caplog, "pattern_compile_failed")
         assert msgs
-        assert msgs[0].startswith("pattern_compile_failed pattern_id=")
+        assert msgs[0].startswith("pattern_compile_failed index=")
 
     def test_compile_invalid_structure_event_name_is_exact(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.ERROR, logger=DETECTOR_LOGGER):
             PromptDetector([{"id": "p"}])  # missing regex -> KeyError branch
         msgs = _messages(caplog, "pattern_compile_invalid_structure")
         assert msgs
-        assert msgs[0].startswith("pattern_compile_invalid_structure pattern_id=")
+        assert msgs[0].startswith("pattern_compile_invalid_structure index=")
 
     def test_compile_complete_event_name_is_exact(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.INFO, logger=DETECTOR_LOGGER):
@@ -103,7 +103,7 @@ class TestTwoPassLogEventNames:
         assert match is not None
         msgs = _messages(caplog, "prompt_detection_matched_region")
         assert msgs
-        assert msgs[0].startswith("prompt_detection_matched_region prompt_id=")
+        assert msgs[0] == "prompt_detection_matched_region"
 
     def test_matched_full_event_name_is_exact(self, caplog: pytest.LogCaptureFixture) -> None:
         # PASSWORD sits far above the bottom region (the prompt region only sees
@@ -121,7 +121,7 @@ class TestTwoPassLogEventNames:
         assert match is not None
         msgs = _messages(caplog, "prompt_detection_matched_full")
         assert msgs
-        assert msgs[0].startswith("prompt_detection_matched_full prompt_id=")
+        assert msgs[0] == "prompt_detection_matched_full"
 
 
 class TestDiagnosticsLogEventNames:
@@ -170,7 +170,7 @@ class TestDiagnosticsLogEventNames:
         assert diag.match is not None
         msgs = _messages(caplog, "prompt_detection_cursor_heuristic_fallback")
         assert msgs
-        assert msgs[0].startswith("prompt_detection_cursor_heuristic_fallback fallback_prompt_id=")
+        assert msgs[0] == "prompt_detection_cursor_heuristic_fallback"
 
     def test_no_match_event_name_is_exact(self, caplog: pytest.LogCaptureFixture) -> None:
         detector = PromptDetector([{"id": "p", "regex": r"WILLNOTMATCH"}])

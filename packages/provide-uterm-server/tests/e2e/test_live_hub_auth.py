@@ -10,9 +10,10 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 
+import pytest
 import uvicorn
 from fastapi import FastAPI
-from websockets.exceptions import ConnectionClosedError
+from websockets.exceptions import InvalidStatus
 
 from provide.uterm.client import connect_async_ws
 from provide.uterm.server.bridge.hub import TermHub
@@ -26,6 +27,7 @@ async def _hub_with_worker_token(token: str | None = None):
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         worker_token=token,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())
@@ -43,38 +45,25 @@ async def _hub_with_worker_token(token: str | None = None):
         await asyncio.wait_for(task, timeout=5.0)
 
 
+async def _refused(base_url: str, worker_id: str, headers: dict[str, str] | None = None) -> None:
+    """The answer to the handshake says it; there is no socket to close."""
+    with pytest.raises(InvalidStatus) as refused:
+        async with connect_async_ws(_ws_url(base_url, f"/ws/worker/{worker_id}/term"), additional_headers=headers):
+            pass
+    assert refused.value.response.status_code == 401
+
+
 class TestWorkerTokenAuth:
     """Worker token authentication on WS /ws/worker/{id}/term endpoint."""
 
-    async def test_worker_without_token_gets_1008(self) -> None:
-        """Worker connects without Authorization header; connection closed with 1008."""
+    async def test_worker_without_token_is_refused(self) -> None:
+        """Worker connects without Authorization header."""
         async with _hub_with_worker_token(token="secret-token") as (_hub, base_url):
-            url = _ws_url(base_url, "/ws/worker/wa1/term")
-            try:
-                async with connect_async_ws(url) as ws:
-                    # Attempt to receive; connection should close with 1008
-                    msg = await asyncio.wait_for(ws.recv(), timeout=1.0)
-                    # Should not reach here if auth fails properly
-                    raise AssertionError(f"Expected connection closure, got message: {msg}")
-            except ConnectionClosedError as e:
-                # Expect close code 1008 (policy violation)
-                # websockets library: rcvd is Close frame with code attribute
-                assert hasattr(e, "rcvd") and e.rcvd.code == 1008, (
-                    f"Expected close code 1008, got {e.rcvd.code if hasattr(e, 'rcvd') else 'no rcvd'}"
-                )
+            await _refused(base_url, "wa1")
 
-    async def test_worker_wrong_token_gets_1008(self) -> None:
-        """Worker connects with wrong token; connection closed with 1008."""
+    async def test_worker_wrong_token_is_refused(self) -> None:
         async with _hub_with_worker_token(token="secret-token") as (_hub, base_url):
-            url = _ws_url(base_url, "/ws/worker/wa2/term")
-            try:
-                async with connect_async_ws(url, additional_headers={"Authorization": "Bearer wrong-token"}) as ws:
-                    msg = await asyncio.wait_for(ws.recv(), timeout=1.0)
-                    raise AssertionError(f"Expected closure, got: {msg}")
-            except ConnectionClosedError as e:
-                assert hasattr(e, "rcvd") and e.rcvd.code == 1008, (
-                    f"Expected close code 1008 for wrong token, got {e.rcvd.code if hasattr(e, 'rcvd') else 'no rcvd'}"
-                )
+            await _refused(base_url, "wa2", {"Authorization": "Bearer wrong-token"})
 
     async def test_worker_correct_token_connects(self) -> None:
         """Worker connects with correct token; connection accepted and receives hello."""
@@ -100,13 +89,4 @@ class TestWorkerTokenAuth:
     async def test_partial_bearer_prefix_fails(self) -> None:
         """Authorization header with 'Bearer' but no token fails auth."""
         async with _hub_with_worker_token(token="secret-token") as (_hub, base_url):
-            url = _ws_url(base_url, "/ws/worker/wa5/term")
-            try:
-                async with connect_async_ws(url, additional_headers={"Authorization": "Bearer"}) as ws:
-                    msg = await asyncio.wait_for(ws.recv(), timeout=1.0)
-                    raise AssertionError(f"Expected closure, got: {msg}")
-            except ConnectionClosedError as e:
-                # Empty token after "Bearer " should fail
-                assert hasattr(e, "rcvd") and e.rcvd.code == 1008, (
-                    f"Expected close code 1008 for empty bearer, got {e.rcvd.code if hasattr(e, 'rcvd') else 'no rcvd'}"
-                )
+            await _refused(base_url, "wa5", {"Authorization": "Bearer"})

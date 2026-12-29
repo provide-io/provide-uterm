@@ -25,45 +25,11 @@ import (
 // hijack.py and safeIDPattern in the Go client.
 var safeIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// pyStrRepr renders s the way Python's repr() does for a str: single quotes
-// unless the string contains a single quote but no double quote, with the
-// standard control-character escapes. Used to reproduce the _safe_id error
-// message byte-for-byte.
-func pyStrRepr(s string) string {
-	quote := byte('\'')
-	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
-		quote = '"'
-	}
-	var b strings.Builder
-	b.WriteByte(quote)
-	for _, r := range s {
-		switch {
-		case r == rune(quote):
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, `\x%02x`, r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte(quote)
-	return b.String()
-}
-
 // checkSafeID validates a caller/LLM-supplied path-segment id, returning the
 // Python _safe_id ValueError message on failure.
 func checkSafeID(value, kind string) error {
 	if value == "" || value == "." || value == ".." || !safeIDPattern.MatchString(value) {
-		return fmt.Errorf("invalid %s: %s", kind, pyStrRepr(value))
+		return fmt.Errorf("invalid %s: %s", kind, screen.PyStrRepr(value))
 	}
 	return nil
 }
@@ -256,11 +222,14 @@ func validateSessionCreateConfig(connectorType string, urlArg *string, port *int
 	return nil
 }
 
+// withoutBreaks drops what a URL is read without, as in the reference and in browsers.
+var withoutBreaks = strings.NewReplacer("\t", "", "\r", "", "\n", "")
+
 // urlHostname returns the lowercased hostname of a URL (no port, no brackets),
 // matching urllib.parse.urlparse(url).hostname. Returns "" when absent or the
 // URL cannot be parsed.
 func urlHostname(raw string) string {
-	u, err := url.Parse(raw)
+	u, err := url.Parse(withoutBreaks.Replace(raw))
 	if err != nil {
 		return ""
 	}

@@ -22,6 +22,8 @@ from provide.uterm.control_channel import (
     encode_terminal_data,
 )
 
+from provide.uterm.transports.ws_dial import DEFAULT_WS_MESSAGE_BYTES, message_limit
+
 WsRole = Literal["browser", "worker"]
 
 
@@ -59,10 +61,29 @@ class LogicalFrameDecoder:
         return "input" if self._role == "worker" else "term"
 
 
+class _MessageLimit:
+    """An oversized message breaks the stream. Never splice later data onto an unfinished frame."""
+
+    def __init__(self, size: int) -> None:
+        self._size = message_limit(size)
+        self._failed = False
+
+    def check_open(self) -> None:
+        if self._failed:
+            raise ValueError("message exceeds receive limit")
+
+    def check(self, raw: str) -> str:
+        if len(raw) > self._size or len(raw.encode("utf-8")) > self._size:
+            self._failed = True
+            self.check_open()
+        return raw
+
+
 class SyncInlineWebSocketClient:
     """Codec-aware wrapper for sync Starlette/FastAPI test WebSockets."""
 
-    def __init__(self, websocket: Any, *, role: WsRole) -> None:
+    def __init__(self, websocket: Any, *, role: WsRole, max_message_bytes: int = DEFAULT_WS_MESSAGE_BYTES) -> None:
+        self._limit = _MessageLimit(max_message_bytes)
         self._ws = websocket
         self._decoder = LogicalFrameDecoder(role=role)
         self._pending: deque[dict[str, Any]] = deque()
@@ -82,7 +103,8 @@ class SyncInlineWebSocketClient:
         while True:
             if self._pending:
                 return self._pending.popleft()
-            self._pending.extend(self._decoder.feed(self._ws.receive_text()))
+            self._limit.check_open()
+            self._pending.extend(self._decoder.feed(self._limit.check(self._ws.receive_text())))
 
     def receive_json(self, mode: str = "text") -> dict[str, Any]:
         return self.recv_frame()
@@ -91,7 +113,8 @@ class SyncInlineWebSocketClient:
 class AsyncInlineWebSocketClient:
     """Codec-aware wrapper for async WebSocket clients."""
 
-    def __init__(self, websocket: Any, *, role: WsRole) -> None:
+    def __init__(self, websocket: Any, *, role: WsRole, max_message_bytes: int = DEFAULT_WS_MESSAGE_BYTES) -> None:
+        self._limit = _MessageLimit(max_message_bytes)
         self._ws = websocket
         self._decoder = LogicalFrameDecoder(role=role)
         self._pending: deque[dict[str, Any]] = deque()
@@ -128,10 +151,11 @@ class AsyncInlineWebSocketClient:
         while True:
             if self._pending:
                 return self._pending.popleft()
+            self._limit.check_open()
             raw = await self._ws.recv()
             if not isinstance(raw, str):
                 raise TypeError(f"expected text WebSocket payload, got {type(raw).__name__}")
-            self._pending.extend(self._decoder.feed(raw))
+            self._pending.extend(self._decoder.feed(self._limit.check(raw)))
 
     async def receive_json(self) -> dict[str, Any]:
         return await self.recv_frame()
@@ -186,7 +210,9 @@ async def _drain_until_closed(ws: Any) -> None:
 
 
 @asynccontextmanager
-async def connect_async_ws(uri: str, *args: Any, role: WsRole | None = None, **kwargs: Any) -> Any:
+async def connect_async_ws(
+    uri: str, *args: Any, role: WsRole | None = None, max_message_bytes: int = DEFAULT_WS_MESSAGE_BYTES, **kwargs: Any
+) -> Any:
     """Wrap ``websockets.connect`` with the inline protocol client.
 
     The socket is drained while it closes. websockets stops reading the
@@ -203,10 +229,17 @@ async def connect_async_ws(uri: str, *args: Any, role: WsRole | None = None, **k
     """
     import websockets
 
+    from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
+
     actual_role = role or ("worker" if "/ws/worker/" in uri else "browser")
-    ws = await websockets.connect(uri, *args, **kwargs)
+    if "max_size" in kwargs:
+        raise ValueError("use max_message_bytes to set the receive limit")
+    kwargs["max_size"] = message_limit(max_message_bytes)
+    kwargs.setdefault("compression", None)
+    async with unquoted(uri):
+        ws = await websockets.connect(uri, *args, create_connection=NoRedirectConnection, **kwargs)
     try:
-        yield AsyncInlineWebSocketClient(ws, role=actual_role)
+        yield AsyncInlineWebSocketClient(ws, role=actual_role, max_message_bytes=max_message_bytes)
     finally:
         sink = asyncio.create_task(_drain_until_closed(ws))
         try:

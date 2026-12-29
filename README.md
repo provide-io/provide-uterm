@@ -21,7 +21,9 @@ you can rewind the session to see which command ran and what it printed.
 You can also open a remote desktop through uterm’s VNC relay when you need
 to click through a graphical app or check what an automation did on screen.
 
-[Documentation by task](docs/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
+Hosted servers and SDKs are available in Rust, Python, Go, C# and TypeScript.
+
+[Compare servers and SDKs](docs/protocol-matrix.md) · [Documentation by task](docs/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
 
 ## How a session works
 
@@ -165,6 +167,49 @@ register it as an `rfb` target before opening the console for that session.
 - [Compare VNC relay support by server](docs/security-language-parity.md#human-vnc-relay).
 - Watch [drawing with a mouse](https://uterm.io/features/graphical/#drawing), [a control handoff](https://uterm.io/features/graphical/#handoff), or [nested desktops](https://uterm.io/features/graphical/#nested). These recordings use scripted actions on real desktops.
 
+## Architecture
+
+```mermaid
+graph TB
+    subgraph Browser
+        UI["Terminal UI<br/>Operator Dashboard<br/>Inspect View"]
+    end
+
+    subgraph Server ["Hosted server"]
+        Hub["TermHub Bridge<br/><i>roles, leases, presence</i>"]
+        Runtime["Session Host<br/><i>lifecycle, recording, policy</i>"]
+        Connectors["Connectors<br/><i>shell, ushell, Telnet, SSH, WebSocket, PTY, capture</i>"]
+    end
+
+    subgraph Workers
+        Agent["Worker / Agent"]
+        AI["AI Tools (MCP)<br/><i>28 session control tools</i>"]
+    end
+
+    subgraph CLI
+        Proxy["uterm proxy / listen"]
+        Inspect["uterm inspect"]
+        Share["uterm share / tunnel"]
+    end
+
+    UI <-->|"WebSocket<br/>(control + terminal)"| Hub
+    Hub <--> Runtime
+    Runtime <--> Connectors
+    Agent <-->|"Bridge WS"| Hub
+    AI -.->|"tool calls"| Agent
+    Inspect <-->|"CHANNEL_HTTP<br/>(tunnel)"| Hub
+    Share <-->|"binary tunnel"| Hub
+    Proxy <-->|"gateway"| Hub
+```
+
+**Control channel** — JSON control frames (snapshots, hijack state, presence, analysis, browser-originated HTTP-inspect actions) are DLE/STX-framed and mixed inline with raw terminal bytes in the same WebSocket stream. Non-terminal WebSocket payloads must use the public framing helpers; CI rejects bare JSON sends on terminal/control WebSocket paths.
+
+**Session model** — Named sessions with pluggable connectors, lifecycle management, JSONL recording, and policy enforcement.
+
+**Bridge** — TermHub coordinates workers and browsers, enforces viewer/operator/admin roles, manages hijack ownership leases, and supports reconnect/resume tokens.
+
+---
+
 ## Core Capabilities
 
 ### Session Control (Bridge)
@@ -203,11 +248,25 @@ Pluggable connectors behind a unified session model:
 | `telnet` | Remote telnet (RFC 854) |
 | `ssh` | Remote SSH (asyncssh) |
 | `websocket` | WebSocket upstream |
-| `ushell` | Built-in Python REPL (shell module in `provide-uterm`) |
-| `pty` | Run a local process in a pseudoterminal |
-| `pty_capture` | Observe the output of an existing terminal via a capture socket |
+| `ushell` | Built-in commands for administrators. Only admins can create, view or join these sessions. |
+| `pty` | Run a local process in a pseudoterminal. An administrator sets the program and its environment. |
+| `pty_capture` | Observe output from an existing terminal through a capture socket. |
 
 The **gateway** converts between protocols: browser WebSocket ↔ telnet/SSH backends with ANSI color mode negotiation.
+
+### Logging in over SSH
+
+`uterm gateway` lets people open sessions with a plain `ssh`, by public key alone.
+The server decides who may do what; the gateway only proves which key signed in.
+
+```bash
+uterm gateway init ./keys            # makes the keys, prints the [[auth.gateways]] lines for the server
+uterm gateway run --server https://uterm.example.com --id office --keys ./keys
+uterm ssh-key add ~/.ssh/id_ed25519.pub   # each person once; or on the page /app/ssh-keys
+ssh -p 2222 build@gateway.example.com     # the session "build"; without a name, a list to choose from
+```
+
+How it works and what it refuses: [`docs/decisions/ard-ssh-gateway-login.md`](docs/decisions/ard-ssh-gateway-login.md).
 
 ### Tunnel Sharing & HTTP Inspection
 
@@ -250,7 +309,7 @@ Real-time collaborative features on any terminal session:
 - **Pinned cursors** — click a line to pin your position, visible to all watchers
 - **Control transfer** — request/handover/auto-transfer with keystroke queue buffering
 
-Enable per-session with `presence: true`. Works on both FastAPI and CF backends with [backend-specific recovery behavior](docs/protocol-matrix.md#deckmux-collaborative-presence).
+Enable per-session with `presence: true`. Works on both FastAPI and CF backends with [backend-specific recovery behavior](docs/protocol/sessions.md#deckmux-collaborative-presence).
 
 ### AI/MCP Integration
 
@@ -270,6 +329,10 @@ Install `provide-uterm-platform[manager]` to run the [standalone worker manager]
 uterm-manager --host 127.0.0.1 --port 2272
 ```
 
+By itself it watches the agents that register with it. To start agents as well, build the manager with `create_manager_app` and a `worker_registry` that names your worker modules.
+
+It wants the token in `UTERM_MANAGER_API_TOKEN`, if there is one. Without it, it listens on this machine only, and answers what is asked for under a name of this machine. A web page has to be its own or of a site in `UTERM_CORS_ORIGINS`. A manager that stops ends its workers.
+
 Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](packages/provide-uterm-platform).
 
 ---
@@ -288,7 +351,9 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | Command | Description |
 |---------|-------------|
 | `proxy HOST PORT` | Browser WS → telnet/SSH proxy |
-| `listen WS_URL` | Telnet/SSH client → WebSocket |
+| `listen WS_URL` | Telnet client → WebSocket |
+| `gateway init DIR`, `gateway run` | SSH login: `ssh SESSION@host` opens a session for whoever's key is registered |
+| `ssh-key add\|list\|remove` | Your SSH keys at a server; an admin's own and everybody's |
 | `share [CMD]` | Share local terminal via tunnel |
 | `tunnel PORT` | Forward TCP port via tunnel |
 | `inspect PORT` | HTTP traffic inspection (add `--intercept` for pause/edit) |
@@ -397,50 +462,25 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 ## Deployment
 
-**On `main`**, you can host sessions with Python (FastAPI), Go, C#, or
-Cloudflare Workers with Durable Objects. The [protocol matrix](docs/protocol-matrix.md)
-describes which features each backend supports on this branch.
+Choose a [hosted server](docs/protocol-matrix.md) for direct access to
+local processes and connectors. For an edge deployment, review the
+[Worker feature differences](docs/cloudflare-divergence-matrix.md).
 
-**In the [five-server development build](https://github.com/provide-io/provide-uterm/blob/14ed884e2117815255e49b303b88b991c61ce1e5/docs/protocol-matrix.md)**,
-Python, Go, C#, Rust, and TypeScript (Node.js) can all host sessions.
 [Watch one Python client use all five servers](https://uterm.io/?demo=five-servers#recordings).
 
-You can run the FastAPI server locally with Docker Compose or use Wrangler to run the Cloudflare Worker.
+The [Docker Compose example](docker/README.md) has a service for each hosted
+server and a local Python Worker. To start just the Rust server, run
+`docker compose -f docker/docker-compose.yml up --build server-rust`.
+See the [Compose file](docker/docker-compose.yml) for port mappings and configuration.
 
-```mermaid
-graph LR
-    subgraph "Self-Hosted"
-        FA["FastAPI Server<br/><code>uterm server</code>"]
-    end
+Run one active FastAPI server. Its live sessions, leases and pending approvals
+stay in memory. With SQLite on disk, resume tokens and registered SSH gateway
+keys can survive a restart. See [FastAPI durability](docs/decisions/ard-fastapi-durability-posture.md)
+for the deployment check.
 
-    subgraph "Edge"
-        CF["Cloudflare Workers<br/>Durable Objects"]
-    end
 
-    subgraph "Local"
-        Docker["Docker Compose"]
-        Wrangler["Wrangler dev"]
-    end
-
-    Browser["Browser"] --> FA & CF
-    FA --- Docker
-    CF --- Wrangler
-```
-
-**FastAPI** — full control, named sessions, auth, recording, policy. Deploy anywhere Python runs.
-
-**Run one active FastAPI process.** The default control plane keeps state in memory. SQLite can persist resume tokens. Pending approvals, live leases, tunnel tokens, webhook registrations and fan-out groups still disappear on restart. Check [what survives a restart](docs/decisions/ard-fastapi-durability-posture.md) before choosing a deployment.
-
-**Cloudflare Workers** — edge deployment on [Durable Objects](packages/provide-uterm-cloudflare) with CF Access JWT, KV session registry, WebSocket hibernation.
-
-For a local Python [container smoke test](docker/README.md), run
-
-```bash
-docker compose -f docker/docker-compose.yml up --build server
-# In a second terminal
-curl -fsS http://127.0.0.1:27780/healthz
-```
-
+For the [Python container smoke test](docker/README.md), run
+`docker compose -f docker/docker-compose.yml up --build server`.
 The mounted configuration tests startup with JWT authentication. For the
 Worker, follow the [Wrangler setup](packages/provide-uterm-cloudflare/README.md#local-development).
 
@@ -448,19 +488,18 @@ Worker, follow the [Wrangler setup](packages/provide-uterm-cloudflare/README.md#
 
 ## Package Ecosystem
 
-| Package | Role |
-|---------|------|
-| `provide-uterm` | Core: ansi, screen, emulator, protocols, detection, deckmux, shell, render, replay |
-| `provide-uterm-server` | Server: bridge hub, FastAPI, CLI, tunnel, gateway |
-| `provide-uterm-client` | Client: HTTP/WS client, transports, AI/MCP |
-| `provide-uterm-platform` | Platform: PTY, PAM, capture, External Management Tier |
-| `provide-uterm-cloudflare` | CF Worker + Durable Object |
-| `provide-uterm-annotation` | Annotation layer |
-| `provide-uterm-frontend` | Browser UI (TypeScript, xterm.js) |
-| `provide-uterm-app` | App shell |
-| [Go](packages/provide-uterm-go/README.md) | Go library and server |
-| [C#](packages/provide-uterm-csharp/README.md) | .NET library and server |
-| [TypeScript](packages/provide-uterm-ts/README.md) | TypeScript library and partial Node server on this branch |
+[Rust crate](packages/provide-uterm-rust/README.md) · [Go module](packages/provide-uterm-go/README.md) · [C# library](packages/provide-uterm-csharp/README.md) · [TypeScript package](packages/provide-uterm-ts/README.md)
+
+| Python and browser packages | Use |
+|---|---|
+| [provide-uterm](packages/provide-uterm/README.md) | Terminal emulation, protocols, detection, rendering and replay |
+| [provide-uterm-server](packages/provide-uterm-server/) | FastAPI, CLI, tunnels and gateways |
+| [provide-uterm-client](packages/provide-uterm-client/README.md) | HTTP and WebSocket clients, transports and MCP |
+| [provide-uterm-platform](packages/provide-uterm-platform/) | PTY, PAM, login capture and fleet management |
+| [provide-uterm-cloudflare](packages/provide-uterm-cloudflare/README.md) | Python Worker and Durable Objects |
+| [provide-uterm-annotation](packages/provide-uterm-annotation/) | Session annotations |
+| [provide-uterm-frontend](packages/provide-uterm-frontend/README.md) | Browser UI and xterm.js |
+| [provide-uterm-app](packages/provide-uterm-app/) | Application shell |
 
 ## Control-channel parity benchmarks
 
@@ -496,6 +535,7 @@ CI execution:
 ## Security & Quality
 
 - **Auth modes** — `dev_token` (local), `jwt` (production), `header`, `api_key`, `webhook`; fail-closed on misconfiguration <!-- pragma: allowlist secret -->
+- **API keys** — how a program, such as a monitor that reads `/api/metrics`, [logs in](docs/operations/runbook.md#logging-a-program-in-api-keys)
 - **Security headers** — CSP, HSTS, X-Frame-Options, SRI integrity hashes (configurable per-header)
 - **100% branch coverage** — enforced via `--cov-fail-under=100` in every package
 - **Pre-commit** — ruff, reuse, codespell, bandit, detect-secrets on every commit; mypy/ty/frontend hooks are manual-staged
@@ -505,18 +545,10 @@ CI execution:
 
 ## Docs
 
-Use the [documentation index](docs/README.md) to find setup instructions, protocol references, operations guides and design records.
-
-- [HTTP Inspection & Interception](docs/inspect.md)
-- [Protocol Matrix](docs/protocol-matrix.md) — backend capability contract
-- [Parity Labels](docs/parity-labels.md) — what `served` / `unserved` / `unsupported` / `partial` / `N/A` mean
-- [Security Language Parity](docs/security-language-parity.md) — per-language security scope
-- [Testing Guide](docs/TESTING.md)
-- [Operations Runbook](docs/operations/runbook.md)
-- [Service SLOs](docs/operations/slo.md)
-- [Release Governance](docs/release-governance.md)
-- [Architecture Diagrams](docs/diagrams) (PlantUML)
-- [Cloudflare Workers](packages/provide-uterm-cloudflare/README.md)
+The [documentation index](docs/README.md) groups guides by task.
+Start with [server differences](docs/protocol-matrix.md),
+[session control](docs/protocol/sessions.md), [HTTP inspection](docs/inspect.md)
+or the [operations runbook](docs/operations/runbook.md).
 
 ---
 

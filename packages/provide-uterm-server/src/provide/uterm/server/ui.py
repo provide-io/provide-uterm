@@ -16,6 +16,8 @@ from provide.telemetry import get_logger
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from provide.uterm.server.config_schema import UiConfig
+
 logger = get_logger(__name__)
 # Cached Vite manifest — loaded once on first call.
 _vite_manifest: dict[str, Any] | None = None
@@ -44,7 +46,7 @@ def _read_vanilla_manifest() -> dict[str, Any] | None:
     except Exception:
         # An unreadable manifest falls back to the unhashed asset names; log it
         # (as the Vite manifest reader does) so a broken build is diagnosable.
-        logger.debug("vanilla_manifest read failed", exc_info=True)
+        logger.debug("vanilla_manifest read failed")
     return _vanilla_manifest
 
 
@@ -83,8 +85,17 @@ def _read_vite_manifest() -> dict[str, Any] | None:
         else:
             logger.debug("vite_manifest not found — React app has not been built")
     except Exception:
-        logger.debug("vite_manifest read failed", exc_info=True)
+        logger.debug("vite_manifest read failed")
     return _vite_manifest
+
+
+def _style_tags(entry: Mapping[str, Any], assets_path: str) -> str:
+    """Return the <link> tags for the CSS chunks of a Vite manifest entry."""
+    css_files = entry.get("css")
+    if not isinstance(css_files, list):
+        css_files = []
+    safe = escape(assets_path)
+    return "".join(f"<link rel='stylesheet' href='{safe}/{escape(str(css_file))}'>" for css_file in css_files)
 
 
 def _vite_entry_tags(assets_path: str) -> str:
@@ -100,18 +111,39 @@ def _vite_entry_tags(assets_path: str) -> str:
     if not isinstance(entry, dict):
         return ""
     safe = escape(assets_path)
-    tags = ""
-    # CSS chunks linked by the entry
-    css_files = entry.get("css")
-    if not isinstance(css_files, list):
-        css_files = []
-    for css_file in css_files:
-        tags += f"<link rel='stylesheet' href='{safe}/{escape(str(css_file))}'>"
+    tags = _style_tags(entry, assets_path)
     # The JS entry itself
     js_file = entry.get("file")
     if js_file:
         tags += f"<script type='module' src='{safe}/{escape(str(js_file))}'></script>"
     return tags
+
+
+def _cdn_tags(
+    *,
+    xterm_cdn: str,
+    fitaddon_cdn: str,
+    fonts_cdn: str,
+    xterm_cdn_integrity: str,
+    fitaddon_cdn_integrity: str,
+) -> str:
+    """Return the tags for what a page loads from elsewhere: xterm.js, its add-on and the font."""
+    # SRI: when an integrity hash is provided, emit integrity= and
+    # crossorigin=anonymous on the <script> tag so the browser refuses to
+    # execute a tampered CDN asset.  This is the primary defense against a
+    # compromised third-party CDN exfiltrating share/control tokens from the
+    # DOM or making authenticated requests with the page's cookies.
+    _xterm_sri = f" integrity='{escape(xterm_cdn_integrity)}' crossorigin='anonymous'" if xterm_cdn_integrity else ""
+    _fitaddon_sri = (
+        f" integrity='{escape(fitaddon_cdn_integrity)}' crossorigin='anonymous'" if fitaddon_cdn_integrity else ""
+    )
+    xterm_css = f"<link rel='stylesheet' href='{escape(xterm_cdn)}/css/xterm.css'>" if xterm_cdn else ""
+    xterm_js = f"<script src='{escape(xterm_cdn)}/lib/xterm.js'{_xterm_sri}></script>" if xterm_cdn else ""
+    fitaddon_js = (
+        f"<script src='{escape(fitaddon_cdn)}/lib/addon-fit.js'{_fitaddon_sri}></script>" if fitaddon_cdn else ""
+    )
+    fonts_link = f"<link href='{escape(fonts_cdn)}' rel='stylesheet'>" if fonts_cdn else ""
+    return f"{xterm_css}{fonts_link}{xterm_js}{fitaddon_js}"
 
 
 def _shell(
@@ -143,27 +175,18 @@ def _shell(
     pre_vite_tags = "".join(
         f"<script type='module' src='{escape(assets_path)}/{escape(name)}'></script>" for name in pre_vite_modules
     )
-    # SRI: when an integrity hash is provided, emit integrity= and
-    # crossorigin=anonymous on the <script> tag so the browser refuses to
-    # execute a tampered CDN asset.  This is the primary defense against a
-    # compromised third-party CDN exfiltrating share/control tokens from the
-    # DOM or making authenticated requests with the page's cookies.
-    _xterm_sri = f" integrity='{escape(xterm_cdn_integrity)}' crossorigin='anonymous'" if xterm_cdn_integrity else ""
-    _fitaddon_sri = (
-        f" integrity='{escape(fitaddon_cdn_integrity)}' crossorigin='anonymous'" if fitaddon_cdn_integrity else ""
+    cdn_tags = _cdn_tags(
+        xterm_cdn=xterm_cdn,
+        fitaddon_cdn=fitaddon_cdn,
+        fonts_cdn=fonts_cdn,
+        xterm_cdn_integrity=xterm_cdn_integrity,
+        fitaddon_cdn_integrity=fitaddon_cdn_integrity,
     )
-    xterm_css = f"<link rel='stylesheet' href='{escape(xterm_cdn)}/css/xterm.css'>" if xterm_cdn else ""
-    xterm_js = f"<script src='{escape(xterm_cdn)}/lib/xterm.js'{_xterm_sri}></script>" if xterm_cdn else ""
-    fitaddon_js = (
-        f"<script src='{escape(fitaddon_cdn)}/lib/addon-fit.js'{_fitaddon_sri}></script>" if fitaddon_cdn else ""
-    )
-    fonts_link = f"<link href='{escape(fonts_cdn)}' rel='stylesheet'>" if fonts_cdn else ""
     return (
         "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
         f"<title>{escape(title)}</title>"
-        f"{css_links}{xterm_css}{fonts_link}"
-        f"{xterm_js}{fitaddon_js}"
+        f"{css_links}{cdn_tags}"
         f"{pre_vite_tags}"
         f"{vite_tags}"
         f"{body}{script_tags}</html>"
@@ -171,8 +194,50 @@ def _shell(
 
 
 def _bootstrap_tag(payload: Mapping[str, object]) -> str:
-    blob = json.dumps(payload).replace("</", "<\\/")
+    # Every ``<``, not only ``</``: ``<!--<script>`` stops the element's own
+    # closing tag from closing it.
+    blob = json.dumps(payload).replace("<", "\\u003c")
     return f"<script type='application/json' id='app-bootstrap'>{blob}</script>"
+
+
+def terminal_page_html(title: str, assets_path: str, ws_path: str, ui: UiConfig) -> str | None:
+    """Return the page of a bare terminal on the socket at *ws_path*.
+
+    For a host that has a socket and no server around it. The names of the
+    files are the build's, so without a build of the terminal there is no page
+    and the answer is None.
+    """
+    manifest = _read_vanilla_manifest() or {}
+    script = manifest.get("src/terminal.ts")
+    if not isinstance(script, dict) or "file" not in script:
+        return None
+    # The page of the build that has the same styles.
+    page = manifest.get("terminal.html")
+    styles = _style_tags(page, assets_path) if isinstance(page, dict) else ""
+    cdn_tags = _cdn_tags(
+        xterm_cdn=ui.xterm_cdn,
+        fitaddon_cdn=ui.fitaddon_cdn,
+        fonts_cdn=ui.fonts_cdn,
+        xterm_cdn_integrity=ui.xterm_cdn_integrity,
+        fitaddon_cdn_integrity=ui.fitaddon_cdn_integrity,
+    )
+    # A ``<`` is in a string only, where the escape means the same, and without
+    # one the text cannot end the element it is in.
+    config = json.dumps({"wsUrl": ws_path, "title": title}).replace("<", "\\u003c")
+    return (
+        "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'>"
+        f"<title>{escape(title)}</title>{styles}{cdn_tags}"
+        f"<script type='module' src='{escape(assets_path)}/{escape(str(script['file']))}'></script>"
+        "</head><body><div id='app'></div><script type='module'>"
+        "await customElements.whenDefined('uterm-terminal');"
+        "const terminal = document.createElement('uterm-terminal');"
+        f"terminal.config = {config};"
+        "document.getElementById('app').appendChild(terminal);"
+        "window.demoTerminal = terminal;"
+        "terminal.connect();"
+        "</script></body></html>"
+    )
 
 
 def operator_dashboard_html(
@@ -183,15 +248,19 @@ def operator_dashboard_html(
     fitaddon_cdn: str = "",
     fonts_cdn: str = "",
     *,
+    ssh_keys: bool = False,
     xterm_cdn_integrity: str = "",
     fitaddon_cdn_integrity: str = "",
 ) -> str:
-    bootstrap = {
+    """Return the first page. With *ssh_keys* it leads to the page for them."""
+    bootstrap: dict[str, object] = {
         "page_kind": "dashboard",
         "title": title,
         "app_path": app_path,
         "assets_path": assets_path,
     }
+    if ssh_keys:
+        bootstrap["ssh_keys"] = True
     body = (
         "<body>"
         "<div id='app-root'></div>"
@@ -299,6 +368,28 @@ def connect_page_html(
         xterm_cdn_integrity=xterm_cdn_integrity,
         fitaddon_cdn_integrity=fitaddon_cdn_integrity,
     )
+
+
+def ssh_keys_page_html(title: str, assets_path: str, app_path: str) -> str:
+    """Return the page where a person registers their SSH keys.
+
+    What runs in it can open the server to somebody else for good, so it loads
+    nothing from another host. It shows no terminal and needs none of it.
+    """
+    bootstrap = {
+        "page_kind": "ssh-keys",
+        "title": title,
+        "app_path": app_path,
+        "assets_path": assets_path,
+    }
+    body = (
+        "<body>"
+        "<div id='app-root'></div>"
+        "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>"
+        f"{_bootstrap_tag(bootstrap)}"
+        "</body>"
+    )
+    return _shell(title, assets_path, body)
 
 
 def inspect_page_html(

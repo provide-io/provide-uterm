@@ -32,17 +32,12 @@ public class UshellDispatcherTests
     }
 
     [Fact]
-    public void Clear_Exit_PyStub_EmptyCtrlC()
+    public void Clear_Exit_EmptyCtrlC()
     {
         var d = new CommandDispatcher();
         Assert.Contains("\x1b[2J", Join(d.Dispatch("clear")), StringComparison.Ordinal);
         Assert.Contains("Goodbye", Join(d.Dispatch("exit")), StringComparison.Ordinal);
         Assert.Contains("Goodbye", Join(d.Dispatch("quit")), StringComparison.Ordinal);
-
-        var pyEmpty = Join(d.Dispatch("py"));
-        Assert.Contains("usage: py <expr>", pyEmpty, StringComparison.Ordinal);
-        var pyStub = Join(d.Dispatch("py 1+1"));
-        Assert.Contains("unavailable in the Go build", pyStub, StringComparison.Ordinal);
 
         Assert.Equal(ShellOutput.Prompt, Join(d.Dispatch("")));
         Assert.Equal(ShellOutput.Prompt, Join(d.Dispatch("\x03")));
@@ -76,8 +71,6 @@ public class UshellDispatcherTests
     [Fact]
     public async Task Sessions_List_And_Kill()
     {
-        var runtime = new MemoryDoNamespace();
-        var env = new MemoryShellEnv(runtime: runtime);
         var sessions = new List<IReadOnlyDictionary<string, object?>>
         {
             new Dictionary<string, object?>
@@ -90,17 +83,12 @@ public class UshellDispatcherTests
         };
         var ctx = new ShellContext
         {
-            Env = env,
             ListKvSessions = _ => Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(sessions),
         };
         var d = new CommandDispatcher(ctx);
         var list = Join(await d.DispatchAsync("sessions"));
         Assert.Contains("s1", list, StringComparison.Ordinal);
         Assert.Contains("live", list, StringComparison.Ordinal);
-
-        Assert.Contains("kill signal sent", Join(await d.DispatchAsync("sessions kill s1")), StringComparison.Ordinal);
-        Assert.Contains("s1", runtime.Killed);
-        Assert.Contains("usage: sessions kill", Join(await d.DispatchAsync("sessions kill")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -133,58 +121,32 @@ public class UshellDispatcherTests
         Assert.Contains("ok", got, StringComparison.Ordinal);
     }
 
+    /// <summary>A client to which every address answers with the same body.</summary>
+    private static HttpClient Web(byte[] body) => new(new StubHandler((_, _) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) })));
+
     [Fact]
-    public async Task Cast_FromFile_And_Render_Injected()
+    public async Task Render_draws_with_the_decoder_of_its_host()
     {
-        var castPath = Path.Combine(Path.GetTempPath(), "uterm-cast-" + Guid.NewGuid().ToString("N") + ".cast");
-        var cast = """
-            {"version":2,"width":80,"height":24}
-            [0.0,"o","hello"]
-            [0.1,"o"," world"]
-            """;
-        await File.WriteAllTextAsync(castPath, cast.Replace("\n", "\r\n", StringComparison.Ordinal));
-        try
-        {
-            var d = new CommandDispatcher();
-            var r = await d.DispatchAsync("cast file://" + castPath);
-            Assert.NotNull(r.Animated);
-            Assert.True(r.Animated!.Frames.Count > 1);
-            Assert.Equal(15.0, r.Animated.Fps);
+        using var web = Web([1, 2, 3]);
+        Func<byte[], int, int, string, (IReadOnlyList<string>, double)> one = (data, cols, rows, mode) =>
+            ([$"{data.Length} bytes {cols}x{rows} {mode}"], 0);
+        Assert.Equal(
+            "3 bytes 40x12 256" + ShellOutput.Prompt,
+            Join(await new CommandDispatcher(client: web, renderImage: one)
+                .DispatchAsync("render --mode 256 --cols 40 --rows 0012 --fps 5 http://example.test/i.png")));
 
-            var d2 = new CommandDispatcher(renderImage: (_, _, _, _) =>
-                (new[] { "FRAME" }, 0));
-            var imgPath = Path.Combine(Path.GetTempPath(), "uterm-img-" + Guid.NewGuid().ToString("N") + ".bin");
-            await File.WriteAllBytesAsync(imgPath, new byte[] { 1, 2, 3 });
-            try
-            {
-                var one = Join(await d2.DispatchAsync("render file://" + imgPath));
-                Assert.Contains("FRAME", one, StringComparison.Ordinal);
-            }
-            finally
-            {
-                File.Delete(imgPath);
-            }
+        var two = new CommandDispatcher(client: web, renderImage: (_, _, _, _) => (["A", "B"], 5000));
+        var played = (await two.DispatchAsync("render --loop http://example.test/i.gif")).Animated;
+        Assert.NotNull(played);
+        Assert.True(played.Loop);
+        Assert.Equal(["A", "B"], played.Frames);
+        Assert.Equal(1000, played.Fps); // however fast the picture says it is
+        Assert.Equal(5, (await two.DispatchAsync("render --fps 5. http://example.test/i.gif")).Animated!.Fps);
 
-            var d3 = new CommandDispatcher(renderImage: (_, _, _, _) =>
-                (new[] { "A", "B" }, 10));
-            var img2 = Path.Combine(Path.GetTempPath(), "uterm-img2-" + Guid.NewGuid().ToString("N") + ".bin");
-            await File.WriteAllBytesAsync(img2, new byte[] { 9 });
-            try
-            {
-                var anim = await d3.DispatchAsync("render --loop file://" + img2);
-                Assert.NotNull(anim.Animated);
-                Assert.True(anim.Animated!.Loop);
-                Assert.Equal(2, anim.Animated.Frames.Count);
-            }
-            finally
-            {
-                File.Delete(img2);
-            }
-        }
-        finally
-        {
-            File.Delete(castPath);
-        }
+        // Two pictures without a speed are one.
+        var still = new CommandDispatcher(client: web, renderImage: (_, _, _, _) => (["A", "B"], 0));
+        Assert.Equal("A" + ShellOutput.Prompt, Join(await still.DispatchAsync("render http://example.test/i.gif")));
     }
 
     [Fact]
@@ -235,6 +197,16 @@ public class UshellDispatcherTests
     }
 
     [Fact]
+    public async Task Render_draws_a_picture_without_a_custom_renderer()
+    {
+        var row = PictureCorpusTests.Read("pictures_golden.json").GetProperty("rows")[0];
+        using var web = Web(row.GetProperty("data").GetBytesFromBase64());
+        var line = $"render --cols {row.GetProperty("cols")} --rows {row.GetProperty("rows")} --mode truecolor http://example.test/i.png";
+        var result = await new CommandDispatcher(client: web).DispatchAsync(line);
+        Assert.StartsWith(row.GetProperty("frames")[0].GetString(), Join(result), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Render_Flag_Parse_Errors_And_EmptyImage()
     {
         var d = new CommandDispatcher(renderImage: (_, _, _, _) => (Array.Empty<string>(), 10));
@@ -242,77 +214,91 @@ public class UshellDispatcherTests
         Assert.Contains("invalid --rows", Join(await d.DispatchAsync("render --rows xx http://x")), StringComparison.Ordinal);
         Assert.Contains("invalid --fps", Join(await d.DispatchAsync("render --fps xx http://x")), StringComparison.Ordinal);
         Assert.Contains("unknown flag", Join(await d.DispatchAsync("render --wat http://x")), StringComparison.Ordinal);
-        Assert.Contains("file not found", Join(await new CommandDispatcher().DispatchAsync("render file:///no/such/image.bin")), StringComparison.Ordinal);
-        // local file with no renderer
-        var bare = Path.Combine(Path.GetTempPath(), "bare-" + Guid.NewGuid().ToString("N"));
-        await File.WriteAllBytesAsync(bare, new byte[] { 0 });
-        try
-        {
-            Assert.Contains("no renderer configured",
-                Join(await new CommandDispatcher().DispatchAsync("render file://" + bare)),
-                StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(bare);
-        }
 
-        var path = Path.Combine(Path.GetTempPath(), "empty-img-" + Guid.NewGuid().ToString("N"));
-        await File.WriteAllBytesAsync(path, new byte[] { 1 });
-        try
+        using var web = Web([1]);
+        const string line = "render http://example.test/i.png";
+        Assert.Contains("unknown image format", Join(await new CommandDispatcher(client: web).DispatchAsync(line)), StringComparison.Ordinal);
+        var empty = new CommandDispatcher(client: web, renderImage: (_, _, _, _) => ([], 10));
+        Assert.Contains("empty image", Join(await empty.DispatchAsync(line)), StringComparison.Ordinal);
+        var broken = new CommandDispatcher(client: web, renderImage: (_, _, _, _) => throw new InvalidOperationException("boom"));
+        Assert.Contains("cannot decode image: boom", Join(await broken.DispatchAsync(line)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("not-json\n", "invalid cast header")]
+    [InlineData("{\"version\":\"2\"}\n[0,\"o\",\"x\"]\n", "unsupported asciicast version: 2")]
+    [InlineData("{\"version\":true}\n[0,\"o\",\"x\"]\n", "unsupported asciicast version: True")]
+    [InlineData("{\"version\":2}\n[1000000000000000000000000,\"o\",\"x\"]\n", "cast file is too long")]
+    [InlineData("{\"version\":2}\n[null,\"o\",\"x\"]\n", "no output events")]
+    public async Task A_recording_that_cannot_be_played_is_an_error_line(string recording, string said)
+    {
+        using var web = Web(Encoding.UTF8.GetBytes(recording));
+        Assert.Contains(said, Join(await new CommandDispatcher(client: web).DispatchAsync("cast http://example.test/x")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task What_an_event_holds_is_read_as_the_reference_reads_it()
+    {
+        using var web = Web(Encoding.UTF8.GetBytes("{\"version\":2.0}\n[true,\"o\",5]\n[false,\"o\",null]\n"));
+        var played = (await new CommandDispatcher(client: web).DispatchAsync("cast --fps 1 http://example.test/x")).Animated!;
+        Assert.Equal([ShellOutput.ClearScreen, "5None"], played.Frames);
+    }
+
+    [Fact]
+    public async Task An_answer_that_is_too_long_or_too_slow_is_given_up()
+    {
+        using var web = Web(new byte[ShellHttp.MaxDownloadBytes + 1]);
+        Assert.Contains(
+            "cannot fetch: longer than 32 MiB",
+            Join(await new CommandDispatcher(client: web).DispatchAsync("cast http://example.test/x")),
+            StringComparison.Ordinal);
+
+        using var silent = new HttpClient(new StubHandler(async (_, ct) =>
         {
-            var d2 = new CommandDispatcher(renderImage: (_, _, _, _) => (Array.Empty<string>(), 10));
-            Assert.Contains("empty image", Join(await d2.DispatchAsync("render file://" + path)), StringComparison.Ordinal);
-            var d3 = new CommandDispatcher(renderImage: (_, _, _, _) => throw new InvalidOperationException("boom"));
-            Assert.Contains("cannot decode image", Join(await d3.DispatchAsync("render file://" + path)), StringComparison.Ordinal);
-        }
-        finally
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException();
+        }));
+        var slow = await Assert.ThrowsAsync<ShellRequestException>(() => ShellHttp.RequestAsync(
+            silent, "GET", "http://example.test/", null, 1, TimeSpan.FromMilliseconds(20), CancellationToken.None));
+        Assert.Equal("timed out", slow.Message);
+
+        // A command whose session ends is no error to tell anybody.
+        using var ended = new CancellationTokenSource(20);
+        foreach (var command in new[] { "fetch", "render", "cast" })
         {
-            File.Delete(path);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                new CommandDispatcher(client: silent).DispatchAsync(command + " http://example.test/", ended.Token));
         }
     }
 
     [Fact]
-    public async Task Cast_More_Error_Paths()
+    public async Task A_request_is_sent_as_the_reference_sends_it()
     {
-        var badHeader = Path.Combine(Path.GetTempPath(), "cast-bad-" + Guid.NewGuid().ToString("N") + ".cast");
-        await File.WriteAllTextAsync(badHeader, "not-json\n");
-        try
+        var asked = new List<string>();
+        using var web = new HttpClient(new StubHandler(async (request, _) =>
         {
-            var d = new CommandDispatcher();
-            Assert.Contains("invalid cast header", Join(await d.DispatchAsync("cast file://" + badHeader)), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(badHeader);
-        }
+            var body = request.Content is null ? "" : $" {request.Content.Headers.ContentType} {await request.Content.ReadAsStringAsync()}";
+            asked.Add($"{request.Method} {request.RequestUri!.AbsoluteUri} {request.Headers.UserAgent}{body}");
+            var answer = new HttpResponseMessage(HttpStatusCode.Found);
+            answer.Headers.TryAddWithoutValidation("Location", asked.Count == 1 ? "/a b\u00e9" : "");
+            return answer;
+        }));
 
-        var badVer = Path.Combine(Path.GetTempPath(), "cast-ver-" + Guid.NewGuid().ToString("N") + ".cast");
-        await File.WriteAllTextAsync(badVer, "{\"version\":1}\n[0,\"o\",\"x\"]\n");
-        try
-        {
-            var d = new CommandDispatcher();
-            Assert.Contains("unsupported asciicast version", Join(await d.DispatchAsync("cast file://" + badVer)), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(badVer);
-        }
+        Assert.Contains("HTTP 302", Join(await new CommandDispatcher(client: web).DispatchAsync("fetch -X HEAD http://example.test/ x")), StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                "HEAD http://example.test/ provide-uterm/1.0 application/x-www-form-urlencoded x",
+                "HEAD http://example.test/a%20b%E9 provide-uterm/1.0",
+            ],
+            asked);
+        Assert.Contains("invalid URL", Join(await new CommandDispatcher(client: web).DispatchAsync("fetch http://")), StringComparison.Ordinal);
+    }
 
-        var noEvents = Path.Combine(Path.GetTempPath(), "cast-empty-" + Guid.NewGuid().ToString("N") + ".cast");
-        await File.WriteAllTextAsync(noEvents, "{\"version\":2}\n");
-        try
-        {
-            var d = new CommandDispatcher();
-            Assert.Contains("no output events", Join(await d.DispatchAsync("cast file://" + noEvents)), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(noEvents);
-        }
-
-        Assert.Contains("file not found", Join(await new CommandDispatcher().DispatchAsync("cast file:///no/such/cast.file")), StringComparison.Ordinal);
-        Assert.Contains("invalid --fps", Join(await new CommandDispatcher().DispatchAsync("cast --fps xx u")), StringComparison.Ordinal);
+    [Fact]
+    public async Task What_a_command_throws_is_an_error_line()
+    {
+        var broken = new ShellContext { Env = new BrokenEnv() };
+        Assert.Contains("env failed: no attributes", Join(await new CommandDispatcher(broken).DispatchAsync("env")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -373,10 +359,6 @@ public class UshellDispatcherTests
         };
         Assert.Contains("list boom", Join(await new CommandDispatcher(badLister).DispatchAsync("sessions")), StringComparison.Ordinal);
 
-        var boomDo = new BoomDoNamespace();
-        var killCtx = new ShellContext { Env = new MemoryShellEnv(runtime: boomDo) };
-        Assert.Contains("kill boom", Join(await new CommandDispatcher(killCtx).DispatchAsync("sessions kill x")), StringComparison.Ordinal);
-
         var boomKv = new BoomKvStore();
         var kvCtx = new ShellContext { Env = new MemoryShellEnv(registry: boomKv) };
         Assert.Contains("kv boom", Join(await new CommandDispatcher(kvCtx).DispatchAsync("kv list")), StringComparison.Ordinal);
@@ -430,125 +412,11 @@ public class UshellDispatcherTests
         using var throwHttp = new HttpClient(throwHandler);
         Assert.Contains("net down", Join(await new CommandDispatcher(client: throwHttp).DispatchAsync("fetch http://example.test/x")), StringComparison.Ordinal);
 
-        // Render flag success arms + missing url after flags
-        var imgPath = Path.Combine(Path.GetTempPath(), "cov-img-" + Guid.NewGuid().ToString("N") + ".bin");
-        await File.WriteAllBytesAsync(imgPath, new byte[] { 1, 2 });
-        try
-        {
-            var dR = new CommandDispatcher(renderImage: (_, _, _, mode) =>
-                (new[] { "M:" + mode }, 12));
-            Assert.Contains("M:256", Join(await dR.DispatchAsync("render --mode 256 --cols 40 --rows 12 --fps 5 file://" + imgPath)), StringComparison.Ordinal);
-            Assert.Contains("usage: render", Join(await dR.DispatchAsync("render --loop --fps 3")), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(imgPath);
-        }
-
-        // HTTP fetch via render (hits FetchBytes maxRead=0 + User-Agent)
-        using var httpImg = new StubHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(new byte[] { 9, 9 }),
-            }));
-        using var httpImgClient = new HttpClient(httpImg);
-        var dHttpRender = new CommandDispatcher(
-            client: httpImgClient,
-            renderImage: (_, _, _, _) => (new[] { "HTTPIMG" }, 0));
-        Assert.Contains("HTTPIMG", Join(await dHttpRender.DispatchAsync("render http://example.test/i.png")), StringComparison.Ordinal);
+        Assert.Contains("usage: render", Join(await new CommandDispatcher().DispatchAsync("render --loop --fps 3")), StringComparison.Ordinal);
 
         using var failHttp = new StubHandler((_, _) => throw new HttpRequestException("gone"));
         using var failClient = new HttpClient(failHttp);
         Assert.Contains("cannot fetch", Join(await new CommandDispatcher(client: failClient).DispatchAsync("render http://example.test/x")), StringComparison.Ordinal);
-
-        // A read that fails after the existence check → "cannot fetch". Provoked
-        // with an already-cancelled token rather than chmod 000: root reads a
-        // mode-000 file anyway, and Windows has no Unix modes, so the old
-        // approach only exercised this arm for non-root Unix users.
-        var readFail = Path.Combine(Path.GetTempPath(), "readfail-" + Guid.NewGuid().ToString("N"));
-        await File.WriteAllBytesAsync(readFail, new byte[] { 1 });
-        try
-        {
-            using var cancelled = new CancellationTokenSource();
-            await cancelled.CancelAsync();
-            var msg = Join(await new CommandDispatcher().DispatchAsync("render file://" + readFail, cancelled.Token));
-            Assert.Contains("cannot fetch", msg, StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(readFail);
-        }
-
-        // Directory as file:// → file not found
-        var dir = Path.Combine(Path.GetTempPath(), "ushell-dir-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            Assert.Contains("file not found", Join(await new CommandDispatcher().DispatchAsync("render file://" + dir)), StringComparison.Ordinal);
-        }
-        finally
-        {
-            Directory.Delete(dir);
-        }
-
-        // Cast branch residuals: --loop, --fps, empty, non-object header, skip events, version string, idx clamp
-        var emptyCast = Path.Combine(Path.GetTempPath(), "cast-empty2-" + Guid.NewGuid().ToString("N") + ".cast");
-        await File.WriteAllTextAsync(emptyCast, "\n\n  \n");
-        try
-        {
-            Assert.Contains("empty cast", Join(await new CommandDispatcher().DispatchAsync("cast file://" + emptyCast)), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(emptyCast);
-        }
-
-        var arrHeader = Path.Combine(Path.GetTempPath(), "cast-arr-" + Guid.NewGuid().ToString("N") + ".cast");
-        await File.WriteAllTextAsync(arrHeader, "[1,2]\n[0,\"o\",\"x\"]\n");
-        try
-        {
-            Assert.Contains("header is not an object", Join(await new CommandDispatcher().DispatchAsync("cast file://" + arrHeader)), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(arrHeader);
-        }
-
-        var mixed = Path.Combine(Path.GetTempPath(), "cast-mix-" + Guid.NewGuid().ToString("N") + ".cast");
-        await File.WriteAllTextAsync(mixed, """
-            {"version":"2"}
-            [0,"i","input-skip"]
-            [0.0,"o","a"]
-            not-json-line
-            [1]
-            ["x","o","bad-ts"]
-            [-1.0,"o","early"]
-            [999.0,"o","late"]
-            """);
-        try
-        {
-            var anim = await new CommandDispatcher().DispatchAsync("cast --loop --fps 10 file://" + mixed);
-            Assert.NotNull(anim.Animated);
-            Assert.True(anim.Animated!.Loop);
-            Assert.Equal(10.0, anim.Animated.Fps);
-            Assert.True(anim.Animated.Frames.Count > 1);
-        }
-        finally
-        {
-            File.Delete(mixed);
-        }
-
-        // Version missing → unsupported
-        var noVer = Path.Combine(Path.GetTempPath(), "cast-nover-" + Guid.NewGuid().ToString("N") + ".cast");
-        await File.WriteAllTextAsync(noVer, "{}\n[0,\"o\",\"x\"]\n");
-        try
-        {
-            Assert.Contains("unsupported asciicast version", Join(await new CommandDispatcher().DispatchAsync("cast file://" + noVer)), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(noVer);
-        }
 
         // Ctrl-D dispatch + help detail for cast
         var d = new CommandDispatcher();
@@ -566,10 +434,10 @@ public class UshellDispatcherTests
             _fn(request, cancellationToken);
     }
 
-    private sealed class BoomDoNamespace : IDoNamespace
+    private sealed class BrokenEnv : IShellEnv
     {
-        public Task KillAsync(string sessionId, CancellationToken ct = default) =>
-            throw new InvalidOperationException("kill boom");
+        public IKvStore? Registry() => null;
+        public IReadOnlyDictionary<string, string> Attrs() => throw new InvalidOperationException("no attributes");
     }
 
     private sealed class BoomKvStore : IKvStore

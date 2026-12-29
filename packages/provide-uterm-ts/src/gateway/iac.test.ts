@@ -79,24 +79,7 @@ describe("what the gateway asks for", () => {
 });
 
 describe("reading what a client sends", () => {
-  /**
-   * The rows where the reference's answer depends on how the stream was cut.
-   *
-   * Inside a subnegotiation the reference appends a dangling `IAC` to the
-   * payload as a literal instead of holding it for the next read, so a
-   * terminating `IAC SE` split across two reads is swallowed: the
-   * subnegotiation never ends, the terminal type is never learnt, and
-   * `done()` never becomes true. A two-byte terminator landing on a segment
-   * boundary is ordinary, so this is reachable from a real client.
-   *
-   * The port holds it, which is why these rows are compared against the
-   * whole-stream answer instead.
-   */
-  const chunkIndependent = new Map(golden.streams.filter((row) => !row.chunked).map((row) => [row.name, row]));
-
   it.each(golden.streams)("$name, $chunked", (record) => {
-    // A stream's meaning is not a function of where the reads fell.
-    const expected = record.chunked ? (chunkIndependent.get(record.name) ?? record) : record;
     const negotiator = new IacNegotiator();
     expect(text(negotiator.startBytes())).toBe(record.start);
     const pieces = record.chunked ? [...record.stream].map((character) => bytes(character)) : [bytes(record.stream)];
@@ -115,18 +98,16 @@ describe("reading what a client sends", () => {
       done: negotiator.done(),
       colormode: negotiator.derivedColormode() ?? null,
     }).toEqual({
-      cleaned: expected.cleaned,
-      reply: expected.reply,
-      term: expected.term,
-      env: expected.env,
-      done: expected.done,
-      colormode: expected.colormode,
+      cleaned: record.cleaned,
+      reply: record.reply,
+      term: record.term,
+      env: record.env,
+      done: record.done,
+      colormode: record.colormode,
     });
   });
 
   it("finishes a handshake whose terminator was split across two reads", () => {
-    // The reference loses this one: it takes the dangling `IAC` for payload,
-    // so the subnegotiation never ends and the client is never identified.
     const whole = ttypeIs("xterm-256color");
     const negotiator = new IacNegotiator();
     negotiator.startBytes();
@@ -288,13 +269,20 @@ describe("reading what a client sends", () => {
     expect(negotiator.env).toEqual({ K: "\x00B" });
   });
 
-  it("drops a control the outer gateway already handles", () => {
-    // Interrupt, break, end-of-file and the rest are not application data,
-    // and passing them upstream would type them into the session.
-    const negotiator = new IacNegotiator();
-    const result = negotiator.feed(Uint8Array.from([104, IAC, 244, 105]));
-    expect(text(result.cleaned)).toBe("hi");
-    expect([...result.reply]).toEqual([]);
+  it.each([
+    ["an interrupt", 244, [3]],
+    ["a break", 243, [3]],
+    ["an end of file", 236, [4]],
+    ["a no-op", 241, []],
+    ["an are-you-there", 246, []],
+  ])("types what %s stands for, however it was cut", (_name, command, typed) => {
+    // The key somebody pressed: Ctrl-C and Ctrl-D, as the reference's
+    // _strip_iac translates them. The rest carry nothing a session can use.
+    const want = [97, ...typed, 98];
+    expect([...new IacNegotiator().feed(Uint8Array.from([97, 255, command, 98])).cleaned]).toEqual(want);
+    const cut = new IacNegotiator();
+    const cleaned = [[97, 255], [command], [98]].flatMap((bytes) => [...cut.feed(Uint8Array.from(bytes)).cleaned]);
+    expect(cleaned).toEqual(want);
   });
 
   it("ignores a stray delimiter inside a subnegotiation", () => {

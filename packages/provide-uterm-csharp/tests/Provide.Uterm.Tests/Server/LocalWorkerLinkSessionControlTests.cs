@@ -7,6 +7,7 @@ using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.Shell;
+using Provide.Uterm.Tests.Coverage100;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -52,8 +53,8 @@ public sealed class LocalWorkerLinkSessionControlTests
     private static async Task<(LocalWorkerLink Link, CapturingBrowser Browser)> AttachAsync()
     {
         var hub = new TermHub(new TermHubConfig());
-        var connector = new UshellConnector(WorkerId, new UshellConnectorConfig { PollSleep = _ => { } });
-        connector.Start();
+        var connector = new UshellConnector(WorkerId);
+        await connector.OpenAsync(default);
         var link = new LocalWorkerLink(hub, WorkerId, connector, null);
         Assert.True(await link.AttachAsync(InputModes.Open));
         var browser = new CapturingBrowser();
@@ -107,5 +108,26 @@ public sealed class LocalWorkerLinkSessionControlTests
 
         Assert.False(second.IsActive);
         Assert.True(first.IsActive);
+    }
+
+    /// <summary>A session that is held takes what its holder types and still shows what it says.</summary>
+    [Fact]
+    public async Task A_held_session_works_for_its_holder()
+    {
+        await using var s = await C100Server.StartAsync(new C100Server.Options
+        {
+            Configure = cfg => (cfg.Sessions[^1].ConnectorType, cfg.Sessions[^1].AutoStart, cfg.Sessions[^1].InputMode) = ("ushell", true, "hijack"),
+        });
+        using var http = s.Http(s.AdminToken);
+        Assert.Equal("hijack", s.Hub.Registry.Get(C100Server.Session)!.InputMode);
+        var lease = $"/worker/{C100Server.Session}/hijack";
+        var (acquired, held) = await SecurityCorpus.SendAsync(http, "POST", lease + "/acquire", "{}");
+        Assert.True(acquired == 200, held.ToString());
+        var (status, _) = await SecurityCorpus.SendAsync(
+            http, "POST", $"{lease}/{SecurityCorpus.Text(held, "hijack_id")}/send", """{"keys":"nosuchcommand\r"}""");
+        Assert.Equal(200, status);
+        Assert.Contains(
+            s.Hub.Router.GetRecentEvents(C100Server.Session, 100),
+            e => (string)e["type"]! == "term" && ((string)((Dictionary<string, object?>)e["data"]!)["data"]!).Contains("unknown command", StringComparison.Ordinal));
     }
 }

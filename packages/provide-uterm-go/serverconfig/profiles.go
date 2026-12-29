@@ -12,13 +12,18 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fileio"
 )
 
 // ConnectionProfile ports profiles.ConnectionProfile — a saved connection
 // target owned by a principal. Times are POSIX seconds (Python time.time()).
 type ConnectionProfile struct {
-	ProfileID        string   `json:"profile_id"`
-	Owner            string   `json:"owner"`
+	ProfileID string `json:"profile_id"`
+	Owner     string `json:"owner"`
+	// TenantID is the owner's tenant, set by the server. People of another do not reach
+	// the profile.
+	TenantID         *string  `json:"tenant_id"`
 	Name             string   `json:"name"`
 	ConnectorType    string   `json:"connector_type"`
 	Host             *string  `json:"host"`
@@ -39,24 +44,36 @@ var profileConnectorTypes = map[string]struct{}{
 // Validate mirrors the ConnectionProfile field Literals.
 func (p *ConnectionProfile) Validate() error {
 	if _, ok := profileConnectorTypes[p.ConnectorType]; !ok {
-		return literalError("connector_type", "ssh", "telnet", "websocket", "ushell", "shell")
+		return profileLiteralError("ssh", "telnet", "websocket", "ushell", "shell")
 	}
 	if p.InputMode == "" {
 		p.InputMode = "open"
 	}
 	if !inSet(p.InputMode, "open", "hijack") {
-		return literalError("input_mode", "open", "hijack")
+		return profileLiteralError("open", "hijack")
 	}
 	if p.Visibility == "" {
 		p.Visibility = "private"
 	}
 	if !inSet(p.Visibility, "private", "shared") {
-		return literalError("visibility", "private", "shared")
+		return profileLiteralError("private", "shared")
 	}
 	if p.Tags == nil {
 		p.Tags = []string{}
 	}
 	return nil
+}
+
+// InvalidProfileError says what is wrong with a profile. Unlike a store's own
+// errors it describes the request, and is meant for whoever made it.
+type InvalidProfileError struct{ Reason string }
+
+func (e *InvalidProfileError) Error() string { return e.Reason }
+
+// profileLiteralError is what the reference tells a caller whose profile names
+// a value that does not exist.
+func profileLiteralError(options ...string) error {
+	return &InvalidProfileError{oneOf(options)}
 }
 
 // profileMutableFields mirrors profiles._MUTABLE_FIELDS.
@@ -74,7 +91,9 @@ type FileProfileStore struct {
 
 // NewFileProfileStore creates a store rooted at directory.
 func NewFileProfileStore(directory string) *FileProfileStore {
-	return &FileProfileStore{directory: directory}
+	s := &FileProfileStore{directory: directory}
+	fileio.KeepToOwner(s.path()) // Profiles hold logins.
+	return s
 }
 
 func (s *FileProfileStore) path() string { return filepath.Join(s.directory, "profiles.json") }
@@ -105,13 +124,13 @@ func (s *FileProfileStore) writeSync(profiles []ConnectionProfile) error {
 		return err
 	}
 	tmp := s.path() + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+	if err := fileio.WritePrivate(tmp, body); err != nil {
 		return err
 	}
 	return os.Rename(tmp, s.path())
 }
 
-// ListProfiles returns profiles visible to owner (own + shared); when owner is
+// ListProfiles returns profiles visible to owner (own + shared, of whichever tenant); when owner is
 // empty, all profiles are returned.
 func (s *FileProfileStore) ListProfiles(owner *string) ([]ConnectionProfile, error) {
 	s.mu.Lock()

@@ -29,34 +29,41 @@ export const ROUTE_SCOPES = ["global", "session"] as const;
 /** One of {@link ROUTE_SCOPES}. */
 export type RouteScope = (typeof ROUTE_SCOPES)[number];
 
+/** An id that the server makes. */
+const MADE_ID = "[A-Za-z0-9_-]{1,64}";
+
 /**
- * The parameter names a template may use.
+ * The parameters a template may have, and what each may hold.
  *
  * A closed set rather than anything in braces: a typo would otherwise compile
  * into a capture group nothing reads, and the handler would look up a
  * parameter that is never there.
- */
-const PARAMETER_NAMES: ReadonlySet<string> = new Set(["session_id", "tunnel_id", "profile_id", "webhook_id"]);
-
-/**
- * What one path parameter may hold.
  *
- * A single segment of a restricted alphabet, bounded — not a catch-all. An
- * unbounded parameter is an unbounded key into whatever storage the handler
- * reaches for, and one that accepted a slash would let a path claim a route
- * it does not have.
+ * Each is a single segment of a restricted alphabet, bounded — not a
+ * catch-all. An unbounded parameter is an unbounded key into whatever storage
+ * the handler reaches for, and one that accepted a slash would let a path claim
+ * a route it does not have.
  *
- * Spelled out rather than written `[\w-]`, which is the same class on this
- * engine but not on the reference's — where `\w` is Unicode-aware and would
- * quietly admit `٣` and `ｗ` as session ids.
+ * A session is named by a person, in any script. That is the `[\w-]` of the
+ * reference, whose `\w` is Unicode-aware where this engine's is not.
  */
-const PARAMETER_PATTERN = "[A-Za-z0-9_-]{1,64}";
+const PARAMETER_PATTERNS: ReadonlyMap<string, string> = new Map([
+  ["session_id", "[\\p{L}\\p{N}_-]{1,200}"],
+  ["tunnel_id", MADE_ID],
+  ["profile_id", MADE_ID],
+  ["webhook_id", MADE_ID],
+]);
 
 /** A static segment, which is written by hand and may hold more than a parameter. */
 const STATIC_SEGMENT = /^[A-Za-z0-9._~-]+$/;
 
-/** A whole parameter segment, matching {@link PARAMETER_PATTERN} end to end. */
-const WHOLE_PARAMETER = new RegExp(`^${PARAMETER_PATTERN}$`);
+/** What the parameter that a segment in braces stands for may hold. */
+const patternOf = (segment: string): string => PARAMETER_PATTERNS.get(segment.slice(1, -1)) as string;
+
+/** Whether a static segment could be what a parameter holds. */
+function couldBe(parameter: string, segment: string): boolean {
+  return new RegExp(`^${patternOf(parameter)}$`, "u").test(segment);
+}
 
 /** A route table that could not be built. Stands in for the reference's `ValueError`. */
 export class RouteDefinitionError extends Error {}
@@ -123,7 +130,7 @@ function templateParameters(template: string): readonly string[] {
       const name = segment.slice(1, -1);
       // Two groups of one name is a regex error in some engines and a silent
       // last-wins in others.
-      if (!PARAMETER_NAMES.has(name) || parameters.includes(name)) {
+      if (!PARAMETER_PATTERNS.has(name) || parameters.includes(name)) {
         throw new RouteDefinitionError("invalid route template parameter");
       }
       parameters.push(name);
@@ -158,13 +165,13 @@ function templatesIntersect(first: string, second: string): boolean {
       continue;
     }
     if (firstIsParameter) {
-      if (!WHOLE_PARAMETER.test(secondSegment)) {
+      if (!couldBe(firstSegment, secondSegment)) {
         return false;
       }
       continue;
     }
     if (secondIsParameter) {
-      if (!WHOLE_PARAMETER.test(firstSegment)) {
+      if (!couldBe(secondSegment, firstSegment)) {
         return false;
       }
       continue;
@@ -179,15 +186,15 @@ function templatesIntersect(first: string, second: string): boolean {
 /**
  * Escape a static segment for use in a pattern.
  *
- * Everything outside the parameter alphabet is escaped, which for a segment
- * that has already passed {@link STATIC_SEGMENT} means the dot, the tilde and
- * the dash. Written here rather than taken from `pycompat` so this module
+ * Of what {@link STATIC_SEGMENT} lets through, only the dot means anything
+ * outside of a class. Written here rather than taken from `pycompat` so this module
  * needs nothing from the Node-facing runtime and can be imported by the
- * browser SPA, which builds its request paths from this same table. A test
+ * browser SPA, which builds its request paths from this same table, and by
+ * consumers whose target is ES2020: nothing newer is used here. A test
  * pins it against the reference's escaper across the whole allowed alphabet.
  */
 function escapeSegment(segment: string): string {
-  return segment.replace(/[^A-Za-z0-9_]/g, "\\$&");
+  return segment.replace(/\./g, "\\.");
 }
 
 /**
@@ -202,9 +209,9 @@ function compileTemplate(template: string): RegExp {
     .split("/")
     .slice(1)
     .map((segment) =>
-      segment.startsWith("{") ? `(?<${segment.slice(1, -1)}>${PARAMETER_PATTERN})` : escapeSegment(segment),
+      segment.startsWith("{") ? `(?<${segment.slice(1, -1)}>${patternOf(segment)})` : escapeSegment(segment),
     );
-  return new RegExp(`^/${parts.join("/")}$`);
+  return new RegExp(`^/${parts.join("/")}$`, "u");
 }
 
 /** A validated, immutable collection of route definitions. */

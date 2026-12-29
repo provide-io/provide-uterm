@@ -9,8 +9,11 @@ import hmac
 import json
 from typing import Any, Protocol, runtime_checkable
 
-import httpx2
-from provide.telemetry import event
+from provide.telemetry import event, get_logger
+from provide.uterm.server import _http
+from provide.uterm.server.webhook_signing import response_signature_ok
+
+logger = get_logger(__name__)
 
 # Standardized DAS Events for Agent Lifecycle
 EVENT_AGENT_SPAWNED = event("terminal", "agent", "spawned")
@@ -36,12 +39,20 @@ class NoOpAgentSpawnPolicyGate(AgentSpawnPolicyGate):
 
 
 class WebhookAgentSpawnPolicyGate(AgentSpawnPolicyGate):
-    """Policy gate that delegates spawn decisions to an external webhook."""
+    """Policy gate that delegates spawn decisions to an external webhook.
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0):
+    Only a 200 whose body says ``"allow": true`` allows a spawn. The answer has
+    to come from *url* itself, at an address the egress guard allows, and with a
+    *secret* it has to be signed: see :func:`response_signature_ok`.
+    """
+
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, egress_proxy_url: str | None = None
+    ):
         self.url = url
         self.secret = secret
         self.timeout = timeout_s
+        self._egress_proxy_url = egress_proxy_url
 
     async def intercept_spawn(self, agent_id: str, config_path: str, raw_config: dict[str, Any]) -> bool:
         payload = {
@@ -59,10 +70,17 @@ class WebhookAgentSpawnPolicyGate(AgentSpawnPolicyGate):
             digest = hmac.new(self.secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
             headers["X-Signature"] = f"sha256={digest}"
         try:
-            async with httpx2.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(self.url, content=body, headers=headers)
-                if resp.status_code == 200:
-                    return bool(resp.json().get("allow", False))
+            answer = await _http.send_checked(
+                "POST",
+                self.url,
+                timeout=self.timeout,
+                egress_proxy_url=self._egress_proxy_url,
+                content=body,
+                headers=headers,
+            )
+            if answer.status_code != 200 or not response_signature_ok(self.secret, answer):
                 return False
+            return answer.json().get("allow") is True
         except Exception:
+            logger.warning("spawn_policy_webhook_failed")
             return False

@@ -12,9 +12,10 @@ End-state goals:
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.detection.detector_compile import (
     DetectorPatternCompileError,
@@ -26,7 +27,7 @@ from provide.uterm.detection.models import PromptDetectionDiagnostics, PromptMat
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # Re-exported so ``from provide.uterm.detection.detector import
 # DetectorPatternCompileError`` keeps working after the compile/reload
@@ -318,11 +319,7 @@ class PromptDetector:
                 regex_matched_but_failed=regex_matched_but_failed,
             )
             if match:
-                logger.info(
-                    "prompt_detection_matched_region prompt_id=%s input_type=%s",
-                    match.prompt_id,
-                    match.input_type,
-                )
+                logger.info("prompt_detection_matched_region")
                 return match, cursor_miss_candidates
 
         if not cursor_in_region:
@@ -335,11 +332,7 @@ class PromptDetector:
                 cursor_miss_candidates=cursor_miss_candidates,
             )
             if match:
-                logger.info(
-                    "prompt_detection_matched_full prompt_id=%s input_type=%s",
-                    match.prompt_id,
-                    match.input_type,
-                )
+                logger.info("prompt_detection_matched_full")
                 return match, cursor_miss_candidates
 
         return None, cursor_miss_candidates
@@ -375,10 +368,9 @@ class PromptDetector:
         if screen:
             region_text, cursor_in_region = self.prompt_region(snapshot)
             logger.debug(
-                "prompt_detection_region region_len=%d cursor_in_region=%s region_tail=%s",
+                "prompt_detection_region region_len=%d cursor_in_region=%s",
                 len(region_text),
                 cursor_in_region,
-                region_text[-200:],
             )
 
         # Candidate pattern set: always allow all patterns; cursor constraints are checked per-pattern.
@@ -405,25 +397,18 @@ class PromptDetector:
         # ``has_trailing_space`` is already a bool (normalized above).
         if cursor_miss_candidates and has_trailing_space:
             cand = cursor_miss_candidates[0]
-            logger.warning(
-                "prompt_detection_cursor_heuristic_fallback fallback_prompt_id=%s",
-                cand.prompt_id,
-            )
+            logger.warning("prompt_detection_cursor_heuristic_fallback")
             return PromptDetectionDiagnostics(match=cand, regex_matched_but_failed=regex_matched_but_failed)
 
         # NO PATTERNS MATCHED - Emit diagnostic
         if regex_matched_but_failed:
-            logger.error(
-                "prompt_detection_failed partial_matches=%d failures=%s",
-                len(regex_matched_but_failed),
-                [{"pattern_id": p["pattern_id"], "reason": p["reason"]} for p in regex_matched_but_failed],
-            )
+            logger.error("prompt_detection_failed partial_matches=%d", len(regex_matched_but_failed))
         else:
             # No patterns matched at all - this might be okay (e.g., data display)
             logger.debug(
-                "prompt_detection_no_match total_patterns=%d screen_preview=%s",
+                "prompt_detection_no_match total_patterns=%d screen_len=%d",
                 len(self._compiled_all),
-                screen[-150:],
+                len(screen),
             )
 
         # No explicit ``match=`` kwarg: the model defaults ``match`` to None, so

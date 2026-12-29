@@ -7,13 +7,17 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 	"os/signal"
 	"os/user"
-	"sync"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -59,9 +63,11 @@ func newShareCmd() *cobra.Command {
 	return cmd
 }
 
-// osHostname is os.Hostname, as a package variable only so a test can make it
-// fail; it does not fail on a working host.
-var osHostname = os.Hostname
+// Tests supply a stable host and cover both named and numeric-only runners.
+var (
+	osHostname = os.Hostname
+	shareUser  = user.Current
+)
 
 // shareDisplayName builds the display name from --display-name or user@hostname.
 func shareDisplayName(override string) string {
@@ -69,7 +75,7 @@ func shareDisplayName(override string) string {
 		return override
 	}
 	name := "unknown"
-	if u, err := user.Current(); err == nil && u.Username != "" {
+	if u, err := shareUser(); err == nil && u.Username != "" {
 		name = u.Username
 	}
 	host, err := osHostname()
@@ -102,6 +108,7 @@ func runShare(ctx context.Context, opts shareOptions, out io.Writer) error {
 	_, _ = fmt.Fprintln(out, "Sharing terminal session...")
 	_, _ = fmt.Fprintf(out, "  View:    %s\n", info.ShareURL)
 	_, _ = fmt.Fprintf(out, "  Control: %s\n", info.ControlURL)
+	sayHowLong(out, info)
 	_, _ = fmt.Fprintln(out)
 	_, _ = fmt.Fprintln(out, "Connected. Press Ctrl+C to stop sharing.")
 
@@ -116,11 +123,13 @@ func runShare(ctx context.Context, opts shareOptions, out io.Writer) error {
 
 	client := tunnelclient.NewClient(wsEndpoint, info.WorkerTok)
 	if err := client.Connect(sigCtx); err != nil {
-		return fmt.Errorf("cannot connect to tunnel: %w", err)
+		return notOpened(err)
 	}
 	defer func() { _ = client.Close() }()
 
-	bridgeShare(sigCtx, client, src)
+	if err := bridgeShare(sigCtx, client, src); err != nil {
+		return endedByServer(err)
+	}
 	return nil
 }
 
@@ -134,35 +143,56 @@ func openShareSource(opts shareOptions) (tunnelclient.PTYSource, error) {
 		}
 		return p, nil
 	}
-	return tunnelclient.SpawnPTY(opts.Cmd)
+	src, err := tunnelclient.SpawnPTY(opts.Cmd)
+	if err != nil {
+		return nil, cannotStart(err)
+	}
+	return src, nil
 }
 
-// bridgeShare pumps bytes both ways between the PTY source and the tunnel until
-// either side ends. PTY output is framed on ChannelData; inbound WS bytes are
-// written raw to the source (matching share.py's inbound path). When either
-// goroutine ends it cancels the shared context so the other unblocks — a cleaner
-// shutdown than Python's gather, which relies on the server closing the socket.
-func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelclient.PTYSource) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+// cannotStart says which program err is about, and why it did not start, as the
+// reference does.
+func cannotStart(err error) error {
+	program, reason := "the program", err.Error()
+	if unknown := (*exec.Error)(nil); errors.As(err, &unknown) {
+		program, err = unknown.Name, syscall.ENOENT
+	}
+	if refused := (*fs.PathError)(nil); errors.As(err, &refused) {
+		program = refused.Path
+	}
+	if errno := syscall.Errno(0); errors.As(err, &errno) {
+		reason = errno.Error()
+		reason = strings.ToUpper(reason[:1]) + reason[1:]
+	}
+	return fmt.Errorf("cannot start %s: %s", program, reason)
+}
 
-	var wg sync.WaitGroup
-	wg.Add(2)
+// bridgeShare pumps bytes both ways between the PTY source and the tunnel until either
+// side ends, or ctx does. It returns the error that ended the tunnel, if that is what
+// it was, and otherwise tells the far end that it is over. Both ways are framed: of what
+// the server sends, only the payload of a frame on ChannelData is for the terminal. A
+// message for another channel, or one too short for a header, is passed over. When ctx ends,
+// the program is asked to end too, and what it says until then is sent. It waits for nobody
+// longer than lastWordTimeout: a program may say nothing, or take nothing, and so may the
+// server. Closing the source ends the program and what is left here.
+func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelclient.PTYSource) error {
+	// To give up a read or a write in the middle would end the connection without a word.
+	// The caller closes it.
+	uncut := context.WithoutCancel(ctx)
+	programEnded := make(chan struct{})
+	tunnelEnded := make(chan error, 1)
+	typed := make(chan []byte)
 
 	// PTY → WS
 	go func() {
-		defer wg.Done()
-		defer cancel()
 		buf := make([]byte, 4096)
 		for {
 			n, rerr := src.Read(buf)
-			if n > 0 {
-				if err := client.SendData(ctx, buf[:n], tunnelclient.ChannelData); err != nil {
-					return
-				}
+			if n > 0 && client.SendData(uncut, buf[:n], tunnelclient.ChannelData) != nil {
+				return // the reading of the tunnel says why it has ended
 			}
 			if rerr != nil {
-				_ = client.SendEOF(ctx, tunnelclient.ChannelData)
+				close(programEnded)
 				return
 			}
 		}
@@ -170,21 +200,39 @@ func bridgeShare(ctx context.Context, client *tunnelclient.Client, src tunnelcli
 
 	// WS → PTY
 	go func() {
-		defer wg.Done()
-		defer cancel()
-		for {
-			data, rerr := client.RecvRaw(ctx)
-			if rerr != nil {
-				return
-			}
-			if len(data) == 0 {
+		defer close(typed)
+		tunnelEnded <- client.RecvInto(uncut, typed)
+	}()
+	go func() {
+		for message := range typed {
+			frame, err := tunnelclient.DecodeFrame(message)
+			if err != nil || frame.Channel != tunnelclient.ChannelData || len(frame.Payload) == 0 {
 				continue
 			}
-			if _, werr := src.Write(data); werr != nil {
-				return
-			}
+			// A program that has ended takes nothing more, but its last output may still
+			// be on its way out: the reading of that says when it is over.
+			_, _ = src.Write(frame.Payload)
 		}
 	}()
 
-	wg.Wait()
+	select {
+	case err := <-tunnelEnded:
+		return err
+	case <-programEnded:
+	case <-ctx.Done():
+	}
+	last, cancel := context.WithTimeout(uncut, lastWordTimeout)
+	defer cancel()
+	if ctx.Err() != nil && src.HangUp() {
+		select {
+		case <-programEnded:
+		case <-last.Done():
+		}
+	}
+	_ = client.SendEOF(last, tunnelclient.ChannelData)
+	return nil
 }
+
+// lastWordTimeout is how long a program that is stopped has for its last output, and how
+// long it may take to tell the far end that a share is over.
+const lastWordTimeout = time.Second

@@ -11,11 +11,10 @@ import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, DataChunk
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_ctx(worker_id: str = "test-worker"):
@@ -25,7 +24,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -33,8 +32,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -97,7 +95,7 @@ class _AsyncWs(_MockWs):
 def test_lazy_init_from_ws_worker_url() -> None:
     """Lines 285-290: worker_id='default' + URL → updates worker_id."""
     ctx = _make_ctx("any")
-    ctx.id = SimpleNamespace(name=lambda: "default")
+    ctx.id = SimpleNamespace()
     rt = SessionRuntime(ctx, _make_env())
     assert rt.worker_id == "default"
     rt.store.save_worker_generation("real-id", "persisted-generation")
@@ -109,7 +107,7 @@ def test_lazy_init_from_ws_worker_url() -> None:
 def test_lazy_init_from_worker_http_url() -> None:
     """Lines 285-290: /worker/ prefix also updates."""
     ctx = _make_ctx("any")
-    ctx.id = SimpleNamespace(name=lambda: "default")
+    ctx.id = SimpleNamespace()
     rt = SessionRuntime(ctx, _make_env())
     rt._lazy_init_worker_id(_MockRequest(url="https://x/worker/hijack-id/hijack/acquire"))
     assert rt.worker_id == "hijack-id"
@@ -151,25 +149,24 @@ async def test_fetch_returns_404_when_session_deleted() -> None:
 
 
 # ---------------------------------------------------------------------------
-# webSocketOpen
+# join
 # ---------------------------------------------------------------------------
 
 
 async def test_websocket_open_browser_sends_hello() -> None:
     """Lines 392-411: browser socket → hello frame sent."""
     rt = _make_runtime()
-    ws = _MockWs(attachment="browser:admin:test-worker")
-    await rt.webSocketOpen(ws)
+    ws = _MockWs()
+    await rt.join(ws, "browser", "admin")
     types = [_decode_sent(m).get("type") for m in ws.sent]
     assert "hello" in types
 
 
 async def test_websocket_open_worker_sets_worker_ws() -> None:
-    """The fetch-registered current worker generation activates on open."""
+    """A worker that joins is the current generation."""
     rt = _make_runtime()
-    ws = _MockWs(attachment="worker:admin:test-worker")
-    assert await rt.register_worker_socket(ws)
-    await rt.webSocketOpen(ws)
+    ws = _MockWs()
+    assert await rt.join(ws, "worker", "admin")
     assert rt.worker_ws is ws
 
 
@@ -177,8 +174,8 @@ async def test_websocket_open_raw_with_snapshot_sends_screen() -> None:
     """Lines 387-390: raw socket + snapshot → sends screen text."""
     rt = _make_runtime()
     rt.last_snapshot = {"type": "snapshot", "screen": "hello world"}
-    ws = _MockWs(attachment="raw:admin:test-worker")
-    await rt.webSocketOpen(ws)
+    ws = _MockWs()
+    await rt.join(ws, "raw", "admin")
     assert any("hello world" in m for m in ws.sent)
 
 
@@ -365,17 +362,6 @@ class _ClosableWs(_MockWs):
 
     def close(self, code: int, reason: str) -> None:
         self.closed_with = (code, reason)
-
-
-async def test_websocket_open_short_circuits_when_deleted() -> None:
-    """lifecycle.py:41-44: webSocketOpen on a tombstoned session closes the socket."""
-    rt = _make_runtime()
-    rt._deleted_at = 999.0
-    ws = _ClosableWs(attachment="browser:admin:test-worker")
-    await rt.webSocketOpen(ws)
-    assert ws.closed_with == (1001, "session deleted")
-    # No registration when deleted.
-    assert rt.ws_key(ws) not in rt.browser_sockets
 
 
 async def test_websocket_message_short_circuits_when_deleted() -> None:

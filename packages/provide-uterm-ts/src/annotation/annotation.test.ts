@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { expectLinear } from "../testing/cpu-time.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import {
   type Annotation,
@@ -11,6 +12,7 @@ import {
   BUILTIN_RULES,
   DEFAULT_MAX_CARRY,
   type DetectionRule,
+  firstMatch,
   maskSecrets,
   PatternDetector,
   SECRET_MARKER,
@@ -108,12 +110,12 @@ describe("the built-in rules", () => {
     for (const [index, entry] of BUILTIN_RULES.entries()) {
       const recorded = golden.rules[index] as (typeof golden.rules)[number];
       const source = recorded.pattern.startsWith("(?i)") ? recorded.pattern.slice(4) : recorded.pattern;
-      const reference = new RegExp(source, recorded.pattern.startsWith("(?i)") ? "i" : "");
+      const pattern = new RegExp(source.replace("(?P<", "(?<"), recorded.pattern.startsWith("(?i)") ? "i" : "");
       for (const probe of probes) {
-        expect({ rule: entry.ruleId, probe, matched: entry.pattern.test(probe) }).toStrictEqual({
+        expect({ rule: entry.ruleId, probe, matched: firstMatch(entry.pattern, probe)?.[0] }).toStrictEqual({
           rule: entry.ruleId,
           probe,
-          matched: reference.test(probe),
+          matched: firstMatch(pattern, probe)?.[0],
         });
       }
     }
@@ -253,7 +255,74 @@ describe("masking credentials out of a description", () => {
   });
 });
 
+describe("a rule that passes over text", () => {
+  it("skips an empty read even when a custom pattern can match it", () => {
+    const detector = new PatternDetector([rule("empty", /^$/)]);
+    expect(detector.scan("read", "", 0)).toEqual({ annotations: [], matchEnd: 0 });
+  });
+
+  it("honours the position of a sticky pattern whose first match has the requested group", () => {
+    const pattern = /(?<found>b)/y;
+    pattern.lastIndex = 1;
+    expect(firstMatch(pattern, "ab")?.index).toBe(1);
+  });
+
+  const passing = (pattern: RegExp) => new PatternDetector([rule("{match}", pattern)]);
+
+  it.each(["curl", "wget"])("says of a line of %s without an address nothing of the next", (program) => {
+    const line = `${program} -s http://a.example https://`;
+    const text = `man ${program} ${program}\n${line}b.example/x`;
+    const [annotation, ...others] = new PatternDetector().detect("send", text, 1);
+    expect(must(annotation, "the annotation").description).toBe(`${program} HTTP request detected: ${line}`);
+    expect(others).toEqual([]);
+    expect(new PatternDetector().detect("send", `https://a.example ${program} x\nhttps://b.example`, 1)).toEqual([]);
+  });
+
+  it.each(["curl", "wget"])("goes on with a line of %s after a carriage return, as the reference does", (program) => {
+    expect(new PatternDetector().detect("send", `${program} x\r https://b.example`, 1)).toHaveLength(1);
+  });
+
+  it("finds the first match that counts, and keeps its flags", () => {
+    const text = "ab AC ad";
+    expect(firstMatch(/(?<found>a[cd])|a./i, text)).toMatchObject({ 0: "AC", index: 3 });
+    expect(firstMatch(/(?<found>a[cd])|a./, text)).toMatchObject({ 0: "ad", index: 6 });
+    expect(firstMatch(/(?<found>ax)|a./, text)).toBeNull();
+    expect(firstMatch(/(?<other>ax)|a./, text)).toMatchObject({ 0: "ab", index: 0 });
+    expect(firstMatch(/x/, text)).toBeNull();
+    expect(passing(/(?<found>ad)|a./).scan("read", text, 1)).toMatchObject({ matchEnd: 8 });
+  });
+
+  it.each([
+    ["", "eyJ"],
+    ["", "eyJ-"],
+    ["", "eyJa.eyJ"],
+    ["-----BEGIN", " "],
+    ["-----BEGIN ", "PRIVATE KEY"],
+    ["", "-----BEGIN RSA PRIVATE KEY-----"], // pragma: allowlist secret
+    ["", "curl "],
+    ["", "wget "],
+    ["", "://a:"],
+    ["", "ssh a"],
+    ["", "gh"],
+    ["", "Bearer "],
+    ["", " --user"],
+    ["", "authorization "],
+  ])("takes time by the length of a text of %j and many %j, and no more", (begin, again) => {
+    const detector = new PatternDetector();
+    expectLinear((text) => [detector.detect("read", text, 1), maskSecrets(text)], again, begin);
+  });
+});
+
 describe("streaming across chunks", () => {
+  it("never scans a truncated tail alone when the next read is empty", () => {
+    const detector = new PatternDetector([rule("line", /^x$/)]);
+    const streaming = new StreamingDetector(detector, { maxCarry: 1 });
+    expect(streaming.detect("read", "ax", 1)).toEqual([]);
+    expect(streaming.detect("read", "", 2)).toEqual([]);
+    streaming.reset();
+    expect(streaming.detect("read", "x", 3)).toHaveLength(1);
+  });
+
   it.each(golden.streams)("$name", (record) => {
     // A detector that scans one chunk at a time misses a secret split across
     // two reads, which is exactly how a terminal delivers them.

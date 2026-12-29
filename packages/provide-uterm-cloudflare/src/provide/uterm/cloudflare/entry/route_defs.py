@@ -6,7 +6,10 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from provide.uterm.api_routes import API_ROUTE_REGISTRY, API_ROUTES, RouteDef, RouteScope
+from provide.uterm.cloudflare._session_ids import names_a_session
+from provide.uterm.cloudflare.api._body import TOO_LONG, BodyTooLongError
 from provide.uterm.cloudflare.entry import auth as _auth_mod
+from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt
 from provide.uterm.cloudflare.entry.fallback_stubs import CloudflareConfig, Response, json_response
 
@@ -17,6 +20,16 @@ async def _sessions(request: object, env: object, config: CloudflareConfig, _par
     from provide.uterm.cloudflare.entry.handlers import _api_sessions
 
     return await _api_sessions(request, env, config)
+
+
+async def _sessions_create(
+    _request: object, _env: object, _config: CloudflareConfig, _params: Mapping[str, str]
+) -> Response:
+    """Creating a session is starting its connector, and none can run here.
+
+    POST /api/connect describes a session whose worker comes from elsewhere.
+    """
+    return json_response({"error": "session_create_unsupported", "supported": False}, status=501)
 
 
 async def _connect(request: object, env: object, config: CloudflareConfig, _params: Mapping[str, str]) -> Response:
@@ -57,7 +70,7 @@ async def _profiles(request: object, env: object, config: CloudflareConfig, _par
 
 GLOBAL_CAPABILITIES: dict[str, GlobalHandler] = {
     "sessions.list": _sessions,
-    "sessions.create": _sessions,
+    "sessions.create": _sessions_create,
     "sessions.bulk_delete": _sessions,
     "tunnels.connect": _connect,
     "tunnels.create": _tunnels,
@@ -87,6 +100,11 @@ def _validate_global_capabilities() -> None:
 
 
 _validate_global_capabilities()
+
+
+# What the guest of a session may ask of these without signing in: how it is.
+# His link is for the terminal as it is now. The events reach further back.
+_GUEST_CAPABILITY = "sessions.get"
 
 
 def _matches_route_shape(path: str, route: RouteDef) -> bool:
@@ -120,6 +138,8 @@ async def dispatch_api_route(request: object, env: object, config: CloudflareCon
         return None
     method = str(getattr(request, "method", "GET")).upper()
     match = API_ROUTE_REGISTRY.match(method, path)
+    if match is not None and not names_a_session(match.params.get("session_id", "-")):
+        return json_response({"error": "invalid route parameter"}, status=422)
     if match is None:
         allowed = API_ROUTE_REGISTRY.allowed_methods(path)
         if allowed:
@@ -132,7 +152,10 @@ async def dispatch_api_route(request: object, env: object, config: CloudflareCon
             return json_response({"error": "invalid route parameter"}, status=422)
         return json_response({"error": "not_found", "path": path}, status=404)
 
-    auth_error = await _require_jwt(request, config)
+    if match.route.capability == _GUEST_CAPABILITY:
+        auth_error = await turn_away(request, env, config, path, match.params["session_id"])
+    else:
+        auth_error = await _require_jwt(request, config)
     if auth_error is not None:
         return auth_error
     role_error = await _authorize_roles(match.route, request, config)
@@ -148,7 +171,10 @@ async def dispatch_api_route(request: object, env: object, config: CloudflareCon
 
             await delete_kv_session(env, match.params["session_id"])
         return response
-    return await GLOBAL_CAPABILITIES[match.route.capability](request, env, config, match.params)
+    try:
+        return await GLOBAL_CAPABILITIES[match.route.capability](request, env, config, match.params)
+    except BodyTooLongError:
+        return json_response({"error": TOO_LONG}, status=413)
 
 
 __all__ = ["GLOBAL_CAPABILITIES", "dispatch_api_route"]

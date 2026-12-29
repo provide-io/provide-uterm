@@ -164,24 +164,11 @@ class TestValidateAuthConfigJwtMode:
 class TestValidateAuthConfigModeEdgeCases:
     """Test mode validation edge cases."""
 
-    def test_unknown_mode_raises(self) -> None:
-        """Unknown mode should raise (caught by auth resolution, not here)."""
-        config = ServerConfig(
-            auth=AuthConfig(
-                mode="unknown_mode",
-                worker_bearer_token="token",
-            )
-        )
-        # This function only validates known modes, unknown modes slip through
-        # (caught later during request processing)
-        _validate_auth_config(config)
-
-    def test_empty_mode_treated_as_invalid(self) -> None:
-        """Empty mode string after strip is treated as unknown."""
-        config = ServerConfig(auth=AuthConfig(mode="", worker_bearer_token="token"))
-        # Empty mode doesn't match dev/none/header/jwt, so requires worker_bearer_token
-        # (which is present), so should pass validation
-        _validate_auth_config(config)
+    @pytest.mark.parametrize("mode", ["unknown_mode", " "])
+    def test_unknown_mode_raises(self, mode: str) -> None:
+        config = ServerConfig(auth=AuthConfig(mode=mode, worker_bearer_token="token"))
+        with pytest.raises(ValueError, match=r"^auth\.mode must be one of 'dev_token', "):
+            _validate_auth_config(config)
 
 
 class TestValidateFrontendAssets:
@@ -463,9 +450,8 @@ class TestValidateAuthConfigMutationKilling:
                 worker_bearer_token="token",
             )
         )
-        # Whitespace is not stripped in models, so this is technically "present"
-        # but let's document the behavior
-        _validate_auth_config(config)  # This will pass (whitespace key is truthy)
+        with pytest.raises(ValueError, match="configure auth"):
+            _validate_auth_config(config)
 
     def test_validate_auth_config_jwt_check_continues_after_header(self) -> None:
         """JWT mode check must continue after header check (not early return)."""

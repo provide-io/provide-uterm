@@ -1,0 +1,4 @@
+{
+  "marker": "private-recording-fixture",
+  "events": ["recording_retention_sweep", "recording_retention_sweep_error"]
+}

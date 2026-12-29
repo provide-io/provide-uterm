@@ -139,13 +139,16 @@ class TestTryAcquireRestSuccess:
         registry.put("w1", st)
         now = 1234.5
         lease_s = 77
-        ok, err = await mgr.try_acquire_rest("w1", owner="alice", lease_s=lease_s, hijack_id="H-9", now=now)
+        ok, err = await mgr.try_acquire_rest(
+            "w1", owner="alice", lease_s=lease_s, hijack_id="H-9", now=now, acquired_by="alice-1"
+        )
         assert (ok, err) == (True, None)
         hs = st.hijack_session
         assert hs is not None
         assert isinstance(hs, HijackSession)
         assert hs.hijack_id == "H-9"
         assert hs.owner == "alice"
+        assert hs.acquired_by == "alice-1"
         assert hs.acquired_at == now
         assert hs.lease_expires_at == now + lease_s
         assert hs.last_heartbeat == now
@@ -414,5 +417,5 @@ class TestTryAcquireRestObservability:
         with patch("provide.uterm.server.bridge.hub.lease.logger") as mlog:
             ok, err = await mgr.try_acquire_rest("w1", owner="op", lease_s=90, hijack_id="hid", now=1.0)
         assert (ok, err) == (False, "no_worker")
-        mlog.debug.assert_called_once_with("pause_worker_failed worker_id=%s: %s", "w1", boom)
+        mlog.debug.assert_called_once_with("pause_worker_failed worker_id=%s: %s", "w1", "RuntimeError")
         mlog.info.assert_not_called()

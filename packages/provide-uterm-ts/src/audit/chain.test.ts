@@ -31,12 +31,13 @@ interface ChainGolden {
       reason: string | null;
     };
   }>;
+  lines: Array<{ name: string; text: string; result: ChainGolden["verified"][number]["result"] }>;
 }
 
 const golden = loadGolden<ChainGolden>("auditchain_golden.json");
 
 /** The result in the shape the corpus records. */
-function recorded(result: ReturnType<typeof verifyRecords>) {
+function recorded(result: ReturnType<typeof verifyAuditLog>) {
   return {
     ok: result.ok,
     count: result.count,
@@ -63,7 +64,9 @@ describe("the bytes a record is hashed over", () => {
         mono_ns: 1000,
         action: "session_create",
         principal: "ada",
+        tenant_id: "acme",
         session_id: "sess-1",
+        session_tenant_id: null,
         source_ip: "203.0.113.7",
         detail: { z: 1, a: { nested: true } },
         prev_hash: GENESIS_HASH,
@@ -204,6 +207,13 @@ describe("verifying a chain", () => {
     }
   });
 
+  it("refuses a record with another field in the place of one it needs", () => {
+    const records = copyOf(golden.chain);
+    const { record_hash, ...rest } = records[1] as AuditRecord;
+    records[1] = { ...rest, hash: record_hash } as unknown as AuditRecord;
+    expect(verifyRecords(records)).toMatchObject({ reason: "malformed record", first_bad_seq: rest.seq });
+  });
+
   it("refuses a sequence number that is not one", () => {
     // Including a boolean, which is a number in more languages than it should
     // be — `true` must not pass for one.
@@ -274,8 +284,18 @@ describe("verifying a log as it was written", () => {
   /** The corpus's chain, one JSON record per line. */
   const written = `${golden.chain.map((record) => JSON.stringify(record)).join("\n")}\n`;
 
+  it("replays every row", () => expect(golden.lines).toHaveLength(14));
+
+  it.each(golden.lines)("$name", ({ text, result }) => {
+    expect(recorded(verifyAuditLog(text))).toEqual(result);
+  });
+
   it("reads a log written one record per line", () => {
     expect(verifyAuditLog(written).ok).toBe(true);
+  });
+
+  it("does not look for a field twice in what is no record", () => {
+    expect(verifyAuditLog('{"seq":1,"seq":1')).toMatchObject({ reason: "unparseable line 1", first_bad_seq: 1 });
   });
 
   it("skips blank lines", () => {
@@ -333,5 +353,46 @@ describe("verifying a log as it was written", () => {
     // only on newlines would read a whole file as one unparseable line.
     expect(verifyAuditLog(written.replaceAll("\n", "\r\n")).ok).toBe(true);
     expect(verifyAuditLog(written.replaceAll("\n", "\r")).ok).toBe(true);
+  });
+
+  it("reads a record as the reference does, whatever its text and numbers hold", () => {
+    // Written by the reference: a line separator inside a string ends no line,
+    // an integer past 2**53 keeps its last digit, and `1.0` stays a float.
+    const line =
+      '{"seq":1,"ts":1.5,"mono_ns":9007199254740993,"action":"x\u2028y","principal":"","tenant_id":null,' +
+      '"session_id":"","session_tenant_id":null,"source_ip":"",' +
+      `"detail":{"r":1.0,"n":1152921504606846976},"prev_hash":"${GENESIS_HASH}",` +
+      '"record_hash":"2dae712a697ea70ff173c9108533a77791caf174cabcc4fb3fc5d91cded8834d"}'; // pragma: allowlist secret
+    expect(verifyAuditLog(line).ok).toBe(true);
+    // What `str.strip` takes for space, and what it does not.
+    expect(verifyAuditLog(`\x1c${line}\n`).ok).toBe(true);
+    expect(verifyAuditLog(`\ufeff${line}\n`).reason).toBe("unparseable line 1");
+  });
+
+  it("refuses a record with a field its hash says nothing about", () => {
+    // Nothing covers it, so it could have been added by anybody.
+    const extra = written.replace('"action":', '"approved_by":"ada","action":');
+    const result = verifyAuditLog(extra);
+    expect(result).toMatchObject({ ok: false, count: 1, first_bad_seq: 1, reason: "malformed record" });
+  });
+
+  it.each([
+    ["a field", '"principal":"ada"', '"principal":"eve","principal":"ada"'],
+    ["a field spelt with an escape", '"principal":"ada"', '"princip\\u0061l":"eve","principal":"ada"'],
+    ["a field of the detail", /"detail":\{[^}]*\}/, '"detail":{"a":[{"b":1,"b":1}]}'],
+  ])("refuses a record that gives %s twice", (_name, from, to) => {
+    // Readers differ on which one counts, so the record says two things.
+    expect(written).toMatch(from);
+    const lines = written.trimEnd().split("\n");
+    lines[1] = (lines[1] as string).replace(/"principal":"[^"]*"/, '"principal":"ada"').replace(from, to);
+    const result = verifyAuditLog(lines.join("\n"));
+    expect(result).toMatchObject({ ok: false, count: 1, first_bad_seq: 2, reason: "duplicate field on line 2" });
+  });
+
+  it("takes the same name in different places, and a value that looks like one", () => {
+    const record = copyOf(golden.chain[0] as AuditRecord);
+    record.detail = { seq: ["seq", "seq"], a: { seq: '"seq":', "a:": ["a:", 1] }, b: [{ seq: 1 }, { seq: 1 }] };
+    record.record_hash = computeRecordHash(canonicalPayload(record));
+    expect(verifyAuditLog(JSON.stringify(record)).ok).toBe(true);
   });
 });

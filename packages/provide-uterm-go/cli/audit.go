@@ -10,13 +10,16 @@ import (
 	"io"
 
 	"github.com/spf13/cobra"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 )
 
 // newAuditCmd mirrors the Python `audit` subcommand and its nested `verify`
 // action — a byte-exact port of the tamper-evident WORM hash-chain verifier.
 func newAuditCmd() *cobra.Command {
-	audit := &cobra.Command{
+	group := &cobra.Command{
 		Use:   "audit",
+		RunE:  needsAction,
 		Short: "verify a tamper-evident WORM audit log",
 		Long:  "Verify the integrity of a hash-chained append-only audit log.",
 	}
@@ -28,17 +31,17 @@ func newAuditCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f := cmd.Flags()
-			var head *expectedHead
+			var head *audit.Head
 			seqSet := f.Changed("expected-seq")
 			hashSet := f.Changed("expected-hash")
 			// A head is a (seq, hash) pair; one without the other is a usage error.
 			if seqSet != hashSet {
-				return fmt.Errorf("--expected-seq and --expected-hash must be given together")
+				return usageErrorf("--expected-seq and --expected-hash must be given together")
 			}
 			if seqSet {
 				seq, _ := f.GetInt("expected-seq")
 				hash, _ := f.GetString("expected-hash")
-				head = &expectedHead{seq: int64(seq), hash: hash}
+				head = &audit.Head{Seq: int64(seq), Hash: hash}
 			}
 			return runAuditVerify(args[0], head, cmd.OutOrStdout())
 		},
@@ -46,15 +49,15 @@ func newAuditCmd() *cobra.Command {
 	vf := verify.Flags()
 	vf.Int("expected-seq", 0, "expected head sequence number (requires --expected-hash)")
 	vf.String("expected-hash", "", "expected head record hash (requires --expected-seq)")
-	audit.AddCommand(verify)
-	return audit
+	group.AddCommand(verify)
+	return group
 }
 
 // runAuditVerify verifies the chain and reports OK / TAMPERED. It returns
 // errTampered (a non-nil error) when the chain is broken so Execute maps it to a
 // non-zero exit code, matching the Python `sys.exit(1)` contract.
-func runAuditVerify(path string, head *expectedHead, out io.Writer) error {
-	result := verifyAuditLog(path, head)
+func runAuditVerify(path string, head *audit.Head, out io.Writer) error {
+	result := audit.Verify(path, head)
 	if result.OK {
 		_, _ = fmt.Fprintf(out, "OK: %d records, head seq=%s hash=%s\n",
 			result.Count, fmtSeq(result.HeadSeq), fmtHash(result.HeadHash))

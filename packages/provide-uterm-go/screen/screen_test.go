@@ -225,8 +225,8 @@ func TestPySplitLines(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := pySplitLines(tt.in); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("pySplitLines(%q) = %q, want %q", tt.in, got, tt.want)
+			if got := PySplitLines(tt.in); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("PySplitLines(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}

@@ -8,8 +8,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Bridge;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
+using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tunnel;
 using Provide.Uterm.TunnelClient;
@@ -24,17 +26,16 @@ public sealed partial class UtermServer
 {
     private void MapTunnelRoutes(WebApplication app)
     {
-        app.Map("/tunnel/{workerId}", HandleTunnelWs);
-        app.MapGet("/app/inspect/{sessionId}", HandleInspectPage);
+        app.Map("/tunnel/{workerId}", HandleTunnelWs).AllowAnonymous().WithMetadata(new OpenDoor(Door.Agent));
         // Host lifecycle REST (create/list/rotate/revoke + share consumer).
         app.MapPost("/api/tunnels", (Delegate)HandleCreateTunnel);
         app.MapGet("/api/tunnels", (Delegate)HandleListTunnels);
         app.MapDelete("/api/tunnels/{tunnelId}/tokens", (Delegate)HandleRevokeTunnelTokens);
         app.MapPost("/api/tunnels/{tunnelId}/tokens/rotate", (Delegate)HandleRotateTunnelTokens);
-        app.MapGet("/s/{sessionId}", (Delegate)HandleShareConsumer);
+        app.MapGet("/s/{sessionId}", (Delegate)HandleShareConsumer).AllowAnonymous();
     }
 
-    private MemoryTunnelStore EnsureTunnelStore() =>
+    internal MemoryTunnelStore EnsureTunnelStore() =>
         _deps.TunnelStore ?? (_lazyTunnelStore ??= new MemoryTunnelStore());
 
     private MemoryTunnelStore? _lazyTunnelStore;
@@ -67,9 +68,12 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        var tunnelType = Str(body, "tunnel_type", "terminal").Trim();
-        if (string.IsNullOrEmpty(tunnelType)) tunnelType = "terminal";
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        if (TenantRefusal(body) is { } namesTenant) return namesTenant;
+        var (requestedTtl, badTtl) = WholeNumber(body, "ttl_s");
+        if (badTtl is not null) return badTtl;
+        var tunnelType = Str(body, "tunnel_type", "terminal");
         var displayName = Str(body, "display_name", "tunnel").Trim();
         if (string.IsNullOrEmpty(displayName)) displayName = "tunnel";
         var tunnelId = "tunnel-" + Guid.NewGuid().ToString("N")[..12];
@@ -79,13 +83,7 @@ public sealed partial class UtermServer
         var controlToken = TunnelTokens.GenerateToken();
 
         var tunnelCfg = _deps.Config.Tunnel;
-        var requestedTtl = tunnelCfg.TokenTtlS;
-        if (body.TryGetValue("ttl_s", out var ttlEl) && ttlEl.ValueKind == JsonValueKind.Number)
-        {
-            requestedTtl = (int)ttlEl.GetDouble();
-        }
-
-        var ttlS = Math.Clamp(requestedTtl, 60, Math.Max(60, tunnelCfg.TokenTtlS * 24));
+        var ttlS = Math.Clamp(requestedTtl ?? tunnelCfg.TokenTtlS, 60, Math.Max(60, tunnelCfg.TokenTtlS * 24));
         var now = _clock.Wall();
         var expiresAt = now + ttlS;
         string? issuedIp = null;
@@ -94,14 +92,23 @@ public sealed partial class UtermServer
             issuedIp = ctx.Connection.RemoteIpAddress?.ToString();
         }
 
-        _deps.Registry.Upsert(new SessionDefinition
+        var full = InsertNewSession(new SessionDefinition
         {
             SessionId = tunnelId,
             DisplayName = displayName,
             ConnectorType = "websocket",
+            ConnectorConfig = new() { ["tunnel_type"] = tunnelType },
+            AutoStart = false,
+            Ephemeral = true,
+            RecordingEnabled = true,
             Visibility = "private",
             Owner = p.SubjectId,
+            TenantId = p.TenantId,
         });
+        if (full is not null)
+        {
+            return DetailError(409, full);
+        }
 
         var store = EnsureTunnelStore();
         store.PutToken(tunnelId, new TokenRecord
@@ -117,6 +124,7 @@ public sealed partial class UtermServer
         });
         var (shareInvite, controlInvite) = store.IssueInvites(
             tunnelId, shareToken, controlToken, expiresAt, now, issuedIp);
+        Audit(ctx, "tunnel.create", p, tunnelId, p.TenantId, new() { ["tunnel_type"] = tunnelType, ["ttl_s"] = ttlS });
 
         var baseUrl = TunnelBaseUrl(ctx);
         return Results.Json(new
@@ -132,21 +140,22 @@ public sealed partial class UtermServer
         }, JsonOpts);
     }
 
+    /// <summary>
+    /// Whether <paramref name="p"/> is the session's owner or an admin of its tenant, who take
+    /// back its links and anybody's lease on it.
+    /// </summary>
+    private bool ManagesSession(Principal p, SessionDefinition def) =>
+        _deps.Authz.Belongs(p, def) && (_deps.Authz.IsAdmin(p) || _deps.Authz.IsOwner(p, def));
+
     private async Task<IResult> HandleListTunnels(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        var isAdmin = _deps.Authz.IsAdmin(p);
+        var everything = _deps.Authz.IsSystemAdmin(p);
         var store = EnsureTunnelStore();
         var outList = new List<object>();
         foreach (var (id, rec) in store.ListTokens())
         {
-            if (!isAdmin)
-            {
-                if (!_deps.Registry.TryGetDefinition(id, out var def) || !_deps.Authz.IsOwner(p, def))
-                {
-                    continue;
-                }
-            }
+            if (!everything && !(_deps.Registry.TryGetDefinition(id, out var def) && ManagesSession(p, def))) continue;
 
             outList.Add(new
             {
@@ -164,30 +173,24 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleRevokeTunnelTokens(HttpContext ctx, string tunnelId)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (_deps.Registry.TryGetDefinition(tunnelId, out var def) &&
-            !(_deps.Authz.IsAdmin(p) || _deps.Authz.IsOwner(p, def)))
+        var there = _deps.Registry.TryGetDefinition(tunnelId, out var def);
+        // One of another tenant is answered as one that is gone, and keeps its tokens.
+        if (!there || _deps.Authz.CanKnowOf(p, def))
         {
-            return DetailError(403, "insufficient privileges");
+            if (there && !ManagesSession(p, def)) return DetailError(403, "insufficient privileges");
+            DropTunnelTokens(tunnelId);
+            _visits.SessionChanged(tunnelId);
+            Audit(ctx, "tunnel.tokens.revoke", p, tunnelId, def?.TenantId);
         }
 
-        var store = EnsureTunnelStore();
-        store.DeleteToken(tunnelId);
-        store.DiscardInvitesForSession(tunnelId);
         return Results.Json(new { ok = true, session_id = tunnelId }, JsonOpts);
     }
 
     private async Task<IResult> HandleRotateTunnelTokens(HttpContext ctx, string tunnelId)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(tunnelId, out var def))
-        {
-            return DetailError(404, "unknown session: " + tunnelId);
-        }
-
-        if (!(_deps.Authz.IsAdmin(p) || _deps.Authz.IsOwner(p, def)))
-        {
-            return DetailError(403, "insufficient privileges");
-        }
+        if (!TryKnownSession(p, tunnelId, out var def)) return UnknownSession(tunnelId);
+        if (!ManagesSession(p, def)) return DetailError(403, "insufficient privileges");
 
         var store = EnsureTunnelStore();
         var old = store.GetToken(tunnelId);
@@ -224,6 +227,8 @@ public sealed partial class UtermServer
         store.DiscardInvitesForSession(tunnelId);
         var (shareInvite, controlInvite) = store.IssueInvites(
             tunnelId, shareToken, controlToken, expiresAt, now, issuedIp);
+        _visits.SessionChanged(tunnelId);
+        Audit(ctx, "tunnel.tokens.rotate", p, tunnelId, def.TenantId);
         var baseUrl = TunnelBaseUrl(ctx);
         return Results.Json(new
         {
@@ -238,7 +243,7 @@ public sealed partial class UtermServer
 
     private IResult HandleShareConsumer(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!WorkerPathId(sessionId))
         {
             return DetailError(422, "invalid session_id");
         }
@@ -255,15 +260,10 @@ public sealed partial class UtermServer
                 return DetailError(403, "invalid or expired invite");
             }
 
-            if (entry is not null)
+            var tokenHash = invite.Role == TunnelRole.Operator ? entry?.ControlTokenHash : entry?.ShareTokenHash;
+            if (!TunnelTokens.InviteMatchesTokenHash(invite, tokenHash ?? ""))
             {
-                var tokenHash = invite.Role == TunnelRole.Operator
-                    ? entry.ControlTokenHash
-                    : entry.ShareTokenHash;
-                if (!TunnelTokens.InviteMatchesTokenHash(invite, tokenHash))
-                {
-                    return DetailError(403, "stale invite");
-                }
+                return DetailError(403, "stale invite");
             }
         }
 
@@ -290,47 +290,10 @@ public sealed partial class UtermServer
                     _ => SameSiteMode.Lax,
                 },
             };
-            ctx.Response.Cookies.Append("uterm_tunnel_" + sessionId, invite.TunnelToken, cookieOpts);
+            ctx.Response.Cookies.Append(TunnelCookie(sessionId), invite.TunnelToken, cookieOpts);
         }
 
         return Results.Redirect(target);
-    }
-
-    /// <summary>Minimal inspect bootstrap HTML (React main is loaded when assets exist).</summary>
-    private IResult HandleInspectPage(HttpContext ctx, string sessionId)
-    {
-        if (!SafeId.IsMatch(sessionId))
-        {
-            return Results.NotFound();
-        }
-
-        // TEST_MODE / multi-backend: open page without JWT so Playwright can load UI.
-        // Production still authenticates browser WS separately.
-        var ui = _deps.Config.Ui;
-        var assets = UiPaths.MountPrefix(ui.AssetsPath, "/ui");
-        var appPath = UiPaths.MountPrefix(ui.AppPath, "/app");
-        var bootstrap = JsonSerializer.Serialize(new Dictionary<string, object?>
-        {
-            ["page_kind"] = "inspect",
-            ["title"] = "Inspect " + sessionId,
-            ["app_path"] = appPath,
-            ["assets_path"] = assets,
-            ["session_id"] = sessionId,
-            ["surface"] = "operator",
-            ["share_role"] = (string?)null,
-        });
-        // Prefer hashed main from vanilla-manifest when present under assets; fall back to module path.
-        var mainScript = assets + "/assets/main.js";
-        var html =
-            "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">" +
-            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-            "<title>Inspect " + sessionId + "</title>" +
-            "<link rel=\"stylesheet\" href=\"" + assets + "/assets/main.css\">" +
-            "</head><body><div id=\"app-root\"></div>" +
-            "<script id=\"app-bootstrap\" type=\"application/json\">" + bootstrap + "</script>" +
-            "<script type=\"module\" src=\"" + mainScript + "\"></script>" +
-            "</body></html>";
-        return Results.Content(html, "text/html; charset=utf-8");
     }
 
     private async Task HandleTunnelWs(HttpContext ctx, string workerId)
@@ -341,51 +304,35 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
             return;
         }
 
-        if (!WorkerBearerAuthentication.IsAuthorized(
-                ctx.Request.Headers.Authorization.ToString(),
-                _deps.Hub.WorkerToken))
+        if (!MayServeTunnel(ctx, workerId))
         {
-            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await RefuseHandshakeAsync(ctx, StatusCodes.Status401Unauthorized, "authentication required").ConfigureAwait(false);
             return;
         }
 
+        var arrival = Hub.ConnectionManager.NextArrival();
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-        var conn = new BrowserWsConn(ws);
+        var conn = new TunnelAgentConn(ws);
         // Same as the worker WS route: a configured session's own mode, seeded
         // before registration creates the state with the unknown-worker
         // default, so attaching a tunnel does not silently arbitrate a session
         // configured as open. A tunnel that means `hijack` says so in its
         // `open` control frame, which HandleTunnelControl applies.
         var hadWorkerState = _deps.Hub.Registry.Contains(workerId);
-        if (!await _deps.Hub.Conn.RegisterWorkerAsync(workerId, conn, ctx.RequestAborted)
-                .ConfigureAwait(false))
-        {
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.PolicyViolation, "worker registration rejected")
-                .ConfigureAwait(false);
-            return;
-        }
+        if (!await TakesWorkerAsync(workerId, conn, ws, arrival, ctx.RequestAborted).ConfigureAwait(false)) return;
 
         if (!hadWorkerState && _deps.Registry.TryGetDefinition(workerId, out var tdef))
         {
             _deps.Hub.Registry.Get(workerId)!.InputMode = tdef.InputMode;
         }
-        var st = _deps.Hub.Registry.Get(workerId);
-        if (st is not null)
-        {
-            st.IsTunnelWorker = true;
-        }
 
-        if (_deps.Registry is InMemorySessionRegistry mem)
-        {
-            mem.MarkWorker(workerId, true, false);
-        }
+        MarkWorker(workerId, isOnline: true);
 
         await _deps.Hub.Conn.BroadcastToBrowsersAsync(
             workerId,
@@ -397,6 +344,7 @@ public sealed partial class UtermServer
             },
             CancellationToken.None).ConfigureAwait(false);
 
+        var output = new TunnelText();
         try
         {
             while (ws.State == WebSocketState.Open)
@@ -431,9 +379,7 @@ public sealed partial class UtermServer
                 if (message.Payload.Length < 2) continue;
 
                 var frame = TunnelCodec.DecodeFrame(message.Payload);
-
-                if (frame.IsEof) continue;
-                if (!await ProcessTunnelFrameAsync(workerId, conn, frame, ctx.RequestAborted)
+                if (!await ProcessTunnelFrameAsync(workerId, conn, frame, output, ctx.RequestAborted)
                         .ConfigureAwait(false))
                 {
                     break;
@@ -442,12 +388,17 @@ public sealed partial class UtermServer
         }
         finally
         {
-            await _deps.Hub.Conn.ReconcileWorkerDisconnectAsync(workerId, conn)
-                .ConfigureAwait(false);
+            try
+            {
+                await ShowTunnelOutputAsync(workerId, conn, output.EndAll(), CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                await _deps.Hub.Conn.ReconcileWorkerDisconnectAsync(workerId, conn)
+                    .ConfigureAwait(false);
+            }
 
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.NormalClosure, "bye")
-                .ConfigureAwait(false);
+            await CloseWorkerAsync(workerId, ws).ConfigureAwait(false);
         }
     }
 
@@ -456,6 +407,7 @@ public sealed partial class UtermServer
         string workerId,
         IWorkerWs worker,
         TunnelFrame frame,
+        TunnelText output,
         CancellationToken cancellationToken = default)
     {
         if (frame.IsControl)
@@ -464,23 +416,28 @@ public sealed partial class UtermServer
                 .ConfigureAwait(false);
         }
 
+        if (frame.IsEof)
+        {
+            return await ShowTunnelOutputAsync(workerId, worker, output.End(frame.Channel), cancellationToken, frame.Channel).ConfigureAwait(false);
+        }
+
         if (frame.Channel == TunnelProtocol.ChannelHttp)
         {
             Dictionary<string, object?> httpMsg;
             try
             {
-                httpMsg = TunnelCodec.DecodeControl(frame.Payload);
+                httpMsg = HttpMessage(frame.Payload);
             }
-            catch
+            catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or ArgumentException or ProtocolException)
             {
+                _deps.Hub.Log("warning", $"tunnel_bad_http_frame worker_id={workerId} error={ex.Message}");
                 return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
             }
 
-            httpMsg["_channel"] = "http";
             if (!_deps.Hub.Conn.TryAppendWorkerEvent(
                     workerId,
                     worker,
-                    httpMsg.TryGetValue("type", out var t) ? t?.ToString() ?? "http" : "http",
+                    (string)httpMsg.GetValueOrDefault("type", "http")!,
                     httpMsg))
             {
                 return false;
@@ -490,30 +447,50 @@ public sealed partial class UtermServer
             return true;
         }
 
-        if (frame.Channel >= TunnelProtocol.ChannelData && frame.Payload.Length > 0)
+        return await ShowTunnelOutputAsync(workerId, worker, output.More(frame.Channel, frame.Payload), cancellationToken, frame.Channel)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Show what a tunnel's program printed; false if a newer connection stands in the agent's place.</summary>
+    private async Task<bool> ShowTunnelOutputAsync(string workerId, IWorkerWs worker, string text, CancellationToken cancellationToken, int channel = -1)
+    {
+        if (text.Length == 0) return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
+        var share = channel == TunnelProtocol.ChannelData &&
+            (!_deps.Registry.TryGetDefinition(workerId, out var def) || def.ConnectorConfig.GetValueOrDefault("tunnel_type") is null or "terminal");
+        if (!_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "term", new Dictionary<string, object?> { ["data"] = text }, shareScreen: share))
         {
-            var text = Encoding.UTF8.GetString(frame.Payload);
-            if (!_deps.Hub.Conn.TryAppendWorkerEvent(
-                    workerId,
-                    worker,
-                    "term",
-                    new Dictionary<string, object?> { ["data"] = text }))
-            {
-                return false;
-            }
-            await _deps.Hub.Conn.BroadcastToBrowsersAsync(
-                workerId,
-                new Dictionary<string, object?>
-                {
-                    ["type"] = "term",
-                    ["data"] = text,
-                    ["ts"] = _clock.Wall(),
-                },
-                cancellationToken).ConfigureAwait(false);
-            return true;
+            return false;
         }
 
-        return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
+        await _deps.Hub.Conn.BroadcastToBrowsersAsync(
+            workerId,
+            new Dictionary<string, object?>
+            {
+                ["type"] = "term",
+                ["data"] = text,
+                ["ts"] = _clock.Wall(),
+            },
+            cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// The message of an HTTP frame, as it goes to the viewers. One that they could not
+    /// read is refused: no object, a number that is not finite, half of a character, or
+    /// nested too deep or too long. So is one that is not about HTTP: browsers would take
+    /// it for a frame of the server's own, such as who has taken over the session.
+    /// </summary>
+    private static Dictionary<string, object?> HttpMessage(byte[] payload)
+    {
+        var message = TunnelCodec.DecodeControl(payload);
+        if (message.GetValueOrDefault("type", "http") is not string type || !type.StartsWith("http", StringComparison.Ordinal))
+        {
+            throw new FormatException("not a message about HTTP");
+        }
+
+        message["_channel"] = "http";
+        new ControlFrameDecoder().Feed(ControlChannelCodec.EncodeControlFrame(message));
+        return message;
     }
 
     private async Task<bool> HandleTunnelControlAsync(
@@ -532,26 +509,30 @@ public sealed partial class UtermServer
             return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
         }
 
-        var mtype = msg.TryGetValue("type", out var t) ? t?.ToString() : null;
+        var mtype = msg.GetValueOrDefault("type") as string;
         if (mtype == "open")
         {
-            var mode = msg.TryGetValue("input_mode", out var m) ? m?.ToString() : null;
-            if (mode is "hijack" or "open")
+            // As after a worker's hello: it may not lower what an operator has decided, and
+            // whoever watches is told, or a page would not know that it may type now.
+            if (msg.GetValueOrDefault("input_mode", InputModes.Open) is InputModes.Hijack or InputModes.Open)
             {
-                return _deps.Hub.Conn.TrySetWorkerInputMode(workerId, worker, mode);
+                var mode = (string)msg.GetValueOrDefault("input_mode", InputModes.Open)!;
+                var (current, applied) = _deps.Hub.Conn.SetWorkerHelloFrame(workerId, worker, mode);
+                if (applied) await _deps.Hub.Conn.BroadcastHijackStateAsync(workerId, cancellationToken).ConfigureAwait(false);
+                return current;
             }
         }
         else if (mtype == "snapshot")
         {
-            var screen = msg.TryGetValue("screen", out var s) ? s?.ToString() ?? "" : "";
-            var snap = new Dictionary<string, object?>
+            // The screen of a tunnel is one like any worker's, with its prompt.
+            if (WorkerFrame.Build(msg, _clock.Wall(), out var wrong) is not { } snap)
             {
-                ["type"] = "snapshot",
-                ["screen"] = screen,
-                ["ts"] = _clock.Wall(),
-            };
-            if (!_deps.Hub.Conn.UpdateLastSnapshot(workerId, worker, snap)) return false;
-            await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, snap, cancellationToken)
+                _deps.Hub.Log("warning", $"tunnel_bad_snapshot worker_id={workerId} error={wrong}");
+                return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
+            }
+
+            if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, snap) is not { } committed) return false;
+            await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, committed, cancellationToken)
                 .ConfigureAwait(false);
             return true;
         }

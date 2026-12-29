@@ -70,6 +70,9 @@ except ImportError as _e:  # pragma: no cover
 
 
 from provide.telemetry import get_logger
+from provide.uterm.identity import identity_of
+from provide.uterm.server.bridge.hub.ext import without_secrets
+from provide.uterm.server.bridge.hub.refusals import TUNNEL_NOT_STEPPED, refusals_answered
 from provide.uterm.server.bridge.models import (
     HijackAcquireRequest,
     HijackHeartbeatRequest,
@@ -80,7 +83,9 @@ from provide.uterm.server.bridge.rest_helpers import (
     build_hijack_snapshot_response,
     extract_prompt_id,
 )
+from provide.uterm.server.bridge.routes.lease_end import carry_over, end_lease, end_with_the_right
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
+from provide.uterm.server.bridge.routes.rest_input import admit_rest_input
 from provide.uterm.server.bridge.routes.rest_workerctl import register_workerctl_routes
 from provide.uterm.server.bridge.routes.ws_gui_vnc import register_gui_vnc_ws_routes
 
@@ -90,23 +95,24 @@ def _mono_to_wall(mono_ts: float) -> float:
     return time.time() + (mono_ts - time.monotonic())
 
 
-def _principal_subject(http_request: Request) -> str | None:
-    """The authenticated principal's subject_id, or None (unauthenticated/legacy)."""
-    subject = getattr(getattr(http_request.state, "uterm_principal", None), "subject_id", None)
-    return str(subject) if subject is not None else None
-
-
 async def _may_release_lease(http_request: Request, worker_id: str, hs: Any) -> bool:
     """REST lease-release ownership: the acquiring principal, the session owner, or a
     global admin may release. ``acquired_by is None`` (legacy/unauthenticated leases)
     keeps the prior capability model — possession of the unguessable hijack_id."""
-    requester = _principal_subject(http_request)
-    if hs.acquired_by is None or requester == hs.acquired_by:
+    if hs.acquired_by is None:
         return True
+    principal = http_request.state.uterm_principal
+    if identity_of(principal) == hs.acquired_by:
+        return True
+    authz = http_request.app.state.uterm_authz
     session = await http_request.app.state.uterm_registry.get_definition(worker_id)
-    if session is not None and session.owner == requester:
-        return True
-    return bool(await http_request.app.state.uterm_authz.is_admin(http_request.state.uterm_principal))
+    if session is None:
+        return bool(await authz.is_admin(principal))
+    # A link lets somebody of another tenant drive, whose admin is none here.
+    return bool(
+        await authz.belongs(principal, session)
+        and (await authz.is_owner(principal, session) or await authz.is_admin(principal))
+    )
 
 
 if TYPE_CHECKING:
@@ -171,6 +177,9 @@ async def _hijack_acquire(
             lease_s=lease_s,
             hijack_id=hijack_id,
             now=mono_now,
+            # The verified principal, not the self-declared ``owner`` label:
+            # release checks against it.
+            acquired_by=identity_of(getattr(http_request.state, "uterm_principal", None)),
         )
         if not ok:
             if err == "already_hijacked":
@@ -229,11 +238,7 @@ async def _hijack_acquire(
             worker_id, "hijack_acquired", {"hijack_id": hijack_id, "owner": request.owner, "lease_s": lease_s}
         )
         await hub.broadcast_hijack_state(worker_id)
-        # Record the acquiring principal on the live lease so release can verify
-        # ownership (the REST ``owner`` field is a self-declared display label).
-        _acquired = await hub.get_rest_session(worker_id, hijack_id)
-        if _acquired is not None:  # pragma: no branch - present right after commit
-            _acquired.acquired_by = _principal_subject(http_request)
+        await end_with_the_right(hub, http_request, worker_id, hijack_id)
         session_committed = True
         return {
             "ok": True,
@@ -265,11 +270,14 @@ async def _hijack_acquire(
                     hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
                     await hub.broadcast_hijack_state(worker_id)
             except (asyncio.CancelledError, OSError, RuntimeError) as exc:
-                logger.warning("hijack_acquire_compensating_resume_failed worker_id=%s: %s", worker_id, exc)
+                logger.warning(
+                    "hijack_acquire_compensating_resume_failed worker_id=%s: %s", worker_id, type(exc).__name__
+                )
 
 
 async def _hijack_heartbeat(
     hub: TermHub,
+    http_request: Request,
     worker_id: str,
     hijack_id: str,
     request: HijackHeartbeatRequest | None,
@@ -285,6 +293,7 @@ async def _hijack_heartbeat(
     new_expires = await hub.extend_hijack_lease(worker_id, hijack_id, hs.owner, lease_s, now)
     if new_expires is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
+    carry_over(http_request, worker_id, hijack_id)
     await hub.append_event(worker_id, "hijack_heartbeat", {"hijack_id": hijack_id, "lease_s": lease_s})
     await hub.broadcast_hijack_state(worker_id)
     return {
@@ -297,6 +306,7 @@ async def _hijack_heartbeat(
 
 async def _hijack_snapshot(
     hub: TermHub,
+    http_request: Request,
     worker_id: str,
     hijack_id: str,
     wait_ms: int,
@@ -315,6 +325,9 @@ async def _hijack_snapshot(
         served = snapshot.get("event_seq")
         if isinstance(served, int) and not isinstance(served, bool):
             hs.last_served_event_seq = served
+        # Holding the lease grants input, not a way around the output policy.
+        with refusals_answered():
+            snapshot = await hub.redact_snapshot_for_recipient(worker_id, snapshot, http_request)
     # Re-read lease_expires_at under the lock: a concurrent heartbeat may
     # have extended it during the wait_for_snapshot poll loop.
     fresh_expires = await hub.get_fresh_hijack_expiry(worker_id, hijack_id, hs.lease_expires_at)
@@ -328,6 +341,7 @@ async def _hijack_snapshot(
 
 async def _hijack_events(
     hub: TermHub,
+    http_request: Request,
     worker_id: str,
     hijack_id: str,
     after_seq: int,
@@ -338,7 +352,8 @@ async def _hijack_events(
     if hs is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     events_data = await hub.get_hijack_events_data(worker_id, hijack_id, hs, after_seq, limit)
-    rows = events_data["rows"]
+    with refusals_answered():
+        rows = await hub.router.redact_events_for_recipient(worker_id, events_data["rows"], http_request)
     latest_seq = events_data["latest_seq"]
     min_event_seq = events_data["min_event_seq"]
     fresh_expires = events_data["fresh_expires"]
@@ -394,31 +409,35 @@ async def _hijack_send(
             {"error": reason or "prompt_guard_not_satisfied", "current_prompt_id": extract_prompt_id(snapshot)},
             status_code=409,
         )
+    keys = await admit_rest_input(hub, http_request, worker_id, hijack_id, request.keys)
+    if isinstance(keys, JSONResponse):
+        return keys
     # Revalidate the exact lease only after the guard wait, then reserve
     # that ownership through delivery. Release/expiry transitions take the
     # same per-worker fence, without holding the global hub lock over I/O.
     ok, error = await hub.send_owned_worker(
         worker_id,
-        {"type": "input", "data": request.keys, "ts": time.time()},
+        {"type": "input", "data": keys, "ts": time.time()},
         rest_hijack_id=hijack_id,
     )
     if error == "invalid_owner":
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     if not ok:
         return JSONResponse({"error": "No worker connected for this session."}, status_code=409)
+    carry_over(http_request, worker_id, hijack_id)
     logger.info(
         "rest_send_ok worker_id=%s hijack_id=%s client=%s keys_len=%d",
         worker_id,
         hijack_id,
         _client_id,
-        len(request.keys),
+        len(keys),
     )
     await hub.append_event(
         worker_id,
         "hijack_send",
         {
             "hijack_id": hijack_id,
-            "keys": request.keys[:120],
+            "keys": without_secrets(keys)[:120],
             "expect_prompt_id": request.expect_prompt_id,
             "expect_regex": request.expect_regex,
         },
@@ -430,7 +449,7 @@ async def _hijack_send(
         "ok": True,
         "worker_id": worker_id,
         "hijack_id": hijack_id,
-        "sent": request.keys,
+        "sent": keys,
         "matched_prompt_id": extract_prompt_id(snapshot),
         "lease_expires_at": _mono_to_wall(fresh_expires),
     }
@@ -464,7 +483,9 @@ async def _hijack_step(
     if error == "invalid_owner":
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     if not ok:
-        return JSONResponse({"error": "No worker connected for this session."}, status_code=409)
+        why = error if error == TUNNEL_NOT_STEPPED else "No worker connected for this session."
+        return JSONResponse({"error": why}, status_code=409)
+    carry_over(http_request, worker_id, hijack_id)
     logger.info("rest_step_ok worker_id=%s hijack_id=%s client=%s", worker_id, hijack_id, _client_id)
     await hub.append_event(worker_id, "hijack_step", {"hijack_id": hijack_id})
     hub.metric("hijack_steps_total")
@@ -492,34 +513,8 @@ async def _hijack_release(
     # route via shared-session can_mutate_session.
     if not await _may_release_lease(http_request, worker_id, hs):
         return JSONResponse({"error": "Not the lease owner."}, status_code=403)
-    released, should_resume = await hub.release_rest_hijack(worker_id, hijack_id)
-    if not released:
+    if not await end_lease(hub, worker_id, hs):
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
-    if should_resume and await hub.check_still_hijacked(worker_id):
-        # Re-check under lock: a concurrent hijack_acquire may have written a
-        # new session between release_rest_hijack and _send_worker below.
-        should_resume = False
-    if should_resume:
-        await hub.send_worker_if_unowned(
-            worker_id, {"type": "control", "action": "resume", "owner": hs.owner, "lease_s": 0, "ts": time.time()}
-        )
-    # Always notify subscribers (e.g. bbsbot SwarmManager's bot.is_hijacked
-    # mirror) that THIS rest hijack is gone, regardless of whether a
-    # ``resume`` worker-frame was sent. ``should_resume`` only gates the
-    # worker-frame because a concurrent dashboard hijack or new REST
-    # acquire wants the worker to stay paused — but our specific REST
-    # lease IS released either way. Pre-fix, ``notify_hijack_changed``
-    # sat inside the ``if should_resume`` block, leaving downstream
-    # mirrors stuck on ``is_hijacked=True``. bbsbot then 409'd the next
-    # ``/swarm/compare/acquire`` with "Worker is already hijacked" even
-    # though the actual hub state had no REST session (caught in
-    # uwarp 2026-05-24 compare-iter wedge cycles).
-    hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
-    hub.metric("hijack_releases_total")
-    logger.info("rest_release_ok worker_id=%s hijack_id=%s owner=%s", worker_id, hijack_id, hs.owner)
-    await hub.append_event(worker_id, "hijack_released", {"hijack_id": hijack_id, "owner": hs.owner})
-    await hub.broadcast_hijack_state(worker_id)
-    await hub.prune_if_idle(worker_id)
     return {"ok": True, "worker_id": worker_id, "hijack_id": hijack_id}
 
 
@@ -542,28 +537,31 @@ def register_rest_routes(hub: TermHub, router: APIRouter) -> None:
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/heartbeat")
     async def hijack_heartbeat(
+        http_request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
         request: HijackHeartbeatRequest | None = None,
     ) -> Any:
-        return await _hijack_heartbeat(hub, worker_id, hijack_id, request)
+        return await _hijack_heartbeat(hub, http_request, worker_id, hijack_id, request)
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/snapshot")
     async def hijack_snapshot(
+        http_request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
         wait_ms: int = Query(default=1500, ge=50, le=10000),
     ) -> Any:
-        return await _hijack_snapshot(hub, worker_id, hijack_id, wait_ms)
+        return await _hijack_snapshot(hub, http_request, worker_id, hijack_id, wait_ms)
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/events")
     async def hijack_events(
+        http_request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
         after_seq: int = Query(default=0, ge=0),
         limit: int = Query(default=200, ge=1, le=2000),
     ) -> Any:
-        return await _hijack_events(hub, worker_id, hijack_id, after_seq, limit)
+        return await _hijack_events(hub, http_request, worker_id, hijack_id, after_seq, limit)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/send")
     async def hijack_send(

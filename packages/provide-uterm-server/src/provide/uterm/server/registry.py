@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -26,21 +25,22 @@ from pydantic import ValidationError
 from provide.telemetry import get_logger
 from provide.uterm.recording import retire_recording
 from provide.uterm.server.config_schema import OWNER_ONLY_CAPTURE_SOCKET_MODE
-from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES
+from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
 from provide.uterm.server.models import (
     InputMode,
     RecordingConfig,
     SessionDefinition,
     SessionRuntimeStatus,
     Visibility,
+    unusable_session_field,
     validation_error_message,
 )
 from provide.uterm.server.runtime import HostedSessionRuntime
+from provide.uterm.server.snapshot_freshness import stamp_freshness
 
 logger = get_logger(__name__)
 
-# How long a create waits for a teardown holding its id (see
-# SessionRegistry._reserve_for_create).
+# How long a create waits for a teardown holding its id (_reserve_for_create).
 _RESERVED_ID_WAIT_S = 15.0
 
 # How long a removal waits for the session's runtime to stop before it retires
@@ -58,13 +58,15 @@ _MUTABLE_SESSION_FIELDS = frozenset(
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Iterable
+    from collections.abc import AsyncGenerator, Callable, Iterable
     from pathlib import Path
 
     from provide.uterm.annotation import PatternDetector
     from provide.uterm.recording import RecordingStore
     from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.bridge.hub.event_view import EventView
     from provide.uterm.server.capture_state import CaptureRecord, CaptureStateStore
+    from provide.uterm.shell._http import Send
 
 
 class SessionValidationError(ValueError):
@@ -87,9 +89,13 @@ class SessionRegistry:
         detector: PatternDetector | None = None,
         tunnel_tokens: dict[str, dict[str, object]] | None = None,
         block_private_connector_targets: bool = False,
+        ushell_send: Send | None = None,
         default_visibility: Visibility = "public",
         capture_state: CaptureStateStore | None = None,
         capture_socket_mode: int = OWNER_ONLY_CAPTURE_SOCKET_MODE,
+        on_removed: Callable[[str], None] = lambda _session_id: None,
+        on_created: Callable[[str], None] = lambda _session_id: None,
+        on_changed: Callable[[str], None] = lambda _session_id: None,
     ) -> None:
         self._hub = hub
         # Where PAM capture sessions are kept across a restart and after they
@@ -99,13 +105,11 @@ class SessionRegistry:
         # socket is bound with, however the session was made.
         self._capture_socket_mode = capture_socket_mode
         self._recording = recording
-        # Egress SSRF posture for connector targets.  Cloud-metadata IPs are
-        # ALWAYS blocked at the chokepoint below; private/internal hosts are
-        # blocked only when this is True (multi-tenant / hosted posture).
+        # Whether connectors may reach private and internal hosts; cloud
+        # metadata is ALWAYS blocked at the chokepoint below.
         self._block_private = block_private_connector_targets
-        # Visibility for a session created without an explicit ``visibility``
-        # (server.security.default_session_visibility). Defaults to ``public``
-        # for back-compat; ``private`` gives a "private unless shared" posture.
+        self._ushell_send = ushell_send
+        # Of a session created without one (security.default_session_visibility).
         self._default_visibility = default_visibility
 
         if recording_store is None:
@@ -120,6 +124,10 @@ class SessionRegistry:
         self._max_sessions = max_sessions
         self._detector = detector
         self._tunnel_tokens = tunnel_tokens
+        # Told in the same step as a session goes: no other can have its id yet.
+        self._on_removed = on_removed
+        # Told in the same step as a session is there, and as it is another's or seen by others.
+        self._on_created, self._on_changed = on_created, on_changed
         self._lock = asyncio.Lock()
         self._sessions: dict[str, SessionDefinition] = {session.session_id: session for session in sessions}
         self._runtimes: dict[str, HostedSessionRuntime] = {}
@@ -133,9 +141,10 @@ class SessionRegistry:
         self._retiring: dict[str, asyncio.Event] = {}
         hub.on_worker_empty = self._on_worker_empty
 
-    def _revoke_tunnel_tokens(self, session_id: str) -> None:
-        if self._tunnel_tokens is not None:
-            self._tunnel_tokens.pop(session_id, None)
+    @property
+    def hub(self) -> TermHub:
+        """Where the sessions are watched."""
+        return self._hub
 
     async def _on_worker_empty(self, session_id: str) -> None:
         """Auto-delete an ephemeral session when the last browser disconnects.
@@ -168,7 +177,9 @@ class SessionRegistry:
         """
         self._sessions.pop(session_id, None)
         runtime = self._runtimes.pop(session_id, None)
-        self._revoke_tunnel_tokens(session_id)
+        if self._tunnel_tokens is not None:
+            self._tunnel_tokens.pop(session_id, None)
+        self._on_removed(session_id)
         self._retiring[session_id] = asyncio.Event()
         return runtime
 
@@ -230,11 +241,7 @@ class SessionRegistry:
                     # A stop that hangs must not hold the id forever: retire and
                     # release anyway. Whatever it still owed the recording is
                     # lost with the retired file's tail.
-                    logger.warning(
-                        "session_removal_stop_timed_out session_id=%s timeout_s=%s",
-                        session_id,
-                        _REMOVAL_STOP_TIMEOUT_S,
-                    )
+                    logger.warning("session_removal_stop_timed_out", timeout_s=_REMOVAL_STOP_TIMEOUT_S)
         finally:
             reservation = self._retiring.get(session_id)
             try:
@@ -269,6 +276,7 @@ class SessionRegistry:
                 hub=self._hub,
                 detector=self._detector,
                 block_private_connector_targets=self._block_private,
+                ushell_send=self._ushell_send,
                 screen_keeper=self._capture_state.keeper(session) if self._capture_state is not None else None,
                 capture_socket_mode=self._capture_socket_mode,
             )
@@ -295,12 +303,11 @@ class SessionRegistry:
             if store is None or definition.session_id in self._sessions or definition.session_id in self._retiring:
                 return False
             if self._max_sessions is not None and len(self._sessions) >= self._max_sessions:
-                logger.warning(
-                    "capture_state_restore_skipped session_id=%s reason=session_limit", definition.session_id
-                )
+                logger.warning("capture_state_restore_skipped", reason="session_limit")
                 return False
             store.adopt(record)
             self._sessions[definition.session_id] = definition
+            self._on_created(definition.session_id)
             self._runtime_for(definition)
         return True
 
@@ -346,6 +353,14 @@ class SessionRegistry:
         async with self._lock:
             return self._sessions.get(session_id)
 
+    def definition(self, session_id: str) -> SessionDefinition | None:
+        """The session as it is at this moment, for whoever cannot wait or must not take the lock."""
+        return self._sessions.get(session_id)
+
+    def tenant_of(self, session_id: str) -> str | None:
+        session = self.definition(session_id)
+        return None if session is None else session.tenant_id
+
     async def unknown_sessions(self, session_ids: Iterable[str]) -> list[str]:
         """The ids in ``session_ids`` with no definition, in one lock acquisition."""
         async with self._lock:
@@ -359,8 +374,10 @@ class SessionRegistry:
         A payload that omits ``visibility`` takes ``self._default_visibility``
         (server.security.default_session_visibility).
         """
+        if payload.get("session_id") is None:
+            raise SessionValidationError("session_id is required")
         session_id = str(payload["session_id"])
-        if not re.match(r"^[\w\-]+$", session_id):
+        if not is_session_id_text(session_id):
             raise SessionValidationError(f"session_id must match ^[\\w\\-]+$, got: {session_id!r}")
         if len(session_id.encode("utf-8")) > MAX_SESSION_ID_BYTES:
             raise SessionValidationError(
@@ -372,6 +389,8 @@ class SessionRegistry:
         known = registered_types()
         if connector_type_raw not in known:
             raise SessionValidationError(f"connector_type must be one of {sorted(known)}, got: {connector_type_raw!r}")
+        if (problem := unusable_session_field(payload)) is not None:
+            raise SessionValidationError(problem)
         input_mode_raw = str(payload.get("input_mode", "open"))
         if input_mode_raw not in {"open", "hijack"}:
             raise SessionValidationError(f"input_mode must be 'open' or 'hijack', got: {input_mode_raw!r}")
@@ -412,13 +431,18 @@ class SessionRegistry:
             connector_config=connector_config,
             input_mode=input_mode_raw,
             auto_start=bool(payload.get("auto_start")),
-            tags=[str(v) for v in payload.get("tags", [])],
+            tags=list(payload.get("tags", [])),
             recording_enabled=(
                 None if payload.get("recording_enabled") is None else bool(payload.get("recording_enabled"))
             ),
             owner=(None if payload.get("owner") is None else str(payload.get("owner"))),
+            tenant_id=payload.get("tenant_id"),
             visibility=visibility_raw,
             ephemeral=bool(payload.get("ephemeral")),
+            presence=payload.get("presence", False),
+            auto_transfer_idle_s=payload.get("auto_transfer_idle_s", 30),
+            keystroke_queue=payload.get("keystroke_queue", "display"),
+            keystroke_replay_confirm=payload.get("keystroke_replay_confirm", True),
         )
         reservation = await self._reserve_for_create(session.session_id)
         try:
@@ -432,11 +456,10 @@ class SessionRegistry:
                 if self._max_sessions is not None and len(self._sessions) >= self._max_sessions:
                     raise ValueError(f"session limit reached: max_sessions={self._max_sessions}")
                 self._sessions[session.session_id] = session
+                self._on_created(session.session_id)
                 runtime = self._runtime_for(session)
         finally:
-            # However this ended -- cancelled while waiting for the lock
-            # included -- the reservation is not left behind.
-            self._release_mine(session.session_id, reservation)
+            self._release_mine(session.session_id, reservation)  # However this ended, cancelled included.
         await self._save_definition(session)
         if session.auto_start:
             await runtime.start()
@@ -452,6 +475,8 @@ class SessionRegistry:
         updates = {k: v for k, v in payload.items() if k in _MUTABLE_SESSION_FIELDS}
         if allow_owner_change and "owner" in payload:
             updates["owner"] = payload["owner"]
+        if (problem := unusable_session_field(updates)) is not None:
+            raise SessionValidationError(problem)
         async with self._lock:
             session = self._require_session(session_id)
             if not updates:
@@ -502,11 +527,22 @@ class SessionRegistry:
             for field in updates:
                 if field != "input_mode":
                     setattr(session, field, getattr(validated, field))
+            if updates.keys() & {"owner", "visibility"}:
+                self._on_changed(session_id)
         if "input_mode" in updates:
-            await runtime.set_mode(validated.input_mode)
-            await self._hub.set_input_mode(session_id, validated.input_mode)
+            await self._change_mode(runtime, session_id, validated.input_mode)
         await self._save_definition(session)
         return runtime.status()
+
+    async def _change_mode(self, runtime: HostedSessionRuntime, session_id: str, mode: InputMode) -> None:
+        # The hub keeps a hijacked session's mode, so the hijack goes first.
+        if mode == "open":
+            await self._force_release_hijack(session_id)
+        # runtime.set_mode() commits session.input_mode only after the
+        # connector-side change succeeds, avoiding state drift on failure.
+        await runtime.set_mode(mode)
+        # The hub hears it here: over the worker's socket it would come later.
+        await self._hub.set_input_mode(session_id, mode)
 
     async def delete_session(self, session_id: str) -> None:
         async with self._lock:
@@ -539,20 +575,11 @@ class SessionRegistry:
         async with self._lock:
             session = self._require_session(session_id)
             try:
-                SessionDefinition.model_validate({**session.model_dump(mode="python"), "input_mode": mode})
+                validated = SessionDefinition.model_validate({**session.model_dump(mode="python"), "input_mode": mode})
             except ValidationError as exc:
                 raise SessionValidationError(validation_error_message(exc)) from exc
             runtime = self._runtime_for(session)
-        if mode == "open":
-            await self._force_release_hijack(session_id)
-        # runtime.set_mode() commits session.input_mode only after the
-        # connector-side change succeeds, avoiding state drift on failure.
-        await runtime.set_mode(mode)
-        # Synchronously update the hub's input_mode so REST acquire checks
-        # see the new mode immediately (connector WS pipeline is async).
-        # SessionDefinition.model_validate above already enforced the
-        # ``Literal['hijack', 'open']`` shape — cast tells mypy that.
-        await self._hub.set_input_mode(session_id, mode)  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
+        await self._change_mode(runtime, session_id, validated.input_mode)
         await self._save_definition(session)
         return runtime.status()
 
@@ -595,48 +622,17 @@ class SessionRegistry:
         snapshot = await self._hub.get_last_snapshot(session_id, recipient=recipient)
         if snapshot is None:
             return None
-        return self._stamp_snapshot_freshness(snapshot, requested_fresh=wait_ms > 0, got_fresh=fresh is not None)
+        return stamp_freshness(snapshot, requested_fresh=wait_ms > 0, got_fresh=fresh is not None)
 
-    @staticmethod
-    def _stamp_snapshot_freshness(
-        snapshot: dict[str, Any], *, requested_fresh: bool, got_fresh: bool
-    ) -> dict[str, Any]:
-        """Annotate a snapshot with how old it is and where it came from.
+    async def events(self, session_id: str, limit: int = 100, recipient: Any = None) -> list[dict[str, Any]]:
+        """Recent events, as *recipient*'s output policy lets it read them."""
+        return await self._hub.get_recent_events(session_id, limit, recipient)
 
-        A snapshot carries a ``ts`` and nothing else about its provenance, so a
-        client polling this endpoint sees a screen with no way to distinguish
-        "the terminal is idle" from "the worker stopped answering an hour ago".
-        Both render as the same unchanging screen. The three fields added here
-        are the whole difference:
-
-        * ``snapshot_age_ms``   -- how stale, or ``None`` if the snapshot has no
-          usable ``ts`` (an old worker, or a hand-built one in tests).
-        * ``snapshot_source``   -- ``"fresh"`` only when a round trip to the
-          worker was requested AND a newer snapshot came back. A request that
-          timed out reports ``"cache"``, because that is what the caller is
-          holding.
-        * ``snapshot_requested`` -- whether a round trip was even attempted, so
-          ``"cache"`` on a plain read is not misread as a worker that failed to
-          answer.
-        """
-        ts = snapshot.get("ts")
-        age_ms: int | None = None
-        # ``bool`` is excluded explicitly because it is a subclass of ``int``:
-        # a ``ts`` of ``True`` would otherwise date the snapshot to one second
-        # after the epoch and report it as ~57 years stale. ``ts > 0`` rejects
-        # the absent-timestamp default of 0 for the same reason.
-        if isinstance(ts, int | float) and not isinstance(ts, bool) and ts > 0:
-            # max(0, ...) clamps clock skew between the worker and this process.
-            # A negative age says nothing, and a consumer comparing it against a
-            # staleness threshold would sail straight past it.
-            age_ms = max(0, int((time.time() - float(ts)) * 1000))
-        snapshot["snapshot_age_ms"] = age_ms
-        snapshot["snapshot_source"] = "fresh" if got_fresh else "cache"
-        snapshot["snapshot_requested"] = requested_fresh
-        return snapshot
-
-    async def events(self, session_id: str, limit: int = 100) -> list[dict[str, Any]]:
-        return await self._hub.get_recent_events(session_id, limit)
+    async def _event_view(self, session_id: str, recipient: Any, pattern: str | None) -> EventView | None:
+        """How *recipient* may see the events; ``None`` when nothing but *pattern* filters them."""
+        if recipient is None:
+            return None
+        return await self._hub.router.event_view(session_id, recipient, pattern)
 
     async def watch_session_events(
         self,
@@ -646,6 +642,7 @@ class SessionRegistry:
         event_types: list[str] | None = None,
         pattern: str | None = None,
         max_events: int = 50,
+        recipient: Any = None,
     ) -> dict[str, Any]:
         """Long-poll: subscribe to EventBus and return events as they arrive.
 
@@ -653,7 +650,7 @@ class SessionRegistry:
         """
         event_bus = getattr(self._hub, "event_bus", None)
         if event_bus is None:
-            recent = await self._hub.get_recent_events(session_id, limit=max_events)
+            recent = await self._hub.get_recent_events(session_id, limit=max_events, recipient=recipient)
             return {"events": recent, "dropped_count": 0, "timed_out": False}
 
         collected: list[dict[str, Any]] = []
@@ -661,8 +658,11 @@ class SessionRegistry:
         timeout_s = timeout_ms / 1000
         deadline = time.monotonic() + timeout_s
         dropped = 0
+        view = await self._event_view(session_id, recipient, pattern)
 
-        async with event_bus.watch(session_id, event_types=event_types, pattern=pattern) as sub:
+        async with event_bus.watch(
+            session_id, event_types=event_types, pattern=pattern if view is None else None
+        ) as sub:
             while len(collected) < max_events:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:  # pragma: no cover — race: clock advanced between iterations
@@ -675,6 +675,10 @@ class SessionRegistry:
                     break
                 if item is None:  # worker-disconnected sentinel
                     break
+                if view is not None:
+                    item = await view.show(item)
+                    if item is None:
+                        continue
                 collected.append(item)
             dropped = sub.dropped
 
@@ -687,6 +691,7 @@ class SessionRegistry:
         event_types: list[str] | None = None,
         pattern: str | None = None,
         heartbeat_s: float = 15.0,
+        recipient: Any = None,
     ) -> AsyncGenerator[str, None]:
         """Async generator of SSE-formatted strings for *session_id*.
 
@@ -702,8 +707,11 @@ class SessionRegistry:
         event_bus = getattr(self._hub, "event_bus", None)
         if event_bus is None:
             return
+        view = await self._event_view(session_id, recipient, pattern)
 
-        async with event_bus.watch(session_id, event_types=event_types, pattern=pattern) as sub:
+        async with event_bus.watch(
+            session_id, event_types=event_types, pattern=pattern if view is None else None
+        ) as sub:
             while True:
                 try:
                     item = await asyncio.wait_for(sub.queue.get(), timeout=heartbeat_s)
@@ -713,6 +721,10 @@ class SessionRegistry:
                 if item is None:  # worker-disconnected sentinel
                     yield 'data: {"type":"worker_disconnected"}\n\n'
                     return
+                if view is not None:
+                    item = await view.show(item)
+                    if item is None:
+                        continue
                 yield f"data: {json.dumps(item)}\n\n"
 
     async def _flush_runtime_recording(self, session_id: str) -> None:
@@ -732,6 +744,7 @@ class SessionRegistry:
         return {**meta, "enabled": enabled}
 
     async def recording_path(self, session_id: str) -> Path | None:
+        await self._flush_runtime_recording(session_id)
         return await self._recording_store.get_path(session_id)
 
     async def recording_entries(

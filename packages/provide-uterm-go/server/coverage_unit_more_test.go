@@ -9,10 +9,9 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"reflect"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -53,17 +52,11 @@ func TestSSEWriteFailureBranches(t *testing.T) {
 	if !sseWrite(ok, ok, true, []byte("x")) || !ok.flushed {
 		t.Fatal("sseWrite success path")
 	}
-	// Fail on the "data: " prefix write.
-	if sseWrite(&errWriter{failAfter: 0}, nil, false, []byte("x")) {
-		t.Fatal("expected failure on prefix write")
+	if ok.writes != 1 {
+		t.Fatal("an event goes out in one piece")
 	}
-	// Fail on the payload write.
-	if sseWrite(&errWriter{failAfter: 1}, nil, false, []byte("x")) {
-		t.Fatal("expected failure on payload write")
-	}
-	// Fail on the trailing "\n\n" write.
-	if sseWrite(&errWriter{failAfter: 2}, nil, false, []byte("x")) {
-		t.Fatal("expected failure on terminator write")
+	if sseWrite(&errWriter{}, nil, false, []byte("x")) {
+		t.Fatal("expected a failure")
 	}
 }
 
@@ -81,24 +74,6 @@ func TestSourceIPEdges(t *testing.T) {
 	r.RemoteAddr = ":8080"
 	if got := sourceIP(r); got != "unknown" {
 		t.Fatalf("sourceIP portonly: %q", got)
-	}
-}
-
-func TestDecodeJSONBodyEdges(t *testing.T) {
-	// nil body → empty map, ok.
-	r := &http.Request{}
-	if m, ok := decodeJSONBody(r); !ok || len(m) != 0 {
-		t.Fatalf("nil body: %v %v", m, ok)
-	}
-	// JSON null literal → normalized to empty map.
-	rn := httptest.NewRequest("POST", "/", strings.NewReader("null"))
-	if m, ok := decodeJSONBody(rn); !ok || m == nil {
-		t.Fatalf("null body: %v %v", m, ok)
-	}
-	// Malformed JSON → ok=false.
-	rb := httptest.NewRequest("POST", "/", strings.NewReader("{not json"))
-	if _, ok := decodeJSONBody(rb); ok {
-		t.Fatal("malformed body should be !ok")
 	}
 }
 
@@ -230,37 +205,12 @@ func TestAuthRequestCarriesCookies(t *testing.T) {
 	}
 }
 
-func TestMustCIDRPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("mustCIDR should panic on a bad CIDR")
+// A list of tags is read the same whether a request or the server wrote it.
+func TestStringListReadsWhatTheServerBuilt(t *testing.T) {
+	want := []string{"a", "b"}
+	for _, value := range []any{want, []any{"a", "b"}} {
+		if got, ok := StringList(value); !ok || !reflect.DeepEqual(got, want) {
+			t.Errorf("StringList(%#v) = %v, %v", value, got, ok)
 		}
-	}()
-	_ = mustCIDR("not-a-cidr")
-}
-
-func TestDecodeEmbeddedIPv4Forms(t *testing.T) {
-	if decodeEmbeddedIPv4(nil) != nil {
-		t.Fatal("nil ip")
-	}
-	// 6to4 2002::/16 carries 1.2.3.4.
-	if got := decodeEmbeddedIPv4(net.ParseIP("2002:0102:0304::1")); got == nil || got.String() != "1.2.3.4" {
-		t.Fatalf("6to4: %v", got)
-	}
-	// NAT64 well-known 64:ff9b::a.b.c.d.
-	if got := decodeEmbeddedIPv4(net.ParseIP("64:ff9b::0808:0808")); got == nil || got.String() != "8.8.8.8" {
-		t.Fatalf("nat64: %v", got)
-	}
-	// IPv4-compatible ::5.6.7.8 (deprecated, non ::/::1).
-	if got := decodeEmbeddedIPv4(net.ParseIP("::0506:0708")); got == nil || got.String() != "5.6.7.8" {
-		t.Fatalf("v4-compat: %v", got)
-	}
-	// :: and ::1 fall through to nil (handled by normal v6 branches).
-	if decodeEmbeddedIPv4(net.ParseIP("::1")) != nil {
-		t.Fatal("::1 should not decode to an embedded v4")
-	}
-	// A plain global v6 with no embedding → nil.
-	if decodeEmbeddedIPv4(net.ParseIP("2606:4700::1111")) != nil {
-		t.Fatal("global v6 should not decode")
 	}
 }

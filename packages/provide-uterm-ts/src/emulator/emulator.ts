@@ -17,6 +17,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { pyRstrip } from "../pycompat/index.ts";
 import { renderCellRows, screenStateSuffix } from "../render/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
 import { Screen, Stream } from "../vt/index.ts";
@@ -117,9 +118,21 @@ export class TerminalEmulator {
     this.#stream = new Stream(this.#screen, { decGraphics: utf8 });
   }
 
-  /** Decode and feed raw terminal bytes through the emulator. */
-  process(data: Uint8Array): void {
+  /** Feed raw terminal bytes and return the decoded text, including ANSI sequences. */
+  process(data: Uint8Array): string {
     const text = this.#utf8 === undefined ? decodeCp437(data) : this.#utf8.decode(data, { stream: true });
+    this.#draw(text);
+    return text;
+  }
+
+  /** Flush any unfinished UTF-8 character at EOF and return the final text. */
+  finish(): string {
+    const text = this.#utf8?.decode() ?? "";
+    if (text) this.#draw(text);
+    return text;
+  }
+
+  #draw(text: string): void {
     this.#stream.feed(text);
     if (text !== "") {
       this.#rawTail = (this.#rawTail + text).slice(-RAW_TAIL_MAX);
@@ -145,10 +158,11 @@ export class TerminalEmulator {
     const { x, y } = this.#screen.cursor;
     const lines = this.#screen.display;
     for (let row = lines.length - 1; row >= 0; row -= 1) {
-      const line = (lines[row] as string).replace(/\s+$/, "");
+      const line = pyRstrip(lines[row] as string);
       if (line !== "") {
         if (y === row) {
-          return x >= line.length - 2;
+          // Counted in characters: an astral one is two UTF-16 units.
+          return x >= [...line].length - 2;
         }
         return y > row;
       }
@@ -179,7 +193,7 @@ export class TerminalEmulator {
         // spaces and colons and so stops at a newline. A blank screen
         // therefore reports true, because the row separators survive the
         // second strip but not the first.
-        has_trailing_space: trimEnd(screenText, " \t\n\r\v\f") !== trimEnd(screenText, " :"),
+        has_trailing_space: pyRstrip(screenText) !== trimEnd(screenText, " :"),
         raw_tail: this.#rawTail,
       };
       this.#dirty = false;
@@ -204,6 +218,17 @@ export class TerminalEmulator {
     // Designations and SO/SI are state only where the stream honours them,
     // which is exactly where it draws DEC graphics.
     return rows + screenStateSuffix(this.#screen, { charsets: this.#utf8 !== undefined });
+  }
+
+  /**
+   * Hand `sink` each row that scrolls off the top of the main screen.
+   *
+   * Only the visible screen is kept here: whoever wants the history that a
+   * terminal lets its user scroll back through keeps it, from these rows, as
+   * plain text. Nothing stops it. A reset leaves it in place.
+   */
+  setScrollbackSink(sink: ((row: string) => void) | undefined): void {
+    this.#screen.scrolledOff = sink;
   }
 
   /** Reset the terminal to its initial state. */

@@ -23,6 +23,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
@@ -36,20 +37,17 @@ import (
 // same owner, screen and recording. A login that ended while the server was
 // down leaves a previous session instead.
 
-// selfStartTicks is this test process's own start time, field 22 of
-// /proc/self/stat: a login id built from it names a live login.
+// selfStartTicks is this test process's own start time: a login id built from
+// it names a live login. A host that cannot tell is given one.
 func selfStartTicks(t *testing.T) int64 {
 	t.Helper()
-	raw, err := os.ReadFile("/proc/self/stat")
-	if err != nil {
-		// On hosts without /proc, identify only this process as live.
+	fields, ok := processgroup.ProcStat(os.Getpid())
+	if !ok {
 		saved := pamLoginAlive
 		t.Cleanup(func() { pamLoginAlive = saved })
 		pamLoginAlive = func(pid int, ticks int64) bool { return pid == os.Getpid() && ticks == 777 }
 		return 777
 	}
-	text := string(raw)
-	fields := strings.Fields(text[strings.LastIndex(text, ")")+1:])
 	ticks, err := strconv.ParseInt(fields[19], 10, 64)
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +156,7 @@ func startKept(t *testing.T, r keptRegistry, id string) string {
 	if _, err := r.CreateSession(ctx, capturePayload(id, socket)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.StartSession(ctx, id); err != nil {
+	if _, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = r.StopSession(context.Background(), id) })
@@ -186,9 +184,7 @@ func TestAStoppingSessionSavesItsLastScreenAndADeletedOneIsKept(t *testing.T) {
 	writeCaptureFrame(t, socket, uptty.ChannelStdout, "$ exit")
 	ctx := context.Background()
 	waitFor(t, "the output", func() bool {
-		snap, _ := r.LastSnapshot(ctx, id)
-		s, _ := snap["screen"].(string)
-		return strings.Contains(s, "$ exit")
+		return strings.Contains(screenOf(r.SessionRegistryImpl, id), "$ exit")
 	})
 	if _, err := r.StopSession(ctx, id); err != nil {
 		t.Fatal(err)
@@ -216,9 +212,7 @@ func TestADeletedRunningSessionSavesItsScreenFirst(t *testing.T) {
 	writeCaptureFrame(t, socket, uptty.ChannelStdout, "still running")
 	ctx := context.Background()
 	waitFor(t, "the output", func() bool {
-		snap, _ := r.LastSnapshot(ctx, id)
-		s, _ := snap["screen"].(string)
-		return strings.Contains(s, "still running")
+		return strings.Contains(screenOf(r.SessionRegistryImpl, id), "still running")
 	})
 	if err := r.DeleteSession(ctx, id); err != nil {
 		t.Fatal(err)
@@ -326,11 +320,11 @@ func TestAKeptSessionsBridgeIsWatchedByTheKeeper(t *testing.T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e := r.entries[id]
-	if observer, settles := r.observerFor(e); observer != e.keeper || !settles {
-		t.Fatalf("an unrecorded kept session is watched by %T, settles %v", observer, settles)
+	if observer, settles := r.observersFor(e); len(observer) != 1 || observer[0] != e.keeper || !settles {
+		t.Fatalf("an unrecorded kept session is watched by %v, settles %v", observer, settles)
 	}
 	r.recording = recording.NewInMemoryStore()
-	if observer, settles := r.observerFor(e); len(observer.(multiObserver)) != 2 || !settles {
+	if observer, settles := r.observersFor(e); len(observer) != 2 || !settles {
 		t.Fatalf("a recorded kept session is watched by %v, settles %v", observer, settles)
 	}
 	if e.recorder.instance != e.keeper.instance {
@@ -338,7 +332,7 @@ func TestAKeptSessionsBridgeIsWatchedByTheKeeper(t *testing.T) {
 	}
 	plain := &sessionEntry{def: serverconfig.SessionDefinition{SessionID: "provide-shell"}}
 	r.recording = nil
-	if observer, settles := r.observerFor(plain); observer != nil || settles {
+	if observer, settles := r.observersFor(plain); observer != nil || settles {
 		t.Fatalf("an unkept unrecorded session is watched by %v, settles %v", observer, settles)
 	}
 }
@@ -416,7 +410,7 @@ func TestALiveLoginComesBackUnderItsIdWithItsScreen(t *testing.T) {
 	if !ok || def.Visibility != "private" || def.ConnectorConfig["socket_path"] != socket {
 		t.Fatalf("restored %+v %v", def, ok)
 	}
-	if _, err := r.StartSession(ctx, id); err != nil {
+	if _, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { r.Shutdown(context.Background()) })
@@ -447,6 +441,25 @@ func TestALoginThatEndedWhileTheServerWasDownBecomesAPreviousSession(t *testing.
 	}
 	if rec, ok := r.store.PreviousSession(id); !ok || rec.Scrollback[0] != "scrolled" {
 		t.Fatalf("previous %+v %v", rec, ok)
+	}
+}
+
+// With no room for it a login's session stays on file for the next start.
+func TestAFullServerRestoresNoLogin(t *testing.T) {
+	dir, id := t.TempDir(), liveID(t)
+	socket := shortCaptureDir(t) + "/cap.sock"
+	keptBeforeRestart(t, dir, id, socket)
+	ctx := context.Background()
+	for limit, restored := range []bool{false, true} {
+		r := newKeptRegistry(t, dir, true, 7)
+		for _, item := range r.ListWithDefinitions(ctx) {
+			must(t, r.DeleteSession(ctx, item.Status.SessionID))
+		}
+		r.maxSessions = &limit
+		r.RestoreCaptureSessions(ctx, func(string) bool { return true })
+		if _, ok := r.GetDefinition(ctx, id); ok != restored {
+			t.Errorf("with room for %d: restored %v", limit, ok)
+		}
 	}
 }
 
@@ -518,14 +531,15 @@ func TestARestoredScreenSurvivesAStartThatFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, err := r.StartSession(ctx, id); err != nil || st.LifecycleState != server.LifecycleStopped {
+	if st, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil || st.LifecycleState != server.LifecycleError {
 		t.Fatalf("started on a socket another process serves: %v %v", st, err)
 	}
-	_ = held.Close()
-	if _, err := r.StartSession(ctx, id); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { r.Shutdown(context.Background()) })
+	_ = held.Close()
+	waitFor(t, "the retry", func() bool {
+		st, _ := r.GetSession(ctx, id)
+		return st.LifecycleState == server.LifecycleRunning
+	})
 	r.mu.Lock()
 	e := r.entries[id]
 	r.mu.Unlock()
@@ -549,7 +563,7 @@ func TestTheScrollbackCarriesOverAStopAndStart(t *testing.T) {
 	r.RestoreCaptureSessions(ctx, func(string) bool { return true })
 	t.Cleanup(func() { r.Shutdown(context.Background()) })
 	for attach := range 2 {
-		if _, err := r.StartSession(ctx, id); err != nil {
+		if _, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil {
 			t.Fatal(err)
 		}
 		r.mu.Lock()

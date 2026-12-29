@@ -1,4 +1,2424 @@
 {
+  "addresses": [
+    {
+      "name": "nothing said",
+      "public_base_url": "http://127.0.0.1:8780",
+      "server": {},
+      "written_out": false
+    },
+    {
+      "name": "a port",
+      "public_base_url": "http://127.0.0.1:9000",
+      "server": {
+        "port": 9000
+      },
+      "written_out": false
+    },
+    {
+      "name": "a port as text",
+      "public_base_url": "http://127.0.0.1:9000",
+      "server": {
+        "port": "9000"
+      },
+      "written_out": false
+    },
+    {
+      "name": "a host",
+      "public_base_url": "http://uterm.internal:8780",
+      "server": {
+        "host": "uterm.internal"
+      },
+      "written_out": false
+    },
+    {
+      "name": "every address",
+      "public_base_url": "http://0.0.0.0:9000",
+      "server": {
+        "host": "0.0.0.0",
+        "port": 9000
+      },
+      "written_out": false
+    },
+    {
+      "name": "an IPv6 address",
+      "public_base_url": "http://[::1]:9000",
+      "server": {
+        "host": "::1",
+        "port": 9000
+      },
+      "written_out": false
+    },
+    {
+      "name": "every IPv6 address",
+      "public_base_url": "http://[::]:8780",
+      "server": {
+        "host": "::"
+      },
+      "written_out": false
+    },
+    {
+      "name": "written out as nothing",
+      "public_base_url": "http://uterm.internal:8780",
+      "server": {
+        "host": "uterm.internal",
+        "public_base_url": ""
+      },
+      "written_out": false
+    },
+    {
+      "name": "written out",
+      "public_base_url": "https://uterm.example",
+      "server": {
+        "host": "0.0.0.0",
+        "port": 9000,
+        "public_base_url": "https://uterm.example"
+      },
+      "written_out": true
+    },
+    {
+      "name": "written out as what it would be",
+      "public_base_url": "http://127.0.0.1:9000",
+      "server": {
+        "port": 9000,
+        "public_base_url": "http://127.0.0.1:9000"
+      },
+      "written_out": true
+    },
+    {
+      "name": "written out as what it is without a port",
+      "public_base_url": "http://127.0.0.1:8780",
+      "server": {
+        "port": 9000,
+        "public_base_url": "http://127.0.0.1:8780"
+      },
+      "written_out": true
+    }
+  ],
+  "field_values": [
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "port",
+      "section": "server",
+      "value": 5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "port",
+      "section": "server",
+      "value": 5.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "port",
+      "section": "server",
+      "value": 5.5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "port",
+      "section": "server",
+      "value": "5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "port",
+      "section": "server",
+      "value": " 5 "
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "port",
+      "section": "server",
+      "value": "+5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "port",
+      "section": "server",
+      "value": "5.0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "port",
+      "section": "server",
+      "value": "5.5"
+    },
+    {
+      "accepted": true,
+      "becomes": 50,
+      "field": "port",
+      "section": "server",
+      "value": "5_0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "port",
+      "section": "server",
+      "value": "0x5"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "port",
+      "section": "server",
+      "value": "five"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "port",
+      "section": "server",
+      "value": ""
+    },
+    {
+      "accepted": true,
+      "becomes": 1,
+      "field": "port",
+      "section": "server",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "port",
+      "section": "server",
+      "value": [
+        5
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "port",
+      "section": "server",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_sessions",
+      "section": "server",
+      "value": 5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_sessions",
+      "section": "server",
+      "value": 5.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_sessions",
+      "section": "server",
+      "value": 5.5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_sessions",
+      "section": "server",
+      "value": "5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_sessions",
+      "section": "server",
+      "value": " 5 "
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_sessions",
+      "section": "server",
+      "value": "+5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_sessions",
+      "section": "server",
+      "value": "5.0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_sessions",
+      "section": "server",
+      "value": "5.5"
+    },
+    {
+      "accepted": true,
+      "becomes": 50,
+      "field": "max_sessions",
+      "section": "server",
+      "value": "5_0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_sessions",
+      "section": "server",
+      "value": "0x5"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_sessions",
+      "section": "server",
+      "value": "five"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_sessions",
+      "section": "server",
+      "value": ""
+    },
+    {
+      "accepted": true,
+      "becomes": 1,
+      "field": "max_sessions",
+      "section": "server",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_sessions",
+      "section": "server",
+      "value": [
+        5
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_sessions",
+      "section": "server",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": "x",
+      "field": "host",
+      "section": "server",
+      "value": "x"
+    },
+    {
+      "accepted": true,
+      "becomes": "",
+      "field": "host",
+      "section": "server",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "host",
+      "section": "server",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "host",
+      "section": "server",
+      "value": 7.5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "host",
+      "section": "server",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "host",
+      "section": "server",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "host",
+      "section": "server",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": true,
+      "becomes": [
+        "x"
+      ],
+      "field": "allowed_origins",
+      "section": "server",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": true,
+      "becomes": [],
+      "field": "allowed_origins",
+      "section": "server",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "allowed_origins",
+      "section": "server",
+      "value": "x"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "allowed_origins",
+      "section": "server",
+      "value": [
+        "x",
+        7
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "allowed_origins",
+      "section": "server",
+      "value": [
+        true
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "allowed_origins",
+      "section": "server",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "allowed_origins",
+      "section": "server",
+      "value": 7
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "api_keys_enabled",
+      "section": "auth",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": "x",
+      "field": "jwt_issuer",
+      "section": "auth",
+      "value": "x"
+    },
+    {
+      "accepted": true,
+      "becomes": "",
+      "field": "jwt_issuer",
+      "section": "auth",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "jwt_issuer",
+      "section": "auth",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "jwt_issuer",
+      "section": "auth",
+      "value": 7.5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "jwt_issuer",
+      "section": "auth",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "jwt_issuer",
+      "section": "auth",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "jwt_issuer",
+      "section": "auth",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": 5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": 5.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": 5.5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": "5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": " 5 "
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": "+5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": "5.0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": "5.5"
+    },
+    {
+      "accepted": true,
+      "becomes": 50,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": "5_0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": "0x5"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": "five"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": ""
+    },
+    {
+      "accepted": true,
+      "becomes": 1,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": [
+        5
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "clock_skew_seconds",
+      "section": "auth",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "block_private_connector_targets",
+      "section": "security",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ushell_block_private_addresses",
+      "section": "security",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "enabled_by_default",
+      "section": "recording",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": 5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": 5.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": 5.5
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": "5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": " 5 "
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": "+5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": "5.0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": "5.5"
+    },
+    {
+      "accepted": true,
+      "becomes": 50,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": "5_0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": "0x5"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": "five"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": ""
+    },
+    {
+      "accepted": true,
+      "becomes": 1,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": [
+        5
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "max_bytes",
+      "section": "recording",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": 5.0,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": 5
+    },
+    {
+      "accepted": true,
+      "becomes": 5.5,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": 5.5
+    },
+    {
+      "accepted": true,
+      "becomes": 5.0,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": "5"
+    },
+    {
+      "accepted": true,
+      "becomes": 5.5,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": " 5.5 "
+    },
+    {
+      "accepted": true,
+      "becomes": 5.0,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": "5e0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": "five"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": ""
+    },
+    {
+      "accepted": true,
+      "becomes": 1.0,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": [
+        5.5
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": {}
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": "nan"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "screen_interval_s",
+      "section": "recording",
+      "value": "inf"
+    },
+    {
+      "accepted": true,
+      "becomes": "x",
+      "field": "directory",
+      "section": "recording",
+      "value": "x"
+    },
+    {
+      "accepted": true,
+      "becomes": ".",
+      "field": "directory",
+      "section": "recording",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "directory",
+      "section": "recording",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "directory",
+      "section": "recording",
+      "value": 7.5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "directory",
+      "section": "recording",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "directory",
+      "section": "recording",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "directory",
+      "section": "recording",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ip_binding",
+      "section": "tunnel",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": 5.0,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": 5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": 5.5
+    },
+    {
+      "accepted": true,
+      "becomes": 5.0,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": "5"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": " 5.5 "
+    },
+    {
+      "accepted": true,
+      "becomes": 5.0,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": "5e0"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": "five"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": ""
+    },
+    {
+      "accepted": true,
+      "becomes": 1.0,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": [
+        5.5
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": {}
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": "nan"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "capture_owner_hook_timeout_s",
+      "section": "pam",
+      "value": "inf"
+    },
+    {
+      "accepted": true,
+      "becomes": "x",
+      "field": "session_id",
+      "section": "sessions",
+      "value": "x"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": 7.5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": "a b"
+    },
+    {
+      "accepted": true,
+      "becomes": "s1",
+      "field": "session_id",
+      "section": "sessions",
+      "value": "s1\n"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "session_id",
+      "section": "sessions",
+      "value": "../x"
+    },
+    {
+      "accepted": true,
+      "becomes": "x",
+      "field": "display_name",
+      "section": "sessions",
+      "value": "x"
+    },
+    {
+      "accepted": true,
+      "becomes": "s1",
+      "field": "display_name",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "display_name",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "display_name",
+      "section": "sessions",
+      "value": 7.5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "display_name",
+      "section": "sessions",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "display_name",
+      "section": "sessions",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "display_name",
+      "section": "sessions",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": true,
+      "becomes": "x",
+      "field": "connector_type",
+      "section": "sessions",
+      "value": "x"
+    },
+    {
+      "accepted": true,
+      "becomes": "shell",
+      "field": "connector_type",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_type",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_type",
+      "section": "sessions",
+      "value": 7.5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_type",
+      "section": "sessions",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_type",
+      "section": "sessions",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_type",
+      "section": "sessions",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": true,
+      "becomes": "shell",
+      "field": "connector_type",
+      "section": "sessions",
+      "value": "shell"
+    },
+    {
+      "accepted": true,
+      "becomes": {},
+      "field": "connector_config",
+      "section": "sessions",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": {
+        "a": [
+          1
+        ]
+      },
+      "field": "connector_config",
+      "section": "sessions",
+      "value": {
+        "a": [
+          1
+        ]
+      }
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_config",
+      "section": "sessions",
+      "value": "x"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_config",
+      "section": "sessions",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "connector_config",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": true,
+      "becomes": "open",
+      "field": "input_mode",
+      "section": "sessions",
+      "value": "open"
+    },
+    {
+      "accepted": true,
+      "becomes": "hijack",
+      "field": "input_mode",
+      "section": "sessions",
+      "value": "hijack"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "input_mode",
+      "section": "sessions",
+      "value": "OPEN"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "input_mode",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "input_mode",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "input_mode",
+      "section": "sessions",
+      "value": [
+        "open"
+      ]
+    },
+    {
+      "accepted": true,
+      "becomes": "public",
+      "field": "visibility",
+      "section": "sessions",
+      "value": "public"
+    },
+    {
+      "accepted": true,
+      "becomes": "operator",
+      "field": "visibility",
+      "section": "sessions",
+      "value": "operator"
+    },
+    {
+      "accepted": true,
+      "becomes": "private",
+      "field": "visibility",
+      "section": "sessions",
+      "value": "private"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "visibility",
+      "section": "sessions",
+      "value": "Public"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "visibility",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "visibility",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "visibility",
+      "section": "sessions",
+      "value": [
+        "public"
+      ]
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "auto_start",
+      "section": "sessions",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "ephemeral",
+      "section": "sessions",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": true
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": 1
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": 0
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": 1.0
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": 2
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": -1
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": 0.5
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "true"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "True"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "yes"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "on"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "off"
+    },
+    {
+      "accepted": true,
+      "becomes": false,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "n"
+    },
+    {
+      "accepted": true,
+      "becomes": true,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "1"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": "2"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": " true"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "recording_enabled",
+      "section": "sessions",
+      "value": {}
+    },
+    {
+      "accepted": true,
+      "becomes": [
+        "x"
+      ],
+      "field": "tags",
+      "section": "sessions",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": true,
+      "becomes": [],
+      "field": "tags",
+      "section": "sessions",
+      "value": []
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "tags",
+      "section": "sessions",
+      "value": "x"
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "tags",
+      "section": "sessions",
+      "value": [
+        "x",
+        7
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "tags",
+      "section": "sessions",
+      "value": [
+        true
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "tags",
+      "section": "sessions",
+      "value": {
+        "x": "y"
+      }
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "tags",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": true,
+      "becomes": "x",
+      "field": "owner",
+      "section": "sessions",
+      "value": "x"
+    },
+    {
+      "accepted": true,
+      "becomes": "",
+      "field": "owner",
+      "section": "sessions",
+      "value": ""
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "owner",
+      "section": "sessions",
+      "value": 7
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "owner",
+      "section": "sessions",
+      "value": 7.5
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "owner",
+      "section": "sessions",
+      "value": true
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "owner",
+      "section": "sessions",
+      "value": [
+        "x"
+      ]
+    },
+    {
+      "accepted": false,
+      "becomes": null,
+      "field": "owner",
+      "section": "sessions",
+      "value": {
+        "x": "y"
+      }
+    }
+  ],
   "mappings": [
     {
       "document": {},
@@ -16,6 +2436,7 @@
           "ephemeral": false,
           "input_mode": "open",
           "keystroke_queue": "display",
+          "keystroke_replay_confirm": true,
           "owner": null,
           "presence": false,
           "recording_enabled": null,
@@ -24,6 +2445,7 @@
             "shell",
             "reference"
           ],
+          "tenant_id": null,
           "visibility": "public"
         }
       ]
@@ -48,6 +2470,7 @@
           "ephemeral": false,
           "input_mode": "open",
           "keystroke_queue": "display",
+          "keystroke_replay_confirm": true,
           "owner": null,
           "presence": false,
           "recording_enabled": null,
@@ -56,6 +2479,7 @@
             "shell",
             "reference"
           ],
+          "tenant_id": null,
           "visibility": "public"
         }
       ]

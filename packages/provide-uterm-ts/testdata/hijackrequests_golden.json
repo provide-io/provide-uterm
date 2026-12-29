@@ -651,6 +651,52 @@
       "no_json": false
     },
     {
+      "name": "keys that are held for approval",
+      "calls": [
+        {
+          "method": "POST",
+          "path": "/worker/w1/hijack/h1/send",
+          "json": {
+            "keys": "sudo id\n",
+            "timeout_ms": 2000,
+            "poll_interval_ms": 120
+          },
+          "params": null
+        }
+      ],
+      "ok": false,
+      "answer": {
+        "ok": false,
+        "status": "approval_required",
+        "request_id": "r1",
+        "expires_at": 1000.0
+      },
+      "status": 202,
+      "no_json": false
+    },
+    {
+      "name": "keys that are kept until the line is complete",
+      "calls": [
+        {
+          "method": "POST",
+          "path": "/worker/w1/hijack/h1/send",
+          "json": {
+            "keys": "su",
+            "timeout_ms": 2000,
+            "poll_interval_ms": 120
+          },
+          "params": null
+        }
+      ],
+      "ok": false,
+      "answer": {
+        "ok": false,
+        "status": "buffered"
+      },
+      "status": 202,
+      "no_json": false
+    },
+    {
       "name": "a refusal",
       "calls": [
         {
@@ -683,6 +729,26 @@
       },
       "status": 500,
       "no_json": false
+    },
+    {
+      "name": "a redirect",
+      "calls": [
+        {
+          "method": "POST",
+          "path": "/worker/w1/hijack/h1/step",
+          "json": null,
+          "params": null
+        }
+      ],
+      "ok": false,
+      "answer": {
+        "error": "redirect refused: HTTP 307"
+      },
+      "status": 307,
+      "no_json": false,
+      "served": {
+        "moved": "http://elsewhere.example/step"
+      }
     },
     {
       "name": "an answer that is not json",

@@ -42,47 +42,6 @@ func (h *workerWSHarness) dial(t *testing.T, ctx context.Context, workerID strin
 	return conn
 }
 
-// TestWorkerWSRejectedWhileRestLeaseHeld proves a worker socket cannot re-register
-// underneath a live REST hijack lease: the operator holding the lease would
-// otherwise silently lose the paused worker it leased.
-func TestWorkerWSRejectedWhileRestLeaseHeld(t *testing.T) {
-	h := newWorkerWSHarness(t)
-	hijackID := acquireHijack(t, h.ts, "wk-leased")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	conn := h.dial(t, ctx, "wk-leased")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-	_, _, err := conn.Read(ctx)
-	if err == nil {
-		t.Fatal("expected the worker socket to be closed")
-	}
-	if got := websocket.CloseStatus(err); got != websocket.StatusPolicyViolation {
-		t.Fatalf("close status = %v, want %v", got, websocket.StatusPolicyViolation)
-	}
-	if !h.ts.hub.CheckHijackValid("wk-leased", hijackID) {
-		t.Fatal("the REST lease was disturbed by the rejected worker socket")
-	}
-}
-
-// TestWorkerWSClearsStaleDashboardHijackOnReconnect covers the reconnect path:
-// a worker that reappears while a dashboard lease is still recorded against it
-// must have that stale lease cleared and announced.
-func TestWorkerWSClearsStaleDashboardHijackOnReconnect(t *testing.T) {
-	h := newWorkerWSHarness(t)
-	h.ts.reg.add("wk-prev", "admin1", "public")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	h.ts.setupWorker(t, "wk-prev")
-	if ok, reason := h.ts.hub.TryAcquireWsHijack(ctx, "wk-prev", newFakeBrowserConn()); !ok {
-		t.Fatalf("seed dashboard hijack: %s", reason)
-	}
-
-	conn := h.dial(t, ctx, "wk-prev")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-	waitUntil(t, 5*time.Second, func() bool { return !h.ts.hub.CheckStillHijacked("wk-prev") })
-}
-
 // TestWorkerWSReleasesHijackOnDisconnect covers the mirror case: losing the
 // worker socket while a dashboard lease is held must release the lease.
 func TestWorkerWSReleasesHijackOnDisconnect(t *testing.T) {
@@ -112,7 +71,7 @@ func TestWorkerWSPeriodicCleanupExpiresStaleLease(t *testing.T) {
 	clk.SetMonotonic(1000)
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: clk, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+			Clock: clk, OnMetric: deps.Metrics.Inc, Logger: deps.Logger, AllowWorkersWithoutToken: true,
 		})
 	})
 	ts.hub = ts.srv.deps.Hub

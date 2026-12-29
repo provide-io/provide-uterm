@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import hashlib
 import time
@@ -33,6 +34,7 @@ class SshSessionConnector(SessionConnector):
     _VALID_CONFIG_KEYS: frozenset[str] = frozenset(
         {
             "host",
+            "encoding",
             "port",
             "username",
             "password",
@@ -49,32 +51,41 @@ class SshSessionConnector(SessionConnector):
     )
 
     @staticmethod
+    def _import_client_key(name: str, value: Any) -> Any:
+        """Load one client key from the material itself, never from a file.
+
+        asyncssh reads a plain string (or a tuple of them) as a path, and the
+        path would be opened with the server's own permissions on behalf of
+        whoever wrote the session config.
+        """
+        if isinstance(value, asyncssh.SSHKey):
+            return value
+        try:
+            if isinstance(value, str | bytes):
+                return asyncssh.import_private_key(value.encode("utf-8") if isinstance(value, str) else value)
+        except asyncssh.KeyImportError:
+            pass
+        raise ValueError(f"ssh connector_config.{name} must be private key material")
+
+    @staticmethod
     def _load_client_keys(config: dict[str, Any]) -> list[Any]:
         """Build the list of SSH client keys from the connector config."""
-        raw_client_keys = config.get("client_keys")
-        client_keys: list[Any] = []
-        if raw_client_keys is not None:
-            if isinstance(raw_client_keys, (list, tuple)):
-                client_keys.extend(item for item in raw_client_keys if item is not None)
-            else:
-                client_keys.append(raw_client_keys)
         if config.get("client_key_path") is not None:
             raise ValueError("ssh connector_config.client_key_path is not supported")
-        if config.get("client_key") is not None:
-            client_keys.append(str(config["client_key"]))
-        if config.get("client_key_data") is not None:
-            key_data = config["client_key_data"]
-            if isinstance(key_data, bytes):
-                imported_key = asyncssh.import_private_key(key_data)
-            else:
-                imported_key = asyncssh.import_private_key(str(key_data).encode("utf-8"))
-            client_keys.append(imported_key)
-        return client_keys
+        named = config.get("client_keys")
+        values = [("client_keys", value) for value in (named if isinstance(named, (list, tuple)) else [named])]
+        values += [(name, config.get(name)) for name in ("client_key", "client_key_data")]
+        return [SshSessionConnector._import_client_key(name, value) for name, value in values if value is not None]
 
     def __init__(self, session_id: str, display_name: str, config: dict[str, Any]) -> None:
         unknown = set(config) - self._VALID_CONFIG_KEYS
         if unknown:
             raise ValueError(f"unknown ssh connector_config keys: {sorted(unknown)}")
+        encoding = config.get("encoding", "utf-8")
+        if encoding not in ("utf-8", "cp437"):
+            raise ValueError("ssh connector_config.encoding must be 'utf-8' or 'cp437'")
+        self._encoding: str = encoding
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         client_keys = SshSessionConnector._load_client_keys(config)
         self._session_id = session_id
         self._display_name = display_name
@@ -85,17 +96,15 @@ class SshSessionConnector(SessionConnector):
         self._client_keys = client_keys
         self._known_hosts = None if config.get("known_hosts") is None else str(config.get("known_hosts"))
         if self._known_hosts is None:
-            if not config.get("insecure_no_host_check"):
+            if config.get("insecure_no_host_check") is not True:
                 raise ValueError(
                     f"ssh_connector requires known_hosts for session {session_id!r} connecting to {self._host}; "
                     "set connector_config.known_hosts to a known_hosts file path, "
                     "or set insecure_no_host_check=true to disable host key verification"
                 )
             logger.warning(
-                "ssh_connector_no_known_hosts session_id=%s host=%s — "
-                "host key verification is disabled; set known_hosts in connector_config to enable it",
-                session_id,
-                self._host,
+                "ssh_connector_no_known_hosts",
+                guidance="Host key verification is disabled. Configure known_hosts to enable it.",
             )
         self._input_mode = str(config.get("input_mode", "open"))
         self._hub_overlay: bool = bool(config.get("hub_overlay", True))
@@ -166,12 +175,7 @@ class SshSessionConnector(SessionConnector):
             conn.close()
             with contextlib.suppress(Exception):
                 await conn.wait_closed()
-            logger.warning(
-                "ssh_connector_peer_blocked session_id=%s host=%s peer_ip=%s — aborting (DNS-rebind guard)",
-                self._session_id,
-                self._host,
-                peer_ip,
-            )
+            logger.warning("ssh_connector_peer_blocked")
             raise
 
     async def start(self) -> None:
@@ -182,7 +186,13 @@ class SshSessionConnector(SessionConnector):
             password=self._password,
             known_hosts=self._known_hosts,
             config=[],
-            client_keys=self._client_keys,
+            # This runs as the server's own user, on behalf of whoever wrote the
+            # session config: only the credentials in that config may be used.
+            # An empty key list would make asyncssh load ~/.ssh/id_*, so no keys
+            # is None; the agent and Kerberos are asked unless told otherwise.
+            client_keys=self._client_keys or None,
+            agent_path=None,
+            gss_host=None,
             encoding=None,
             connect_timeout=30,
         )
@@ -198,6 +208,7 @@ class SshSessionConnector(SessionConnector):
         self._conn = conn
         self._process = process
         self._stdin = process.stdin
+        self._decoder.reset()
         self._stdout = process.stdout
         self._connected = True
 
@@ -232,20 +243,31 @@ class SshSessionConnector(SessionConnector):
             data = await asyncio.wait_for(stdout.read(4096), timeout=0.1)
         except TimeoutError:
             return []
+        except Exception:
+            logger.warning("ssh_connector_receive_failed")
+            data = b""
         if not data:
-            return []
-        payload = data.encode("latin-1", errors="replace") if isinstance(data, str) else data
+            self._connected = False
+        payload = data.encode(self._encoding, errors="replace") if isinstance(data, str) else data
         self._bytes_received += len(payload)
-        text = decode_cp437(payload)
+        text = decode_cp437(payload) if self._encoding == "cp437" else self._decoder.decode(payload, final=not data)
+        if not text:
+            return []
         self._screen_buffer = (self._screen_buffer + text)[-32_000:]
         self._banner = f"Received {self._bytes_received} bytes from SSH upstream."
         return [{"type": "term", "data": text, "ts": time.time()}, self._snapshot()]
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
         stdin = self._stdin
-        if stdin is not None:
-            stdin.write(data.encode("utf-8", errors="replace"))
-            await stdin.drain()
+        if self.is_connected() and stdin is not None:
+            try:
+                stdin.write(data.encode(self._encoding, errors="replace"))
+                await stdin.drain()
+            except Exception:
+                logger.warning("ssh_connector_send_failed")
+                said = await self.last_output()
+                self._connected = False
+                return [*said, self._snapshot()]
             self._banner = f"Sent {len(data)} characters upstream."
         return [self._snapshot()]
 

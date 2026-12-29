@@ -15,8 +15,9 @@
 
 import * as defaults from "../defaults/capture.ts";
 import { CAPTURE_SOCKET_MODES } from "../pty/capture.ts";
-import { floatRepr } from "../pycompat/index.ts";
+import { floatRepr, pyStrip } from "../pycompat/index.ts";
 import { AUTH_DEFAULTS, AUTH_FIELDS } from "./defaults.ts";
+import { checkGateways, checkKeyMaxIdleDays, type GatewayConfig } from "./gateways.ts";
 
 /**
  * A float as CPython's `repr` writes it, which is what these messages carry.
@@ -34,17 +35,6 @@ export function pyFloat(value: number): string {
   }
   if (value === Number.NEGATIVE_INFINITY) {
     return "-inf";
-  }
-  if (Math.abs(value) >= 1e16) {
-    // Every double this large is whole, but CPython switches to exponent
-    // notation at 1e16, so it reads `1e+16` and `-1e+20`, not the digits.
-    // Here the exponent is always positive and at least two digits long, so
-    // JavaScript's shortest exponent form is already CPython's, sign and all.
-    return value.toExponential();
-  }
-  if (Number.isInteger(value)) {
-    // A negative zero is still a signed float, and `${-0}` drops the sign.
-    return `${Object.is(value, -0) ? "-0" : value}.0`;
   }
   return floatRepr(value);
 }
@@ -105,7 +95,7 @@ export function cleanPath(value: string | undefined, fallback: string): string {
  * @throws {Error} Naming the field, so an operator knows which line to change.
  */
 export function requireSecureUrl(url: string | null | undefined, fieldName: string): void {
-  if (url == null || url === "") {
+  if (!url) {
     return;
   }
   let parsed: URL;
@@ -167,11 +157,10 @@ export interface AuthConfigInput {
  */
 export function validateAuthConfig(input: AuthConfigInput): void {
   rejectUnknownFields(input, AUTH_FIELDS);
-  if (input.require_upstream_proxy_secret === true && !present(input.upstream_proxy_secret)) {
-    throw new Error("auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True");
-  }
-  requireSecureUrl(input.webhook_idp_url as string | undefined, "auth.webhook_idp_url");
-  requireSecureUrl(input.jwt_jwks_url as string | undefined, "auth.jwt_jwks_url");
+  checkKeyMaxIdleDays((input.ssh_key_max_idle_days ?? AUTH_DEFAULTS.sshKeyMaxIdleDays) as number);
+  checkGateways((input.gateways ?? []) as GatewayConfig[]);
+  requireSecureUrl(input.webhook_idp_url as string | null | undefined, "auth.webhook_idp_url");
+  requireSecureUrl(input.jwt_jwks_url as string | null | undefined, "auth.jwt_jwks_url");
   const identityProvider = (input.identity_provider ?? AUTH_DEFAULTS.identityProvider) as string;
   const requireSigned =
     (input.webhook_idp_require_signed_response as boolean | undefined) ?? AUTH_DEFAULTS.webhookIdpRequireSignedResponse;
@@ -223,7 +212,7 @@ export function validateRecordingConfig(input: Record<string, unknown>): void {
       throw new Error(complaint);
     }
   }
-  requireSecureUrl(input.webhook_url as string | undefined, "recording.webhook_url");
+  requireSecureUrl(input.webhook_url as string | null | undefined, "recording.webhook_url");
 }
 
 /**
@@ -250,26 +239,27 @@ export function validateControlPlaneConfig(input: Record<string, unknown>): void
 /**
  * Check a PAM section.
  *
- * @throws {Error} On a cleartext relay URL — it carries session notifications
- *   about who logged in where.
+ * @throws {Error} On a cleartext relay or owner-hook URL — they carry who
+ *   logged in where — on an owner hook with no URL or no secret to sign with,
+ *   and on a hook timeout outside 0.1 to 5 seconds.
  */
 export function validatePamConfig(input: Record<string, unknown>): void {
-  requireSecureUrl(input.relay_url as string | undefined, "pam.relay_url");
+  requireSecureUrl(input.relay_url as string | null | undefined, "pam.relay_url");
   requireSecureUrl(input.capture_owner_hook_url as string | null | undefined, "pam.capture_owner_hook_url");
   const owner = input.capture_owner ?? defaults.PAM_CAPTURE_OWNER;
   if (owner === "hook") {
-    if (input.capture_owner_hook_url === undefined || input.capture_owner_hook_url === null) {
+    if (!input.capture_owner_hook_url) {
       throw new Error("pam.capture_owner_hook_url is required when pam.capture_owner is hook");
     }
-    if (input.capture_owner_hook_secret === undefined || input.capture_owner_hook_secret === null) {
+    // Whatever a blank secret signs, anybody can.
+    if (pyStrip((input.capture_owner_hook_secret as string | null | undefined) ?? "") === "") {
       throw new Error("pam.capture_owner_hook_secret is required when pam.capture_owner is hook");
     }
   }
-  const timeout = input.capture_owner_hook_timeout_s as number | undefined ?? defaults.PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S;
-  if (timeout < 0.1 || timeout > 5.0) {
-    throw new Error(
-      `pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: ${timeout}`,
-    );
+  const timeout = input.capture_owner_hook_timeout_s ?? defaults.PAM_CAPTURE_OWNER_HOOK_TIMEOUT_S;
+  // Written as `!(in range)` so a NaN falls into the refusal.
+  if (typeof timeout === "number" && !(timeout >= 0.1 && timeout <= 5.0)) {
+    throw new Error(`pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: ${pyFloat(timeout)}`);
   }
 }
 
@@ -321,7 +311,7 @@ export function validateGovernanceConfig(input: Record<string, unknown>): void {
     "behavioral_audit_url",
     "telemetry_webhook_url",
   ]) {
-    requireSecureUrl(input[field] as string | undefined, `governance.${field}`);
+    requireSecureUrl(input[field] as string | null | undefined, `governance.${field}`);
   }
 }
 
@@ -418,14 +408,4 @@ export function validateSessionPersistenceConfig(input: Record<string, unknown>)
   if (keeps && stateDir === null) {
     throw new Error(STATE_DIR_REQUIRED);
   }
-}
-
-/**
- * The base URL the server hands out in links.
- *
- * Derived from the bind when the operator gave none; behind a proxy the bind
- * address is not what a browser can reach, so an explicit one always wins.
- */
-export function derivePublicBaseUrl(host: string, port: number, explicit?: string): string {
-  return explicit !== undefined && explicit !== "" ? explicit : `http://${host}:${port}`;
 }

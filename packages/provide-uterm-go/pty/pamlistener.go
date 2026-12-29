@@ -8,7 +8,6 @@ package pty
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -16,7 +15,8 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 const (
@@ -25,9 +25,8 @@ const (
 	notifyMaxLine = 16384
 	// notifyReadTimeout bounds a single readline. Port of the wait_for(5.0).
 	notifyReadTimeout = 5 * time.Second
-	// notifySocketMode / notifyBindUmask: owner-only notify socket.
+	// notifySocketMode: owner-only notify socket.
 	notifySocketMode = 0o600
-	notifyBindUmask  = 0o177
 )
 
 // PamEvent is one notification received from pam_uterm.so. Port of
@@ -40,6 +39,14 @@ type PamEvent struct {
 	Mode          string // "notify" | "capture"
 	CaptureSocket string // set when Mode == "capture"
 	Timestamp     float64
+	// SSHAuthInfo holds the public-key lines of SSH_AUTH_INFO_0, given in
+	// capture opens when sshd exposes them. They stay in this server: the owner
+	// hook is sent fingerprints.
+	SSHAuthInfo []string
+	// StartTicks is when process PID started, in clock ticks since boot, as
+	// pam_uterm.so read it; 0 when it could not. A pid is reused, the pair is
+	// not.
+	StartTicks int64
 }
 
 // PamEventHandler is called for every successfully parsed event. Handler panics
@@ -92,16 +99,10 @@ func (l *PamNotifyListener) Start(ctx context.Context, handler PamEventHandler) 
 	l.mu.Unlock()
 
 	l.unlinkStaleSocket()
-	// Bind under a restrictive umask so the socket is created 0o600 atomically.
-	ln, err := listenUnderUmask(l.path, notifyBindUmask)
+	ln, err := listenWithMode(l.path, notifySocketMode)
 	if err != nil {
 		return err
 	}
-	if err := chmodSocket(l.path, notifySocketMode); err != nil {
-		_ = ln.Close()
-		return err
-	}
-
 	l.mu.Lock()
 	l.handler = handler
 	l.listener = ln
@@ -110,7 +111,7 @@ func (l *PamNotifyListener) Start(ctx context.Context, handler PamEventHandler) 
 
 	l.wg.Add(1)
 	go l.acceptLoop(ctx, ln)
-	ptel.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener started", "socket", l.path)
+	diagnostics.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener started", "socket", l.path)
 	return nil
 }
 
@@ -164,7 +165,7 @@ var peerUID = peerEUID
 // handleConn authenticates the peer (SO_PEERCRED) then reads newline-delimited
 // events. Port of PamNotifyListener._handle_connection.
 func (l *PamNotifyListener) handleConn(ctx context.Context, conn net.Conn) {
-	log := ptel.GetLogger(ctx, "provide.uterm.pty")
+	log := diagnostics.GetLogger(ctx, "provide.uterm.pty")
 	euid, ok := peerUID(conn)
 	if !ok {
 		log.Warn("pam_notify peer auth unavailable on this platform; relying on socket permissions")
@@ -191,7 +192,7 @@ func (l *PamNotifyListener) handleConn(ctx context.Context, conn net.Conn) {
 		}
 		// The reader's buffer is notifyMaxLine bytes, so ReadSlice never hands
 		// back a longer line: anything longer is ErrBufferFull above.
-		ev, ok := parseEvent(ctx, line)
+		ev, ok := ParsePamEvent(ctx, line)
 		if !ok {
 			continue
 		}
@@ -206,7 +207,7 @@ func (l *PamNotifyListener) handleConn(ctx context.Context, conn net.Conn) {
 func (l *PamNotifyListener) dispatch(ctx context.Context, ev PamEvent) {
 	defer func() {
 		if r := recover(); r != nil {
-			ptel.GetLogger(ctx, "provide.uterm.pty").Error(
+			diagnostics.GetLogger(ctx, "provide.uterm.pty").Error(
 				"pam_notify_listener handler error", "event", ev.Event, "username", ev.Username, "panic", r)
 		}
 	}()
@@ -252,16 +253,16 @@ func (l *PamNotifyListener) Stop(ctx context.Context) error {
 	if err := os.Remove(l.path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	ptel.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener stopped", "socket", l.path)
+	diagnostics.GetLogger(ctx, "provide.uterm.pty").Info("pam_notify_listener stopped", "socket", l.path)
 	return nil
 }
 
-// parseEvent parses one JSON line into a PamEvent, returning ok=false on any
+// ParsePamEvent parses one JSON line into a PamEvent, returning ok=false on any
 // error. Port of pam_listener._parse_event.
-func parseEvent(ctx context.Context, line []byte) (PamEvent, bool) {
-	log := ptel.GetLogger(ctx, "provide.uterm.pty")
+func ParsePamEvent(ctx context.Context, line []byte) (PamEvent, bool) {
+	log := diagnostics.GetLogger(ctx, "provide.uterm.pty")
 	var data map[string]any
-	if err := json.Unmarshal(line, &data); err != nil {
+	if err := boundedjson.Unmarshal(line, &data); err != nil {
 		log.Warn("pam_notify_listener bad_json")
 		return PamEvent{}, false
 	}
@@ -290,6 +291,15 @@ func parseEvent(ctx context.Context, line []byte) (PamEvent, bool) {
 		captureSocket = s
 	}
 
+	var keys []string
+	if lines, ok := data["ssh_auth_info"].([]any); ok {
+		for _, line := range lines {
+			if key, _ := line.(string); key != "" {
+				keys = append(keys, key)
+			}
+		}
+	}
+
 	return PamEvent{
 		Event:         ev,
 		Username:      username,
@@ -298,6 +308,8 @@ func parseEvent(ctx context.Context, line []byte) (PamEvent, bool) {
 		Mode:          mode,
 		CaptureSocket: captureSocket,
 		Timestamp:     nowTS(),
+		SSHAuthInfo:   keys,
+		StartTicks:    int64(intOrZero(data["start_ticks"])),
 	}, true
 }
 

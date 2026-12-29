@@ -66,7 +66,7 @@ type HijackLeaseManager struct {
 // NewHijackLeaseManager builds a manager. lock is the composing hub's shared
 // mutex (reused as-is to keep lock ordering identical); a fresh mutex is fine
 // for standalone use. dashboardLeaseS is clamped into [1, 600]. clock/logger
-// nil select the real clock / slog.Default().
+// nil select the real clock / SDK logger.
 func NewHijackLeaseManager(
 	registry *WorkerRegistry,
 	lock *sync.Mutex,
@@ -123,6 +123,19 @@ func resumeFrame(owner string, ts float64) map[string]any {
 		"lease_s": 0,
 		"ts":      ts,
 	}
+}
+
+// dashboardPauseFrame tells a worker that a browser holds the session.
+func dashboardPauseFrame(ts float64) map[string]any {
+	return map[string]any{"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": ts}
+}
+
+// pauseFrameFor tells a worker that the session is held by whoever has l.
+func pauseFrameFor(l HijackLease, ts float64) map[string]any {
+	if l.Session != nil {
+		return pauseFrame(l.Session.Owner, l.Session.HijackID, ts)
+	}
+	return dashboardPauseFrame(ts)
 }
 
 // pauseFrame builds the pause control frame sent to a worker on REST acquire.

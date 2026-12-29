@@ -15,6 +15,66 @@
           "accepted": true
         },
         {
+          "kind": "tell_worker_flow"
+        },
+        {
+          "kind": "broadcast_worker_frame",
+          "frame": {
+            "type": "worker_connected",
+            "worker_id": "w1",
+            "ts": 1700000000.0
+          }
+        },
+        {
+          "kind": "request_snapshot"
+        },
+        {
+          "kind": "update_kv",
+          "connected": true
+        }
+      ],
+      "closed": [],
+      "lifecycle_state": "running",
+      "kv": [
+        {
+          "worker_id": "w1",
+          "connected": true,
+          "hijacked": false,
+          "input_mode": "open"
+        }
+      ]
+    },
+    {
+      "name": "a worker that could not be told of a hijack",
+      "case": {
+        "role": "worker",
+        "worker_current": false
+      },
+      "actions": [
+        {
+          "kind": "activate_worker_socket",
+          "accepted": false
+        }
+      ],
+      "closed": [],
+      "lifecycle_state": "starting",
+      "kv": []
+    },
+    {
+      "name": "the agent of a tunnel arriving",
+      "case": {
+        "role": "worker",
+        "is_tunnel": true
+      },
+      "actions": [
+        {
+          "kind": "activate_worker_socket",
+          "accepted": true
+        },
+        {
+          "kind": "tell_worker_flow"
+        },
+        {
           "kind": "broadcast_worker_frame",
           "frame": {
             "type": "worker_connected",
@@ -37,38 +97,6 @@
           "input_mode": "open"
         }
       ]
-    },
-    {
-      "name": "a worker arriving at a deleted session",
-      "case": {
-        "role": "worker",
-        "deleted": true
-      },
-      "actions": [],
-      "closed": [
-        {
-          "code": 1001,
-          "reason": "session deleted"
-        }
-      ],
-      "lifecycle_state": "starting",
-      "kv": []
-    },
-    {
-      "name": "a stale worker socket arriving",
-      "case": {
-        "role": "worker",
-        "worker_current": false
-      },
-      "actions": [
-        {
-          "kind": "activate_worker_socket",
-          "accepted": false
-        }
-      ],
-      "closed": [],
-      "lifecycle_state": "starting",
-      "kv": []
     },
     {
       "name": "a raw socket arriving with a screen to show",
@@ -107,45 +135,10 @@
       "kv": []
     },
     {
-      "name": "an admin browser on a fresh upgrade",
-      "case": {
-        "role": "browser",
-        "browser_role": "admin",
-        "already_initialized": true,
-        "presence": true
-      },
-      "actions": [
-        {
-          "kind": "restore_browser_identity"
-        },
-        {
-          "kind": "presence_sync",
-          "exclude_self": true
-        },
-        {
-          "kind": "send_hijack_state"
-        },
-        {
-          "kind": "send",
-          "frame": {
-            "type": "snapshot",
-            "screen": "the screen"
-          }
-        },
-        {
-          "kind": "on_browser_connected"
-        }
-      ],
-      "closed": [],
-      "lifecycle_state": "starting",
-      "kv": []
-    },
-    {
       "name": "an admin browser after hibernation",
       "case": {
         "role": "browser",
         "browser_role": "admin",
-        "already_initialized": false,
         "presence": true
       },
       "actions": [
@@ -197,6 +190,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -205,7 +201,7 @@
       "kv": []
     },
     {
-      "name": "an operator browser after hibernation",
+      "name": "an operator browser arriving",
       "case": {
         "role": "browser",
         "browser_role": "operator"
@@ -259,6 +255,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -267,7 +266,7 @@
       "kv": []
     },
     {
-      "name": "a viewer browser after hibernation",
+      "name": "a viewer browser arriving",
       "case": {
         "role": "browser",
         "browser_role": "viewer"
@@ -319,6 +318,9 @@
             "type": "snapshot",
             "screen": "the screen"
           }
+        },
+        {
+          "kind": "request_own_screen"
         },
         {
           "kind": "on_browser_connected"
@@ -383,6 +385,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -391,7 +396,7 @@
       "kv": []
     },
     {
-      "name": "a browser after hibernation with resume off",
+      "name": "a browser arriving with resume off",
       "case": {
         "role": "browser",
         "browser_role": "admin",
@@ -438,6 +443,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -446,7 +454,7 @@
       "kv": []
     },
     {
-      "name": "a browser after hibernation with no screen yet",
+      "name": "a browser arriving with no screen yet",
       "case": {
         "role": "browser",
         "browser_role": "admin",
@@ -494,26 +502,13 @@
           "kind": "send_hijack_state"
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
       "closed": [],
-      "lifecycle_state": "starting",
-      "kv": []
-    },
-    {
-      "name": "a browser arriving at a deleted session",
-      "case": {
-        "role": "browser",
-        "deleted": true
-      },
-      "actions": [],
-      "closed": [
-        {
-          "code": 1001,
-          "reason": "session deleted"
-        }
-      ],
       "lifecycle_state": "starting",
       "kv": []
     },
@@ -573,6 +568,9 @@
           }
         },
         {
+          "kind": "request_own_screen"
+        },
+        {
           "kind": "on_browser_connected"
         }
       ],
@@ -602,6 +600,12 @@
           "released": false
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -616,6 +620,12 @@
         {
           "kind": "remove_browser_socket",
           "released": false
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
@@ -643,6 +653,12 @@
           "kind": "broadcast_hijack_state"
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -663,6 +679,12 @@
           "kind": "broadcast_hijack_state"
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -678,6 +700,12 @@
         {
           "kind": "remove_browser_socket",
           "released": false
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
@@ -704,6 +732,12 @@
         },
         {
           "kind": "broadcast_hijack_state"
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
@@ -736,12 +770,20 @@
           "connected": false
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "stopped",
       "kv": [
         {
           "worker_id": "w1",
-          "connected": false
+          "connected": false,
+          "hijacked": false,
+          "input_mode": "open"
         }
       ]
     },
@@ -758,20 +800,17 @@
         },
         {
           "kind": "remove_socket"
-        },
+        }
+      ],
+      "answered": [
         {
-          "kind": "update_kv",
-          "connected": false
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
       "lifecycle_state": "starting",
-      "kv": [
-        {
-          "worker_id": "w1",
-          "connected": false
-        }
-      ]
+      "kv": []
     },
     {
       "name": "a stale worker socket leaving a live session",
@@ -788,6 +827,12 @@
           "kind": "remove_socket"
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -800,6 +845,12 @@
       "actions": [
         {
           "kind": "remove_socket"
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
@@ -967,7 +1018,9 @@
       "kv": [
         {
           "worker_id": "w1",
-          "connected": false
+          "connected": false,
+          "hijacked": false,
+          "input_mode": "open"
         }
       ]
     },
@@ -984,20 +1037,11 @@
         },
         {
           "kind": "remove_socket"
-        },
-        {
-          "kind": "update_kv",
-          "connected": false
         }
       ],
       "closed": [],
       "lifecycle_state": "starting",
-      "kv": [
-        {
-          "worker_id": "w1",
-          "connected": false
-        }
-      ]
+      "kv": []
     },
     {
       "name": "a stale worker socket leaving a live session",

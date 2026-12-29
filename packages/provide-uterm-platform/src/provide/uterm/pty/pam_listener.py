@@ -28,25 +28,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
-import os
-import socket
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from provide.uterm.pty.socket_utils import validate_socket_path
+from provide.telemetry import get_logger
 
-logger = logging.getLogger(__name__)
+from provide.uterm.pty.socket_utils import bind_with_mode, validate_socket_path
+
+logger = get_logger(__name__)
 
 _MAX_LINE = 16384  # bytes — must hold SSH_AUTH_INFO_0 key lines (up to 4 keys,
 # each ~8KB base64 for RSA-4096) in the capture open event.
 _NOTIFY_SOCKET_MODE = 0o600
-# umask that yields 0o600 at file creation (0o777 & ~0o177 == 0o600). Set around
-# the bind so the socket is owner-only the instant it appears — see start().
-_NOTIFY_BIND_UMASK = 0o177
 
 
 @dataclass
@@ -112,39 +108,19 @@ class PamNotifyListener:
         if self._server is not None:
             raise RuntimeError("PamNotifyListener already started")
         self._handler = handler
-        # Restrict the notify socket to the owner so other local users cannot
-        # forge login events that drive root-side session creation. Bind the
-        # socket SYNCHRONOUSLY under a restrictive umask so it is created 0o600
-        # atomically: a post-bind chmod would leave a window where the socket
-        # exists with default-umask perms (e.g. srwxr-xr-x) that any local user
-        # could connect to.
-        #
-        # os.umask is process-global and not async-safe, so the umask must NOT
-        # be held across an ``await``: otherwise any other coroutine creating a
-        # file during that await would inherit the restrictive 0o177 umask.
-        # We therefore bind the raw socket ourselves (no await between umask
-        # set and restore) and hand the pre-bound socket to asyncio, which only
-        # performs the (umask-irrelevant) listen()/accept() loop.
-        #
         # asyncio.start_unix_server(path=...) used to clear a stale socket file
         # before binding; replicate that — but only when the leftover path is
         # actually a socket, so we never clobber an unrelated file.
         self._unlink_stale_socket()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        # Owner-only, so that other local users cannot forge login events that
+        # drive root-side session creation.
+        sock = bind_with_mode(self._path, _NOTIFY_SOCKET_MODE)
         try:
-            prev_umask = os.umask(_NOTIFY_BIND_UMASK)
-            try:
-                sock.bind(self._path)
-            finally:
-                os.umask(prev_umask)
             self._server = await asyncio.start_unix_server(self._handle_connection, sock=sock)
         except BaseException:
             sock.close()
             raise
-        # Belt-and-suspenders: enforce 0o600 even if the platform ignored the
-        # umask for AF_UNIX sockets. With the umask in place this is a no-op.
-        os.chmod(self._path, _NOTIFY_SOCKET_MODE)  # noqa: PTH101 — chmod the just-bound socket fd path
-        logger.info("pam_notify_listener started socket=%s", self._path)
+        logger.info("pam_notify_listener started")
 
     def _unlink_stale_socket(self) -> None:
         """Remove a leftover socket file at our path before binding.
@@ -172,7 +148,7 @@ class PamNotifyListener:
         self._server = None
         with contextlib.suppress(FileNotFoundError):
             Path(self._path).unlink()
-        logger.info("pam_notify_listener stopped socket=%s", self._path)
+        logger.info("pam_notify_listener stopped")
 
     def _peer_euid(self, writer: asyncio.StreamWriter) -> int | None:
         """Return the connecting peer's uid via SO_PEERCRED, or None if unavailable."""
@@ -195,16 +171,12 @@ class PamNotifyListener:
     async def _handle_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         # Peer-uid authentication: check SO_PEERCRED before processing any data.
         euid = self._peer_euid(writer)
-        logger.debug("pam_notify peer euid=%s", euid)
+        logger.debug("pam_notify peer", uid_available=euid is not None)
         if euid is None:
             # Platform without SO_PEERCRED — warn but allow (chmod 0o600 is the baseline).
             logger.warning("pam_notify peer auth unavailable on this platform; relying on socket permissions")
         elif self._require_peer_uids is not None and euid not in self._require_peer_uids:
-            logger.warning(
-                "pam_notify rejected connection from peer euid=%d (not in allowlist=%s)",
-                euid,
-                self._require_peer_uids,
-            )
+            logger.warning("pam_notify rejected connection", reason="peer_not_allowed")
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
@@ -233,11 +205,7 @@ class PamNotifyListener:
                     try:
                         await self._handler(event)
                     except Exception:
-                        logger.exception(
-                            "pam_notify_listener handler error event=%s username=%s",
-                            event.event,
-                            event.username,
-                        )
+                        logger.error("pam_notify_listener handler error", login_event=event.event)
         finally:
             writer.close()
             with contextlib.suppress(Exception):
@@ -246,20 +214,20 @@ class PamNotifyListener:
 
 def _parse_event(line: bytes) -> PamEvent | None:
     """Parse one JSON line into a PamEvent, returning None on any error."""
-    import json
+    from provide.uterm.json_nesting import loads
 
     try:
-        data = json.loads(line.decode("utf-8", errors="replace").strip())
+        data = loads(line.decode("utf-8", errors="replace").strip())
     except Exception:
-        logger.warning("pam_notify_listener bad_json line=%r", line[:80])
+        logger.warning("pam_notify_listener bad_json")
         return None
     if not isinstance(data, dict):
-        logger.warning("pam_notify_listener non_object_json line=%r", line[:80])
+        logger.warning("pam_notify_listener non_object_json")
         return None
 
     ev = data.get("event")
     if ev not in ("open", "close"):
-        logger.warning("pam_notify_listener unknown_event event=%r", ev)
+        logger.warning("pam_notify_listener unknown_event")
         return None
 
     username = str(data.get("username") or "")
@@ -289,9 +257,7 @@ def _parse_event(line: bytes) -> PamEvent | None:
     # Process start time in clock ticks (field 22 of /proc/<pid>/stat).
     start_ticks: int | None
     try:
-        start_ticks = int(data.get("start_ticks") or 0)
-        if start_ticks == 0:
-            start_ticks = None
+        start_ticks = int(data.get("start_ticks") or 0) or None
     except (TypeError, ValueError):
         start_ticks = None
 

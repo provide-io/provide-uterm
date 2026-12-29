@@ -37,12 +37,14 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
+from provide.uterm.control_channel import ControlFrameDecoder, ControlFrameProtocolError, encode_control_frame
 from provide.uterm.deckmux import _names as names_module
 from provide.uterm.deckmux._service import DeckMuxPresence
 
@@ -66,8 +68,9 @@ class _Socket:
 class _Principal:
     """An authenticated principal, as the hub hands them over."""
 
-    def __init__(self, subject_id: str, display_name: str | None = None) -> None:
+    def __init__(self, subject_id: str, display_name: str | None = None, tenant_id: str | None = "acme") -> None:
         self.subject_id = subject_id
+        self.tenant_id = tenant_id
         if display_name is not None:
             self.display_name = display_name
 
@@ -207,6 +210,112 @@ async def _scenario_updates() -> dict[str, Any]:
     }
 
 
+# Fields of an owner's presence_update, as wire text. The reference stores each
+# value as sent and broadcasts it back; it checks the shape of selection and pin
+# only, and refuses the whole update for any number that is not finite.
+UPDATE_FIELDS = [
+    '"scroll_line": 3.7',
+    '"scroll_line": "abc"',
+    '"scroll_line": null',
+    '"total_lines": [1, "a"]',
+    '"cols": true',
+    '"rows": {"a": 1}',
+    '"typing": 1',
+    '"typing": 0',
+    '"typing": "yes"',
+    '"typing": ""',
+    '"typing": null',
+    '"typing": []',
+    '"typing": {}',
+    '"typing": [0]',
+    '"typing": {"a": 1}',
+    '"typing": true',
+    '"scroll_range": [1, 2]',
+    '"scroll_range": []',
+    '"scroll_range": "a\\u00e9\\ud834\\udd1e"',
+    '"scroll_range": {"b": 1, "a": 2}',
+    '"scroll_range": null',
+    '"scroll_range": 5',
+    '"scroll_range": 1.5',
+    '"scroll_range": true',
+    '"selection": [1]',
+    '"selection": {}',
+]
+
+
+async def _join_owner(service: DeckMuxPresence, ws: _Socket) -> _Principal:
+    who = _Principal("u1", "Alice")
+    sync = await service.on_browser_connect("w1", ws, "operator", who)
+    store = service.get_presence_store("w1")
+    store.set_owner(sync["your_id"])
+    owner = store.get_owner()
+    if owner is None or owner.user_id != sync["your_id"]:
+        raise AssertionError("The connected operator must own the session")
+    return who
+
+
+async def _record_update_wire(fields: str) -> dict[str, Any]:
+    """The broadcast for one update, and whether it cleared the warning."""
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    ws = _Socket()
+    who = await _join_owner(service, ws)
+    _wire(hub)
+    transfer = service.get_transfer_manager("w1")
+    warned, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    if not warned:
+        raise AssertionError("Missing initial idle warning")
+    raw = f'{{"type": "presence_update", {fields}}}'
+    await service.handle_message("w1", ws, json.loads(raw), who)
+    warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    return {"raw": raw, "broadcast": _wire(hub), "warning_reset": warns_again}
+
+
+#: Number literals whose text a port with one number type would change. The
+#: last four selections measure 2048 and 2049 in turn, a float's point included.
+UPDATE_NUMBERS = [
+    *(
+        f'"scroll_line": {literal}'
+        for literal in ("3", "3.0", "-0.0", "-0", "0.0", "1e2", "1E22", "2.5", "9007199254740993", "1e400", "-1e400")
+    ),
+    '"scroll_range": [1.0, 2, 1e400]',
+    '"typing": 0.0',
+    '"typing": -0.0',
+    '"typing": 1.0',
+    '"typing": 1e400',
+    '"typing": 18446744073709551616',
+    '"selection": {"a": {"b": [1.0, 12345678901234567890, 1e400, null]}}',
+    '"selection": 3.0',
+    '"pin": 1e400',
+    '"pin": 9007199254740993',
+    '"selection": {"a": [' + ", ".join(["3.0"] * 407) + ', "xx"]}',
+    '"selection": {"a": [' + ", ".join(["3.0"] * 407) + ', "xxx"]}',
+    '"selection": {"a": [' + ", ".join(["1e400"] * 203) + ', "xxxxxxx"]}',
+    '"selection": {"a": [' + ", ".join(["1e400"] * 203) + ', "xxxxxxxx"]}',
+]
+
+
+async def _record_update_numbers(fields: str) -> dict[str, Any]:
+    """The text one update goes back out as, from the frame to the frame."""
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    ws = _Socket()
+    who = await _join_owner(service, ws)
+    _wire(hub)
+    transfer = service.get_transfer_manager("w1")
+    warned, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    if not warned:
+        raise AssertionError("Missing initial idle warning")
+    raw = f'{{"type": "presence_update", {fields}}}'
+    # A frame holding a number that is not finite never gets as far as the service.
+    with contextlib.suppress(ControlFrameProtocolError):
+        for event in ControlFrameDecoder().feed(f"\x10\x02{len(raw):08x}:{raw}"):
+            await service.handle_message("w1", ws, dict(event.control), who)
+    warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    sent = [encode_control_frame(record["msg"]) for record in _wire(hub)]
+    return {"raw": raw, "sent": sent, "warning_reset": warns_again}
+
+
 async def _scenario_queue() -> dict[str, Any]:
     """Keystrokes from somebody who cannot type yet."""
     hub = _Hub()
@@ -223,11 +332,19 @@ async def _scenario_queue() -> dict[str, Any]:
     queued_nothing = _wire(hub)
     await service.handle_message("w1", _Socket(), {"type": "queued_input", "keys": "rm"})
     queued_stranger = _wire(hub)
+    # What is no text is no keystroke: it is dropped, and nothing said of it.
+    queued_no_text = []
+    for keys in (None, 5, 1.5, True, [], ["ls"], {}, {"a": "ls"}):
+        await service.handle_message("w1", ws, {"type": "queued_input", "keys": keys})
+        queued_no_text.append({"keys": keys, "broadcast": _wire(hub)})
+    await service.handle_message("w1", ws, {"type": "queued_input", "keys": "!"})
 
     return {
         "broadcast_on_queue": queued,
         "broadcast_on_arrow": queued_arrow,
         "broadcast_on_no_keys": queued_nothing,
+        "broadcast_on_no_text": queued_no_text,
+        "broadcast_after_no_text": _wire(hub),
         "broadcast_from_a_stranger": queued_stranger,
     }
 
@@ -330,39 +447,103 @@ async def _scenario_colors() -> dict[str, Any]:
     }
 
 
-async def _scenario_prune() -> dict[str, Any]:
-    """A browser that dropped without saying so is cleared by the next joiner.
+async def _scenario_idle() -> dict[str, Any]:
+    """Who only watches stays on the list, however long they sit still.
 
-    Otherwise it holds a colour and a slot in everybody's participant list
-    forever, as a cursor that never moves.
+    A connection that dropped is taken off by its own end, not by the clock.
+    """
+    service = DeckMuxPresence(_Hub())
+    await service.on_browser_connect("w1", _Socket(), "viewer")
+    watcher = service.get_presence_store("w1").get_all()[0]
+    watcher.last_activity_at = time.time() - 3600
+    return {"joiner_sync": await service.on_browser_connect("w1", _Socket(), "viewer")}
+
+
+async def _scenario_tabs() -> dict[str, Any]:
+    """One person's second tab, and each of the two closed.
+
+    The second takes nothing from the first: the control it has, where it looks
+    and its colour stay, only the role is the newest one's. Nobody has left until
+    the last of them is closed. A connection that never joined takes nobody away,
+    though it is that same person's.
     """
     hub = _Hub()
     service = DeckMuxPresence(hub)
-    stale = _Socket()
-    await service.on_browser_connect("w1", stale, "viewer")
+    alice = _Principal("sre:alice", "Alice")
+    other, first, second = _Socket(), _Socket(), _Socket()
+    await service.on_browser_connect("w1", other, "viewer")
+    await service.on_browser_connect("w1", first, "viewer", alice)
+    await service.handle_message("w1", first, {"type": "control_request"}, alice)
+    await service.handle_message("w1", first, {"type": "presence_update", "scroll_line": 7}, alice)
     _wire(hub)
+    second_sync = await service.on_browser_connect("w1", second, "operator", alice)
+    after_second = _wire(hub)
+    closed = {}
+    for name, tab in (("never_joined", _Socket()), ("first", first), ("first_again", first), ("second", second)):
+        await service.on_browser_disconnect("w1", tab)
+        closed[name] = {
+            "broadcast": _wire(hub),
+            "users": [user.user_id for user in service.get_presence_store("w1").get_all()],
+        }
+    return {"second_sync": second_sync, "broadcast_after_second": after_second, "closed": closed}
 
-    store = service.get_presence_store("w1")
-    ghost = store.get_all()[0]
-    ghost_id = ghost.user_id
-    # Older than the debris window, as a connection that died without a close
-    # frame would look.
-    ghost.last_activity_at = time.time() - 100
 
-    joiner_sync = await service.on_browser_connect("w1", _Socket(), "viewer")
+async def _scenario_namesakes() -> dict[str, Any]:
+    """People of one name who are of two tenants, or of none, are not each other.
+
+    The ``user_id`` is the tenant, a slash and the name; the tenant is empty for
+    whoever has none. The name that is shown stays the name.
+    """
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    people = [_Principal("alice", tenant_id=tenant) for tenant in ("acme", "globex", None)]
+    people.append(_Principal("acme/alice", tenant_id=None))
+    tabs = [_Socket() for _ in people]
+    syncs = [
+        await service.on_browser_connect("w1", tab, "viewer", person) for tab, person in zip(tabs, people, strict=True)
+    ]
     _wire(hub)
+    steps = {}
+    for name, index, message in (
+        ("asks", 0, {"type": "control_request"}),
+        # Somebody else holds it: nothing happens.
+        ("a_namesake_asks", 1, {"type": "control_request"}),
+        ("one_without_a_tenant_asks", 2, {"type": "control_request"}),
+        ("a_namesake_moves", 1, {"type": "presence_update", "scroll_line": 7}),
+        ("types", 2, {"type": "queued_input", "keys": "ls"}),
+        ("gives_it_back", 0, {"type": "control_request"}),
+    ):
+        await service.handle_message("w1", tabs[index], message, people[index])
+        steps[name] = _wire(hub)
+    await service.on_browser_disconnect("w1", tabs[2])
+    return {"last_sync": syncs[-1], "steps": steps, "broadcast_on_leave": _wire(hub)}
 
-    return {
-        "ghost_id": ghost_id,
-        "users_after_join": [user["user_id"] for user in joiner_sync["users"]],
-        "ghost_survived": any(user["user_id"] == ghost_id for user in joiner_sync["users"]),
-    }
+
+async def _scenario_last_one_out() -> dict[str, Any]:
+    """Nothing of a session is kept once nobody is in it.
+
+    Not even what they had typed: whoever comes next under the id asks for
+    control and must not get the keys of the last one.
+    """
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    alice = _Principal("sre:alice", "Alice")
+    first = _Socket()
+    await service.on_browser_connect("w1", first, "viewer", alice)
+    await service.handle_message("w1", first, {"type": "queued_input", "keys": "ls"}, alice)
+    _wire(hub)
+    await service.on_browser_disconnect("w1", first)
+    left = _wire(hub)
+    kept = sorted({*service.presence_stores, *service.transfer_managers})
+    again = _Socket()
+    sync = await service.on_browser_connect("w1", again, "viewer", alice)
+    await service.handle_message("w1", again, {"type": "control_request"}, alice)
+    return {"broadcast_on_leave": left, "kept": kept, "sync_again": sync, "broadcast_on_grant": _wire(hub)}
 
 
 async def _scenario_containers() -> dict[str, Any]:
-    """Per-worker containers, and what cleanup takes."""
-    hub = _Hub()
-    service = DeckMuxPresence(hub)
+    """Per-worker containers."""
+    service = DeckMuxPresence(_Hub())
 
     store_a = service.get_presence_store("w1")
     store_b = service.get_presence_store("w2")
@@ -374,10 +555,6 @@ async def _scenario_containers() -> dict[str, Any]:
     # returns the manager that already exists.
     ignored_config = service.get_transfer_manager("w2", {"auto_transfer_idle_s": 999})
 
-    service.cleanup("w1")
-    after_cleanup_is_new = service.get_presence_store("w1") is not store_a
-    service.cleanup("nobody")
-
     return {
         "separate_stores": store_a is not store_b,
         "same_store_when_asked_twice": same_store,
@@ -386,7 +563,6 @@ async def _scenario_containers() -> dict[str, Any]:
         "configured_idle_s": configured_tm._auto_idle_s,
         "configured_queue_mode": configured_tm.queue_mode,
         "config_ignored_on_second_call": ignored_config._auto_idle_s,
-        "cleanup_replaces_the_store": after_cleanup_is_new,
     }
 
 
@@ -401,13 +577,18 @@ async def _build() -> dict[str, Any]:
         "control": _scenario_control,
         "guards": _scenario_guards,
         "colors": _scenario_colors,
-        "prune": _scenario_prune,
+        "idle": _scenario_idle,
+        "tabs": _scenario_tabs,
+        "last_one_out": _scenario_last_one_out,
+        "namesakes": _scenario_namesakes,
         "containers": _scenario_containers,
     }
     recorded: dict[str, Any] = {}
     for name, scenario in scenarios.items():
         _reset_uuids()
         recorded[name] = await scenario()
+    recorded["update_wire"] = [await _record_update_wire(fields) for fields in UPDATE_FIELDS]
+    recorded["update_numbers"] = [await _record_update_numbers(fields) for fields in UPDATE_NUMBERS]
     return recorded
 
 

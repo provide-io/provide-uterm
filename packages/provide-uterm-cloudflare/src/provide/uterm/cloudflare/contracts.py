@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
@@ -11,6 +12,8 @@ from provide.uterm.bridge.contracts import (
 )
 
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.do.ushell import SessionShell
+
     from provide.uterm.control_channel import (
         ControlChunk,
         ControlFrameDecoder,
@@ -41,6 +44,7 @@ else:
 
 
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.auth.visitor import End, Visitor
     from provide.uterm.cloudflare.cf_types import CFWebSocket
 
 # ---------------------------------------------------------------------------
@@ -73,6 +77,23 @@ class MessageLimits:
     max_input_chars: int = 10_000
 
 
+def _finite(value: Any) -> float | None:
+    """*value* as a number, or ``None`` if it is none that JSON could say again."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _about_the_screen(value: dict[str, Any]) -> dict[str, Any]:
+    """What a snapshot says besides the text, as far as it is given: the cursor, the size, the prompt, its question."""
+    said = {name: value.get(name) for name in ("cursor", "prompt_detected") if isinstance(value.get(name), dict)}
+    said |= {"req_id": value["req_id"]} if isinstance(value.get("req_id"), str) else {}
+    sizes = {name: value.get(name) for name in ("cols", "rows")}
+    return said | {name: size for name, size in sizes.items() if type(size) is int and size > 0}
+
+
 def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
     frame_type = value.get("type")
     if not isinstance(frame_type, str):
@@ -80,7 +101,8 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
 
     # ``frame_type`` is validated below against the closed ``FrameType`` literal
     # union; the cast keeps mypy from flagging the generic ``str`` form here.
-    normalized: Frame = {"type": cast("FrameType", frame_type), "ts": float(value.get("ts", time.time()))}
+    ts = _finite(value.get("ts"))
+    normalized: Frame = {"type": cast("FrameType", frame_type), "ts": time.time() if ts is None else ts}
 
     if frame_type == "input":
         data = str(value.get("data", ""))
@@ -89,6 +111,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
         normalized["data"] = data
     elif frame_type == "snapshot":
         normalized["screen"] = str(value.get("screen", ""))
+        cast("dict[str, Any]", normalized).update(_about_the_screen(value))
     elif frame_type == "term":
         normalized["data"] = str(value.get("data", ""))
     elif frame_type == "control":
@@ -99,11 +122,10 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
     elif frame_type == "hijack_state":
         normalized["hijacked"] = bool(value.get("hijacked", False))
         normalized["owner"] = str(value.get("owner", "")) if value.get("owner") is not None else None
-        lease_expires_at = value.get("lease_expires_at")
-        normalized["lease_expires_at"] = float(lease_expires_at) if lease_expires_at is not None else None
+        normalized["lease_expires_at"] = _finite(value.get("lease_expires_at"))
     elif frame_type == "worker_hello":
         mode = value.get("input_mode")
-        if mode in {"hijack", "open"}:
+        if mode in ("hijack", "open"):  # a tuple: a list is in no set
             normalized["mode"] = mode
         # Protocol range block ({min, max[, preferred]}) — preferred negotiation path.
         # Coerce min/max to ints so ws_routes can compare numerically.
@@ -135,6 +157,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
         cast("dict[str, Any]", normalized)["bytes"] = raw_bytes if isinstance(raw_bytes, int) else 0
     elif frame_type in {
         "snapshot_req",
+        "analyze_req",
         "error",
         "worker_connected",
         "worker_disconnected",
@@ -252,16 +275,27 @@ class RuntimeProtocol(Protocol):
     browser_resume_tokens: dict[str, str]
     _runtime_incarnation: str
     _runtime_activation_seq: int
-    _ushell: Any  # UshellConnector | None
-    _ushell_started: bool
+    _ushell: SessionShell | None
+    _registry_unreadable: bool
     env: Any  # the Worker's bindings, supplied by the Durable Object runtime
 
     async def browser_role_for_request(self, request: object) -> str: ...
-    async def browser_subject_for_request(self, request: object) -> str | None: ...
+
+    async def may_manage_session(self, request: object) -> bool: ...
+    async def may_read_session(self, request: object, role: str) -> bool: ...
+    async def is_of_the_tenant(self, request: object) -> bool: ...
+    async def identity_for_request(self, request: object) -> str | None: ...
+    async def visitor_of(self, request: object) -> Visitor: ...
+    def end_of(self, visitor: Visitor, role: str) -> End | None: ...
+    async def end_without_right(self) -> None: ...
+    def remember_holder(self, hijack_id: str, visitor: Visitor) -> None: ...
+    def carry_over(self, visitor: Visitor) -> None: ...
     async def request_json(self, request: object) -> dict[str, object]: ...
     async def resolve_principal(self, request: object) -> tuple[Any, Any | None]: ...
     def persist_lease(self, session: object) -> None: ...
     def clear_lease(self) -> None: ...
+    async def end_expired_lease(self) -> bool: ...
+    async def report_to_registry(self, *, connected: bool | None) -> bool: ...
     async def push_worker_control(self, action: str, *, owner: str, lease_s: int) -> bool: ...
     def input_delivery_guard(self) -> Any: ...
     async def register_worker_socket(self, ws: CFWebSocket) -> bool: ...
@@ -269,12 +303,23 @@ class RuntimeProtocol(Protocol):
     async def unregister_worker_socket(self, ws: CFWebSocket) -> bool: ...
     async def remove_browser_socket(self, ws: CFWebSocket) -> bool: ...
     async def broadcast_hijack_state(self) -> None: ...
+    async def send_hijack_state(self, ws: CFWebSocket) -> None: ...
+    async def request_snapshot(self) -> None: ...
+    async def take_screen(self, frame: dict[str, Any]) -> bool: ...
+    async def request_analysis(self) -> bool: ...
     async def push_worker_input(self, data: str) -> bool: ...
+    async def clear_shell(self) -> bool: ...
+    async def _send_worker_frame(self, payload: dict[str, object]) -> bool: ...
     async def note_browser_ack(self, ws_id: str, acked_bytes: int) -> None: ...
     async def send_ws(self, ws: CFWebSocket, frame: dict[str, object]) -> None: ...
     async def broadcast_worker_frame(self, frame: object) -> None: ...
     def ws_key(self, ws: CFWebSocket) -> str: ...
+    async def _ensure_entry(self) -> None: ...
+    def _meets_people(self, ws: CFWebSocket) -> bool: ...
     def _socket_browser_role(self, ws: CFWebSocket) -> str: ...
+    def _visitor_on(self, ws: CFWebSocket) -> Visitor | None: ...
+    def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]: ...
+    def _attach_note(self, ws: CFWebSocket, name: str, value: str | None) -> None: ...
     def _set_browser_ownership_attachment(
         self,
         ws: CFWebSocket,

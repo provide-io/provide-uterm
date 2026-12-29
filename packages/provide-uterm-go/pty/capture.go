@@ -19,8 +19,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // Capture frame channel identifiers. Port of capture.py CHANNEL_* constants.
@@ -164,12 +164,6 @@ func pyOct(v int) string {
 	return "0o" + digits
 }
 
-// captureBindUmask is the umask that leaves exactly mode's bits on a file it
-// creates (0o177 for 0o600). Port of capture._bind_umask.
-func captureBindUmask(mode int) int {
-	return 0o777 &^ mode
-}
-
 // CaptureFrame is one decoded capture frame. Port of capture.CaptureFrame.
 type CaptureFrame struct {
 	Channel int
@@ -242,17 +236,8 @@ func (s *CaptureSocket) Start() error {
 	// A capture session re-created after a crash binds the path its last
 	// holder never unbound.
 	removeStaleSocket(s.path)
-	// Set the umask that leaves exactly the mode's bits *before* bind so the
-	// socket is created with them atomically — a post-bind chmod would leave a
-	// window where the socket exists with default-umask perms that any local
-	// user could connect to.
-	ln, err := listenUnderUmask(s.path, captureBindUmask(s.mode))
+	ln, err := listenWithMode(s.path, os.FileMode(s.mode))
 	if err != nil {
-		return err
-	}
-	// Belt-and-suspenders: enforce the mode even if the platform ignored the umask.
-	if err := chmodSocket(s.path, os.FileMode(s.mode)); err != nil {
-		_ = ln.Close()
 		return err
 	}
 	s.mu.Lock()
@@ -318,7 +303,7 @@ func (s *CaptureSocket) handleConn(r io.Reader, peerPid int) {
 			// Hostile/corrupt producer: refuse to allocate for one frame. Drop
 			// the connection rather than read the body — checking BEFORE the
 			// body read is what prevents the OOM.
-			ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+			diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 				"capture_frame_too_large", "length", length, "cap", maxFrameBytes)
 			return
 		}
@@ -346,7 +331,7 @@ func (s *CaptureSocket) enqueue(frame CaptureFrame) {
 	default:
 	}
 	s.queue <- frame
-	ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+	diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 		"capture_backpressure_drop_oldest", "maxsize", s.queueCap)
 }
 

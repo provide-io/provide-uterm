@@ -5,6 +5,8 @@
 
 package manager
 
+import "github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+
 // ManagerConfig configures a generic swarm manager instance. It mirrors the
 // Pydantic ManagerConfig in manager/config.py, including its default values.
 type ManagerConfig struct {
@@ -52,6 +54,10 @@ type ManagerConfig struct {
 	SpawnPolicyWebhookURL      string  `json:"spawn_policy_webhook_url"`
 	SpawnPolicyWebhookSecret   string  `json:"spawn_policy_webhook_secret"`
 	SpawnPolicyWebhookTimeoutS float64 `json:"spawn_policy_webhook_timeout_s"`
+	// EgressProxyURL is the proxy the policy webhook is reached through, as
+	// security.egress_proxy_url is for the server's webhooks. Empty for none. No
+	// proxy of the environment is used.
+	EgressProxyURL egress.ProxyURL `json:"egress_proxy_url"`
 
 	// Auto-shutdown when all MCP clients disconnect and no agents are active.
 	AutoShutdownEnabled bool    `json:"auto_shutdown_enabled"`

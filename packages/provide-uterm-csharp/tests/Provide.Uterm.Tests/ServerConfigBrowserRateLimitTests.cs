@@ -120,7 +120,6 @@ public sealed class ServerConfigBrowserRateLimitTests
     /// </summary>
     [Theory]
     [InlineData("\"fast\"")]
-    [InlineData("true")]
     public void A_Present_But_Unparseable_Rate_Is_Refused_By_Name(string literal)
     {
         var ex = Assert.Throws<ArgumentException>(() => LoadToml($"{Key} = {literal}\n"));

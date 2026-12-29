@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import io
 import sys
+from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
@@ -396,6 +397,17 @@ def test_fps_calculation_exact_value() -> None:
     assert fps == pytest.approx(10.0)
 
 
+@pytest.mark.parametrize("kind", ["GIF", "PNG", "WEBP"])
+@pytest.mark.parametrize(("durations", "fps"), [([40, 200, 400], 25.0), ([0, 200, 400], 0.0)])
+def test_an_animation_is_as_fast_as_its_first_picture_says(kind: str, durations: list[int], fps: float) -> None:
+    pictures = [Image.new("RGB", (4, 4), color) for color in ("red", "lime", "blue")]
+    out = io.BytesIO()
+    pictures[0].save(out, kind, save_all=True, append_images=pictures[1:], duration=durations)
+    drawn, speed = image_to_ansi_frames(out.getvalue(), cols=1, rows=1)
+    assert len(drawn) == 3
+    assert speed == fps
+
+
 def test_fps_calculation_10ms_duration() -> None:
     data = _make_gif_with_duration(10, n_frames=2)
     _, fps = image_to_ansi_frames(data)
@@ -429,3 +441,80 @@ def test_lanczos_produces_expected_pixel_values() -> None:
     bicubic_img = Image.open(io.BytesIO(data)).convert("RGBA").resize((4, 2), None)
     bicubic_bg = bicubic_img.getpixel((0, 0))[:3]
     assert expected_bg != bicubic_bg
+
+
+# ---------------------------------------------------------------------------
+# Limits
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("cols", "rows"), [(0, 1), (1, 0), (-1, 1), (1001, 1), (1, 501), (10**12, 1)])
+def test_a_size_that_no_terminal_has_is_refused(cols: int, rows: int) -> None:
+    with pytest.raises(ValueError, match=rf"^size {cols}x{rows} is outside 1x1 to 1000x500$"):
+        image_to_ansi_frames(_make_png(), cols=cols, rows=rows)
+
+
+@pytest.mark.parametrize(("cols", "rows"), [(1000, 1), (1, 500)])
+def test_the_greatest_size_is_drawn(cols: int, rows: int) -> None:
+    (frame,), _fps = image_to_ansi_frames(_make_png(), cols=cols, rows=rows)
+    assert frame.count("\u2584") == cols * rows
+
+
+@pytest.mark.parametrize(
+    ("limit", "enough"),
+    [("MAX_FRAMES", 3), ("MAX_PIXELS", 3 * 4 * 4), ("MAX_OUTPUT_CHARS", None)],
+)
+def test_an_animation_out_of_measure_is_refused(
+    limit: str, enough: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    animation = _make_animated_gif(3)
+    frames, _fps = image_to_ansi_frames(animation, cols=2, rows=1)
+    enough = enough or sum(map(len, frames))
+
+    monkeypatch.setattr(f"provide.uterm.render.image.{limit}", enough)
+    assert image_to_ansi_frames(animation, cols=2, rows=1)[0] == frames
+
+    monkeypatch.setattr(f"provide.uterm.render.image.{limit}", enough - 1)
+    with pytest.raises(ValueError, match=r"^image is too large$"):
+        image_to_ansi_frames(animation, cols=2, rows=1)
+
+
+def _gif(*places: tuple[int, int, int, int]) -> bytes:
+    """An animation on a screen of 2x2 pixels, with pictures at x, y, width and height that end after one pixel."""
+    pictures = b"".join(b"," + b"".join(n.to_bytes(2, "little") for n in place) + b"\0\2\2\x44\1\0" for place in places)
+    return b"GIF89a" + bytes([2, 0, 2, 0, 0x80, 0, 0]) + bytes(6) + pictures + b";"
+
+
+@pytest.mark.parametrize(
+    "places",
+    [
+        [(0, 0, 12_000, 12_000)],
+        [(0, 0, 1, 1), (0, 0, 12_000, 12_000)],
+        [(0, 0, 1, 1), (11_999, 11_999, 1, 1)],
+        [(2, 0, 1, 1)],
+        [(0, 0, 1, 1), (0, 1, 1, 2)],
+    ],
+)
+def test_a_picture_outside_its_screen_is_refused(
+    places: list[tuple[int, int, int, int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pillow makes the screen as large as the picture asks, whatever was counted before."""
+    decoded = MagicMock(side_effect=AssertionError("decoded"))
+    if len(places) == 1:
+        monkeypatch.setattr(Image.Image, "convert", decoded)
+    with pytest.raises(ValueError, match=r"^image is too large$"):
+        image_to_ansi_frames(_gif(*places), cols=1, rows=1)
+
+
+def test_a_picture_that_fills_its_screen_is_drawn() -> None:
+    assert len(image_to_ansi_frames(_gif((0, 0, 1, 1), (1, 1, 1, 1)), cols=1, rows=1)[0]) == 2
+
+
+def test_pages_of_different_sizes_are_counted_as_they_are(monkeypatch: pytest.MonkeyPatch) -> None:
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1)).save(buf, "TIFF", save_all=True, append_images=[Image.new("RGB", (10, 10))])
+    monkeypatch.setattr("provide.uterm.render.image.MAX_PIXELS", 101)
+    assert len(image_to_ansi_frames(buf.getvalue(), cols=1, rows=1)[0]) == 2
+    monkeypatch.setattr("provide.uterm.render.image.MAX_PIXELS", 100)
+    with pytest.raises(ValueError, match=r"^image is too large$"):
+        image_to_ansi_frames(buf.getvalue(), cols=1, rows=1)

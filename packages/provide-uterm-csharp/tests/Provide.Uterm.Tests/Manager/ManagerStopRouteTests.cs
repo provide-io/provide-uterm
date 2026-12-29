@@ -32,12 +32,20 @@ public class ManagerStopRouteTests
         Assert.Equal("{\"ok\":false}", await unknown.Content.ReadAsStringAsync());
     }
 
-    private static int FreePort()
+    /// <summary>A body that nests past 64 levels is what malformed JSON is here: none.</summary>
+    [Theory]
+    [InlineData(64, "bot")]
+    [InlineData(65, "default")]
+    [InlineData(5000, "default")]
+    [InlineData(200000, "default")]
+    public async Task A_body_is_read_as_deep_as_it_may_nest(int levels, string worker)
     {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
+        await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Host = "127.0.0.1", Port = FreePort() }));
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        var body = Server.JsonNestingTests.Object(levels, fields: """ "worker_type":"bot", """);
+        using var answer = await http.PostAsync("/swarm/agents", new StringContent(body));
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Contains($"\"{worker}\"", await answer.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 }

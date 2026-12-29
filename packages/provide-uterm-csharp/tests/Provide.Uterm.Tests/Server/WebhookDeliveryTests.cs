@@ -36,14 +36,6 @@ namespace Provide.Uterm.Tests.Server;
 /// </summary>
 public sealed partial class WebhookDeliveryTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>One received delivery.</summary>
     private sealed record Received(string Body, string? Timestamp, string? Signature, string ContentType);
@@ -288,10 +280,10 @@ public sealed partial class WebhookDeliveryTests
     public void APatternOfExactlyTheMaxLengthIsAccepted()
     {
         // The boundary itself, not just one side of it: a mutant that loosens
-        // `> 200` to `>= 200` still refuses 201 (tested elsewhere) but would
-        // wrongly refuse exactly 200 too.
+        // `> 256` to `>= 256` still refuses 257 (tested elsewhere) but would
+        // wrongly refuse exactly 256 too.
         var manager = new WebhookManager();
-        manager.ValidatePattern(new string('a', 200));
+        manager.ValidatePattern(new string('a', 256));
     }
 
     [Fact]
@@ -302,7 +294,7 @@ public sealed partial class WebhookDeliveryTests
         var manager = new WebhookManager(allowLoopbackDestinations: true);
 
         Assert.Throws<ArgumentException>(() =>
-            manager.Register("s1", "http://127.0.0.1:9/hook", null, new string('a', 201), null));
+            manager.Register("s1", "http://127.0.0.1:9/hook", null, new string('a', 257), null));
     }
 
     [Fact]
@@ -539,6 +531,28 @@ public sealed partial class WebhookDeliveryTests
         bus.Enqueue(sessionId, new Dictionary<string, object?> { ["type"] = "annotation", ["seq"] = 1 });
 
     [Fact]
+    public async Task OnlyAScreenThatFitsThePatternIsDelivered()
+    {
+        await using var receiver = await Receiver.StartAsync(200);
+        var (manager, bus, _, _) = BuildRegistry();
+        await using (manager)
+        {
+            manager.Register("s1", receiver.Url, null, "login:", null);
+            foreach (var screen in new[] { "booting", "login: " })
+            {
+                bus.Enqueue("s1", new Dictionary<string, object?>
+                {
+                    ["type"] = "snapshot", ["data"] = new Dictionary<string, object?> { ["screen"] = screen },
+                });
+            }
+
+            Assert.Contains("login: ", Assert.Single(await receiver.WaitAsync(1)).Body, StringComparison.Ordinal);
+            await Task.Delay(100);
+            Assert.Single(receiver.Deliveries);
+        }
+    }
+
+    [Fact]
     public async Task ANonSuccessAnswerIsCountedAndRetried()
     {
         // 500, 500, then 200: two retries rather than one, so the attempt number
@@ -692,5 +706,4 @@ public sealed partial class WebhookDeliveryTests
             await manager.ShutdownAsync();
         }
     }
-
 }

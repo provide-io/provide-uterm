@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 import websockets
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 from provide.uterm.transports.ws_transport import WebSocketTransport
 from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
@@ -53,6 +54,26 @@ CONNECT_CASES: list[tuple[str, str, int, dict[str, Any]]] = [
     ("drops an option left unset", "h", 1, {"max_size": None, "ping_timeout": 5.0}),
     ("drops an option it does not know", "h", 1, {"compression": "deflate"}),
     ("keeps a zero", "h", 1, {"ping_interval": 0, "close_timeout": 0.0}),
+]
+
+# (name, URL) — a URL can hold a credential in its user info, query and fragment,
+# and one that cannot be read may hold it anywhere.
+SHOWN_URL_CASES: list[tuple[str, str]] = [
+    ("nothing to hide", "wss://h.example:8443/ws/browser"),
+    ("user info", "wss://user:hunter2@h.example/ws"),
+    ("a user name only", "wss://hunter2@h.example/ws"),
+    ("an at sign in the password", "wss://user:hunter2@hunter3@h.example/ws"),
+    ("a query", "wss://h.example/ws?token=hunter2"),
+    ("a fragment", "wss://h.example/ws#hunter2"),
+    ("all of them on an ipv6 address", "ws://user:hunter2@[::1]:8080/ws?token=hunter2#hunter2"),
+    ("a slash in the password", "wss://user:hunter2/x@h.example/ws"),
+    ("a question mark in the password", "wss://user:hunter2?x@h.example/ws"),
+    ("a slash after digits in the password", "wss://user:12/hunter2@h.example/ws"),
+    ("a question mark after digits in the password", "wss://user:12?hunter2@h.example/ws"),
+    ("a hash after digits in the password", "wss://user:12#hunter2@h.example/ws"),
+    ("a slash in the user name", "wss://hunter2/x:y@h.example/ws"),
+    ("an at sign before a slash in the password", "wss://user:x@hunter2/y@h.example/ws"),
+    ("an open bracket", "wss://user:hunter2@[::1/ws"),
 ]
 
 # (name, bytes to send) — what lands in the TEXT frame.
@@ -151,6 +172,21 @@ async def _record_connect_failure(patched: dict[str, Any]) -> dict[str, Any]:
     finally:
         patched["fail"] = None
     return record
+
+
+async def _record_shown_urls(patched: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a failed `connect` says of its URL, in its message and in what it chains."""
+    records = []
+    for name, url in SHOWN_URL_CASES:
+        patched["fail"] = OSError("no route to host")
+        try:
+            await WebSocketTransport().connect("ignored", 1, url=url)
+        except ConnectionError as exc:
+            records.append({"name": name, "url": url, "message": str(exc)})
+        finally:
+            patched["fail"] = None
+    assert len(records) == len(SHOWN_URL_CASES)
+    return records
 
 
 async def _record_sends(patched: dict[str, Any]) -> list[dict[str, Any]]:
@@ -310,6 +346,9 @@ async def _main() -> int:
 
     async def fake_connect(url: str, **kwargs: Any) -> Any:
         """Stand in for ``websockets.connect``."""
+        # Every dial is given this, whatever its options; ports refuse a redirect in their own way.
+        if kwargs.pop("create_connection") is not NoRedirectConnection:
+            raise AssertionError("a dial that follows a redirect")
         patched["seen"] = {"url": url, "kwargs": kwargs}
         if patched["fail"] is not None:
             raise patched["fail"]
@@ -323,6 +362,7 @@ async def _main() -> int:
         corpus = {
             "connects": await _record_connects(patched),
             "connect_failure": await _record_connect_failure(patched),
+            "shown_urls": await _record_shown_urls(patched),
             "sends": await _record_sends(patched),
             "receives": await _record_receives(patched),
             "failures": await _record_failures(patched),

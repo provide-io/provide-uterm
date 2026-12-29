@@ -7,26 +7,24 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Bridge;
+using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Hub;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
 /// <summary>
-/// Remaining host REST parity with Go: profiles, API keys, approvals, metrics,
+/// Remaining host REST parity with Go: API keys, approvals, metrics,
 /// security-posture, events stream/watch, session patch/bulk delete, quick connect.
 /// </summary>
 public sealed partial class UtermServer
 {
     private void MapHostRestRoutes(WebApplication app)
     {
-        // Profiles
-        app.MapGet("/api/profiles", (Delegate)HandleListProfiles);
-        app.MapPost("/api/profiles", (Delegate)HandleCreateProfile);
-        app.MapGet("/api/profiles/{profileId}", (Delegate)HandleGetProfile);
-        app.MapPut("/api/profiles/{profileId}", (Delegate)HandleUpdateProfile);
-        app.MapDelete("/api/profiles/{profileId}", (Delegate)HandleDeleteProfile);
-        app.MapPost("/api/profiles/{profileId}/connect", (Delegate)HandleConnectProfile);
+        MapProfileRoutes(app);
+        app.MapPost("/api/pam-events", (Delegate)HandlePamEvent);
 
         // API keys
         app.MapPost("/api/keys", (Delegate)HandleCreateApiKey);
@@ -44,196 +42,43 @@ public sealed partial class UtermServer
         // Session extras
         app.MapPatch("/api/sessions/{sessionId}", (Delegate)HandlePatchSession);
         app.MapDelete("/api/sessions", (Delegate)HandleBulkDeleteSessions);
-        app.MapGet("/api/sessions/{sessionId}/events/stream", (Delegate)HandleEventStream);
-        app.MapGet("/api/sessions/{sessionId}/events/watch", (Delegate)HandleWatchSessionEvents);
+        app.MapGet("/api/sessions/{sessionId}/events/stream", (Delegate)HandleEventStream)
+            .WithMetadata(new OpenDoor(Door.Reader));
+        app.MapGet("/api/sessions/{sessionId}/events/watch", (Delegate)HandleWatchSessionEvents)
+            .WithMetadata(new OpenDoor(Door.Reader)).AddEndpointFilter(WhileLetInAsync);
         app.MapPost("/api/connect", (Delegate)HandleQuickConnect);
     }
-
-    private IProfileStore EnsureProfiles() =>
-        _deps.Profiles ?? (_lazyProfiles ??= new InMemoryProfileStore());
-
-    private IProfileStore? _lazyProfiles;
-
-
 
     private ApiKeyStore EnsureApiKeys() =>
         _deps.ApiKeys ?? (_lazyApiKeys ??= new ApiKeyStore());
 
     private ApiKeyStore? _lazyApiKeys;
 
-    private static bool CanReadProfile(AuthorizationService authz, Principal p, ConnectionProfile profile) =>
-        authz.IsAdmin(p) || profile.Owner == p.SubjectId;
-
-    private static bool CanMutateProfile(AuthorizationService authz, Principal p, ConnectionProfile profile) =>
-        authz.IsAdmin(p) || profile.Owner == p.SubjectId;
-
-    // ---- profiles ----------------------------------------------------------
-
-    private async Task<IResult> HandleListProfiles(HttpContext ctx)
+    /// <summary>
+    /// Creates and starts a session of <paramref name="p"/>'s own and answers with
+    /// its status and the address of its page, as quick connect and a profile's
+    /// connect both do.
+    /// </summary>
+    private async Task<IResult> ConnectNewSessionAsync(HttpContext ctx, Principal p, SessionDefinition def)
     {
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        var store = EnsureProfiles();
-        var list = _deps.Authz.IsAdmin(p)
-            ? store.ListProfiles(null)
-            : store.ListProfiles(p.SubjectId);
-        return Results.Json(list.Select(ProfileDto), JsonOpts);
-    }
-
-    private async Task<IResult> HandleCreateProfile(HttpContext ctx)
-    {
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Authz.CanCreateSession(p))
+        if (await TargetRefusalAsync(ctx, def.ConnectorType, def.ConnectorConfig).ConfigureAwait(false) is { } elsewhere) return elsewhere;
+        def.SessionId = "connect-" + Guid.NewGuid().ToString("N")[..12];
+        def.Owner = p.SubjectId;
+        def.TenantId = p.TenantId;
+        def.Visibility = "private";
+        def.Ephemeral = true;
+        if (InsertNewSession(def) is { } full)
         {
-            return DetailError(403, "insufficient privileges");
+            return DetailError(409, full);
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        var now = _clock.Wall();
-        var profile = new ConnectionProfile
-        {
-            ProfileId = "profile-" + Guid.NewGuid().ToString("N")[..12],
-            Owner = p.SubjectId,
-            Name = string.IsNullOrWhiteSpace(Str(body, "name")) ? "Unnamed" : Str(body, "name").Trim(),
-            ConnectorType = string.IsNullOrWhiteSpace(Str(body, "connector_type"))
-                ? "ssh"
-                : Str(body, "connector_type"),
-            Host = NullIfEmpty(Str(body, "host")),
-            Port = body.TryGetValue("port", out var portEl) && portEl.ValueKind == JsonValueKind.Number
-                ? portEl.GetInt32()
-                : null,
-            Username = NullIfEmpty(Str(body, "username")),
-            InputMode = string.IsNullOrWhiteSpace(Str(body, "input_mode")) ? "open" : Str(body, "input_mode"),
-            RecordingEnabled = body.TryGetValue("recording_enabled", out var re) && re.ValueKind == JsonValueKind.True,
-            Visibility = string.IsNullOrWhiteSpace(Str(body, "visibility")) ? "private" : Str(body, "visibility"),
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        if (body.TryGetValue("tags", out var tags) && tags.ValueKind == JsonValueKind.Array)
-        {
-            profile.Tags = StringList(tags);
-        }
-
-        var created = EnsureProfiles().CreateProfile(profile);
-        Provide.Telemetry.Metrics.Counter("profiles_created_total").Add(1);
-        return Results.Json(ProfileDto(created), JsonOpts);
+        // The type alone: a connector's configuration can hold a password.
+        Audit(ctx, "session.create", p, def.SessionId, p.TenantId, new() { ["connector_type"] = def.ConnectorType, ["ephemeral"] = true });
+        var st = await ActivateSessionAsync(def.SessionId, def, ctx.RequestAborted).ConfigureAwait(false);
+        var answer = JsonSerializer.SerializeToNode(EnrichStatus(st!), JsonOpts)!;
+        answer["url"] = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app") + "/session/" + def.SessionId;
+        return Results.Json(answer, JsonOpts);
     }
-
-    private async Task<IResult> HandleGetProfile(HttpContext ctx, string profileId)
-    {
-        if (!SafeId.IsMatch(profileId)) return DetailError(422, "invalid profile_id");
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        var profile = EnsureProfiles().GetProfile(profileId);
-        if (profile is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanReadProfile(_deps.Authz, p, profile)) return DetailError(403, "insufficient privileges");
-        return Results.Json(ProfileDto(profile), JsonOpts);
-    }
-
-    private async Task<IResult> HandleUpdateProfile(HttpContext ctx, string profileId)
-    {
-        if (!SafeId.IsMatch(profileId)) return DetailError(422, "invalid profile_id");
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        var existing = EnsureProfiles().GetProfile(profileId);
-        if (existing is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanMutateProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        var updated = EnsureProfiles().UpdateProfile(profileId, prof =>
-        {
-            if (body.ContainsKey("name")) prof.Name = Str(body, "name", prof.Name);
-            if (body.ContainsKey("host")) prof.Host = NullIfEmpty(Str(body, "host"));
-            if (body.ContainsKey("username")) prof.Username = NullIfEmpty(Str(body, "username"));
-            if (body.ContainsKey("connector_type")) prof.ConnectorType = Str(body, "connector_type", prof.ConnectorType);
-            if (body.ContainsKey("visibility")) prof.Visibility = Str(body, "visibility", prof.Visibility);
-            if (body.ContainsKey("input_mode")) prof.InputMode = Str(body, "input_mode", prof.InputMode);
-            if (body.TryGetValue("port", out var portEl) && portEl.ValueKind == JsonValueKind.Number)
-            {
-                prof.Port = portEl.GetInt32();
-            }
-
-            if (body.TryGetValue("tags", out var tags) && tags.ValueKind == JsonValueKind.Array)
-            {
-                prof.Tags = StringList(tags);
-            }
-        });
-        return updated is null
-            ? DetailError(404, "unknown profile: " + profileId)
-            : Results.Json(ProfileDto(updated), JsonOpts);
-    }
-
-    private async Task<IResult> HandleDeleteProfile(HttpContext ctx, string profileId)
-    {
-        if (!SafeId.IsMatch(profileId)) return DetailError(422, "invalid profile_id");
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        var existing = EnsureProfiles().GetProfile(profileId);
-        if (existing is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanMutateProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
-        EnsureProfiles().DeleteProfile(profileId);
-        return Results.Json(new { ok = true }, JsonOpts);
-    }
-
-    private async Task<IResult> HandleConnectProfile(HttpContext ctx, string profileId)
-    {
-        if (!SafeId.IsMatch(profileId)) return DetailError(422, "invalid profile_id");
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        var profile = EnsureProfiles().GetProfile(profileId);
-        if (profile is null) return DetailError(404, "unknown profile: " + profileId);
-        if (!CanReadProfile(_deps.Authz, p, profile) || !_deps.Authz.CanCreateSession(p))
-        {
-            return DetailError(403, "insufficient privileges");
-        }
-
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        // Wire parity with Go handleConnectProfile: fold profile fields into connector_config.
-        var connectorConfig = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if (!string.IsNullOrWhiteSpace(profile.Host)) connectorConfig["host"] = profile.Host;
-        if (profile.Port is > 0) connectorConfig["port"] = profile.Port.Value;
-        if (!string.IsNullOrWhiteSpace(profile.Username)) connectorConfig["username"] = profile.Username;
-        var password = Str(body, "password");
-        if (!string.IsNullOrEmpty(password))
-        {
-            connectorConfig["password"] = password; // pragma: allowlist secret
-        }
-
-        var sid = "from-profile-" + Guid.NewGuid().ToString("N")[..10];
-        var def = new SessionDefinition
-        {
-            SessionId = sid,
-            DisplayName = profile.Name,
-            ConnectorType = profile.ConnectorType,
-            Visibility = profile.Visibility,
-            Owner = p.SubjectId,
-            Tags = profile.Tags.ToList(),
-            ConnectorConfig = connectorConfig,
-        };
-        _deps.Registry.Upsert(def);
-        var st = await ActivateSessionAsync(sid, def, ctx.RequestAborted).ConfigureAwait(false);
-        Provide.Telemetry.Metrics.Counter("profile_connect_total").Add(1);
-        return Results.Json(new
-        {
-            ok = true,
-            session_id = sid,
-            profile_id = profileId,
-            connector_type = profile.ConnectorType,
-            connector_config = connectorConfig,
-            status = st is null ? null : EnrichStatus(st),
-        }, JsonOpts);
-    }
-
-    private static object ProfileDto(ConnectionProfile p) => new
-    {
-        profile_id = p.ProfileId,
-        owner = p.Owner,
-        name = p.Name,
-        connector_type = p.ConnectorType,
-        host = p.Host,
-        port = p.Port,
-        username = p.Username,
-        tags = p.Tags,
-        input_mode = p.InputMode,
-        recording_enabled = p.RecordingEnabled,
-        visibility = p.Visibility,
-        created_at = p.CreatedAt,
-        updated_at = p.UpdatedAt,
-    };
 
     // ---- API keys ----------------------------------------------------------
 
@@ -246,38 +91,19 @@ public sealed partial class UtermServer
             return DetailError(403, "API key management is disabled");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var name = Str(body, "name").Trim();
-        if (string.IsNullOrEmpty(name)) return DetailError(422, "name is required");
-        if (!body.TryGetValue("scopes", out var scopesEl) || scopesEl.ValueKind != JsonValueKind.Array)
-        {
-            return DetailError(422, "scopes is required");
-        }
+        if (string.IsNullOrEmpty(name)) return Missing("name");
+        if (!body.TryGetValue("scopes", out var scopesEl)) return Missing("scopes");
+        if (scopesEl.ValueKind != JsonValueKind.Array) return DetailError(422, "scopes must be a list of role scopes");
 
-        var scopes = new StringSet();
-        var invalid = new List<string>();
-        foreach (var item in scopesEl.EnumerateArray())
-        {
-            var sc = item.ValueKind == JsonValueKind.String ? (item.GetString() ?? "").Trim() : "";
-            if (sc.Length == 0) continue;
-            if (sc is not ("viewer" or "operator" or "admin"))
-            {
-                invalid.Add(sc);
-                continue;
-            }
-
-            scopes.Add(sc);
-        }
-
-        if (scopes.Count == 0 && invalid.Count == 0)
-        {
-            return DetailError(422, "scopes must include at least one role scope");
-        }
-
+        var scopes = StringSet.Of([.. scopesEl.EnumerateArray().Select(item => PyValue.Text(ControlChannelCodec.JsonElementToObject(item)))]);
+        if (scopes.Count == 0) return DetailError(422, "scopes must include at least one role scope");
+        var invalid = scopes.Where(scope => scope is not ("viewer" or "operator" or "admin")).Order(StringComparer.Ordinal).ToList();
         if (invalid.Count > 0)
         {
-            return DetailError(422, "invalid role scopes: " + string.Join(", ", invalid.OrderBy(s => s))
-                + " (allowed: admin, operator, viewer)");
+            return DetailError(422, $"invalid role scopes: {string.Join(", ", invalid)} (allowed: admin, operator, viewer)");
         }
 
         if (body.ContainsKey("tenant_id"))
@@ -285,16 +111,18 @@ public sealed partial class UtermServer
             return DetailError(422, "tenant_id is server-assigned and cannot be supplied");
         }
 
-        int? expires = null;
-        if (body.TryGetValue("expires_in_s", out var expEl) && expEl.ValueKind == JsonValueKind.Number)
+        var (expires, badExpiry) = WholeNumber(body, "expires_in_s");
+        if (badExpiry is not null) return badExpiry;
+        if (expires < 60) return DetailError(422, "expires_in_s must be >= 60");
+
+        // The tenant is the caller's, never the body's. A key without one would log in nowhere.
+        if (string.IsNullOrEmpty(p.TenantId))
         {
-            var v = expEl.GetInt32();
-            if (v < 60) return DetailError(422, "expires_in_s must be >= 60");
-            expires = v;
+            return DetailError(403, "an API key belongs to the tenant of whoever creates it, and this login has no tenant");
         }
 
-        var tenant = p.TenantId ?? "";
-        var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, tenant);
+        var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, p.TenantId);
+        Audit(ctx, "api_key.create", p, detail: new() { ["key_id"] = rec.KeyId, ["name"] = rec.Name, ["tenant_id"] = rec.TenantId });
         return Results.Json(new
         {
             key = raw,
@@ -333,10 +161,13 @@ public sealed partial class UtermServer
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "admin role required");
         if (!_deps.Config.Auth.ApiKeysEnabled) return DetailError(403, "API key management is disabled");
         if (!SafeId.IsMatch(keyId)) return DetailError(422, "invalid key_id");
+        var tenant = EnsureApiKeys().TenantOf(keyId);
         var ok = string.IsNullOrEmpty(p.TenantId)
             ? EnsureApiKeys().Revoke(keyId)
             : EnsureApiKeys().RevokeForTenant(keyId, p.TenantId!);
         if (!ok) return DetailError(404, "unknown key: " + keyId);
+        _visits.RightWithdrawn();
+        Audit(ctx, "api_key.revoke", p, detail: new() { ["key_id"] = keyId, ["tenant_id"] = tenant });
         return Results.Json(new { ok = true, key_id = keyId }, JsonOpts);
     }
 
@@ -346,16 +177,19 @@ public sealed partial class UtermServer
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "Admin role required");
-        var pending = _deps.Hub.Approvals.PendingApprovals();
-        return Results.Json(pending.Select(r => new
+        var pending = _deps.Hub.Approvals.PendingApprovals().Where(r => IsForAdmin(p, r));
+        return Results.Json(pending.Select(r => new Dictionary<string, object?>
         {
-            id = r.Id,
-            worker_id = r.WorkerId,
-            submitter_id = r.SubmitterId,
-            command = r.Command,
-            status = r.Status.ToString().ToLowerInvariant(),
-            created_at = r.CreatedAt,
-            expires_at = r.ExpiresAt,
+            ["id"] = r.Id,
+            ["worker_id"] = r.WorkerId,
+            ["group_id"] = r.GroupId,
+            ["is_fanout"] = r.IsFanout,
+            ["submitter_id"] = r.SubmitterId,
+            ["submitter_tenant_id"] = r.SubmitterTenantId,
+            ["command"] = r.Command,
+            ["status"] = r.Status.ToString().ToLowerInvariant(),
+            ["created_at"] = r.CreatedAt,
+            ["expires_at"] = r.ExpiresAt,
         }), JsonOpts);
     }
 
@@ -376,17 +210,17 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "Admin role required");
         var req = _deps.Hub.Approvals.Get(requestId);
-        if (req is null) return DetailError(404, "Approval request not found");
-        if (req.SubmitterId == p.SubjectId) return DetailError(403, "Cannot approve your own command");
+        if (req is null || !IsForAdmin(p, req)) return DetailError(404, "Approval request not found");
+        if (IsSubmitter(p, req)) return DetailError(403, "Cannot approve your own command");
         var outcome = await _deps.Hub
             .ResolveApprovalAsync(requestId, approve: true, reason: null, p.SubjectId, ctx.RequestAborted)
             .ConfigureAwait(false);
-        return outcome switch
-        {
-            Hub.ApprovalResolution.Refused => DetailError(409, "Approval input ownership is no longer valid"),
-            Hub.ApprovalResolution.NotPending => DetailError(400, "Approval request is not pending"),
-            _ => Results.Json(new { status = "approved" }, JsonOpts),
-        };
+        return !outcome.Claimed
+            ? DetailError(400, "Approval request is not pending")
+            : !outcome.Delivered
+                ? DetailError(409, "Approval delivery refused: " + outcome.Detail)
+                : Results.Json(
+                    outcome.Detail is { } detail ? new { status = "approved", detail } : (object)new { status = "approved" }, JsonOpts);
     }
 
     /// <summary>
@@ -399,7 +233,8 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "Admin role required");
         var req = _deps.Hub.Approvals.Get(requestId);
-        if (req is null) return DetailError(404, "Approval request not found");
+        if (req is null || !IsForAdmin(p, req)) return DetailError(404, "Approval request not found");
+        if (IsSubmitter(p, req)) return DetailError(403, "Cannot reject your own command");
         var reason = ctx.Request.Query["reason"].ToString();
         var outcome = await _deps.Hub
             .ResolveApprovalAsync(
@@ -409,7 +244,7 @@ public sealed partial class UtermServer
                 p.SubjectId,
                 ctx.RequestAborted)
             .ConfigureAwait(false);
-        if (outcome == Hub.ApprovalResolution.NotPending)
+        if (!outcome.Claimed)
         {
             return DetailError(400, "Approval request is not pending");
         }
@@ -436,7 +271,6 @@ public sealed partial class UtermServer
         {
             posture["mode"] = _deps.Config.Security.Mode;
             posture["auth_mode"] = _deps.Config.Auth.Mode;
-            posture["metrics_require_auth"] = _deps.Config.Security.MetricsRequireAuth;
             posture["block_private_connector_targets"] = _deps.Config.Security.BlockPrivateConnectorTargets;
         }
 
@@ -449,70 +283,71 @@ public sealed partial class UtermServer
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "insufficient privileges");
-        var state = ctx.Request.Query["lifecycle_state"].ToString();
-        if (string.IsNullOrEmpty(state)) state = null;
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var (filter, refusal) = BulkDeleteFilter(body);
+        if (refusal is not null) return refusal;
+        var state = filter.TryGetValue("state", out var named) ? named.GetString() : null;
+        var (olderThanS, badAge) = FiniteNumber(filter, "older_than_s");
+        if (badAge is not null) return badAge;
+        var now = _clock.Wall();
         // One by one through DeleteSessionAsync, so each deleted session's
         // recording is retired before its id is free again.
         var ids = _deps.Registry.ListWithDefinitions()
             .Where(item => item.Status is not null
-                && (state is null || item.Status.LifecycleState == state))
-            .Select(item => item.Status!.SessionId)
-            .ToList();
-        var n = 0;
-        foreach (var id in ids)
+                && _deps.Authz.CanMutateSession(p, item.Definition!, "session.control.delete")
+                && (state is null || item.Status.LifecycleState == state)
+                && (olderThanS is null || now - item.Status.StoppedAt >= olderThanS))
+            .ToLookup(item => item.Definition!.TenantId, item => item.Status!.SessionId);
+        var count = 0;
+        foreach (var ofTenant in ids)
         {
-            if (await DeleteSessionAsync(id).ConfigureAwait(false)) n++;
+            var deleted = new List<string>();
+            foreach (var id in ofTenant)
+            {
+                if (await DeleteSessionAsync(id).ConfigureAwait(false)) deleted.Add(id);
+            }
+
+            count += deleted.Count;
+            if (deleted.Count > 0)
+            {
+                Audit(ctx, "session.bulk_delete", p, string.Join(',', deleted), ofTenant.Key,
+                    new() { ["count"] = deleted.Count, ["filter"] = filter });
+            }
         }
 
-        return Results.Json(new { ok = true, deleted = n }, JsonOpts);
+        return Results.Json(new { ok = true, deleted = count }, JsonOpts);
     }
 
     private async Task HandleEventStream(HttpContext ctx, string sessionId)
     {
-        var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (eventTypes, pattern, unusable) = EventsAskedFor(ctx);
+        var (p, err) = unusable is null ? await TryReadableSession(ctx, sessionId).ConfigureAwait(false) : (null, unusable);
         if (err is not null)
         {
             await err.ExecuteAsync(ctx).ConfigureAwait(false);
             return;
         }
 
-        _ = p;
+        var visit = VisitOf(ctx)!;
+        await _visits.SettleAsync(visit).ConfigureAwait(false);
+        if (visit.End is { } early)
+        {
+            await DetailError(early.Status, early.Detail).ExecuteAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+
         ctx.Response.Headers.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
         await ctx.Response.StartAsync().ConfigureAwait(false);
 
-        // A share viewer's stream is registered so a revoke can end it, then
-        // checked once registered: a revoke between the read check and here
-        // would otherwise miss it.
-        using var viewerStream = _viewerStreams.Register(sessionId, p!);
-        SseOpenHook(sessionId);
-        if (_deps.Authz.ShareViewerRevoked(p!, sessionId))
-        {
-            await WriteViewerRevokedAsync(ctx).ConfigureAwait(false);
-            return;
-        }
-
-        IReadOnlyCollection<string>? eventTypes = null;
-        var et = ctx.Request.Query["event_types"].ToString();
-        if (!string.IsNullOrWhiteSpace(et))
-        {
-            eventTypes = et.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-
-        string? pattern = NullIfEmpty(ctx.Request.Query["pattern"].ToString());
-        var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, pattern);
+        var view = _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern, OnlyWatches(sessionId, p!));
+        var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, view is null ? pattern : null);
         try
         {
-            // Snapshot recent ring buffer first (matches Python stream bootstrap).
-            foreach (var evt in _deps.Hub.Router.GetRecentEvents(sessionId, 50))
-            {
-                var json = JsonSerializer.Serialize(evt, JsonOpts);
-                await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted).ConfigureAwait(false);
-                await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
-            }
-
-            // Immediate heartbeat so clients/tests see a first chunk without waiting 15s.
+            // From here on every event is told once; what was before is for /events to tell.
+            // The heartbeat says so at once, rather than after 15 s.
             await ctx.Response.WriteAsync("data: {\"type\":\"heartbeat\"}\n\n", ctx.RequestAborted)
                 .ConfigureAwait(false);
             await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
@@ -527,14 +362,14 @@ public sealed partial class UtermServer
             while (true)
             {
                 using var beatCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    ctx.RequestAborted, viewerStream.Token);
+                    ctx.RequestAborted, visit.EndedToken);
                 beatCts.CancelAfter(beat);
                 try
                 {
                     // Only this handler's own finally completes the channel, so
                     // the wait never reports "completed" while the loop runs.
                     _ = await sub.Channel.Reader.WaitToReadAsync(beatCts.Token).ConfigureAwait(false);
-                    while (sub.Channel.Reader.TryRead(out var item))
+                    while (visit.End is null && sub.Channel.Reader.TryRead(out var item))
                     {
                         if (item is null)
                         {
@@ -545,7 +380,9 @@ public sealed partial class UtermServer
                             return;
                         }
 
-                        var json = JsonSerializer.Serialize(item, JsonOpts);
+                        var shown = view is null ? item : await view.ShowAsync(item, ctx.RequestAborted).ConfigureAwait(false);
+                        if (shown is null || visit.End is not null) continue;
+                        var json = JsonSerializer.Serialize(shown, JsonOpts);
                         await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted)
                             .ConfigureAwait(false);
                         await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
@@ -553,9 +390,9 @@ public sealed partial class UtermServer
                 }
                 catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
                 {
-                    if (viewerStream.Token.IsCancellationRequested)
+                    if (visit.End is { } end)
                     {
-                        await WriteViewerRevokedAsync(ctx).ConfigureAwait(false);
+                        await ctx.Response.WriteAsync(end.EventLine, ctx.RequestAborted).ConfigureAwait(false);
                         return;
                     }
 
@@ -575,37 +412,14 @@ public sealed partial class UtermServer
         }
     }
 
-    private static async Task WriteViewerRevokedAsync(HttpContext ctx)
-    {
-        await ctx.Response.WriteAsync("data: " + ShareViewerStreams.RevokedEvent + "\n\n", ctx.RequestAborted)
-            .ConfigureAwait(false);
-        await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
-    }
-
     private async Task<IResult> HandleWatchSessionEvents(HttpContext ctx, string sessionId)
     {
+        var (timeoutMs, badTimeout) = QueryWithin(ctx, "timeout_ms", 5000, 100, 30_000);
+        var (maxEvents, badMax) = QueryWithin(ctx, "max_events", 50, 1, 200);
+        var (eventTypes, pattern, unusable) = EventsAskedFor(ctx);
+        if ((badTimeout ?? badMax ?? unusable) is { } refusal) return refusal;
         var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
-        var timeoutMs = 5000;
-        if (int.TryParse(ctx.Request.Query["timeout_ms"], out var tms))
-        {
-            timeoutMs = Math.Clamp(tms, 100, 30000);
-        }
-
-        var maxEvents = 50;
-        if (int.TryParse(ctx.Request.Query["max_events"], out var me))
-        {
-            maxEvents = Math.Clamp(me, 1, 200);
-        }
-
-        IReadOnlyCollection<string>? eventTypes = null;
-        var et = ctx.Request.Query["event_types"].ToString();
-        if (!string.IsNullOrWhiteSpace(et))
-        {
-            eventTypes = et.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-
-        string? pattern = NullIfEmpty(ctx.Request.Query["pattern"].ToString());
 
         // Real long-poll on EventBus (Python watch_session_events / Go shape).
         var result = await _deps.Hub.EventBus.WatchAsync(
@@ -614,14 +428,8 @@ public sealed partial class UtermServer
             maxEvents,
             eventTypes,
             pattern,
+            _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern, OnlyWatches(sessionId, p!)),
             ctx.RequestAborted).ConfigureAwait(false);
-
-        // The cutoff was checked when the poll started; a revoke during the wait
-        // must not still get one batch of events out.
-        if (_deps.Authz.ShareViewerRevoked(p!, sessionId))
-        {
-            return DetailError(403, "insufficient privileges");
-        }
 
         return Results.Json(new
         {
@@ -635,40 +443,33 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleQuickConnect(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Authz.CanCreateSession(p))
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var connectorType = Str(body, "connector_type", "ssh");
+        if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, connectorType))
         {
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        var connectorType = string.IsNullOrWhiteSpace(Str(body, "connector_type"))
-            ? "ssh"
-            : Str(body, "connector_type").Trim();
+        if (HostProgramRefusal(p, connectorType) is { } noProgram) return noProgram;
+        if (TenantRefusal(body) is { } namesTenant) return namesTenant;
+        if (ConnectorTypeRefusal(connectorType) is { } unknown) return unknown;
         var displayName = string.IsNullOrWhiteSpace(Str(body, "display_name"))
             ? connectorType
-            : Str(body, "display_name");
-        var sid = "connect-" + Guid.NewGuid().ToString("N")[..12];
-        var connectorConfig = ExtractConnectorConfig(body);
-        var def = new SessionDefinition
+            : Str(body, "display_name").Trim();
+        var inputMode = PyStr(body, "input_mode", InputModes.Open);
+        if (InputModeRefusal(inputMode) is { } badMode) return badMode;
+        var answer = await ConnectNewSessionAsync(ctx, p, new SessionDefinition
         {
-            SessionId = sid,
             DisplayName = displayName,
             ConnectorType = connectorType,
-            Visibility = "private",
-            Owner = p.SubjectId,
-            ConnectorConfig = connectorConfig,
-        };
-        _deps.Registry.Upsert(def);
-        var st = await ActivateSessionAsync(sid, def, ctx.RequestAborted).ConfigureAwait(false);
+            InputMode = inputMode,
+            Tags = body.TryGetValue("tags", out var tags) && tags.ValueKind == JsonValueKind.Array ? StringList(tags) : [],
+            RecordingEnabled = body.TryGetValue("recording_enabled", out var recorded) && !IsFalsy(recorded) ? true : null,
+            ConnectorConfig = ConnectorConfigFrom(body),
+        }).ConfigureAwait(false);
         Provide.Telemetry.Metrics.Counter("quick_connect_total").Add(1);
-        return Results.Json(new
-        {
-            ok = true,
-            session_id = sid,
-            connector_type = connectorType,
-            connector_config = connectorConfig,
-            status = st is null ? null : EnrichStatus(st),
-        }, JsonOpts);
+        return answer;
     }
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

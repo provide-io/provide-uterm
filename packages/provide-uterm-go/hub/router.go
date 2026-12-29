@@ -65,11 +65,9 @@ type IdleCandidate struct {
 // AppendEvent appends a timestamped event to the worker's event ring buffer and
 // returns it. Port of append_event.
 //
-// Deviation: the Python path redacts content events (term/snapshot/analysis)
-// with the server-default ruleset before storing. The regex redaction engine is
-// outside the wave-B port, so events are stored unredacted here (the live
-// broadcast path is likewise gate-driven — see the package deviations note).
-// The term-data char cap is preserved (rune-based, matching Python str slicing).
+// Content events are redacted with the server-default ruleset before they are
+// stored; the policy of a reader's role is applied when it reads them (EventView).
+// The term-data char cap counts characters.
 func (r *MessageRouter) AppendEvent(
 	ctx context.Context, workerID, eventType string, data map[string]any,
 ) (map[string]any, error) {
@@ -102,19 +100,67 @@ func (r *MessageRouter) AppendEvent(
 		hub.lock.Unlock()
 		return map[string]any{"seq": 0, "ts": hub.clock.Wall(), "type": eventType, "data": payload}, nil
 	}
-	st.EventSeq++
-	evt := map[string]any{"seq": st.EventSeq, "ts": hub.clock.Wall(), "type": eventType, "data": payload}
-	st.Events = append(st.Events, evt)
-	if len(st.Events) > hub.eventDequeMaxlen {
-		st.Events = st.Events[len(st.Events)-hub.eventDequeMaxlen:]
-	}
-	st.MinEventSeq = coerceSeq(st.Events[0])
+	evt := r.appendLocked(st, eventType, payload)
 	hub.lock.Unlock()
 
 	if hub.eventBus != nil {
 		hub.eventBus.Enqueue(workerID, evt)
 	}
 	return evt, nil
+}
+
+// appendLocked numbers an event and puts it in the worker's ring. Caller holds
+// hub.lock.
+func (r *MessageRouter) appendLocked(st *WorkerTermState, eventType string, data map[string]any) map[string]any {
+	st.EventSeq++
+	evt := map[string]any{"seq": st.EventSeq, "ts": r.hub.clock.Wall(), "type": eventType, "data": data}
+	st.Events = append(st.Events, evt)
+	if len(st.Events) > r.hub.eventDequeMaxlen {
+		st.Events = st.Events[len(st.Events)-r.hub.eventDequeMaxlen:]
+	}
+	st.MinEventSeq = coerceSeq(st.Events[0])
+	return evt
+}
+
+// CommitSnapshot makes snapshot the current screen of workerID and an event of
+// the session, both with the number of that event. It returns the screen as it
+// is to be broadcast, or nil when worker no longer serves workerID: its screen
+// is out of date then. Only the event is redacted. Port of commit_snapshot_event.
+func (r *MessageRouter) CommitSnapshot(workerID string, worker WorkerWS, snapshot map[string]any) map[string]any {
+	hub := r.hub
+	data := r.redactEventPayload("snapshot", snapshot)
+	data["type"] = "snapshot"
+	data["prompt_id"] = SnapshotPromptID(data)
+
+	hub.lock.Lock()
+	st := hub.registry.Get(workerID)
+	if st == nil || st.WorkerWS != worker {
+		hub.lock.Unlock()
+		hub.Metric("snapshot_commit_dropped", 1)
+		hub.logger.Warn("snapshot_commit_dropped", "worker_id", workerID, "screen_hash", snapshot["screen_hash"])
+		return nil
+	}
+	evt := r.appendLocked(st, "snapshot", data)
+	data["event_seq"] = st.EventSeq
+	committed := copyMap(snapshot)
+	committed["event_seq"] = st.EventSeq
+	st.LastSnapshot = committed
+	hub.lock.Unlock()
+
+	if hub.eventBus != nil {
+		hub.eventBus.Enqueue(workerID, evt)
+	}
+	return copyMap(committed)
+}
+
+// SnapshotPromptID returns the id of the prompt that snapshot was recognised as
+// showing, or nil. Port of extract_prompt_id.
+func SnapshotPromptID(snapshot map[string]any) any {
+	prompt, _ := snapshot["prompt_detected"].(map[string]any)
+	if id, _ := prompt["prompt_id"].(string); id != "" {
+		return id
+	}
+	return nil
 }
 
 // PruneIfIdle removes worker state when no connections or leases remain. Port
@@ -241,32 +287,6 @@ func (r *MessageRouter) SetBrowserRole(_ context.Context, workerID string, ws Br
 	}
 }
 
-// TryReclaimHijack acquires hijack ownership for ws when the session is
-// unhijacked and in a reclaimable state. Port of try_reclaim_hijack.
-func (r *MessageRouter) TryReclaimHijack(ctx context.Context, workerID string, ws BrowserConn) bool {
-	hub := r.hub
-	for {
-		hub.lock.Lock()
-		st := hub.registry.Get(workerID)
-		if done := statePendingDone(st, true); done != nil {
-			hub.lock.Unlock()
-			if waitInputReservation(ctx, done) != nil {
-				return false
-			}
-			continue
-		}
-		if st != nil && st.WorkerWS != nil && st.InputMode != InputModeOpen &&
-			st.HijackOwner == nil && !hub.State.IsHijacked(st) {
-			exp := hub.clock.Monotonic() + float64(hub.Lease.DashboardHijackLeaseS())
-			st.setDashboardOwner(ws, &exp)
-			hub.lock.Unlock()
-			return true
-		}
-		hub.lock.Unlock()
-		return false
-	}
-}
-
 // GetWorkerBrowserRole returns the role assigned to ws for workerID. Port of
 // get_worker_browser_role. ok is false when the worker or ws is unknown.
 func (r *MessageRouter) GetWorkerBrowserRole(_ context.Context, workerID string, ws BrowserConn) (string, bool) {
@@ -301,7 +321,7 @@ func (r *MessageRouter) GetLastSnapshot(
 
 // RedactSnapshotForRecipient returns a recipient-role-redacted COPY of
 // snapshot. Port of redact_snapshot_for_recipient. Returns snapshot unchanged
-// when the gate is inactive, yields no rules, or no [Redactor] is wired.
+// when the gate is inactive or yields no rules.
 func (r *MessageRouter) RedactSnapshotForRecipient(
 	ctx context.Context, workerID string, snapshot map[string]any, recipient BrowserConn,
 ) (map[string]any, error) {
@@ -317,7 +337,7 @@ func (r *MessageRouter) RedactSnapshotForRecipient(
 	if err != nil {
 		return nil, err
 	}
-	if len(rules) == 0 || hub.redactor == nil {
+	if len(rules) == 0 {
 		return snapshot, nil
 	}
 	toRedact := map[string]any{}
@@ -325,14 +345,14 @@ func (r *MessageRouter) RedactSnapshotForRecipient(
 		toRedact[k] = v
 	}
 	toRedact["type"] = "snapshot"
-	return hub.redactor(toRedact, rules), nil
+	return redactFrameFields(toRedact, NewStreamRedactor(rules)), nil
 }
 
 // RedactTextsForRecipient returns texts as the output-redaction policy lets
 // recipient read them: the policy the live screen is redacted by, applied to
 // text that is not a frame (an ended session's screen and scrollback). The
 // rules are asked for once for all of it. Unchanged when the gate is
-// inactive, yields no rules, or no [Redactor] is wired. Port of
+// inactive or yields no rules. Port of
 // redact_texts_for_recipient.
 func (r *MessageRouter) RedactTextsForRecipient(
 	ctx context.Context, workerID string, texts []string, recipient BrowserConn,
@@ -349,14 +369,33 @@ func (r *MessageRouter) RedactTextsForRecipient(
 	if err != nil {
 		return nil, err
 	}
-	if len(rules) == 0 || hub.redactor == nil {
+	if len(rules) == 0 {
 		return texts, nil
 	}
+	redactor := NewStreamRedactor(rules)
 	out := make([]string, len(texts))
 	for i, text := range texts {
-		out[i] = str(hub.redactor(map[string]any{"type": "term", "data": text}, rules)["data"])
+		out[i] = redactor.Redact(text)
 	}
 	return out, nil
+}
+
+// RedactTextForPrincipal returns text as the output-redaction policy lets
+// principal read it, who reads it without a connection to the worker. Port of
+// redact_text_for_principal.
+func (r *MessageRouter) RedactTextForPrincipal(
+	ctx context.Context, workerID, text string, principal *Principal,
+) (string, error) {
+	hub := r.hub
+	if hub.outputPolicyGate == nil {
+		return text, nil
+	}
+	rules, err := hub.outputPolicyGate.GetRedactionRules(
+		ctx, hub.State.policyContextFor(principal, workerID, strp("output"), nil))
+	if err != nil {
+		return "", err
+	}
+	return NewStreamRedactor(rules).Redact(text), nil
 }
 
 // BrowserCount returns the number of browsers connected for workerID. Port of
@@ -399,10 +438,7 @@ func (r *MessageRouter) GetRecentEvents(_ context.Context, workerID string, limi
 	if n > 500 {
 		n = 500
 	}
-	if len(st.Events) <= n {
-		return append([]map[string]any(nil), st.Events...)
-	}
-	return append([]map[string]any(nil), st.Events[len(st.Events)-n:]...)
+	return append([]map[string]any{}, st.Events[max(0, len(st.Events)-n):]...)
 }
 
 // runeLen returns the number of Unicode code points in s (Python len(str)).

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text;
+
 namespace Provide.Uterm.Gateway;
 
 /// <summary>
@@ -86,6 +88,19 @@ public static class GatewayPump
         }
     }
 
+    /// <summary>
+    /// The address a redirect to <paramref name="path"/> leads to, on the server of
+    /// <paramref name="currentUrl"/>; null for a path that could lead to another one.
+    /// </summary>
+    internal static string? ApplyRedirect(string currentUrl, string path) =>
+        path.StartsWith('/')
+        && !path.StartsWith("//", StringComparison.Ordinal)
+        && !path.Contains("://", StringComparison.Ordinal)
+        && Encoding.UTF8.GetByteCount(path) <= 8 * 1024
+        && !path.Any(c => c is ' ' or '#' || char.IsControl(c))
+            ? new Uri(currentUrl).GetLeftPart(UriPartial.Authority) + path
+            : null;
+
     /// <summary>Build a resume control message from the held token.</summary>
     public static Dictionary<string, object?> ResumeFrame(TokenRec t)
     {
@@ -110,29 +125,31 @@ public static class GatewayPump
 }
 
 /// <summary>
-/// Loopback bind policy for unauthenticated telnet. Port of Go
+/// Loopback bind policy for unauthenticated telnet and SSH. Port of Go
 /// isLoopbackBindHost / AllowUnauthenticated gate.
 /// </summary>
 public static class GatewayBindPolicy
 {
     public static bool IsLoopbackBindHost(string host)
     {
-        if (string.IsNullOrEmpty(host))
-        {
-            return false;
-        }
+        return host == "localhost" || (ParseLiteral(host) is { } ip && System.Net.IPAddress.IsLoopback(ip));
+    }
 
-        if (host is "127.0.0.1" or "::1" or "localhost" or "0.0.0.0" or "::")
-        {
-            // 0.0.0.0 / :: are not loopback — reject (fail-closed).
-            return host is "127.0.0.1" or "::1" or "localhost";
-        }
-
-        return System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip);
+    // TryParse also accepts legacy numeric forms and bracketed URI hosts.
+    // Only an unambiguous address literal may authorize a local-only bind.
+    internal static System.Net.IPAddress? ParseLiteral(string host)
+    {
+        if (string.IsNullOrEmpty(host) || host[0] == '[') return null;
+        var zone = host.IndexOf('%');
+        if (zone >= 0 && (zone == host.Length - 1 || host.LastIndexOf('%') != zone)) return null;
+        if (!System.Net.IPAddress.TryParse(host, out var ip)) return null;
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && ip.ToString() != host)
+            return null;
+        return ip;
     }
 
     /// <summary>
-    /// Throws when binding unauthenticated telnet to a non-loopback host without
+    /// Throws when binding an unauthenticated gateway to a non-loopback host without
     /// explicit allow.
     /// </summary>
     public static void RequireUnauthenticatedAllowed(string host, bool allowUnauthenticated)
@@ -143,7 +160,7 @@ public static class GatewayBindPolicy
         }
 
         throw new InvalidOperationException(
-            "refusing to start an unauthenticated telnet gateway on a non-loopback bind address; " +
+            "refusing to start an unauthenticated gateway on a non-loopback bind address; " +
             "set AllowUnauthenticated only when this listener is protected by another access-control layer");
     }
 }

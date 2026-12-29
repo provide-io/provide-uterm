@@ -1,12 +1,12 @@
 {
   "static_asset_pattern": "^/[a-zA-Z0-9._/-]+\\.(?:html|css|js)$",
   "do_route_patterns": [
-    "^/ws/browser/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/term$",
-    "^/ws/worker/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/term$",
-    "^/ws/raw/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/term$",
-    "^/tunnel/(?P<worker_id>[a-zA-Z0-9_-]{1,64})$",
-    "^/worker/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/hijack(?:/.*)?$",
-    "^/worker/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/(?:input_mode|disconnect_worker)$"
+    "^/ws/browser/(?P<worker_id>[\\w\\-]{1,200})/term$",
+    "^/ws/worker/(?P<worker_id>[\\w\\-]{1,200})/term$",
+    "^/ws/raw/(?P<worker_id>[\\w\\-]{1,200})/term$",
+    "^/tunnel/(?P<worker_id>[\\w\\-]{1,200})$",
+    "^/worker/(?P<worker_id>[\\w\\-]{1,200})/hijack(?:/.*)?$",
+    "^/worker/(?P<worker_id>[\\w\\-]{1,200})/(?:input_mode|disconnect_worker)$"
   ],
   "paths": [
     {
@@ -480,6 +480,30 @@
     },
     {
       "path": "/tunnel/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "worker_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "path": "/tunnel/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "worker_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "path": "/tunnel/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "worker_id": null
+    },
+    {
+      "path": "/tunnel/端末-1",
+      "worker_id": "端末-1"
+    },
+    {
+      "path": "/tunnel/端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端端",
+      "worker_id": null
+    },
+    {
+      "path": "/tunnel/x²",
+      "worker_id": null
+    },
+    {
+      "path": "/s/端末-1",
       "worker_id": null
     },
     {

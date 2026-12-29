@@ -76,11 +76,28 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
     ),
     Irrelevant(
         "packages/provide-uterm-ts/",
-        "The TypeScript port. StrykerJS gates it, and no Python test imports or reads it.",
+        "The TypeScript port. StrykerJS gates it, and no Python test imports it. The corpora that the bound"
+        " Python suites replay are excluded, and the generators that two of them drive.",
+        excluded=(
+            "packages/provide-uterm-ts/testdata/bulkdelete_golden.json",
+            "packages/provide-uterm-ts/testdata/configloader_golden.json",
+            "packages/provide-uterm-ts/testdata/detector_golden.json",
+            "packages/provide-uterm-ts/testdata/gatewaylogin_golden.json",
+            "packages/provide-uterm-ts/testdata/gatewaypass_golden.json",
+            "packages/provide-uterm-ts/testdata/gen_jsonnesting_golden.py",
+            "packages/provide-uterm-ts/testdata/gen_slowbrowser_golden.py",
+            "packages/provide-uterm-ts/testdata/jsonnesting_golden.json",
+            "packages/provide-uterm-ts/testdata/slowbrowser_golden.json",
+            "packages/provide-uterm-ts/testdata/sshkeys_golden.json",
+        ),
     ),
     Irrelevant(
         "packages/provide-uterm-csharp/",
         "The C# port. Stryker.NET gates it, and no Python test imports or reads it.",
+    ),
+    Irrelevant(
+        "packages/provide-uterm-rust/",
+        "The Rust port. It is built and gated by its own toolchain, and no Python test imports or reads it.",
     ),
     Irrelevant(
         "packages/provide-uterm-cloudflare/",
@@ -116,9 +133,13 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
     Irrelevant(
         "scripts/",
         "Repo tooling. The repo root is off sys.path in a test run (root conftest.py), so no test imports "
-        "it. The gate's own scripts are support files, classified first, and example_server.py, which the "
-        "conftest parts load by file path, is excluded.",
-        excluded=("scripts/example_server.py",),
+        "it. The gate's own scripts are support files, classified first, and the three that conftest files "
+        "load by file path are excluded.",
+        excluded=(
+            "scripts/dev_token_isolation.py",
+            "scripts/example_server.py",
+            "scripts/one_loop_per_app.py",
+        ),
     ),
     Irrelevant(
         "LICENSES/",
@@ -129,7 +150,6 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
         for name, reason in (
             ("README.md", "Top-level prose for people. No test, conftest or helper reads it."),
             ("CHANGELOG.md", "Top-level prose, the release notes. No test, conftest or helper reads it."),
-            ("CLAUDE.md", "Top-level prose, agent guidance. No test, conftest or helper reads it."),
             ("AGENTS.md", "Top-level prose, agent guidance. No test, conftest or helper reads it."),
             ("SECURITY.md", "Top-level prose, the security policy. No test, conftest or helper reads it."),
             (

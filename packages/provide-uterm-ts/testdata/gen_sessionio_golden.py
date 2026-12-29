@@ -41,6 +41,7 @@ from typing import Any
 from unittest.mock import patch
 
 from provide.uterm.cloudflare.do.session_runtime import io as session_io
+from provide.uterm.cloudflare.turns import Turns
 
 OUT = Path(__file__).resolve().parent / "sessionio_golden.json"
 
@@ -73,6 +74,7 @@ class RecordingRuntime:
         case = case or {}
         self.sent: list[dict[str, Any]] = []
         self.dropped: list[str] = []
+        self.turns = Turns(self)
         self.input_mode = case.get("input_mode", "open")
         self.hijack = _Hijack(case.get("hijack_id"), case.get("lease_expires_at"))
         self.browser_hijack_owner = dict(case.get("owners", {}))
@@ -105,6 +107,10 @@ class RecordingRuntime:
         self.hijack.session = None
 
     async def push_worker_control(self, op: str, **_kwargs: Any) -> None:
+        pass
+
+    async def _apply_flow_control(self) -> None:
+        # Decided by the flow controller, which has a corpus of its own.
         pass
 
     async def send_ws(self, ws: Any, frame: dict[str, Any]) -> None:
@@ -170,8 +176,6 @@ REQUESTS: list[tuple[str, dict[str, str], str]] = [
     ("a JSON null", {"Content-Type": "application/json"}, "null"),
     ("a JSON number", {"Content-Type": "application/json"}, "42"),
     ("a nested object", {"Content-Type": "application/json"}, '{"a":{"b":[1,2]}}'),
-    ("a body at the cap", {"Content-Type": "application/json"}, '{"a":"' + "x" * (65_536 - 8) + '"}'),
-    ("a body over the cap", {"Content-Type": "application/json"}, '{"a":"' + "x" * (65_536 - 7) + '"}'),
 ]
 
 HIJACK_STATES: list[tuple[str, dict[str, Any]]] = [
@@ -265,7 +269,6 @@ async def main_async() -> None:
     corpus = {
         "fixed_ts": FIXED_TS,
         "fixed_mono": FIXED_MONO,
-        "max_request_body": session_io._MAX_REQUEST_BODY,
         "max_inflight_webhooks": session_io._MAX_INFLIGHT_WEBHOOKS,
         "requests": [
             {

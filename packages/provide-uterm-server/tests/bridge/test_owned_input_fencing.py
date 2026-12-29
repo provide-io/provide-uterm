@@ -275,7 +275,11 @@ async def test_worker_replacement_waits_for_reserved_delivery() -> None:
     worker.release.set()
     assert await asyncio.wait_for(send_task, timeout=1.0) == (True, None)
     await asyncio.wait_for(replace_task, timeout=1.0)
-    replacement.send_text.assert_not_awaited()
+    # It was told of the lease, and none of what was typed before it stood.
+    ((told,), _) = replacement.send_text.await_args
+    assert '"action":"pause"' in told
+    assert "reserved-before-replacement" not in told
+    replacement.send_text.assert_awaited_once()
     assert len(worker.payloads) == 1
 
 
@@ -409,6 +413,7 @@ async def test_approval_and_fresh_buffered_input_are_one_ordered_operation() -> 
         "ordered",
         worker_id,
         "submitter",
+        None,
         "approved-command",
         ApprovalStatus.PENDING,
         time.time(),
@@ -453,6 +458,7 @@ async def test_replay_failure_does_not_retroactively_refuse_executed_command() -
         "partial",
         worker_id,
         "submitter",
+        None,
         "approved-command",
         ApprovalStatus.PENDING,
         time.time(),

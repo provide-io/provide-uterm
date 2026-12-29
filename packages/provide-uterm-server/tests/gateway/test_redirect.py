@@ -7,7 +7,10 @@ and the _handle_ws_control_frame redirect branch."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+import asyncio
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from provide.uterm.gateway._gateway import (
     _apply_redirect,
@@ -21,6 +24,17 @@ from provide.uterm.gateway._gateway import (
 
 
 class TestApplyRedirect:
+    def test_shared_paths(self) -> None:
+        corpus = Path(__file__).resolve().parents[4] / "spec/gateway_redirects.json"
+        paths = json.loads(corpus.read_text(encoding="utf-8"))
+        origin = "wss://host.example"
+        current = origin + "/old?q=1"
+        limit = paths["max_bytes"]
+        for path in [*paths["accepted"], "/" + "a" * (limit - 1)]:
+            assert _apply_redirect(current, path) == origin + path
+        for path in [*paths["rejected"], "/" + "é" * (limit // 2)]:
+            assert _apply_redirect(current, path) is None
+
     def test_same_origin_swap(self) -> None:
         result = _apply_redirect("ws://host:8787/ws/terminal", "/ws/other?x=1")
         assert result == "ws://host:8787/ws/other?x=1"
@@ -110,6 +124,39 @@ class TestHandleWsControlFrameRedirect:
 
 
 class TestRunGatewaySession:
+    async def test_redirect_diagnostics_omit_paths_and_connection_errors(self) -> None:
+        corpus = Path(__file__).resolve().parents[4] / "spec/gateway_redirects.json"
+        paths = json.loads(corpus.read_text(encoding="utf-8"))
+        accepted = next(path for path in paths["accepted"] if "?" in path)
+        rejected = next(path for path in paths["rejected"] if "?" in path)
+        redirects: list[str | None] = [None]
+        calls: list[str] = []
+
+        async def pump(url: str) -> int | None:
+            calls.append(url)
+            if len(calls) == 2:
+                raise OSError(url)
+            redirects[0] = accepted if len(calls) == 1 else rejected
+            return None
+
+        with patch("provide.uterm.gateway._gateway.logger") as log:
+            await _run_gateway_session(
+                ws_url="ws://host/start",
+                redirect_holder=redirects,
+                pump=pump,
+                client_connected=lambda: len(calls) < 4,
+                show_reconnecting=AsyncMock(),
+                max_reconnects=1,
+                reconnect_delay=0,
+            )
+
+        assert calls == ["ws://host/start", "ws://host" + accepted, "ws://host" + accepted]
+        events = str(log.mock_calls)
+        for name in ("gateway_redirect_follow", "gateway_pump_error", "gateway_redirect_rejected"):
+            assert name in events
+        assert accepted not in events
+        assert rejected not in events
+
     async def test_redirect_follows_immediately_no_sleep(self) -> None:
         """Redirect → pump called again with swapped URL, no sleep."""
         redirect_holder: list[str | None] = [None]
@@ -248,6 +295,24 @@ class TestRunGatewaySession:
         )
 
         assert len(calls) == 3  # initial + 2 reconnects
+
+    async def test_client_leaving_during_backoff_is_not_reconnected(self) -> None:
+        gone = asyncio.Event()
+        pump = AsyncMock(return_value=None)
+
+        async def show_reconnecting() -> None:
+            asyncio.get_running_loop().call_soon(gone.set)
+
+        await _run_gateway_session(
+            ws_url="unused",
+            redirect_holder=[None],
+            pump=pump,
+            client_connected=lambda: not gone.is_set(),
+            show_reconnecting=show_reconnecting,
+            reconnect_delay=0,
+        )
+        assert gone.is_set()
+        pump.assert_awaited_once_with("unused")
 
     async def test_client_disconnect_stops_loop(self) -> None:
         """client_connected() returns False → stop immediately."""

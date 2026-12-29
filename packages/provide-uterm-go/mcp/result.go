@@ -6,7 +6,10 @@
 package mcp
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"strings"
 
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 
@@ -52,6 +55,25 @@ func resultFromObject(m map[string]any, err error) map[string]any {
 	return okAny(false, bodyOf(err))
 }
 
+// heldKeys is what to do about keys that the server took and did not type.
+var heldKeys = map[string]string{
+	"approval_required": "Not typed: the command waits for approval. Do not send it again; " +
+		"it is typed when it is approved, and no other keys are taken until that is decided.",
+	"buffered": "Not typed yet: the server keeps the keys until the line is complete. " +
+		"Send the rest of it, ending with a carriage return.",
+}
+
+// sendResult is resultFromObject of a send, which says so when the keys were taken
+// but not typed. Port of _send_result.
+func sendResult(m map[string]any, err error) map[string]any {
+	result := resultFromObject(m, err)
+	status, _ := result["status"].(string)
+	if message, held := heldKeys[status]; held && err != nil {
+		result["message"] = message
+	}
+	return result
+}
+
 // resultFromAny folds a value-endpoint (any, error) return into the _ok result
 // dict (used by the list/array/generic-POST endpoints).
 func resultFromAny(v any, err error) map[string]any {
@@ -65,5 +87,10 @@ func resultFromAny(v any, err error) map[string]any {
 // structured content with a JSON text fallback; success:false is data, not a
 // protocol error, so IsError stays false (matching FastMCP returning a dict).
 func toolResult(m map[string]any) (*mcpgo.CallToolResult, error) {
-	return mcpgo.NewToolResultStructuredOnly(m), nil
+	var said bytes.Buffer
+	written := json.NewEncoder(&said)
+	written.SetIndent("", "  ")
+	written.SetEscapeHTML(false) // a model that reads the text is to see a screen as it is
+	_ = written.Encode(m)        // it came as JSON
+	return mcpgo.NewToolResultStructured(m, strings.TrimSuffix(said.String(), "\n")), nil
 }

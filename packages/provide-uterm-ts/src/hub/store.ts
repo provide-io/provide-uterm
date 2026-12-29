@@ -14,6 +14,8 @@
  * does and what makes the service testable without standing up a hub.
  */
 
+import { pyLen } from "../pycompat/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { type Logger, noopLogger } from "../telemetry/index.ts";
 import { type Connection, WorkerTermState } from "./models.ts";
 import type { WorkerRegistry } from "./registry.ts";
@@ -111,7 +113,7 @@ export class StateStore {
    */
   bufferAndGetCommand(ws: Connection, data: string): string | undefined {
     const buffer = (this.#buffers.get(ws) ?? "") + data;
-    if (buffer.length > this.#maxBufferChars) {
+    if (pyLen(buffer) > this.#maxBufferChars) {
       this.#buffers.delete(ws);
       return undefined;
     }
@@ -163,6 +165,16 @@ export class StateStore {
     }
   }
 
+  /** The workers nobody watches that have not been active for more than `timeoutS`. */
+  idleFor(timeoutS: number): { workerId: string; idleS: number }[] {
+    const now = this.#now();
+    return this.#registry
+      .items()
+      .flatMap(([workerId, { browsers, lastActivityAt }]) =>
+        browsers.size === 0 && now - lastActivityAt > timeoutS ? [{ workerId, idleS: now - lastActivityAt }] : [],
+      );
+  }
+
   /**
    * Emit a named metric, if a sink is configured.
    *
@@ -177,7 +189,7 @@ export class StateStore {
     try {
       this.#onMetric(name, Math.trunc(value));
     } catch (error) {
-      this.#logger.warn({ metric: name, error }, "metric_callback_failed");
+      this.#logger.warn({ metric: name, error: diagnosticCode(error) }, "metric_callback_failed");
     }
   }
 
@@ -232,7 +244,7 @@ export class StateStore {
     // reason).
     if (isAwaitable(result)) {
       result.catch((error: unknown) => {
-        this.#logger.warn({ workerId, error }, "on_hijack_changed callback raised");
+        this.#logger.warn({ workerId, error: diagnosticCode(error) }, "on_hijack_changed callback raised");
       });
     }
   }

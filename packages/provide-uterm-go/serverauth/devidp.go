@@ -13,8 +13,9 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
-	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fileio"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -76,7 +77,7 @@ func SetupDevIDP(auth *serverconfig.AuthConfig, opts DevIDPOptions) (string, err
 	}
 
 	secret := tokenURLSafe(48) // ~384 bits, above the 32-char floor
-	auth.Mode = "jwt"
+	auth.DeclaredMode, auth.Mode = auth.Mode, "jwt"
 	auth.JWTPublicKeyPEM = &secret
 	auth.JWTAlgorithms = []string{"HS256"}
 	if auth.JWTIssuer == "" {
@@ -111,12 +112,19 @@ func SetupDevIDP(auth *serverconfig.AuthConfig, opts DevIDPOptions) (string, err
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
+	if err := fileio.WritePrivate(path, []byte(token)); err != nil {
 		return "", err
 	}
 
-	logger := ptel.GetLogger(context.Background(), "provide.uterm.server.dev_idp")
-	logger.Info("dev_idp_token_issued", "path", path, "subject", subject, "ttl_s", ttl, "roles", roles)
+	logger := diagnostics.GetLogger(context.Background(), "provide.uterm.server.dev_idp")
+	source := "~/.cache/uterm/dev_token"
+	switch {
+	case opts.TokenPath != "":
+		source = "DevIDPOptions.TokenPath"
+	case os.Getenv("UTERM_DEV_TOKEN_PATH") != "":
+		source = "UTERM_DEV_TOKEN_PATH"
+	}
+	logger.Info("dev_idp_token_issued", "location", source, "ttl_s", ttl)
 	return token, nil
 }
 

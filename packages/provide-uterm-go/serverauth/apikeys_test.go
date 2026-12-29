@@ -76,7 +76,7 @@ func TestApiKeyScopeRoleMapping(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateForTenant: %v", err)
 		}
-		idp := NewLocalIdentityProvider(cfg, store)
+		idp := NewLocalIdentityProvider(cfg, store, nil)
 		p := idp.PrincipalFromAPIKey(&Request{Headers: map[string]string{"x-api-key": raw}})
 		if tc.wantNil {
 			if p != nil {
@@ -101,13 +101,13 @@ func TestApiKeyDisabledAndPrecedence(t *testing.T) {
 	}
 
 	disabled := &serverconfig.AuthConfig{APIKeysEnabled: false, Mode: "dev_token"}
-	idp := NewLocalIdentityProvider(disabled, store)
+	idp := NewLocalIdentityProvider(disabled, store, nil)
 	if idp.PrincipalFromAPIKey(&Request{Headers: map[string]string{"x-api-key": raw}}) != nil {
 		t.Errorf("disabled api keys still resolved")
 	}
 
 	enabled := &serverconfig.AuthConfig{APIKeysEnabled: true, Mode: "header"}
-	idp2 := NewLocalIdentityProvider(enabled, store)
+	idp2 := NewLocalIdentityProvider(enabled, store, nil)
 	// api key takes precedence over the header mode.
 	p, err := idp2.Authenticate(context.Background(), &Request{Headers: map[string]string{"x-api-key": raw}})
 	if err != nil || p == nil || !p.Roles.Has("admin") {
@@ -115,7 +115,7 @@ func TestApiKeyDisabledAndPrecedence(t *testing.T) {
 	}
 
 	// no store → nil
-	idp3 := NewLocalIdentityProvider(enabled, nil)
+	idp3 := NewLocalIdentityProvider(enabled, nil, nil)
 	if idp3.PrincipalFromAPIKey(&Request{Headers: map[string]string{"x-api-key": raw}}) != nil {
 		t.Errorf("nil store resolved a key")
 	}
@@ -125,7 +125,7 @@ func TestApiKeyDisabledAndPrecedence(t *testing.T) {
 	}
 	// per-store isolation
 	other := NewApiKeyStore()
-	idp4 := NewLocalIdentityProvider(enabled, other)
+	idp4 := NewLocalIdentityProvider(enabled, other, nil)
 	if idp4.PrincipalFromAPIKey(&Request{Headers: map[string]string{"x-api-key": raw}}) != nil {
 		t.Errorf("key valid under a different store")
 	}

@@ -42,7 +42,9 @@ func VerifyWebhookSignature(secret string, body []byte, signatureHeader, timesta
 		return false
 	}
 	tsVal, err := strconv.ParseFloat(timestampHeader, 64)
-	if err != nil {
+	// NaN compares false with everything, so it would pass the window below at
+	// any age and make a captured request replayable forever.
+	if err != nil || math.IsNaN(tsVal) || math.IsInf(tsVal, 0) {
 		return false
 	}
 	current := wallClock()
@@ -52,13 +54,17 @@ func VerifyWebhookSignature(secret string, body []byte, signatureHeader, timesta
 	if math.Abs(current-tsVal) > maxAgeS {
 		return false
 	}
-	supplied := strings.TrimSpace(signatureHeader)
-	if strings.HasPrefix(strings.ToLower(supplied), "sha256=") {
-		supplied = strings.TrimSpace(supplied[len("sha256="):])
+	expected := signatureDigest(BuildWebhookSignature(secret, body, timestampHeader))
+	return hmac.Equal([]byte(signatureDigest(signatureHeader)), []byte(expected))
+}
+
+// signatureDigest is what a signature header says, however it is spelled: the
+// prefix may be missing or in capitals, and there may be blanks around both.
+func signatureDigest(header string) string {
+	const prefix = "sha256="
+	digest := strings.TrimSpace(header)
+	if len(digest) >= len(prefix) && strings.EqualFold(digest[:len(prefix)], prefix) {
+		digest = strings.TrimSpace(digest[len(prefix):])
 	}
-	if supplied == "" {
-		return false
-	}
-	expected := strings.SplitN(BuildWebhookSignature(secret, body, timestampHeader), "=", 2)[1]
-	return hmac.Equal([]byte(supplied), []byte(expected))
+	return digest
 }

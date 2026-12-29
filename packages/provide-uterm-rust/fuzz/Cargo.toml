@@ -1,0 +1,691 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# cargo-fuzz harness for the Rust port. Its own workspace so the nightly-only
+# libFuzzer build never leaks into the published crate. One binary per target
+# in fuzz_targets/, named <module>_<surface>, listed alphabetically below.
+
+[package]
+name = "provide-uterm-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false }
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+libfuzzer-sys = "0.4"
+provide-uterm = { path = ".." }
+russh = { version = "0.67", default-features = false, features = ["aws-lc-rs"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tempfile = "3.27"
+tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
+
+[[bin]]
+name = "annotation_pattern"
+path = "fuzz_targets/annotation_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "annotation_text"
+path = "fuzz_targets/annotation_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ansi_normalize"
+path = "fuzz_targets/ansi_normalize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ansi_upgrade"
+path = "fuzz_targets/ansi_upgrade.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "audit_chain"
+path = "fuzz_targets/audit_chain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "auth_key_blob"
+path = "fuzz_targets/auth_key_blob.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bridge_hello"
+path = "fuzz_targets/bridge_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capturestate_record"
+path = "fuzz_targets/capturestate_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "channels_hello"
+path = "fuzz_targets/channels_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cli_inspect_request"
+path = "fuzz_targets/cli_inspect_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cli_session_definition"
+path = "fuzz_targets/cli_session_definition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_frames"
+path = "fuzz_targets/client_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_response"
+path = "fuzz_targets/client_response.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "colors_downgrade"
+path = "fuzz_targets/colors_downgrade.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connectors_capture"
+path = "fuzz_targets/connectors_capture.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connectors_config"
+path = "fuzz_targets/connectors_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlchannel_decode"
+path = "fuzz_targets/controlchannel_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlplane_database_url"
+path = "fuzz_targets/controlplane_database_url.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlplane_record"
+path = "fuzz_targets/controlplane_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ctrlmsg_builders"
+path = "fuzz_targets/ctrlmsg_builders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "deckmux_message"
+path = "fuzz_targets/deckmux_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_kv"
+path = "fuzz_targets/detection_kv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "caller_pattern"
+path = "fuzz_targets/caller_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_pattern"
+path = "fuzz_targets/detection_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_rules"
+path = "fuzz_targets/detection_rules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_snapshot"
+path = "fuzz_targets/detection_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "embed_telnet"
+path = "fuzz_targets/embed_telnet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "emulator_process"
+path = "fuzz_targets/emulator_process.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fileio_load_ans"
+path = "fuzz_targets/fileio_load_ans.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fileio_load_palette"
+path = "fuzz_targets/fileio_load_palette.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fileio_load_txt"
+path = "fuzz_targets/fileio_load_txt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "filters_consume"
+path = "fuzz_targets/filters_consume.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frames_decode"
+path = "fuzz_targets/frames_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_files"
+path = "fuzz_targets/gateway_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_iac"
+path = "fuzz_targets/gateway_iac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_upstream"
+path = "fuzz_targets/gateway_upstream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphical_definition"
+path = "fuzz_targets/graphical_definition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphical_endpoint"
+path = "fuzz_targets/graphical_endpoint.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_png"
+path = "fuzz_targets/gui_png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_session"
+path = "fuzz_targets/gui_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hub_browser_frame"
+path = "fuzz_targets/hub_browser_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hub_worker_frame"
+path = "fuzz_targets/hub_worker_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lineeditor_input"
+path = "fuzz_targets/lineeditor_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "manager_config"
+path = "fuzz_targets/manager_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "manager_request"
+path = "fuzz_targets/manager_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "manager_worker_config"
+path = "fuzz_targets/manager_worker_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp_arguments"
+path = "fuzz_targets/mcp_arguments.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp_rpc"
+path = "fuzz_targets/mcp_rpc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_capture_frame"
+path = "fuzz_targets/pty_capture_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_config"
+path = "fuzz_targets/pty_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_pam_event"
+path = "fuzz_targets/pty_pam_event.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pycompat_json"
+path = "fuzz_targets/pycompat_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "recording_jsonl"
+path = "fuzz_targets/recording_jsonl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redaction_pattern"
+path = "fuzz_targets/redaction_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redaction_stream"
+path = "fuzz_targets/redaction_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redaction_structure"
+path = "fuzz_targets/redaction_structure.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render_image"
+path = "fuzz_targets/render_image.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render_segments"
+path = "fuzz_targets/render_segments.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render_snapshot"
+path = "fuzz_targets/render_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "replay_log"
+path = "fuzz_targets/replay_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sanitizer_keys"
+path = "fuzz_targets/sanitizer_keys.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "screen_extract"
+path = "fuzz_targets/screen_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "screen_normalize"
+path = "fuzz_targets/screen_normalize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_admin_body"
+path = "fuzz_targets/server_admin_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_browser_frame"
+path = "fuzz_targets/server_browser_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_path"
+path = "fuzz_targets/server_path.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_platform_body"
+path = "fuzz_targets/server_platform_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_sessions_body"
+path = "fuzz_targets/server_sessions_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_tunnel_frame"
+path = "fuzz_targets/server_tunnel_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_worker_frame"
+path = "fuzz_targets/server_worker_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_wsframe"
+path = "fuzz_targets/server_wsframe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverauth_headers"
+path = "fuzz_targets/serverauth_headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverauth_jwt"
+path = "fuzz_targets/serverauth_jwt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverconfig_egress_proxy"
+path = "fuzz_targets/serverconfig_egress_proxy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverconfig_toml"
+path = "fuzz_targets/serverconfig_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_snapshot"
+path = "fuzz_targets/session_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sessionlogger_entry"
+path = "fuzz_targets/sessionlogger_entry.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_cast"
+path = "fuzz_targets/shell_cast.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_dispatch"
+path = "fuzz_targets/shell_dispatch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_linebuffer"
+path = "fuzz_targets/shell_linebuffer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "termsession_reader"
+path = "fuzz_targets/termsession_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_known_hosts"
+path = "fuzz_targets/transports_known_hosts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_telnet_parse"
+path = "fuzz_targets/transports_telnet_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_telnet_session"
+path = "fuzz_targets/transports_telnet_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_utf8"
+path = "fuzz_targets/transports_utf8.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnel_invite"
+path = "fuzz_targets/tunnel_invite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_action"
+path = "fuzz_targets/tunnelclient_action.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_exchange"
+path = "fuzz_targets/tunnelclient_exchange.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_frame"
+path = "fuzz_targets/tunnelclient_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_register"
+path = "fuzz_targets/tunnelclient_register.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vnc_client_input"
+path = "fuzz_targets/vnc_client_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vnc_handshake"
+path = "fuzz_targets/vnc_handshake.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vnc_server_messages"
+path = "fuzz_targets/vnc_server_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vt_stream_feed"
+path = "fuzz_targets/vt_stream_feed.rs"
+test = false
+doc = false
+bench = false

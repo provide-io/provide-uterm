@@ -7,12 +7,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server.bridge.hub import TermHub
@@ -31,10 +34,13 @@ from provide.uterm.tunnel.protocol import (
 )
 from provide.uterm.tunnel.token_hash import hash_token
 
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(30)
+
 
 @pytest.fixture
 def hub() -> TermHub:
-    return TermHub()
+    return TermHub(allow_workers_without_token=True)
 
 
 @pytest.fixture
@@ -45,8 +51,9 @@ def app(hub: TermHub) -> FastAPI:
 
 
 @pytest.fixture
-def client(app: FastAPI) -> TestClient:
-    return TestClient(app)
+def client(app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(app) as entered:
+        yield entered
 
 
 def _decode_browser_msg(raw: str) -> dict[str, Any]:
@@ -99,12 +106,9 @@ class TestTunnelConnect:
         app = FastAPI()
         app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
         tc = TestClient(app)
-        with tc.websocket_connect(
-            "/tunnel/test-auth",
-            headers={"Authorization": "Bearer wrong-token"},
-        ):
-            # Should receive close frame with 1008
-            pass  # connection closed by server
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            tc.websocket_connect("/tunnel/test-auth", headers={"Authorization": "Bearer wrong-token"}).__enter__()
+        assert refused.value.status_code == 401
 
     def test_tunnel_accepts_global_worker_token(self) -> None:
         """Global worker_bearer_token accepted → line 70 covered."""
@@ -251,6 +255,31 @@ class TestTunnelControlExtra:
             assert snapshot_events[0]["data"]["event_seq"] == wire["event_seq"]
             assert snapshot_events[0]["data"]["screen"] == wire["screen"]
 
+    @pytest.mark.parametrize(
+        ("decided", "input_mode", "told"),
+        [(False, "open", "open"), (False, "hijack", "hijack"), (True, "open", None), (False, "none", None)],
+    )
+    async def test_the_viewers_are_told_the_mode_of_an_open(
+        self, decided: bool, input_mode: str, told: str | None
+    ) -> None:
+        """As after any other change of it; not where an operator decided it, for then it does not change."""
+        hub = TermHub(allow_workers_without_token=True)
+        await hub.register_worker("w1", AsyncMock(), is_tunnel_worker=True)
+        if decided:
+            await hub.set_input_mode("w1", "hijack")
+        modes: list[str] = []
+
+        async def broadcast(worker_id: str) -> None:
+            state = hub.registry.get(worker_id)
+            assert state is not None
+            modes.append(state.input_mode)
+
+        with patch.object(hub, "broadcast_hijack_state", broadcast):
+            await _handle_control(
+                hub, AsyncMock(), "w1", json.dumps({"type": "open", "input_mode": input_mode}).encode()
+            )
+        assert modes == ([] if told is None else [told])
+
     @pytest.mark.asyncio
     async def test_snapshot_control_rejects_malformed_cursor_without_committing(self) -> None:
         hub = MagicMock(spec=TermHub)
@@ -269,7 +298,7 @@ class TestTunnelControlExtra:
 
     @pytest.mark.asyncio
     async def test_snapshot_control_fences_replaced_tunnel_socket(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_id = "test-replaced-snapshot"
         worker_a = AsyncMock()
         worker_b = AsyncMock()
@@ -288,7 +317,7 @@ class TestTunnelControlExtra:
 
     @pytest.mark.asyncio
     async def test_snapshot_control_fences_replaced_socket_after_commit_before_broadcast(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_id = "test-replaced-after-commit"
         worker_a = AsyncMock()
         worker_b = AsyncMock()
@@ -353,9 +382,8 @@ class TestTunnelBranchCoverage:
 
     def test_should_broadcast_false_on_replaced_worker(self, hub: TermHub, app: FastAPI) -> None:
         """Line 137->147: should_broadcast=False when worker was replaced."""
-        tc = TestClient(app)
         # First tunnel connects
-        with tc.websocket_connect("/tunnel/test-replaced") as ws1:
+        with TestClient(app) as tc, tc.websocket_connect("/tunnel/test-replaced") as ws1:
             ws1.send_bytes(encode_frame(CHANNEL_DATA, b"first"))
             # Second tunnel connects to the same worker_id, replacing the first
             with tc.websocket_connect("/tunnel/test-replaced") as ws2:

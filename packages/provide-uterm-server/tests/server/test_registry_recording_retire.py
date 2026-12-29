@@ -395,7 +395,7 @@ async def test_a_create_refused_at_the_session_limit_retires_nothing(tmp_path: P
     assert (await store.recording_meta(SID))["exists"] is True
 
 
-async def test_a_hung_stop_is_logged_with_its_id_and_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_hung_stop_reports_only_its_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registry_module, "_REMOVAL_STOP_TIMEOUT_S", 0.05)
     log = MagicMock()
     monkeypatch.setattr(registry_module, "logger", log)
@@ -409,4 +409,4 @@ async def test_a_hung_stop_is_logged_with_its_id_and_bound(tmp_path: Path, monke
 
     runtime.stop = hung_stop  # type: ignore[method-assign]
     await asyncio.wait_for(registry.delete_session(SID), 2.0)
-    log.warning.assert_called_once_with("session_removal_stop_timed_out session_id=%s timeout_s=%s", SID, 0.05)
+    log.warning.assert_called_once_with("session_removal_stop_timed_out", timeout_s=0.05)

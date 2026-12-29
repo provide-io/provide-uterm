@@ -38,7 +38,10 @@ Gate rules (mirroring ``scripts/run_mutation_gate.py`` and the Go gate):
     excusable by "wasn't reached" alone — but see the allowlist notes for the
     handful of genuinely-unreachable-through-the-public-API exceptions, which
     are equivalence claims about *observability*, not about coverage.
-  * ``Killed`` / ``CompileError`` / ``Ignored`` -> fine. ``CompileError``
+  * ``Killed`` -> fine if the report names the test that did it; a run that ended
+    for another reason is a ``Timeout`` or a ``RuntimeError``, which fail.
+  * The tests have to pass without a mutation (``break-on-initial-test-failure``).
+  * ``CompileError`` / ``Ignored`` -> fine. ``CompileError``
     mutants are Stryker's own "Safe Mode" compile-safety exclusions (never a
     real mutant); ``Ignored`` mutants are outside the ``mutate`` glob or
     coverage-excluded.
@@ -79,10 +82,10 @@ STRYKER_CONFIG = TEST_PROJECT_DIR / "stryker-config.json"
 # / 0 timed out, zero status differences -- but it cost too much wall clock: the
 # full perimeter went from 89 to over 115 minutes and stopped fitting the job.
 #
-# Those 211 are now excluded at the declaration (see the Stryker disable note on
-# KnownTopLevelKeys), which removed the timeout class outright: 419 mutants,
-# 53 minutes, 0 timeouts. The 10 minute leash stays because nothing else guards
-# a future slow mutant, and it costs nothing when none time out.
+# There is no such initializer on the perimeter now: what a setting is is said in
+# ServerConfig/SettingTable.cs, one static table that is deliberately NOT on it,
+# and held to the shared corpora instead. The 10 minute leash stays because
+# nothing else guards a future slow mutant, and it costs nothing when none time out.
 #
 # The budget below is the backstop for a genuinely stuck run. 6000s was picked
 # from one data point and killed an honest run at 98 minutes; 6900s then killed
@@ -211,6 +214,13 @@ def load_allowlist() -> dict[AllowKey, str]:
         )
         out[key] = entry["reason"]
     return out
+
+
+def effective_status(mutant: dict) -> str:
+    """The status of a mutant, where a kill that no test is named for is none."""
+    if mutant["status"] == "Killed" and not mutant.get("killedBy"):
+        return "KilledByNoTest"
+    return str(mutant["status"])
 
 
 def describe(key: AllowKey) -> str:
@@ -378,7 +388,7 @@ def main() -> int:
         keys_by_id = file_keys(rel, file_entry)
 
         for mutant in file_entry.get("mutants", []):
-            status = mutant["status"]
+            status = effective_status(mutant)
             if status != "Ignored":
                 seen_files.add(rel)
             if status in OK_STATUSES:

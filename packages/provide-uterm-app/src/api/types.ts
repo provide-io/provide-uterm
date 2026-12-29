@@ -10,6 +10,7 @@ export const BUILTIN_APP_PAGE_KINDS = [
   "replay",
   "connect",
   "inspect",
+  "ssh-keys",
 ] as const;
 export type BuiltinAppPageKind = (typeof BUILTIN_APP_PAGE_KINDS)[number];
 export type AppPageKind = BuiltinAppPageKind | (string & {});
@@ -51,6 +52,8 @@ export interface AppBootstrap {
   assets_path: string;
   session_id?: string;
   surface?: SessionSurface;
+  /** On the dashboard: whether people may log in with an SSH key, through a gateway. */
+  ssh_keys?: boolean;
 }
 
 export interface QuickConnectPayload {
@@ -67,6 +70,22 @@ export interface QuickConnectPayload {
 export interface QuickConnectResult {
   session_id: string;
   url: string;
+}
+
+/** Why a registered key opens nothing at the moment. */
+export type SshKeyRefusal = "idle_key" | "expired_key";
+
+export interface SshKey {
+  fingerprint: string;
+  keyType: string;
+  name: string;
+  role: string;
+  createdAt: Date;
+  /** Who added it, if that was not the person it stands for. */
+  givenBy: string | null;
+  lastUsedAt: Date | null;
+  expiresAt: Date | null;
+  refused: SshKeyRefusal | null;
 }
 
 // ── HTTP Inspect types ──────────────────────────────────────────────────────

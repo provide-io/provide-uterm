@@ -9,16 +9,31 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup/processgrouptest"
+	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
+
+// programTransport is the terminal of a program, not started yet.
+func programTransport(t *testing.T, command string, args ...string) *PTYTransport {
+	t.Helper()
+	program, err := uptty.NewPTYConnector("s1", "Session", map[string]any{"command": command, "args": args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &PTYTransport{spawn: programSpawner(program)}
+}
 
 // TestPTYTransportEcho spawns `cat`, writes a line, and reads it back.
 func TestPTYTransportEcho(t *testing.T) {
 	ctx := context.Background()
-	tr := NewPTYTransport([]string{"cat"})
+	tr := programTransport(t, "/bin/cat")
 	if tr.IsConnected() {
 		t.Fatal("not connected before Connect")
 	}
@@ -60,7 +75,7 @@ func TestPTYTransportEcho(t *testing.T) {
 // TestTakeRemnantLockedPartial covers the partial-drain arm of takeRemnantLocked
 // (remnant larger than maxBytes).
 func TestTakeRemnantLockedPartial(t *testing.T) {
-	tr := NewPTYTransport([]string{"true"})
+	tr := &PTYTransport{}
 	tr.remnant = []byte("abcdef")
 	got := tr.takeRemnantLocked(2)
 	if string(got) != "ab" {
@@ -79,7 +94,7 @@ func TestTakeRemnantLockedPartial(t *testing.T) {
 // TestPTYTransportRemnant exercises the oversized-message remnant path.
 func TestPTYTransportRemnant(t *testing.T) {
 	ctx := context.Background()
-	tr := NewPTYTransport([]string{"cat"})
+	tr := programTransport(t, "/bin/cat")
 	if err := tr.Connect(ctx, "", 0, transports.ConnectOptions{}); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -110,7 +125,7 @@ func TestPTYTransportRemnant(t *testing.T) {
 // once a short-lived child exits and its output drains.
 func TestPTYTransportChildExitClosesConn(t *testing.T) {
 	ctx := context.Background()
-	tr := NewPTYTransport([]string{"true"}) // exits immediately
+	tr := programTransport(t, "/bin/sh", "-c", "exit 0") // exits immediately
 	if err := tr.Connect(ctx, "", 0, transports.ConnectOptions{}); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -136,7 +151,7 @@ func TestPTYTransportChildExitClosesConn(t *testing.T) {
 // TestPTYTransportDisconnectIdempotent covers the idempotent Disconnect path.
 func TestPTYTransportDisconnectIdempotent(t *testing.T) {
 	ctx := context.Background()
-	tr := NewPTYTransport(nil)
+	tr := programTransport(t, "/bin/cat")
 	// Disconnect before Connect is a no-op.
 	if err := tr.Disconnect(ctx); err != nil {
 		t.Fatalf("Disconnect before connect: %v", err)
@@ -152,5 +167,34 @@ func TestPTYTransportDisconnectIdempotent(t *testing.T) {
 	}
 	if tr.IsConnected() {
 		t.Fatal("should be disconnected")
+	}
+}
+
+// Disconnect ends the shell and whoever its group is forking just then.
+func TestPTYTransportDisconnectLeavesNobodyInTheGroup(t *testing.T) {
+	ctx := context.Background()
+	for range 6 {
+		tr := programTransport(t, "/bin/sh", "-c", "echo $$.; "+processgrouptest.Forking)
+		if err := tr.Connect(ctx, "", 0, transports.ConnectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		var got []byte
+		for deadline := time.Now().Add(10 * time.Second); !bytes.Contains(got, []byte("up")); {
+			data, err := tr.Receive(ctx, 4096, 200*time.Millisecond)
+			if err != nil || time.Now().After(deadline) {
+				t.Fatalf("read %q, %v", got, err)
+			}
+			got = append(got, data...)
+		}
+		number, _, _ := strings.Cut(string(got), ".")
+		leader, err := strconv.Atoi(number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = tr.Disconnect(ctx)
+		if processgroup.Alive(leader, time.Now().Add(time.Minute)) {
+			t.Error("somebody got away")
+		}
+		processgroup.KillTheRest(leader)
 	}
 }

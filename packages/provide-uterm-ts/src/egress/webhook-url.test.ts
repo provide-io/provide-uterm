@@ -5,13 +5,16 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { bootstrapServer } from "../server/bootstrap.ts";
+import { loadGolden } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import {
   effectiveAllowLoopbackDestinations,
   isLoopbackHost,
   validateWebhookUrl,
+  WEBHOOK_DELIVERY_DNS_TIMEOUT_S,
   WEBHOOK_DNS_TIMEOUT_S,
   WebhookUrlError,
-  webhookDeliveryAllowed,
+  webhookDeliveryRoute,
 } from "./index.ts";
 
 /**
@@ -67,12 +70,9 @@ async function refusal(call: () => Promise<unknown>): Promise<string | null> {
  * has to say too.
  */
 function factoryAllowsLoopback(document: Record<string, unknown>): boolean {
-  return bootstrapServer({
-    document,
-    authMode: String((document.server as Record<string, unknown> | undefined)?.host ?? "127.0.0.1").startsWith("127.")
-      ? "dev_token"
-      : "jwt",
-  }).allowLoopbackDestinations;
+  const host = String((document.server as Record<string, unknown> | undefined)?.host ?? "127.0.0.1");
+  const auth = host.startsWith("127.") ? { mode: "dev_token" } : JWT_AUTH;
+  return bootstrapServer({ document: { ...document, auth } }).allowLoopbackDestinations;
 }
 
 /** A registration-time guard as that configuration would give an operator. */
@@ -485,9 +485,14 @@ describe("validateWebhookUrl", () => {
   });
 });
 
-describe("webhookDeliveryAllowed", () => {
+describe("webhookDeliveryRoute", () => {
+  /** Where a delivery may go; nowhere when it is refused. */
+  async function deliveryAddresses(...args: Parameters<typeof webhookDeliveryRoute>): Promise<readonly string[]> {
+    return (await webhookDeliveryRoute(...args))?.addresses ?? [];
+  }
+
   /**
-   * A metric sink and the delivery predicate over it.
+   * A metric sink and the delivery guard over it.
    *
    * The permission comes from the production factory, as it does at
    * registration: the delivery-time rule is an *additional* refusal on top of
@@ -498,8 +503,8 @@ describe("webhookDeliveryAllowed", () => {
     const { resolve } = resolver();
     return {
       seen,
-      allowed: (url: string) =>
-        webhookDeliveryAllowed(url, {
+      addresses: (url: string) =>
+        deliveryAddresses(url, {
           ...options,
           allowLoopbackDestinations: factoryAllowsLoopback(document),
           resolve,
@@ -508,13 +513,45 @@ describe("webhookDeliveryAllowed", () => {
     };
   }
 
+  const { webhook_delivery: rows } = loadGolden<{
+    webhook_delivery: { name: string; url: string; resolved: string[] | null; dials: { address: string }[] }[];
+  }>("security_connectors_golden.json");
+
+  it("replays every row", () => expect(rows).toHaveLength(10));
+
+  it.each(rows)("gives a delivery only what was checked: $name", async ({ url, resolved, dials }) => {
+    vi.useFakeTimers();
+    try {
+      // Nothing recorded is a resolver that never answers.
+      const resolve = vi.fn(() => (resolved === null ? new Promise<string[]>(() => {}) : Promise.resolve(resolved)));
+      const checked = deliveryAddresses(url, { resolve });
+      await vi.advanceTimersByTimeAsync(WEBHOOK_DELIVERY_DNS_TIMEOUT_S * 1000);
+      // In the order they are to be tried: the row whose first address is
+      // unreachable goes on to its second.
+      expect(await checked).toEqual(dials.map(({ address }) => address));
+      expect(resolve.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reaches localhost without asking a resolver", async () => {
+    const resolve = vi.fn(async () => ["93.184.216.34"]);
+    for (const host of ["localhost", "api.localhost"]) {
+      expect(await deliveryAddresses(`http://${host}:9000/hook`, { resolve, allowLoopbackDestinations: true })).toEqual(
+        ["127.0.0.1", "::1"],
+      );
+    }
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it("answers rather than throwing", async () => {
     // Delivery is a background task: a refusal is a counter and a log line,
     // not an exception nobody is waiting on.
     const it_ = delivery(ROUTABLE_BIND);
-    expect(await it_.allowed("https://hook.example.org/hook")).toBe(true);
-    expect(await it_.allowed("https://10.0.0.1/hook")).toBe(false);
-    expect(await it_.allowed("not a url")).toBe(false);
+    expect(await it_.addresses("https://hook.example.org/hook")).toEqual(["93.184.216.34"]);
+    expect(await it_.addresses("https://10.0.0.1/hook")).toEqual([]);
+    expect(await it_.addresses("not a url")).toEqual([]);
   });
 
   it("refuses a loopback destination while the session holds a tunnel share", async () => {
@@ -522,7 +559,7 @@ describe("webhookDeliveryAllowed", () => {
     // "bound to loopback" stops implying "only local callers exist". This
     // holds even where §3 permits loopback.
     const it_ = delivery(LOOPBACK_BIND, { tunnelShared: true });
-    expect(await it_.allowed("http://127.0.0.1:9000/hook")).toBe(false);
+    expect(await it_.addresses("http://127.0.0.1:9000/hook")).toEqual([]);
     // Its own counter, never the generic one: that counter feeds the
     // three-strike auto-unregister, and a share can be revoked at any moment,
     // so a few minutes of sharing must not permanently delete a healthy
@@ -533,14 +570,14 @@ describe("webhookDeliveryAllowed", () => {
   it("refuses it however the loopback destination was spelled", async () => {
     const it_ = delivery(LOOPBACK_BIND, { tunnelShared: true });
     for (const url of ["http://localhost:9000/hook", "http://[::1]/hook", "https://loopback.example/hook"]) {
-      expect(await it_.allowed(url)).toBe(false);
+      expect(await it_.addresses(url)).toEqual([]);
     }
   });
 
   it("lets a public destination through to a tunnel-shared session", async () => {
     // The share says nothing about a destination that was never local.
     const it_ = delivery(LOOPBACK_BIND, { tunnelShared: true });
-    expect(await it_.allowed("https://hook.example.org/hook")).toBe(true);
+    expect(await it_.addresses("https://hook.example.org/hook")).toEqual(["93.184.216.34"]);
     expect(it_.seen).toStrictEqual([]);
   });
 
@@ -549,13 +586,13 @@ describe("webhookDeliveryAllowed", () => {
     // "is a share live *now*", and a swept or never-created share is a `false`
     // here.
     const it_ = delivery(LOOPBACK_BIND, { tunnelShared: false });
-    expect(await it_.allowed("http://127.0.0.1:9000/hook")).toBe(true);
+    expect(await it_.addresses("http://127.0.0.1:9000/hook")).toEqual(["127.0.0.1"]);
     expect(it_.seen).toStrictEqual([]);
   });
 
   it("defaults to no share", async () => {
     const it_ = delivery(LOOPBACK_BIND);
-    expect(await it_.allowed("http://127.0.0.1:9000/hook")).toBe(true);
+    expect(await it_.addresses("http://127.0.0.1:9000/hook")).toEqual(["127.0.0.1"]);
   });
 
   it("counts a destination that was refused before the share was consulted", async () => {
@@ -566,7 +603,7 @@ describe("webhookDeliveryAllowed", () => {
     // counter that eventually retires the webhook. Only a destination that
     // would otherwise be fine gets the share counter.
     const it_ = delivery(ROUTABLE_BIND, { tunnelShared: true });
-    expect(await it_.allowed("http://127.0.0.1:9000/hook")).toBe(false);
+    expect(await it_.addresses("http://127.0.0.1:9000/hook")).toEqual([]);
     expect(it_.seen).toStrictEqual([["webhook_delivery_blocked_total", 1]]);
   });
 
@@ -577,7 +614,7 @@ describe("webhookDeliveryAllowed", () => {
     // this; C# shipped it briefly, incrementing both counters on the same path.
     const it_ = delivery(LOOPBACK_BIND, { tunnelShared: true });
     for (let attempt = 0; attempt < 4; attempt++) {
-      expect(await it_.allowed("http://127.0.0.1:9000/hook")).toBe(false);
+      expect(await it_.addresses("http://127.0.0.1:9000/hook")).toEqual([]);
     }
 
     expect(it_.seen.filter(([name]) => name === "webhook_delivery_blocked_total")).toStrictEqual([]);
@@ -588,10 +625,12 @@ describe("webhookDeliveryAllowed", () => {
     // A caller that asked for no counters must not be made to pay for them,
     // and must not crash for not having asked.
     const { resolve } = resolver();
-    expect(await webhookDeliveryAllowed("http://127.0.0.1/hook", { resolve })).toBe(false);
+    expect(await deliveryAddresses("http://127.0.0.1/hook", { resolve })).toEqual([]);
   });
 
   it("resolves through the platform when given no resolver", async () => {
-    expect(await webhookDeliveryAllowed("http://127.0.0.1/hook", { allowLoopbackDestinations: true })).toBe(true);
+    expect(await deliveryAddresses("http://127.0.0.1/hook", { allowLoopbackDestinations: true })).toEqual([
+      "127.0.0.1",
+    ]);
   });
 });

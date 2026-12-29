@@ -34,14 +34,6 @@ namespace Provide.Uterm.Tests.Server;
 /// </summary>
 public sealed partial class WebhookEgressGuardTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>
     /// Boot through the production factory from an actual TOML file.
@@ -75,7 +67,13 @@ public sealed partial class WebhookEgressGuardTests
         cfg.Server.Host = bindHost;
         cfg.Server.Port = port;
         cfg.Server.PublicBaseUrl = $"http://127.0.0.1:{port}";
-        cfg.Auth.Mode = "dev_token";
+        // dev_token itself is for a loopback bind; what it sets up is a jwt server.
+        var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options
+        {
+            TokenPath = Path.Combine(Path.GetTempPath(), "eg-" + Guid.NewGuid().ToString("N")),
+            Subject = "admin",
+            Roles = new[] { "admin" },
+        });
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
@@ -89,12 +87,6 @@ public sealed partial class WebhookEgressGuardTests
             cfg, "egress-matrix", clock: clock, hostResolver: resolver);
         server.Build(new[] { $"http://127.0.0.1:{port}" });
         await server.StartAsync();
-        var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options
-        {
-            TokenPath = Path.Combine(Path.GetTempPath(), "eg-" + Guid.NewGuid().ToString("N")),
-            Subject = "admin",
-            Roles = new[] { "admin" },
-        });
 
         var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
         client.DefaultRequestHeaders.Authorization =
@@ -493,5 +485,4 @@ public sealed partial class WebhookEgressGuardTests
         // finish inside 5s, so that bound alone cannot tell the two apart.
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(1), $"took {started.Elapsed}");
     }
-
 }

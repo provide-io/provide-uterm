@@ -61,6 +61,9 @@ public sealed class ResumeTokenRecord
     /// <summary>Stored as INTEGER 0/1.</summary>
     public bool WasHijackOwner { get; set; }
     public double? RevokedAt { get; set; }
+
+    /// <summary>Who it was given to, as the server that gave it says it; null where it knows nobody by name.</summary>
+    public string? Holder { get; set; }
 }
 
 public sealed class ApprovalRecord
@@ -184,7 +187,11 @@ public interface IEngine
     Task CloseAsync(CancellationToken ct = default);
     Task MigrateAsync(CancellationToken ct = default);
     Task<ITx> BeginAsync(CancellationToken ct = default);
-    Task<int> ReapAsync(double now, int retentionS, CancellationToken ct = default);
+    /// <summary>
+    /// Delete the rows that expired, or were deleted, revoked or settled, more than
+    /// <paramref name="retentionS"/> seconds before <paramref name="now"/>; how many those were.
+    /// </summary>
+    Task<int> ReapAsync(double now, long retentionS, CancellationToken ct = default);
     Task<AuditHead?> GetAuditHeadAsync(CancellationToken ct = default);
     Task SetAuditHeadAsync(long seq, string recordHash, CancellationToken ct = default);
     ISessionStore Sessions();
@@ -192,6 +199,42 @@ public interface IEngine
     IApprovalStore Approvals();
     ILeaseStore Leases();
     IGraphicalTargetStore GraphicalTargets();
+    ISshKeyStore SshKeys();
+}
+
+/// <summary>How the parts of a server share one engine.</summary>
+public static class EngineTurns
+{
+    /// <summary>
+    /// Do <paramref name="work"/> in a transaction of its own: all of it or nothing, and
+    /// alone. An engine with a single connection has room for one at a time, and whoever goes
+    /// past this gets into the transaction of somebody else, or meets its end.
+    /// </summary>
+    public static async Task<T> InTransactionAsync<T>(this IEngine engine, Func<IEngine, Task<T>> work, CancellationToken ct = default)
+    {
+        var transaction = await engine.BeginAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var done = await work(engine).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return done;
+        }
+        finally
+        {
+            // Of no effect after the commit.
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc cref="InTransactionAsync{T}"/>
+    public static Task InTransactionAsync(this IEngine engine, Func<IEngine, Task> work, CancellationToken ct = default) =>
+        engine.InTransactionAsync(
+            async own =>
+            {
+                await work(own).ConfigureAwait(false);
+                return true;
+            },
+            ct);
 }
 
 public sealed class MemoryTx : ITx
@@ -223,6 +266,7 @@ public sealed class MemoryEngine : IEngine
     private readonly Dictionary<string, ApprovalRecord> _approvals = new();
     private readonly Dictionary<string, LeaseRecord> _leases = new();
     private readonly Dictionary<string, GraphicalTargetRecord> _graphicalTargets = new();
+    private readonly MemorySshKeyStore _sshKeys = new();
     private AuditHead? _auditHead;
 
     public EngineCapabilities Capabilities() => new() { Durable = false, Sqlite = false, AuditChain = true };
@@ -240,24 +284,26 @@ public sealed class MemoryEngine : IEngine
 
     public Task<ITx> BeginAsync(CancellationToken ct = default) => Task.FromResult<ITx>(new MemoryTx());
 
-    public Task<int> ReapAsync(double now, int retentionS, CancellationToken ct = default)
+    public Task<int> ReapAsync(double now, long retentionS, CancellationToken ct = default)
     {
         var cutoff = now - retentionS;
-        var removed = 0;
         lock (_lock)
         {
-            foreach (var id in _sessions.Keys.ToList())
-            {
-                var s = _sessions[id];
-                if (s.DeletedAt is double d && d < cutoff)
-                {
-                    _sessions.Remove(id);
-                    removed++;
-                }
-            }
+            // A null is before nothing.
+            return Task.FromResult(
+                Drop(_resumeTokens, row => row.RevokedAt < cutoff || row.ExpiresAt < cutoff)
+                + Drop(_sessionTokens, row => row.RevokedAt < cutoff || row.ExpiresAt < cutoff)
+                + Drop(_sessions, row => row.DeletedAt < cutoff)
+                + Drop(_leases, row => row.DeletedAt < cutoff || row.LeaseExpiresAt < cutoff)
+                + Drop(_approvals, row => row.ResolvedAt < cutoff));
         }
+    }
 
-        return Task.FromResult(removed);
+    private static int Drop<T>(Dictionary<string, T> rows, Func<T, bool> old)
+    {
+        var gone = rows.Where(row => old(row.Value)).Select(row => row.Key).ToList();
+        gone.ForEach(key => rows.Remove(key));
+        return gone.Count;
     }
 
     public Task<AuditHead?> GetAuditHeadAsync(CancellationToken ct = default)
@@ -288,6 +334,7 @@ public sealed class MemoryEngine : IEngine
     public IApprovalStore Approvals() => new ApprovalStoreAdapter(this);
     public ILeaseStore Leases() => new LeaseStoreAdapter(this);
     public IGraphicalTargetStore GraphicalTargets() => new GraphicalTargetStoreAdapter(this);
+    public ISshKeyStore SshKeys() => _sshKeys;
 
     private sealed class GraphicalTargetStoreAdapter(MemoryEngine eng) : IGraphicalTargetStore
     {

@@ -42,6 +42,7 @@ async def test_sqlite_token_store_round_trip(tmp_path: Path) -> None:
         expires_at=2.0,
         was_hijack_owner=True,
         revoked_at=None,
+        holder="ann",
     )
 
     await store.put_session_token(session_token)
@@ -79,6 +80,7 @@ async def test_sqlite_token_store_consume_resume_token_single_use(tmp_path: Path
         expires_at=9999.0,
         was_hijack_owner=False,
         revoked_at=None,
+        holder="ann",
     )
 
     tx = await plane.begin()
@@ -91,6 +93,7 @@ async def test_sqlite_token_store_consume_resume_token_single_use(tmp_path: Path
     await tx2.commit()
     assert record is not None
     assert record.token_value == "consume-test"
+    assert record.holder == "ann"
     assert record.session_id == "s1"
 
     # Second consume: already revoked, should return None

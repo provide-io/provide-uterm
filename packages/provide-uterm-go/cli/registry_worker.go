@@ -9,6 +9,8 @@ import (
 	"context"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 )
@@ -62,17 +64,92 @@ func (r *SessionRegistryImpl) newWorkerBridge(e *sessionEntry) *bridge.TermBridg
 		ManagerURL:  r.managerURL,
 		InputMode:   e.inputMode,
 		BearerToken: r.workerToken,
-		// The Go emulator decodes CP437 itself, so the bridge carries raw
-		// bytes through byte-faithfully rather than decoding them twice.
-		Encoding: "latin-1",
+		Encoding:    "utf-8", // see [sessionWorker.AddWatch]
+		// A capture's screen is read only when somebody looks: the reference's
+		// connector sends what was printed and no screen.
+		ScreensOnRequest: isCapture(e.def),
 	}
-	cfg.Observer, cfg.RecordScreens = r.observerFor(e)
-	return bridge.New(cfg)
+	link := &hubLink{registry: r, entry: e}
+	cfg.GaveUp = link.gaveUp
+	if e.waits != nil {
+		cfg.NextWait = e.waits.next
+	}
+	watching, settles := r.observersFor(e)
+	cfg.Observer, cfg.RecordScreens = append(multiObserver{link}, watching...), settles
+	link.bridge = bridge.New(cfg)
+	if speaker, speaks := e.conn.(connectors.Speaker); speaks {
+		speaker.Listen(link.bridge.Say)
+	}
+	return link.bridge
 }
 
-// observerFor returns what watches a session's bridge, nil for nothing, and
-// whether the bridge runs a settle loop. Caller holds r.mu.
-func (r *SessionRegistryImpl) observerFor(e *sessionEntry) (bridge.Observer, bool) {
+// hubLink keeps the status of a session by what becomes of its worker bridge, until the
+// session has another bridge or none.
+type hubLink struct {
+	bridge.NopObserver
+	registry *SessionRegistryImpl
+	entry    *sessionEntry
+	bridge   *bridge.TermBridge
+}
+
+// update changes the entry, unless the session has moved on.
+func (l *hubLink) update(change func(e *sessionEntry)) {
+	l.registry.mu.Lock()
+	defer l.registry.mu.Unlock()
+	if l.entry.bridge == l.bridge {
+		change(l.entry)
+	}
+}
+
+// AttemptStarted implements [bridge.Observer].
+func (l *hubLink) AttemptStarted() {
+	l.update(func(e *sessionEntry) { e.lifecycle = server.LifecycleStarting })
+}
+
+// Connected implements [bridge.Observer]. What the session recovered from is forgotten.
+func (l *hubLink) Connected() error {
+	l.update(func(e *sessionEntry) {
+		e.lifecycle, e.linked, e.lastErr = server.LifecycleRunning, true, nil
+		if speaker, speaks := e.conn.(connectors.Speaker); speaks {
+			// It is put back in the session's own mode, whatever was typed before.
+			_ = speaker.SetMode(e.inputMode)
+		}
+	})
+	return nil
+}
+
+// AttemptEnded implements [bridge.Observer].
+func (l *hubLink) AttemptEnded(err error) {
+	l.update(func(e *sessionEntry) {
+		e.linked = false
+		if err != nil {
+			e.lifecycle, e.lastErr = server.LifecycleError, shownError(err)
+		}
+	})
+}
+
+// gaveUp stops a session whose bridge did: its program or its peer is gone, which is
+// not started again, since that would run its command once more, or the hub refuses it.
+func (l *hubLink) gaveUp(why error) {
+	var old runningSession
+	l.update(func(e *sessionEntry) {
+		old = takeRunning(e)
+		markStopped(e)
+		e.lastErr = shownError(why)
+	})
+	old.bridge = nil // It has stopped, and this is its own call.
+	old.stop(context.Background())
+}
+
+// shownError is err for a status: it can quote what the connector was given.
+func shownError(err error) *string {
+	text := recordingRedactor(true)(egress.ErrorText(err))
+	return &text
+}
+
+// observersFor returns what watches a session's bridge besides its status, and whether
+// the bridge runs a settle loop. Caller holds r.mu.
+func (r *SessionRegistryImpl) observersFor(e *sessionEntry) (multiObserver, bool) {
 	var observers multiObserver
 	settles := false
 	// Appended only when there is one: a nil *sessionRecorder in the
@@ -90,14 +167,7 @@ func (r *SessionRegistryImpl) observerFor(e *sessionEntry) (bridge.Observer, boo
 		observers = append(observers, keeper)
 		settles = true
 	}
-	switch len(observers) {
-	case 0:
-		return nil, false
-	case 1:
-		return observers[0], settles
-	default:
-		return observers, settles
-	}
+	return observers, settles
 }
 
 // startWorkerBridge attaches a started session to the hub. Caller holds r.mu:
@@ -119,23 +189,8 @@ func (r *SessionRegistryImpl) startWorkerBridge(e *sessionEntry) {
 		return
 	}
 	e.bridge = br
+	e.lifecycle = server.LifecycleStarting
 	br.Start(r.bridgeCtx)
-}
-
-// takeBridge detaches and returns a session's worker bridge, for the caller to
-// Stop once r.mu is released — Stop waits for the bridge goroutine, which can
-// be mid-dial against this same server. Caller holds r.mu.
-func takeBridge(e *sessionEntry) *bridge.TermBridge {
-	br := e.bridge
-	e.bridge = nil
-	return br
-}
-
-// stopBridge stops a detached worker bridge. Must be called with r.mu released.
-func stopBridge(br *bridge.TermBridge) {
-	if br != nil {
-		br.Stop()
-	}
 }
 
 // syncHubInputMode mirrors a session's input-mode change onto the hub, which is

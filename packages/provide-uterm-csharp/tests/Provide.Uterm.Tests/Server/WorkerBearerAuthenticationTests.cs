@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 
 namespace Provide.Uterm.Tests.Server;
@@ -22,16 +23,13 @@ public sealed class WorkerBearerAuthenticationTests
     [InlineData("Bearer sécret", "sëcret", false)]
     public void ValidatesReferenceBearerGrammar(string authorization, string expectedToken, bool expected)
     {
-        Assert.Equal(expected, WorkerBearerAuthentication.IsAuthorized(authorization, expectedToken));
+        var hub = new TermHub(new TermHubConfig { WorkerToken = expectedToken });
+        Assert.Equal(expected, hub.AdmitsWorker(WorkerBearerAuthentication.Presented(authorization)));
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    public void MissingConfiguredTokenDisablesWorkerAuthentication(string? expectedToken)
-    {
-        Assert.True(WorkerBearerAuthentication.IsAuthorized("anything", expectedToken));
-    }
+    [Fact]
+    public void WithoutAHeaderNothingIsPresented() =>
+        Assert.Equal("", WorkerBearerAuthentication.Presented(null));
 
     [Fact]
     public void ComparisonDigestsAlwaysHaveEqualSha256Length()

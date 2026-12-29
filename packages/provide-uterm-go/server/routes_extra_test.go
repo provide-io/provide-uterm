@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,24 +27,18 @@ import (
 func TestSSEStream(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
-	httpSrv := httptest.NewServer(ts.srv.Handler())
-
+	httpSrv := httptest.NewTestServer(t, ts.srv.Handler())
+	client := httpSrv.Client()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", httpSrv.URL+"/api/sessions/s1/events/stream", http.NoBody)
 	req.Header.Set("X-Subject", "admin1")
 	req.Header.Set("X-Role", "admin")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("stream do: %v", err)
 	}
-	// Cleanup order matters: cancel the request + close the body FIRST so the
-	// SSE handler's context fires, THEN close the server (which waits for the
-	// handler to return).
-	defer func() {
-		cancel()
-		_ = resp.Body.Close()
-		httpSrv.Close()
-	}()
+	defer func() { _ = resp.Body.Close() }()
 	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
 		t.Fatalf("sse content-type: %q", ct)
 	}
@@ -110,13 +105,19 @@ type fakeWebhooks struct {
 	items  []map[string]any
 	get    map[string]any
 	getOK  bool
+	// registering runs while a webhook is being registered.
+	registering func()
+	removed     []string
 }
 
 func (f *fakeWebhooks) ValidateURL(string) error     { return f.urlErr }
 func (f *fakeWebhooks) ValidatePattern(string) error { return f.patErr }
-func (f *fakeWebhooks) Register(sessionID, url string, et []string, pattern, _ string) (map[string]any, error) {
+func (f *fakeWebhooks) Register(sessionID, url string, et []string, pattern, _ string, _ *hub.EventView) (map[string]any, error) {
 	if f.regErr != nil {
 		return nil, f.regErr
+	}
+	if f.registering != nil {
+		f.registering()
 	}
 	return map[string]any{"webhook_id": "wh1", "session_id": sessionID, "url": url, "event_types": et, "pattern": pattern}, nil
 }
@@ -124,7 +125,31 @@ func (f *fakeWebhooks) ListWebhooks(string) []map[string]any { return f.items }
 func (f *fakeWebhooks) GetWebhook(string) (map[string]any, bool) {
 	return f.get, f.getOK
 }
-func (f *fakeWebhooks) Unregister(string) bool { return true }
+func (f *fakeWebhooks) Unregister(id string) bool {
+	f.removed = append(f.removed, id)
+	return true
+}
+
+// A session that is deleted while a webhook is being registered for it leaves
+// none behind, be the name free afterwards or another session's.
+func TestAWebhookDoesNotOutliveASessionDeletedMeanwhile(t *testing.T) {
+	for name, again := range map[string]bool{"deleted": false, "deleted and created again": true} {
+		wh := &fakeWebhooks{}
+		ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.Webhooks = wh })
+		ts.reg.add("s1", "admin1", "public")
+		wh.registering = func() {
+			_ = ts.reg.DeleteSession(t.Context(), "s1")
+			if again {
+				ts.reg.add("s1", "somebody", "public")
+				ts.reg.defs["s1"].CreatedAt = time.Now()
+			}
+		}
+		rec := ts.do("POST", "/api/sessions/s1/webhooks", `{"url":"http://x"}`, adminHeaders())
+		if rec.Code != http.StatusNotFound || !slices.Equal(wh.removed, []string{"wh1"}) {
+			t.Errorf("%s: %d %s, removed %q", name, rec.Code, rec.Body.String(), wh.removed)
+		}
+	}
+}
 
 func TestWebhooks(t *testing.T) {
 	wh := &fakeWebhooks{items: []map[string]any{{"webhook_id": "wh1"}}, get: map[string]any{"session_id": "s1"}, getOK: true}
@@ -246,4 +271,19 @@ func TestSweeps(t *testing.T) {
 	off := newTestServer(t, nil)
 	off.srv.sweepIdleSessions(ctx)
 	off.srv.sweepExpiredSessions(ctx)
+}
+
+// The webhooks of one session go together, and only they do.
+func TestUnregisterSession(t *testing.T) {
+	m := NewWebhookRegistry(WebhookOptions{AllowLoopbackDestinations: true, Logger: quietLogger()})
+	t.Cleanup(m.Shutdown)
+	for _, session := range []string{"s1", "s2", "s1"} {
+		if _, err := m.Register(session, "http://127.0.0.1/hook", nil, "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.UnregisterSession("s1")
+	if one, other := len(m.ListWebhooks("s1")), len(m.ListWebhooks("s2")); one != 0 || other != 1 {
+		t.Errorf("s1 has %d, s2 has %d", one, other)
+	}
 }

@@ -38,6 +38,7 @@ tell "nobody is logging in" from "the workers cannot connect".
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -46,14 +47,17 @@ from starlette.testclient import TestClient, WebSocketDenialResponse
 
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.app import factory_impl
+from provide.uterm.server.app.factory_tunnel_auth import share_session_patterns
 from provide.uterm.server.auth import Principal
+from provide.uterm.server.models import UiConfig
 
 _WORKER_TOKEN = "uterm-test-worker-bearer-value-32-bytes"
 _ENDPOINT = "/api/durability/capabilities"
 
 
-def _app(*, worker_token: str | None = _WORKER_TOKEN) -> Any:
+def _app(*, worker_token: str | None = _WORKER_TOKEN, app_path: str = "/app") -> Any:
     config = default_server_config()
+    config.ui.app_path = app_path
     config.auth.worker_bearer_token = worker_token
     return create_server_app(config, api_only=True)
 
@@ -282,12 +286,12 @@ def test_the_share_resolver_is_given_this_servers_config_and_patterns(
         return None
 
     monkeypatch.setattr(factory_impl, "resolve_tunnel_share_principal", _record)
-    app = _app()
+    app = _app(app_path="/console")
     with _anon(app) as client:
         client.get(_ENDPOINT)
 
     assert seen["config"] is app.state.uterm_config
-    assert seen["patterns"] is factory_impl._SHARE_SESSION_PATTERNS
+    assert seen["patterns"] == share_session_patterns(UiConfig(app_path="/console"))
 
 
 def test_a_tunnel_worker_principal_authenticates_a_websocket(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -547,24 +551,23 @@ def _viewer(subject_id: str) -> Principal:
 def _first_frame(client: TestClient) -> dict[str, Any]:
     """The first thing the browser socket is sent.
 
-    A refused viewer is ACCEPTED and then closed with 1008 (that refusal is a
-    ``WebSocketException`` inside the role resolver, not a pre-upgrade denial),
-    while an admin is registered and sent its startup frames. The two are
-    distinguishable on the first message alone.
+    A refused viewer is sent none: the answer to the handshake is 403.
     """
     with client.websocket_connect("/ws/browser/w1/term") as ws:
         return dict(ws.receive())
 
 
 def test_a_share_principal_is_installed_on_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Computing it and dropping it silently restores the caller's own identity."""
+    """Beside the caller's own: with the link alone the socket is no admin's, though he signed in."""
     monkeypatch.setattr(factory_impl, "resolve_tunnel_share_principal", lambda *a, **k: _viewer("shared"))
+    monkeypatch.setattr(factory_impl, "with_link", lambda own, link: replace(link, claims={"own": own.subject_id}))
     app = _app()
 
     with TestClient(app) as client:
-        frame = _first_frame(client)
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            _first_frame(client)
 
-    assert (frame["type"], frame["code"]) == ("websocket.close", 1008)
+    assert refused.value.status_code == 403
 
 
 def test_a_tunnel_worker_principal_is_installed_on_the_connection(
@@ -574,9 +577,10 @@ def test_a_tunnel_worker_principal_is_installed_on_the_connection(
     app = _app()
 
     with TestClient(app) as client:
-        frame = _first_frame(client)
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            _first_frame(client)
 
-    assert (frame["type"], frame["code"]) == ("websocket.close", 1008)
+    assert refused.value.status_code == 403
 
 
 def test_the_resolved_principal_is_installed_for_a_websocket(monkeypatch: pytest.MonkeyPatch) -> None:

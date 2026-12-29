@@ -22,7 +22,7 @@ from ._connector_helpers import (
 
 
 def _strip_user_vars() -> dict[str, str]:
-    """Return os.environ without HOME/SHELL/USER/LOGNAME so setdefault fires."""
+    """Return os.environ without HOME/SHELL/USER/LOGNAME."""
     return {k: v for k, v in os.environ.items() if k not in ("HOME", "SHELL", "USER", "LOGNAME")}
 
 
@@ -50,6 +50,8 @@ async def test_start_env_sets_user_home_shell_logname() -> None:
         patches[10],
         patches[11],
         patches[12],
+        # An inherited HOME wins, and this process may have one of its own.
+        patch.dict(os.environ, _strip_user_vars(), clear=True),
     ):
         conn = make_connector("/bin/echo", ["x"], run_as_uid=os.geteuid())
         with pytest.raises(SystemExit):
@@ -58,31 +60,6 @@ async def test_start_env_sets_user_home_shell_logname() -> None:
     assert captured_env.get("USER") == pw.pw_name
     assert captured_env.get("LOGNAME") == pw.pw_name
     assert captured_env.get("SHELL") == pw.pw_shell
-
-
-async def test_start_env_without_resolved_user_keeps_process_env() -> None:
-    """start() without user resolution uses process env unchanged."""
-    captured_env: dict[str, str] = {}
-    patches = _child_fork_patches(captured_env)
-    with (
-        patches[0],
-        patches[1],
-        patches[2],
-        patches[3],
-        patches[4],
-        patches[5],
-        patches[6],
-        patches[7],
-        patches[8],
-        patches[9],
-        patches[10],
-        patches[11],
-        patches[12],
-    ):
-        conn = make_connector("/bin/echo", ["x"])
-        with pytest.raises(SystemExit):
-            await conn.start()
-    assert captured_env.get("HOME") == os.environ.get("HOME")
 
 
 async def test_start_inject_no_lib_path_skips_env_var() -> None:
@@ -181,49 +158,8 @@ async def test_start_inject_sets_ld_preload_on_linux() -> None:
 # ── Mutation-killing tests ────────────────────────────────────────────────────
 
 
-async def test_start_env_setdefault_keys_fire_when_vars_absent() -> None:
-    """start() env.setdefault uses exact key names HOME/SHELL/USER/LOGNAME.
-
-    Kills mutations that change these keys (e.g. 'home', 'XXHOMEXX', None).
-    Use patch.dict with clear=True to strip those vars so setdefault fires.
-    """
-    import pwd
-
-    pw = pwd.getpwuid(os.geteuid())
-    captured_env: dict[str, str] = {}
-    safe_env = _strip_user_vars()
-    patches = _child_fork_patches(captured_env)
-    with (
-        patches[0],
-        patches[1],
-        patches[2],
-        patches[3],
-        patches[4],
-        patches[5],
-        patches[6],
-        patches[7],
-        patches[8],
-        patches[9],
-        patches[10],
-        patches[11],
-        patches[12],
-        patch.dict(os.environ, safe_env, clear=True),
-    ):
-        conn = make_connector("/bin/echo", run_as_uid=os.geteuid())
-        with pytest.raises(SystemExit):
-            await conn.start()
-    assert captured_env.get("HOME") == pw.pw_dir
-    assert captured_env.get("USER") == pw.pw_name
-    assert captured_env.get("LOGNAME") == pw.pw_name
-    assert captured_env.get("SHELL") == pw.pw_shell
-    assert captured_env["HOME"] is not None
-    assert captured_env["USER"] is not None
-    assert captured_env["SHELL"] is not None
-    assert captured_env["LOGNAME"] is not None
-
-
-async def test_start_env_setdefault_values_from_resolved_user() -> None:
-    """start() env.setdefault passes resolved.home/shell/name as values.
+async def test_start_env_values_from_resolved_user() -> None:
+    """start() passes resolved.home/shell/name as values.
 
     Kills mutations that replace the value with None or empty.
     """

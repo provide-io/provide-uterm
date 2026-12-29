@@ -32,10 +32,11 @@ Python and unit-tested.
 from __future__ import annotations
 
 import base64
-import logging
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from provide.telemetry import get_logger
+
+logger = get_logger(__name__)
 
 _ENVELOPE_PREFIX = "enc:v1:"
 
@@ -102,7 +103,7 @@ async def decrypt_secret(env: Any, stored: str) -> str | None:
     except Exception as exc:
         # Corrupted ciphertext / wrong key — skip the signature rather than
         # crash delivery or emit a garbage one.
-        logger.warning("webhook secret decryption failed: %s", exc)
+        logger.warning("webhook secret decryption failed: %s", type(exc).__name__)
         return None
 
 

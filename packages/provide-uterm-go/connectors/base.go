@@ -10,30 +10,25 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 )
-
-// maxEvents bounds the buffered raw-output ring. It mirrors the Python
-// connectors' screen-buffer cap intent: keep recent output without unbounded
-// growth from a chatty upstream.
-const maxEvents = 256
 
 // buildFunc constructs a fresh, unconnected TransportSession for a connector.
 // It is called on each Start so a stopped connector can be started again.
 type buildFunc func() *termsession.TransportSession
 
 // transportConnector is the shared Connector implementation for every transport
-// (shell/ssh/telnet/websocket). The only per-kind differences are the buildFunc,
-// the kind label, the upstream URL string and the analysis extras — all injected
-// at construction. It satisfies Connector.
+// (ssh/telnet/websocket/pty). The only per-kind differences are the buildFunc,
+// the kind label and what the analysis says of the upstream — all injected at
+// construction. It satisfies Connector.
 type transportConnector struct {
 	sessionID   string
 	displayName string
-	kind        string // "shell" | "ssh" | "telnet" | "websocket"
-	upstream    string // e.g. "ssh://user@host:22" — for analysis
+	kind        string   // "ssh" | "telnet" | "websocket" | "pty"
+	upstream    []string // lines of the analysis such as "host: example.com"
 	build       buildFunc
 
 	mu        sync.Mutex
@@ -42,13 +37,15 @@ type transportConnector struct {
 	paused    bool
 	connected bool
 	rxBytes   int
-	events    []map[string]any
+	// countsItself is that the transport counts what it receives (see received), for its
+	// output is not what came.
+	countsItself bool
 }
 
 var _ Connector = (*transportConnector)(nil)
 
 // newTransportConnector wires the shared connector state.
-func newTransportConnector(sessionID, displayName, kind, upstream, inputMode string, build buildFunc) *transportConnector {
+func newTransportConnector(sessionID, displayName, kind string, upstream []string, inputMode string, build buildFunc) *transportConnector {
 	return &transportConnector{
 		sessionID:   sessionID,
 		displayName: displayName,
@@ -81,25 +78,19 @@ func (c *transportConnector) Start(ctx context.Context) error {
 	return nil
 }
 
-// onRaw buffers each raw wire chunk as a term event (the Python poll_messages
-// "term" message). It runs in the reader goroutine; TransportSession invokes it
-// with its own lock released, so locking c.mu here cannot invert lock order.
+// onRaw counts each raw wire chunk. It runs in the reader goroutine;
+// TransportSession invokes it with its own lock released, so locking c.mu here
+// cannot invert lock order. A resize note (termsession.WatchFunc) has no bytes.
 func (c *transportConnector) onRaw(_ map[string]any, raw []byte) {
-	if len(raw) == 0 {
-		// A resize note (termsession.WatchFunc): no output to buffer.
-		return
+	if !c.countsItself {
+		c.received(len(raw))
 	}
+}
+
+func (c *transportConnector) received(bytes int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.rxBytes += len(raw)
-	c.events = append(c.events, map[string]any{
-		"type": "term",
-		"data": string(raw),
-		"ts":   float64(time.Now().UnixNano()) / 1e9,
-	})
-	if len(c.events) > maxEvents {
-		c.events = c.events[len(c.events)-maxEvents:]
-	}
+	c.rxBytes += bytes
 }
 
 // Stop tears down the live session. Idempotent.
@@ -173,10 +164,9 @@ func (c *transportConnector) SetMode(mode string) error {
 func (c *transportConnector) Clear() error {
 	c.mu.Lock()
 	sess := c.sess
-	c.events = nil
 	c.mu.Unlock()
 	if sess != nil {
-		sess.Emulator().Process([]byte("\x1b[2J\x1b[H"))
+		sess.Paint([]byte("\x1b[2J\x1b[H"))
 	}
 	return nil
 }
@@ -199,24 +189,14 @@ func (c *transportConnector) Analysis() string {
 	paused := c.paused
 	rx := c.rxBytes
 	c.mu.Unlock()
-	lines := []string{
-		fmt.Sprintf("[%s session analysis — worker: %s]", c.kind, c.sessionID),
-		fmt.Sprintf("upstream: %s", c.upstream),
-		fmt.Sprintf("input_mode: %s", inputMode),
-		fmt.Sprintf("paused: %t", paused),
+	lines := append([]string{fmt.Sprintf("[%s session analysis — worker: %s]", c.kind, c.sessionID)}, c.upstream...)
+	lines = append(lines,
+		"input_mode: "+inputMode,
+		"paused: "+screen.PyStr(paused),
 		fmt.Sprintf("bytes_received: %d", rx),
-		fmt.Sprintf("connected: %t", c.IsConnected()),
-	}
+		"connected: "+screen.PyStr(c.IsConnected()),
+	)
 	return strings.Join(lines, "\n")
-}
-
-// Events returns a copy of the buffered raw-output events.
-func (c *transportConnector) Events() []map[string]any {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]map[string]any, len(c.events))
-	copy(out, c.events)
-	return out
 }
 
 // Session exposes the live TransportSession, or nil when not connected.

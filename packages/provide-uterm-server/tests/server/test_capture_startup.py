@@ -16,20 +16,33 @@ from provide.uterm.server import capture_adopt, create_server_app, default_serve
 from provide.uterm.server.app import factory_impl
 from provide.uterm.server.routes.health import server_features
 
+PROXY = "http://proxy.example:3128"
+
 
 async def _start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: AsyncMock, mode: str = "capture") -> MagicMock:
     logger = MagicMock()
     monkeypatch.setattr(factory_impl, "logger", logger)
     monkeypatch.setattr(capture_adopt, "scan_login_records", scan)
-    monkeypatch.setattr(pam_integration, "run_pam_integration", AsyncMock())
+    listener = AsyncMock()
+    monkeypatch.setattr(pam_integration, "run_pam_integration", listener)
     config = default_server_config()
     config.recording.directory = tmp_path
     config.pam.mode = mode  # type: ignore[assignment]
+    config.security.egress_proxy_url = PROXY
     app = create_server_app(config, api_only=True)
     async with app.router.lifespan_context(app):
         assert app.state.uterm_ready
         if scan.await_count:
-            scan.assert_awaited_once_with(config.pam, app.state.uterm_registry)
+            # What the scan finds, the listener has to know of: it hears the close.
+            listener.assert_called_once()
+            given = listener.call_args.kwargs
+            assert isinstance(given["logins"], pam_integration.OpenLogins)
+            scan.assert_awaited_once_with(config.pam, app.state.uterm_registry, egress_proxy_url=PROXY, **given)
+            assert scan.await_args is not None
+            assert scan.await_args.kwargs["logins"] is given["logins"]
+            before = app.state.uterm_metrics["pam_capture_owner_hook_failed_total"]
+            given["on_metric"]("pam_capture_owner_hook_failed_total", 1)
+            assert app.state.uterm_metrics["pam_capture_owner_hook_failed_total"] == before + 1
     return logger
 
 
@@ -56,7 +69,7 @@ async def test_notify_mode_has_no_logins_to_adopt(tmp_path: Path, monkeypatch: p
 
 async def test_a_failed_scan_does_not_stop_the_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     logger = await _start(tmp_path, monkeypatch, AsyncMock(side_effect=RuntimeError("no")))
-    logger.error.assert_any_call("capture_sessions_adopt_failed", exc_info=True)
+    logger.error.assert_any_call("capture_sessions_adopt_failed")
 
 
 @pytest.mark.parametrize(

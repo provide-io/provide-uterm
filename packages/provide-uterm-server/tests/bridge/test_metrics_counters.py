@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -42,7 +43,7 @@ def _make_hub_with_metrics(
         metrics[name] = metrics.get(name, 0) + value
 
     hub_kwargs.setdefault("resolve_browser_role", lambda _ws, _wid: "operator")
-    hub = TermHub(on_metric=on_metric, **hub_kwargs)
+    hub = TermHub(on_metric=on_metric, **hub_kwargs, allow_workers_without_token=True)
     return hub, metrics
 
 
@@ -127,6 +128,7 @@ class TestWsBrowserRateLimitedCounters:
             on_metric=on_metric,
             browser_rate_limit_per_sec=1,
             resolve_browser_role=lambda _ws, _wid: "operator",
+            allow_workers_without_token=True,
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
@@ -169,6 +171,7 @@ class TestWsBrowserRateLimitedCounters:
             browser_rate_limit_per_sec=10000,
             browser_control_rate_limit_per_sec=1,
             resolve_browser_role=lambda _ws, _wid: "operator",
+            allow_workers_without_token=True,
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
@@ -195,6 +198,7 @@ class TestWsBrowserRateLimitedCounters:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("webhook_registration_dns")
 class TestWebhookManagerOnMetric:
     def test_on_metric_defaults_to_none(self) -> None:
         """WebhookManager can be constructed without on_metric — existing tests pass."""
@@ -226,8 +230,8 @@ class TestWebhookManagerOnMetric:
             pattern=None,
             secret=None,
         )
-        # Patch _delivery_url_allowed to return False synchronously
-        with patch("provide.uterm.server.webhooks._delivery_url_allowed", AsyncMock(return_value=False)):
+        # Patch _delivery_addresses to refuse the destination
+        with patch("provide.uterm.server.webhooks._delivery_addresses", AsyncMock(return_value=())):
             await mgr._deliver(cfg_blocked, {"type": "snapshot"})
 
         await mgr.shutdown()
@@ -302,7 +306,7 @@ class TestWebhookManagerOnMetric:
 
         from provide.uterm.server.webhooks import _MAX_BLOCKED_DELIVERIES
 
-        with patch("provide.uterm.server.webhooks._delivery_url_allowed", AsyncMock(return_value=False)):
+        with patch("provide.uterm.server.webhooks._delivery_addresses", AsyncMock(return_value=())):
             for _ in range(_MAX_BLOCKED_DELIVERIES):
                 await mgr._deliver(cfg, {"type": "snapshot"})
             # Allow background unregister task to complete

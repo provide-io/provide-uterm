@@ -7,12 +7,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
+	"strings"
 	"testing"
 )
 
 // TestWebhookAddressAllowedPlainAddresses drives webhookAddressAllowed
-// directly with addresses that carry nothing for decodeEmbeddedIPv4 to unwrap
+// directly with addresses that carry nothing for egress.Unwrap to unwrap
 // (decoded == nil for every case here). That is deliberate: it is the only way
 // to distinguish `decoded != nil` from a `decoded == nil` mutant, since for
 // every one of these inputs the mutant would zero out `ip` before
@@ -79,7 +81,7 @@ func TestCheckWebhookDestinationSchemeAndHostGuards(t *testing.T) {
 		{"ordinary https host resolves and is allowed", "https://hook.example/x", false, false, false},
 	}
 	for _, c := range cases {
-		loopback, err := guard.CheckWebhookDestination(ctx, c.url, c.allowLoopback)
+		_, loopback, err := guard.CheckWebhookDestination(ctx, c.url, c.allowLoopback)
 		if (err != nil) != c.wantErr {
 			t.Errorf("%s: err = %v, wantErr %v", c.name, err, c.wantErr)
 		}
@@ -95,14 +97,28 @@ func TestCheckWebhookDestinationResolutionFailureFailsClosed(t *testing.T) {
 	nx := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		return nil, nil // empty, non-error result: also unresolved
 	}, nil)
-	if _, err := nx.CheckWebhookDestination(context.Background(), "https://nx.example/x", false); err == nil {
+	if _, _, err := nx.CheckWebhookDestination(context.Background(), "https://nx.example/x", false); err == nil {
 		t.Error("an unresolvable host must fail closed")
 	}
 
 	garbage := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		return []string{"not-an-ip"}, nil
 	}, nil)
-	if _, err := garbage.CheckWebhookDestination(context.Background(), "https://garbage.example/x", false); err == nil {
+	if _, _, err := garbage.CheckWebhookDestination(context.Background(), "https://garbage.example/x", false); err == nil {
 		t.Error("a resolver answering with an unparseable address must fail closed")
+	}
+}
+
+// TestCheckWebhookDestinationRejectsAnUnparseableURL pins the parse-error arm as
+// a refusal: a URL the guard cannot even read has certainly not been cleared.
+func TestCheckWebhookDestinationRejectsAnUnparseableURL(t *testing.T) {
+	g := NewEgressGuard(fixedResolver("93.184.216.34"), nil)
+	_, _, err := g.CheckWebhookDestination(context.Background(), "http://[::1", false)
+	var blocked *EgressBlockedError
+	if !errors.As(err, &blocked) {
+		t.Fatalf("CheckWebhookDestination of a malformed URL = %v, want EgressBlockedError", err)
+	}
+	if !strings.Contains(blocked.Msg, "invalid") {
+		t.Errorf("refusal message = %q, want it to name the URL as invalid", blocked.Msg)
 	}
 }

@@ -86,10 +86,7 @@ type SnapshotParams struct {
 	RawTail          *string
 }
 
-// MakeSnapshotFrame mirrors the core make_snapshot_frame builder. Note the
-// package-level deviation: the Python builder dumps with exclude_none=False
-// (emitting "prompt_detected": null / "raw_tail": null when unset), while
-// the Go frame omits those keys.
+// MakeSnapshotFrame mirrors the core make_snapshot_frame builder.
 func MakeSnapshotFrame(p SnapshotParams) SnapshotFrame {
 	return SnapshotFrame{
 		Type:             TypeSnapshot,
@@ -107,17 +104,13 @@ func MakeSnapshotFrame(p SnapshotParams) SnapshotFrame {
 }
 
 // MakeAnalysisFrame mirrors make_analysis_frame(formatted=..., raw=...,
-// ts=...); ts <= 0 means "now". Deviation: the Python builder emits
-// "raw": null when raw is None (exclude_none=False); the Go frame omits the
-// key when raw is nil.
+// ts=...); ts <= 0 means "now".
 func MakeAnalysisFrame(formatted string, raw any, ts float64) AnalysisFrame {
 	return AnalysisFrame{Type: TypeAnalysis, Formatted: formatted, Raw: raw, TS: Ptr(tsOrNow(ts))}
 }
 
 // MakeHijackStateFrame mirrors make_hijack_state_frame(hijacked=...,
-// owner=..., lease_expires_at=..., input_mode=...). Deviation: the Python
-// builder emits "owner": null / "lease_expires_at": null when unset
-// (exclude_none=False); the Go frame omits the keys when nil.
+// owner=..., lease_expires_at=..., input_mode=...).
 func MakeHijackStateFrame(hijacked bool, owner *string, leaseExpiresAt *float64, inputMode string) HijackStateFrame {
 	return HijackStateFrame{
 		Type:           TypeHijackState,
@@ -142,18 +135,6 @@ func MakeHelloFrameWithDefaults() HelloFrame {
 	h.McpSupported = &mcp
 	h.VncSupported = &vnc
 	return h
-}
-
-// NewIdentityFrame builds an IdentityFrame for subject with the Pydantic
-// field defaults applied: version=1, fingerprint="", transport="ssh".
-func NewIdentityFrame(subject string) IdentityFrame {
-	return IdentityFrame{
-		Type:        TypeIdentity,
-		Version:     IdentityDefaultVersion,
-		Subject:     subject,
-		Fingerprint: IdentityDefaultFingerprint,
-		Transport:   IdentityDefaultTransport,
-	}
 }
 
 // CoerceWorkerStatusFrame mirrors coerce_worker_status_frame(payload): it

@@ -115,7 +115,6 @@ def main() -> None:
     corpus = {
         "max_line": pam_listener._MAX_LINE,
         "socket_mode": pam_listener._NOTIFY_SOCKET_MODE,
-        "bind_umask": pam_listener._NOTIFY_BIND_UMASK,
         "lines": [
             {
                 "name": name,

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import importlib.resources
 import socket
+import sys
 import threading
 import time
 from collections.abc import Generator
@@ -25,38 +26,44 @@ from provide.uterm.control_channel import encode_control_frame
 from provide.uterm.server.bridge.hub import TermHub
 
 from .backend_server import stop_uvicorn_thread
-from .ui_routes import multi_backend_env, spinner_mock_page_html
+from .ui_routes import wait_for_state
 
 
 @pytest.fixture(scope="session")
 def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
-    """Allow loopback WebSocket from Chromium under multi-backend e2e.
+    """Let the Mac draw while the display sleeps.
 
-    Chromium Local Network Access checks can block ``ws://127.0.0.1`` from
-    pages also on loopback when running under Playwright, which breaks
-    UTERM_TEST_BACKEND=go|csharp hijack suites.
+    On macOS the GPU process takes its frames from the display. While that is
+    off a page gets none, headless or not, and every click waits in vain for
+    its button to hold still. In the browser's own process it has a clock.
     """
     args = list(browser_type_launch_args.get("args") or [])
-    args.append("--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests")
-    args.append("--allow-insecure-localhost")
+    if sys.platform == "darwin":
+        args.append("--in-process-gpu")
     return {**browser_type_launch_args, "args": args}
 
 
-def pytest_collection_modifyitems(items: list) -> None:
-    """Mark all PT playwright tests and move ALL playwright-marked tests to the end.
+#: A test with a browser that has not ended by then hangs.
+_BROWSER_TEST_LIMIT_S = 180
+
+
+def pytest_itemcollected(item: pytest.Item) -> None:
+    """Mark this directory's tests before pytest applies the -m expression."""
+    if item.get_closest_marker("playwright") is None:
+        item.add_marker(pytest.mark.playwright)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Move all selected Playwright tests to the end.
 
     This ensures playwright tests (which start real browsers and async servers)
     always run after all other tests, regardless of how pytest discovers them.
     Without this, PT playwright tests can end up interleaved with tests from
     other packages (e.g. provide-uterm-cloudflare), corrupting asyncio state.
+    It has to be the last to order them: pytest itself puts all that share a
+    browser next to the first test with an argument ``page``, whatever that is.
     """
-    marker = pytest.mark.playwright
-    # First pass: add marker to PT playwright tests by path.
-    for item in items:
-        if "tests/playwright/" in str(item.fspath):
-            item.add_marker(marker)
-    # Second pass: move ALL playwright-marked items (PT + CF + any other package)
-    # to the end so they never corrupt asyncio state for other tests.
     playwright_items = []
     other_items = []
     for item in items:
@@ -65,6 +72,10 @@ def pytest_collection_modifyitems(items: list) -> None:
         else:
             other_items.append(item)
     items[:] = other_items + playwright_items
+    # Not every wait for a browser has a limit of its own.
+    for item in playwright_items:
+        if item.get_closest_marker("timeout") is None:
+            item.add_marker(pytest.mark.timeout(_BROWSER_TEST_LIMIT_S))
 
 
 # ---------------------------------------------------------------------------
@@ -445,7 +456,7 @@ def color_server() -> Generator[str, None, None]:
             yield srv.base_url
         return
 
-    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
 
@@ -489,15 +500,13 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
 
     Dual-mode (same contract as hijack_server):
     * default python → in-process TermHub + /test-page
-    * UTERM_MULTI_BACKEND / go / csharp → real subprocess; mock page via page.route
+    * UTERM_MULTI_BACKEND / a language port → real subprocess and same-origin test scripts
     """
     import os
 
     from .ui_routes import multi_backend_env, spinner_mock_page_html
 
     if multi_backend_env():
-        backend = os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-        os.environ["UTERM_TEST_BACKEND"] = backend if backend in ("python", "go", "csharp") else "python"
         from .backend_server import WORKER_BEARER, spawn_backend_server
 
         os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER
@@ -507,7 +516,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
 
     from starlette.staticfiles import StaticFiles
 
-    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
 
@@ -543,7 +552,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
 def wait_for_color_data(page: Page) -> None:
     """Wait for xterm.js to receive and render color data."""
     page.wait_for_selector(".xterm-rows", timeout=10000)
-    page.wait_for_function("window._colorDataReceived === true", timeout=15000)
+    wait_for_state(page, "window._colorDataReceived === true", timeout=15000)
     page.wait_for_timeout(500)
 
 
@@ -565,58 +574,3 @@ def assert_has_colored_spans(page: Page) -> None:
         return count;
     }""")
     assert colored > 0, f"Expected colored spans in xterm DOM, found {colored}"
-
-
-# ---------------------------------------------------------------------------
-# Session-scoped server with mock-Terminal page (dual-mode)
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="session")
-def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
-    """Session-scoped server whose test page injects a mock xterm Terminal.
-
-    Dual-mode (same contract as hijack_server):
-    * default python → in-process TermHub + /test-page
-    * UTERM_MULTI_BACKEND / go / csharp → real subprocess; mock page via page.route
-    """
-    import os
-
-    if multi_backend_env():
-        backend = os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-        os.environ["UTERM_TEST_BACKEND"] = backend if backend in ("python", "go", "csharp") else "python"
-        from .backend_server import WORKER_BEARER, spawn_backend_server
-
-        os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER
-        with spawn_backend_server() as srv:
-            yield srv.base_url, None
-        return
-
-    from starlette.staticfiles import StaticFiles
-
-    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin")
-    app = FastAPI()
-    app.include_router(hub.create_router())
-
-    frontend_path = importlib.resources.files("provide.uterm.server") / "frontend"
-    app.mount("/ui", StaticFiles(directory=str(frontend_path), html=True), name="ui")
-
-    @app.get("/test-page/{worker_id}", response_class=HTMLResponse)
-    async def test_page(worker_id: str) -> str:
-        return spinner_mock_page_html(worker_id)
-
-    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="critical")
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-
-    deadline = time.monotonic() + 10.0
-    while not server.started:
-        if time.monotonic() > deadline:
-            raise RuntimeError("spinner_server: uvicorn failed to start within 10 s")
-        time.sleep(0.05)
-
-    port: int = server.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}", hub
-
-    stop_uvicorn_thread(server, thread)

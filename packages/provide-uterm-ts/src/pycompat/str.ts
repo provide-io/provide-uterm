@@ -75,6 +75,9 @@ export function pyIsDigit(text: string): boolean {
   return text !== "" && DIGIT.test(text);
 }
 
+/** What Python takes for not printable: control and format characters, separators but the space, and what is none. */
+const NOT_PRINTABLE = /[\p{C}\p{Z}]/u;
+
 /**
  * A string as Python's `repr()` writes it.
  *
@@ -101,12 +104,14 @@ export function pyRepr(text: string): string {
       if (character === "\t") {
         return "\\t";
       }
-      // Everything else below space, and the delete character. Printable
-      // non-ASCII is left alone, which is what Python 3 does.
-      if (code < 0x20 || code === 0x7f) {
-        return `\\x${code.toString(16).padStart(2, "0")}`;
+      if (character === " " || !NOT_PRINTABLE.test(character)) {
+        return character;
       }
-      return character;
+      const digits = code.toString(16);
+      if (code <= 0xff) {
+        return `\\x${digits.padStart(2, "0")}`;
+      }
+      return code <= 0xffff ? `\\u${digits.padStart(4, "0")}` : `\\U${digits.padStart(8, "0")}`;
     })
     .join("");
   if (escaped.includes("'") && !escaped.includes('"')) {
@@ -193,4 +198,50 @@ function numberStr(value: number): string {
 /** A whole number, in full rather than in exponent form. */
 function intStr(value: number): string {
   return Number.isSafeInteger(value) ? String(value) : BigInt(value).toString();
+}
+
+/**
+ * What `\s` and `str.strip` take for whitespace in CPython. ECMAScript's `\s`
+ * lacks U+001C to U+001F and U+0085, and adds U+FEFF.
+ */
+export const PY_SPACE_CLASS = "[\\t-\\r\\x1c- \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+/** One character of {@link PY_SPACE_CLASS}. */
+export const PY_SPACE = new RegExp(PY_SPACE_CLASS);
+const PY_STRIP = new RegExp(`^${PY_SPACE_CLASS}+`);
+
+/** `str.rstrip`, which must not be a regex: `\s+$` is quadratic. */
+export function pyRstrip(text: string): string {
+  let end = text.length;
+  while (end > 0 && PY_SPACE.test(text[end - 1] as string)) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
+/** `str.strip`. */
+export function pyStrip(text: string): string {
+  return pyRstrip(text).replace(PY_STRIP, "");
+}
+
+/** Where `str.splitlines` ends a line. */
+const PY_LINE_BREAK = /\r\n|[\n-\r\x1c-\x1e\x85\u2028\u2029]/;
+
+/** `str.splitlines`: a break ends a line, so a trailing one starts no other. */
+export function pySplitLines(text: string): string[] {
+  const lines = text.split(PY_LINE_BREAK);
+  if (lines.at(-1) === "") {
+    lines.pop();
+  }
+  return lines;
+}
+
+/** `len(text)`: characters are counted, not the halves of one beyond U+FFFF. */
+export function pyLen(text: string): number {
+  return [...text].length;
+}
+
+/** `text[:count]`: characters are counted, not the halves of one beyond U+FFFF. */
+export function pyTake(text: string, count: number): string {
+  // No character is longer than two units, so this is all that has to be read.
+  return [...text.slice(0, 2 * count)].slice(0, count).join("");
 }

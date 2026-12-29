@@ -25,7 +25,7 @@ from provide.uterm.server.bridge.hub import TermHub
 
 
 def _make_app() -> tuple[FastAPI, TermHub]:
-    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "operator")
+    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "operator", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub

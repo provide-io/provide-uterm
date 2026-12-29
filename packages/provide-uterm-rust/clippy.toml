@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# The restriction lints in Cargo.toml bind library code. A test asserts by
+# panicking, so the same lints are relaxed inside #[cfg(test)] and tests/.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+cognitive-complexity-threshold = 30
+too-many-arguments-threshold = 8
+
+# A webhook's client connects only to addresses that were checked and takes no
+# proxy from the environment. Those are made in serverauth::outbound; any other
+# use of reqwest says why the egress guard has no say in it.
+disallowed-methods = [
+    { path = "reqwest::Client::builder", reason = "webhooks go through serverauth::HttpClient" },
+    { path = "reqwest::Client::new", reason = "webhooks go through serverauth::HttpClient" },
+    { path = "reqwest::ClientBuilder::new", reason = "webhooks go through serverauth::HttpClient" },
+    { path = "reqwest::get", reason = "webhooks go through serverauth::HttpClient" },
+]

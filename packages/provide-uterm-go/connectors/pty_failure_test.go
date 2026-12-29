@@ -16,27 +16,11 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
-// TestPTYResolveCommandShellDefault covers the $SHELL / /bin/sh fallback chain
-// for an empty command.
-func TestPTYResolveCommandShellDefault(t *testing.T) {
-	t.Setenv("SHELL", "/usr/bin/fakesh")
-	if got := NewPTYTransport(nil).resolveCommand(); len(got) != 1 || got[0] != "/usr/bin/fakesh" {
-		t.Fatalf("with $SHELL: %v", got)
-	}
-	t.Setenv("SHELL", "")
-	if got := NewPTYTransport(nil).resolveCommand(); len(got) != 1 || got[0] != "/bin/sh" {
-		t.Fatalf("without $SHELL: %v", got)
-	}
-	if got := NewPTYTransport([]string{"cat", "-u"}).resolveCommand(); len(got) != 2 {
-		t.Fatalf("explicit command: %v", got)
-	}
-}
-
 // TestPTYConnectSpawnFailure drives a real spawn failure (a command that does
 // not exist) rather than stubbing the pty package.
 func TestPTYConnectSpawnFailure(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "definitely-not-a-binary")
-	tr := NewPTYTransport([]string{missing})
+	tr := programTransport(t, missing)
 	err := tr.Connect(context.Background(), "", 0, transports.ConnectOptions{})
 	if err == nil {
 		t.Fatal("Connect to a missing binary should fail")
@@ -47,8 +31,8 @@ func TestPTYConnectSpawnFailure(t *testing.T) {
 }
 
 // TestPTYSendOnClosedMaster writes to a genuinely closed file handle, which is
-// what a Send after the PTY master died looks like: the write fails, the
-// transport tears itself down, and the caller sees the error.
+// what a Send after the PTY master died looks like: the write fails, and the
+// caller sees the error.
 func TestPTYSendOnClosedMaster(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "pty-master")
 	if err != nil {
@@ -57,7 +41,7 @@ func TestPTYSendOnClosedMaster(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	tr := NewPTYTransport([]string{"cat"})
+	tr := &PTYTransport{}
 	tr.mu.Lock()
 	tr.master = f
 	tr.mu.Unlock()
@@ -65,8 +49,21 @@ func TestPTYSendOnClosedMaster(t *testing.T) {
 	if err := tr.Send(context.Background(), []byte("x")); err == nil {
 		t.Fatal("Send on a closed master should fail")
 	}
+}
+
+// What a failed Send leaves behind ends its own program, not the one after it.
+func TestAnEarlierTerminalIsNotTheOneToEnd(t *testing.T) {
+	tr := programTransport(t, "/bin/cat")
+	if err := tr.Connect(t.Context(), "", 0, transports.ConnectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	tr.hangUp(make(chan struct{}))
+	if !tr.IsConnected() {
+		t.Error("the next program was ended")
+	}
+	_ = tr.Disconnect(t.Context())
 	if tr.IsConnected() {
-		t.Fatal("a failed Send must disconnect the transport")
+		t.Error("it was not ended")
 	}
 }
 
@@ -74,7 +71,7 @@ func TestPTYSendOnClosedMaster(t *testing.T) {
 // returns an empty slice, not an error.
 func TestPTYReceiveTimeout(t *testing.T) {
 	ctx := context.Background()
-	tr := NewPTYTransport([]string{"cat"})
+	tr := programTransport(t, "/bin/cat")
 	if err := tr.Connect(ctx, "", 0, transports.ConnectOptions{}); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}

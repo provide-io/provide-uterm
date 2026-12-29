@@ -16,7 +16,7 @@ the ``principal and ...`` truthiness flip — are equivalent mutants: see
 from __future__ import annotations
 
 from dataclasses import dataclass
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -42,6 +42,7 @@ class _FakeHub(DeckMuxMixin):
 class _FakePrincipal:
     subject_id: str
     display_name: str = ""
+    tenant_id: str = "acme"
 
 
 @dataclass
@@ -75,7 +76,7 @@ async def test_connect_uses_display_name_as_presence_name() -> None:
 
     await hub.deckmux_on_browser_connect("w1", _FakeWS(), "operator", principal=principal)
 
-    user = hub._get_presence_store("w1").get("sre:alice")
+    user = hub._get_presence_store("w1").get("acme/sre:alice")
     assert user is not None
     assert user.name == "Alice"  # not "sre:alice"
 
@@ -89,7 +90,7 @@ async def test_connect_without_display_name_falls_back_to_subject() -> None:
     hub = _FakeHub()
     await hub.deckmux_on_browser_connect("w1", _FakeWS(), "operator", principal=_SubjectOnlyPrincipal("sre:bob"))
 
-    user = hub._get_presence_store("w1").get("sre:bob")
+    user = hub._get_presence_store("w1").get("/sre:bob")
     assert user is not None
     assert user.name == "sre:bob"
 
@@ -101,7 +102,7 @@ async def test_connect_with_empty_display_name_falls_back_to_subject() -> None:
         "w1", _FakeWS(), "operator", principal=_FakePrincipal(subject_id="sre:carol", display_name="")
     )
 
-    user = hub._get_presence_store("w1").get("sre:carol")
+    user = hub._get_presence_store("w1").get("acme/sre:carol")
     assert user is not None
     assert user.name == "sre:carol"
 
@@ -144,7 +145,7 @@ async def test_presence_update_propagates_total_lines() -> None:
     assert payload["total_lines"] == 42
 
     # And it must be reflected on the stored user.
-    user = hub._get_presence_store("w1").get("sre:alice")
+    user = hub._get_presence_store("w1").get("acme/sre:alice")
     assert user is not None
     assert user.total_lines == 42
 
@@ -172,7 +173,7 @@ async def test_presence_update_propagates_all_cursor_fields() -> None:
     assert _worker_id == "w1"
     for key, expected in fields.items():
         assert payload[key] == expected
-    user = hub._get_presence_store("w1").get("sre:alice")
+    user = hub._get_presence_store("w1").get("acme/sre:alice")
     assert user is not None
     assert user.scroll_line == 4
     assert user.scroll_range == [4, 22]
@@ -202,23 +203,20 @@ async def test_connect_passes_taken_colors_to_color_generator(monkeypatch: pytes
         "w1", _FakeWS(), "viewer", principal=_FakePrincipal(subject_id="sre:bob", display_name="Bob")
     )
 
-    assert calls == [("sre:alice", set()), ("sre:bob", {"#111111"})]
+    assert calls == [("acme/sre:alice", set()), ("acme/sre:bob", {"#111111"})]
 
 
-async def test_connect_prunes_30_seconds_and_returns_exact_sync_config() -> None:
+async def test_connect_returns_exact_sync_config() -> None:
     hub = _FakeHub()
-    store = hub._get_presence_store("w1")
-    store.prune_idle = Mock(wraps=store.prune_idle)  # type: ignore[method-assign]
 
     result = await hub.deckmux_on_browser_connect(
         "w1", _FakeWS(), "operator", principal=_FakePrincipal(subject_id="sre:alice", display_name="Alice")
     )
 
-    store.prune_idle.assert_called_once_with(30.0)
     assert result is not None
     assert result["type"] == "presence_sync"
     assert result["config"] == {"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
-    assert [user["user_id"] for user in result["users"]] == ["sre:alice"]
+    assert [user["user_id"] for user in result["users"]] == ["acme/sre:alice"]
     hub.broadcast.assert_not_awaited()
 
 
@@ -235,7 +233,9 @@ async def test_second_connect_broadcasts_exact_sync_to_worker() -> None:
 
     assert result is not None
     assert result["config"] == {"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
-    assert [user["user_id"] for user in result["users"]] == ["sre:alice", "sre:bob"]
+    assert [user["user_id"] for user in result["users"]] == ["acme/sre:alice", "acme/sre:bob"]
+    # It alone is told who it is.
+    assert result.pop("your_id") == "acme/sre:bob"
     hub.broadcast.assert_awaited_once_with("w1", result)
 
 
@@ -246,10 +246,10 @@ async def test_authenticated_disconnect_removes_subject_and_broadcasts_leave() -
     await hub.deckmux_on_browser_connect("w1", ws, "operator", principal=principal)
     hub.broadcast.reset_mock()
 
-    await hub.deckmux_on_browser_disconnect("w1", ws, principal=principal)
+    await hub.deckmux_on_browser_disconnect("w1", ws)
 
-    assert hub._get_presence_store("w1").get("sre:alice") is None
-    hub.broadcast.assert_awaited_once_with("w1", {"type": MSG_PRESENCE_LEAVE, "user_id": "sre:alice"})
+    assert hub._get_presence_store("w1").get("acme/sre:alice") is None
+    hub.broadcast.assert_awaited_once_with("w1", {"type": MSG_PRESENCE_LEAVE, "user_id": "acme/sre:alice"})
 
 
 async def test_queued_input_updates_user_and_broadcasts_presence() -> None:
@@ -265,14 +265,29 @@ async def test_queued_input_updates_user_and_broadcasts_presence() -> None:
     _worker_id, payload = hub.broadcast.await_args.args
     assert _worker_id == "w1"
     assert payload["type"] == MSG_PRESENCE_UPDATE
-    assert payload["user_id"] == "sre:alice"
+    assert payload["user_id"] == "acme/sre:alice"
     assert payload["queued_keys"] == "ls↵"
-    user = hub._get_presence_store("w1").get("sre:alice")
+    user = hub._get_presence_store("w1").get("acme/sre:alice")
     assert user is not None
     assert user.queued_keys == "ls↵"
     manager = hub._get_transfer_manager("w1")
-    assert manager.get_queue_display("sre:alice") == "ls↵"
+    assert manager.get_queue_display("acme/sre:alice") == "ls↵"
     assert manager.get_queue_display(None) == ""
+
+
+@pytest.mark.parametrize("keys", [None, 5, True, [], ["ls"], {}])
+async def test_queued_input_that_is_no_text_is_dropped(keys: object) -> None:
+    hub = _FakeHub()
+    ws = _FakeWS()
+    principal = _FakePrincipal(subject_id="sre:alice", display_name="Alice")
+    await hub.deckmux_on_browser_connect("w1", ws, "viewer", principal=principal)
+    await hub.deckmux_handle_message("w1", ws, {"type": MSG_QUEUED_INPUT, "keys": "ls"}, principal=principal)
+    hub.broadcast.reset_mock()
+
+    await hub.deckmux_handle_message("w1", ws, {"type": MSG_QUEUED_INPUT, "keys": keys}, principal=principal)
+
+    hub.broadcast.assert_not_awaited()
+    assert hub._get_transfer_manager("w1").get_queue_display("acme/sre:alice") == "ls"
 
 
 async def test_queued_input_missing_keys_defaults_to_empty_for_user_queue() -> None:
@@ -289,7 +304,7 @@ async def test_queued_input_missing_keys_defaults_to_empty_for_user_queue() -> N
     assert _worker_id == "w1"
     assert payload["queued_keys"] == ""
     manager = hub._get_transfer_manager("w1")
-    assert manager.get_queue_display("sre:alice") == ""
+    assert manager.get_queue_display("acme/sre:alice") == ""
     assert manager.get_queue_display(None) == ""
 
 
@@ -304,7 +319,7 @@ async def test_queued_input_uses_worker_scoped_transfer_manager() -> None:
 
     assert "w1" in hub.deckmux.transfer_managers
     assert None not in hub.deckmux.transfer_managers
-    assert hub._get_transfer_manager("w1").get_queue_display("sre:alice") == "abc"
+    assert hub._get_transfer_manager("w1").get_queue_display("acme/sre:alice") == "abc"
     assert hub._get_transfer_manager("w1").get_queue_display(None) == ""
 
 
@@ -317,7 +332,7 @@ async def test_non_owner_typing_does_not_reset_transfer_warning() -> None:
     await hub.deckmux_on_browser_connect("w1", owner_ws, "operator", principal=owner)
     await hub.deckmux_on_browser_connect("w1", viewer_ws, "viewer", principal=viewer)
     store = hub._get_presence_store("w1")
-    store.set_owner("sre:owner")
+    store.set_owner("acme/sre:owner")
     manager = hub._get_transfer_manager("w1")
     manager._warning_sent = True
     hub.broadcast.reset_mock()
@@ -340,7 +355,7 @@ async def test_control_request_grants_and_releases_with_handover_reason() -> Non
     assert _worker_id == "w1"
     assert grant["type"] == MSG_CONTROL_TRANSFER
     assert grant["from_user_id"] == ""
-    assert grant["to_user_id"] == "sre:alice"
+    assert grant["to_user_id"] == "acme/sre:alice"
     assert grant["reason"] == "handover"
 
     hub.broadcast.reset_mock()
@@ -349,20 +364,9 @@ async def test_control_request_grants_and_releases_with_handover_reason() -> Non
     _worker_id, release = hub.broadcast.await_args.args
     assert _worker_id == "w1"
     assert release["type"] == MSG_CONTROL_TRANSFER
-    assert release["from_user_id"] == "sre:alice"
+    assert release["from_user_id"] == "acme/sre:alice"
     assert release["to_user_id"] == ""
     assert release["reason"] == "handover"
-
-
-async def test_disconnect_principal_without_subject_id_is_safe() -> None:
-    """``principal and hasattr(...)`` in disconnect must be ``and`` not ``or``.
-
-    The ``or`` mutant short-circuits a truthy principal into the branch and
-    dereferences the missing ``subject_id`` (AttributeError).
-    """
-    hub = _FakeHub()
-    # Must not raise (correct ``and`` takes the anonymous path).
-    await hub.deckmux_on_browser_disconnect("w1", _FakeWS(), principal=_NoSubjectPrincipal())
 
 
 async def test_handle_message_principal_without_subject_id_is_safe() -> None:
@@ -396,7 +400,7 @@ async def test_presence_update_with_valid_selection_broadcasts() -> None:
     assert hub.broadcast.await_count == 1
     _worker_id, payload = hub.broadcast.await_args.args
     assert payload["selection"] == sel
-    user = hub._get_presence_store("w1").get("sre:alice")
+    user = hub._get_presence_store("w1").get("acme/sre:alice")
     assert user is not None
     assert user.selection == sel
 
@@ -425,6 +429,6 @@ async def test_presence_update_with_oversized_selection_is_dropped() -> None:
 
     # No broadcast and no store mutation.
     assert hub.broadcast.await_count == 0
-    user = hub._get_presence_store("w1").get("sre:alice")
+    user = hub._get_presence_store("w1").get("acme/sre:alice")
     assert user is not None
     assert user.selection is None

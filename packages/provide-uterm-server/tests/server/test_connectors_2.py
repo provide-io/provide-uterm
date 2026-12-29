@@ -49,11 +49,14 @@ class TestTelnetSessionConnector:
         assert not c.is_connected()
 
     @pytest.mark.asyncio
-    async def test_is_connected_delegates_to_transport(self) -> None:
+    async def test_a_lost_connection_ends_the_session_once_it_is_read_out(self) -> None:
         t = _make_mock_transport(connected=False)
+        t.receive = AsyncMock(side_effect=[b"last words", ConnectionError("closed")])
         c = self._make(transport=t)
-        # Even after start() sets _connected=True, transport says False
         c._connected = True
+        assert c.is_connected()
+        assert (await c.poll_messages())[0]["data"] == "last words"
+        assert await c.poll_messages() == []
         assert not c.is_connected()
 
     @pytest.mark.asyncio
@@ -206,65 +209,12 @@ class TestSshSessionConnector:
         c._screen_buffer = "raw ssh output"
         assert c._screen() == "raw ssh output"
 
-    def test_client_keys_list(self) -> None:
-        pytest.importorskip("asyncssh")
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        c = SshSessionConnector(
-            "s", "S", {"host": "h", "insecure_no_host_check": True, "client_keys": ["key1", None, "key2"]}
-        )
-        assert "key1" in c._client_keys
-        assert "key2" in c._client_keys
-        assert None not in c._client_keys
-
-    def test_client_keys_scalar(self) -> None:
-        pytest.importorskip("asyncssh")
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        c = SshSessionConnector("s", "S", {"host": "h", "insecure_no_host_check": True, "client_keys": "mykey"})
-        assert "mykey" in c._client_keys
-
     def test_client_key_path_rejected(self) -> None:
         pytest.importorskip("asyncssh")
         from provide.uterm.server.connectors.ssh import SshSessionConnector
 
         with pytest.raises(ValueError, match="client_key_path is not supported"):
             SshSessionConnector("s", "S", {"host": "h", "insecure_no_host_check": True, "client_key_path": "/tmp/id"})  # noqa: S108,RUF100
-
-    def test_client_key_str(self) -> None:
-        pytest.importorskip("asyncssh")
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        c = SshSessionConnector("s", "S", {"host": "h", "insecure_no_host_check": True, "client_key": "inline_key"})
-        assert "inline_key" in c._client_keys
-
-    def test_client_key_data_bytes(self) -> None:
-        pytest.importorskip("asyncssh")
-        import asyncssh
-
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        sentinel = object()
-        with patch.object(asyncssh, "import_private_key", return_value=sentinel) as mock_import:
-            c = SshSessionConnector(
-                "s", "S", {"host": "h", "insecure_no_host_check": True, "client_key_data": b"PEM DATA"}
-            )
-            mock_import.assert_called_once_with(b"PEM DATA")
-            assert sentinel in c._client_keys
-
-    def test_client_key_data_str(self) -> None:
-        pytest.importorskip("asyncssh")
-        import asyncssh
-
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        sentinel = object()
-        with patch.object(asyncssh, "import_private_key", return_value=sentinel) as mock_import:
-            c = SshSessionConnector(
-                "s", "S", {"host": "h", "insecure_no_host_check": True, "client_key_data": "PEM STRING"}
-            )
-            mock_import.assert_called_once_with(b"PEM STRING")
-            assert sentinel in c._client_keys
 
     @pytest.mark.asyncio
     async def test_poll_messages_timeout(self) -> None:
@@ -294,12 +244,13 @@ class TestSshSessionConnector:
 
     @pytest.mark.asyncio
     async def test_poll_messages_str_data(self) -> None:
-        """str data from asyncssh is encoded as latin-1 for the payload."""
+        """Already decoded text uses the selected encoding for byte counts."""
         c = _make_ssh_connector()
         _, _, mock_stdout = _attach_mock_ssh(c)
-        with patch("asyncio.wait_for", new=AsyncMock(return_value="hello")):
+        with patch("asyncio.wait_for", new=AsyncMock(return_value="é界")):
             msgs = await c.poll_messages()
-        assert any(m["type"] == "term" for m in msgs)
+        assert msgs[0]["data"] == "é界"
+        assert c._bytes_received == 5
 
     @pytest.mark.asyncio
     async def test_poll_messages_not_connected(self) -> None:
@@ -484,3 +435,36 @@ class TestSshSessionConnector:
         mock_stdin.write_eof.assert_called_once()
         mock_process.close.assert_called_once()
         assert c._conn is None
+
+
+@pytest.mark.parametrize("encoding", ["UTF-8", "utf8", " cp437", "", None, 1, []])
+def test_ssh_rejects_unknown_encoding(encoding: Any) -> None:
+    with pytest.raises(ValueError, match="ssh connector_config.encoding"):
+        _make_ssh_connector({"known_hosts": "keys", "encoding": encoding})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encoding", [None, "utf-8", "cp437"])
+async def test_ssh_encoding_in_both_directions(encoding: str | None) -> None:
+    config = {"known_hosts": "keys"}
+    if encoding is not None:
+        config["encoding"] = encoding
+    shell = _make_ssh_connector(config)
+    _, stdin, stdout = _attach_mock_ssh(shell)
+    text = "é界🙂"
+    data = text.encode(encoding or "utf-8", errors="replace")
+    stdout.read = AsyncMock(side_effect=[bytes([byte]) for byte in data])
+    await shell.handle_input(text)
+    stdin.write.assert_called_once_with(data)
+    printed = [frame["data"] for _ in data for frame in await shell.poll_messages() if frame["type"] == "term"]
+    assert "".join(printed) == ("é??" if encoding == "cp437" else text)
+
+
+@pytest.mark.asyncio
+async def test_ssh_incomplete_character_at_eof() -> None:
+    shell = _make_ssh_connector()
+    _, _, stdout = _attach_mock_ssh(shell)
+    stdout.read = AsyncMock(side_effect=[b"\xf0\x9f", b""])
+    assert await shell.poll_messages() == []
+    assert (await shell.poll_messages())[0]["data"] == "\ufffd"
+    assert not shell.is_connected()

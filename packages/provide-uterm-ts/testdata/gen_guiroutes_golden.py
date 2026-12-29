@@ -16,8 +16,16 @@ recorded is every refusal as well as every success:
   whoever holds the hijack id. Possession of an unguessable string is not the
   same as being the one who asked for it.
 * **What a body may say.** An integer field written as a string is taken, a
-  boolean is not, and an unreadable body is an empty one rather than an
-  error — so the coercion is recorded field by field.
+  boolean is not, and a body that is no object is an error rather than an
+  empty one, which would click at the corner of the screen — so the coercion
+  is recorded field by field.
+
+* **When a console ends.** ``ends`` has the console that was attached for the
+  REST routes and an open VNC page of the same session, and what is left of
+  both afterwards. A session's end closes both, for the server holds a
+  connection to each and the next session under the id must find neither. The
+  end of a worker closes the attached one with the last who was there; a page
+  stays, and what is typed there goes nowhere without the lease.
 
 The handlers are driven for real, with the same fakes the reference's own
 tests use, and what is recorded is the status, the body, and what the console
@@ -40,15 +48,19 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
+from unittest.mock import AsyncMock
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes import rest_gui
 from provide.uterm.server.graphical_targets import GraphicalTargetDefinition, InMemoryGraphicalTargetRegistry
 from provide.uterm.server.gui_session import MemoryGraphicalSession
+from provide.uterm.server.rfb_session import RfbGraphicalSession
 
 OUT = Path(__file__).resolve().parent / "guiroutes_golden.json"
 
@@ -70,14 +82,13 @@ class _Request:
     """As much of a Starlette request as these handlers touch."""
 
     def __init__(self, *, principal: Any, authz: Any, targets: Any, body: Any, bad_json: bool) -> None:
+        self.scope: dict[str, Any] = {}
         self.state = SimpleNamespace(uterm_principal=principal)
         self.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=authz, uterm_graphical_targets=targets))
-        self._body = body
-        self._bad_json = bad_json
+        self.headers = {"content-type": "application/json"}
+        self._body = b"{" if bad_json else json.dumps(body).encode()
 
-    async def json(self) -> Any:
-        if self._bad_json:
-            raise ValueError("not json")
+    async def body(self) -> bytes:
         return self._body
 
 
@@ -124,16 +135,6 @@ def _targets() -> InMemoryGraphicalTargetRegistry:
         )
     )
     registry.add_static(
-        # litevirt, not rfb: this case records "a protocol this system does not
-        # speak", and Python speaks rfb now (server/rfb_session.py). litevirt is
-        # Go's console protocol — neither the reference nor the TypeScript port
-        # implements it, so the case keeps meaning what its name says. Note the
-        # ports' gaps are deliberate mirrors: Go 501s rfb, C# 501s litevirt.
-        GraphicalTargetDefinition(
-            target_id="gt-litevirt", tenant_id="acme", protocol="litevirt", endpoint="1.2.3.4:5900"
-        )
-    )
-    registry.add_static(
         GraphicalTargetDefinition(target_id="gt-other", tenant_id="other", protocol="memory", width=2, height=2)
     )
     return registry
@@ -173,7 +174,6 @@ CASES: list[dict[str, Any]] = [
     {"name": "attaching with a blank tenant", "path": ATTACH, "tenant": "  ", "body": {"target_id": "gt-mem"}},
     {"name": "attaching to a target nobody has", "path": ATTACH, "body": {"target_id": "absent"}},
     {"name": "attaching to another tenant's target", "path": ATTACH, "body": {"target_id": "gt-other"}},
-    {"name": "attaching to a protocol nobody speaks yet", "path": ATTACH, "body": {"target_id": "gt-litevirt"}},
     {"name": "attaching to a console", "path": ATTACH, "body": {"target_id": "gt-mem"}},
     {"name": "attaching with the name padded", "path": ATTACH, "body": {"target_id": "  gt-mem  "}},
     {
@@ -194,7 +194,7 @@ CASES: list[dict[str, Any]] = [
         "name": "clicking somebody else's lease",
         "path": CLICK,
         "attached": True,
-        "acquired_by": "somebody",
+        "acquired_by": "acme/somebody",
         "body": {"x": 1, "y": 1},
     },
     {
@@ -208,7 +208,14 @@ CASES: list[dict[str, Any]] = [
         "name": "clicking one's own lease",
         "path": CLICK,
         "attached": True,
-        "acquired_by": "u1",
+        "acquired_by": "acme/u1",
+        "body": {"x": 1, "y": 1},
+    },
+    {
+        "name": "clicking the lease of somebody of that name in another tenant",
+        "path": CLICK,
+        "attached": True,
+        "acquired_by": "globex/u1",
         "body": {"x": 1, "y": 1},
     },
     {"name": "clicking", "path": CLICK, "attached": True, "body": {"x": 2, "y": 1}},
@@ -320,12 +327,11 @@ async def _run(case: dict[str, Any]) -> dict[str, Any]:
     )
 
     handler = _endpoint(hub, case["path"])
-    if case["path"] == SHOT:
-        answer = _answer(await handler(worker_id=WORKER, hijack_id=HIJACK))
-    elif case["path"] == ATTACH:
-        answer = _answer(await handler(request, worker_id=WORKER))
-    else:
-        answer = _answer(await handler(request, worker_id=WORKER, hijack_id=HIJACK))
+    of = {"worker_id": WORKER} if case["path"] == ATTACH else {"worker_id": WORKER, "hijack_id": HIJACK}
+    try:
+        answer = _answer(await handler(request, **of))
+    except HTTPException as refused:
+        answer = {"status": refused.status_code, "response": {"detail": refused.detail}}
 
     # A screenshot carries a lease expiry read off two clocks, so it says only
     # that there was one; what the conversion does is recorded separately.
@@ -347,6 +353,99 @@ async def _run(case: dict[str, Any]) -> dict[str, Any]:
             if attached.screenshot().pixels[index] == 255
         ],
     }
+
+
+# Who is at the terminal, and what happens.
+ENDS: list[tuple[str, list[str], str]] = [
+    ("the session is deleted, nobody there", [], "session deleted"),
+    ("the session is deleted, everybody there", ["worker", "browser", "lease"], "session deleted"),
+    ("the worker goes, nobody else there", ["worker"], "worker gone"),
+    ("the worker goes, a browser there", ["worker", "browser"], "worker gone"),
+    ("the worker goes, a lease held", ["worker", "lease"], "worker gone"),
+    ("the last browser goes, the worker there", ["worker", "browser"], "browser gone"),
+    ("the lease is given back", ["worker", "lease"], "lease released"),
+    ("another console is attached", ["worker"], "attached again"),
+]
+
+
+class _Console(_Recorder):
+    open = True
+
+    def close(self) -> None:
+        self.open = False
+
+
+async def _end(name: str, there: list[str], what: str) -> dict[str, Any]:
+    hub = TermHub()
+    worker, browser = AsyncMock(), AsyncMock()
+    if "worker" in there:
+        await hub.register_worker(WORKER, worker)
+    if "browser" in there:
+        await hub.register_browser(WORKER, browser, "admin")
+    if "lease" in there:
+        now = time.monotonic()
+        await hub.try_acquire_rest_hijack(
+            WORKER, owner="a", lease_s=60, hijack_id=HIJACK, now=now, acquired_by="acme/u1"
+        )
+    if not there:
+        hub.registry.put(WORKER, WorkerTermState())
+    console = hub.registry.require(WORKER).graphical_session = _Console(*CONSOLE)
+    page = {"open": True}
+    status = None
+    with hub.registry.until_session_ends(WORKER, lambda: page.update(open=False)):
+        if what == "session deleted":
+            hub.registry.end_session(WORKER)
+        elif what == "worker gone":
+            await hub.deregister_worker(WORKER, worker)
+            await hub.prune_if_idle(WORKER)
+        elif what == "browser gone":
+            await hub.cleanup_browser_disconnect(WORKER, browser, owned_hijack=False)
+        elif what == "lease released":
+            await hub.release_rest_hijack(WORKER, HIJACK)
+        else:
+            principal = SimpleNamespace(tenant_id="acme", subject_id="u1")
+            request = _Request(
+                principal=principal,
+                authz=_Authz(allow=True),
+                targets=_targets(),
+                body={"target_id": "gt-mem"},
+                bad_json=False,
+            )
+            status = _answer(await _endpoint(hub, ATTACH)(request, worker_id=WORKER))["status"]
+    after = hub.registry.get(WORKER)
+    return {
+        "name": name,
+        "there": there,
+        "event": what,
+        "console_open": console.open,
+        "attached_afterwards": after is not None and after.graphical_session is not None,
+        "page_open": page["open"],
+        **({} if status is None else {"status": status}),
+    }
+
+
+async def _deleted_while_dialled() -> dict[str, Any]:
+    """The dial takes its time, and the session goes in the meantime."""
+    hub = TermHub()
+    hub.registry.put(WORKER, WorkerTermState())
+    console = _Console(*CONSOLE)
+
+    def connect(*_dial: Any) -> Any:
+        hub.registry.end_session(WORKER)
+        return console
+
+    targets = InMemoryGraphicalTargetRegistry()
+    targets.add_static(
+        GraphicalTargetDefinition(target_id="lab", tenant_id="acme", protocol="rfb", endpoint="93.184.215.14:5900")
+    )
+    principal = SimpleNamespace(tenant_id="acme", subject_id="u1")
+    request = _Request(
+        principal=principal, authz=_Authz(allow=True), targets=targets, body={"target_id": "lab"}, bad_json=False
+    )
+    with mock.patch.object(RfbGraphicalSession, "connect", connect):
+        answer = _answer(await _endpoint(hub, ATTACH)(request, worker_id=WORKER))
+    attached = hub.registry.require(WORKER).graphical_session is not None
+    return {**answer, "console_open": console.open, "attached_afterwards": attached}
 
 
 def _mono_to_wall_samples() -> list[dict[str, float]]:
@@ -380,6 +479,8 @@ def main() -> None:
         "str_field_absent": rest_gui._str_field({}, "k"),
         "str_field_default": rest_gui._str_field({}, "k", "d"),
         "str_field_default_used": rest_gui._str_field({"k": 7}, "k", "d"),
+        "ends": [asyncio.run(_end(*end)) for end in ENDS],
+        "deleted_while_dialled": asyncio.run(_deleted_while_dialled()),
         "cases": [{**case, **asyncio.run(_run(case))} for case in CASES],
     }
     OUT.write_text(json.dumps(corpus, indent=2) + "\n")

@@ -10,11 +10,9 @@
  * `provide.uterm.cloudflare.do.session_runtime.fetch`.
  *
  * The Durable Object's own identity comes back as `default` on the Cloudflare
- * Python runtime, so the session's id is recovered from the URL path instead.
- * A segment is taken only when it is non-empty, and — on the invite route,
- * which is the one that decodes — only when it carries no slash of its own. A
- * segment holding an encoded slash would otherwise name a different session
- * than the path appears to address.
+ * Python runtime, so the session's id is recovered from the URL path instead,
+ * which is read as the Worker read it: decoded once, and then taken apart. So
+ * an encoded slash separates here what it separated there.
  *
  * The invite-redemption route is emitted only by the Worker when it proxies
  * `/s/{id}`, and is deliberately absent from the public route table. Three
@@ -22,6 +20,8 @@
  * matches, the session id is well-formed, and it is *this* session. Any one of
  * them missing means somebody found the route rather than being sent to it.
  */
+
+import { pathOf } from "./session-id.ts";
 
 /** The route the Worker proxies an invite redemption to. */
 export const INVITE_REDEEM_PREFIX = "/_internal/tunnel-invite/";
@@ -31,6 +31,13 @@ export const INVITE_REDEEM_HEADER = "X-Provide-Uterm-Internal";
 
 /** What that header has to say. */
 export const INVITE_REDEEM_PROVENANCE = "worker-invite-redemption-v1";
+
+/** What the Worker asks of a session's object, and nobody else. */
+export type InternalAction = "redeem" | "credentials" | "login" | "end";
+
+const ACTIONS: ReadonlySet<unknown> = new Set(["redeem", "credentials", "login", "end"] satisfies InternalAction[]);
+
+const isAction = (name: unknown): name is InternalAction => ACTIONS.has(name);
 
 /** The identity a Durable Object reports when it does not know its own. */
 export const UNKNOWN_WORKER_ID = "default";
@@ -63,42 +70,20 @@ export function lazyWorkerId(currentWorkerId: string, url: string | undefined): 
   if (currentWorkerId !== UNKNOWN_WORKER_ID) {
     return currentWorkerId;
   }
-  const path = pathOf(url);
-  if (path === undefined) {
+  let path: string;
+  try {
+    path = pathOf({ url: url as string });
+  } catch {
     // An unreadable URL leaves the identity alone rather than clearing it:
     // there is nothing better to put there.
     return currentWorkerId;
   }
-
   if (path.startsWith(INVITE_REDEEM_PREFIX)) {
-    const parts = path.split("/");
-    // `["", "_internal", "tunnel-invite", "<id>", "redeem"]` and nothing else.
-    if (parts.length === 5 && parts[4] === "redeem") {
-      // Decoded here and nowhere else, which is why the slash check below
-      // belongs here too: `%2F` becomes a separator only on this route.
-      const sessionId = decodeSegment(parts[3] as string);
-      if (sessionId !== "" && !sessionId.includes("/")) {
-        return sessionId;
-      }
-    }
-    // Returned rather than falling through, which is unobservable today —
-    // no route prefix begins with the invite prefix, and a test pins that —
-    // but keeps the two route families from ever answering for each other.
-    return currentWorkerId;
+    // Not an ordinary path, whatever it says.
+    return internalRequest(path)?.sessionId || currentWorkerId;
   }
-
-  for (const prefix of WORKER_ID_PREFIXES) {
-    if (path.startsWith(prefix)) {
-      // Not decoded: an encoded slash stays encoded and cannot become a
-      // separator, so this segment is whatever the path literally said.
-      const segment = path.slice(prefix.length).split("/")[0] as string;
-      if (segment !== "") {
-        return segment;
-      }
-      return currentWorkerId;
-    }
-  }
-  return currentWorkerId;
+  const prefix = WORKER_ID_PREFIXES.find((start) => path.startsWith(start));
+  return (prefix && path.slice(prefix.length).split("/")[0]) || currentWorkerId;
 }
 
 /**
@@ -115,41 +100,12 @@ export function inviteRedemptionAllowed(provenance: string | undefined, sessionI
   );
 }
 
-/**
- * The session id an invite-redemption path names, or an empty string.
- *
- * Empty means the path was not one, which the caller turns into a 404 for the
- * same reason a bad provenance does.
- */
-export function inviteSessionId(path: string): string {
-  if (!path.startsWith(INVITE_REDEEM_PREFIX)) {
-    return "";
-  }
-  const parts = path.split("/");
-  if (parts.length !== 5 || parts[4] !== "redeem") {
-    return "";
-  }
-  return decodeSegment(parts[3] as string);
-}
-
-/** The path of a URL, or nothing when it cannot be read. */
-function pathOf(url: string | undefined): string | undefined {
-  if (url === undefined) {
+/** What the path of a request from the Worker asks, and of which session, if it is one. */
+export function internalRequest(path: string): { sessionId: string; action: InternalAction } | undefined {
+  // `["", "_internal", "tunnel-invite", "<id>", "<action>"]` and nothing else.
+  const [, , , segment, action, ...more] = path.split("/");
+  if (!path.startsWith(INVITE_REDEEM_PREFIX) || !isAction(action) || more.length > 0) {
     return undefined;
   }
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return undefined;
-  }
-}
-
-/** One path segment, decoded as `urllib.parse.unquote` decodes it. */
-function decodeSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    // A malformed escape is left as it was, which is what `unquote` does.
-    return segment;
-  }
+  return { sessionId: segment as string, action };
 }

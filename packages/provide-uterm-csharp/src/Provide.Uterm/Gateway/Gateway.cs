@@ -26,11 +26,12 @@ public sealed class TelnetGateway : IAsyncDisposable
 
     public int Port { get; private set; }
 
-    public Task StartAsync(string host = TerminalDefaults.BindAll, int port = 0, CancellationToken cancellationToken = default)
+    /// <summary>Listen; at a free port if <paramref name="port"/> is 0.</summary>
+    public Task StartAsync(
+        string host = TerminalDefaults.BindAll, int port = TerminalDefaults.GatewayTelnetPort, CancellationToken cancellationToken = default)
     {
         GatewayBindPolicy.RequireUnauthenticatedAllowed(host, AllowUnauthenticated);
-        var bindPort = port == 0 ? TerminalDefaults.GatewayTelnetPort : port;
-        Port = _loop.Start(host, bindPort, () => OnAccept, cancellationToken);
+        Port = _loop.Start(host, port, () => OnAccept, cancellationToken);
         return Task.CompletedTask;
     }
 
@@ -40,29 +41,7 @@ public sealed class TelnetGateway : IAsyncDisposable
 }
 
 /// <summary>
-/// SSH gateway TCP accept loop. Callers attach <see cref="OnAccept"/> to run
-/// SSH.NET handshakes (same layering as Go gateway/ssh.go).
-/// </summary>
-public sealed class SshGateway : IAsyncDisposable
-{
-    private readonly TcpAcceptLoop _loop = new();
-    public Func<TcpClient, CancellationToken, Task>? OnAccept { get; set; }
-    public int Port { get; private set; }
-
-    public Task StartAsync(string host = TerminalDefaults.BindAll, int port = 0, CancellationToken cancellationToken = default)
-    {
-        var bindPort = port == 0 ? TerminalDefaults.GatewaySshPort : port;
-        Port = _loop.Start(host, bindPort, () => OnAccept, cancellationToken);
-        return Task.CompletedTask;
-    }
-
-    public Task StopAsync() => _loop.StopAsync();
-
-    public ValueTask DisposeAsync() => new(StopAsync());
-}
-
-/// <summary>
-/// The accept loop both gateways share: hand each accepted client to the
+/// The accept loop of the gateway: hand each accepted client to the
 /// current handler (read per accept, so it may be set after start), or close
 /// it when there is none — which still proves the bind/accept path works.
 /// </summary>
@@ -78,8 +57,7 @@ internal sealed class TcpAcceptLoop
         Func<Func<TcpClient, CancellationToken, Task>?> handler,
         CancellationToken cancellationToken)
     {
-        var ip = host is "0.0.0.0" or "" ? IPAddress.Any : IPAddress.Parse(host);
-        var listener = new TcpListener(ip, port);
+        var listener = new TcpListener(IPAddress.TryParse(host, out var ip) ? ip : Dns.GetHostAddresses(host)[0], port);
         listener.Start();
         _listener = listener;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -99,9 +77,8 @@ internal sealed class TcpAcceptLoop
             {
                 client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+            catch (Exception ex) when (ex is OperationCanceledException or SocketException)
             {
-                // Cancelled, or the listener was stopped under the accept.
                 return;
             }
 
@@ -136,9 +113,10 @@ internal sealed class TcpAcceptLoop
         }
 
         await _cts.CancelAsync().ConfigureAwait(false);
-        _listener!.Stop();
-        // The loop catches its own accept failures, so this never throws.
+        // First the loop, then its listener: one that is stopped cannot be asked for
+        // the next client, and a loop between two clients would do just that.
         await _acceptLoop!.ConfigureAwait(false);
+        _listener!.Stop();
         _cts.Dispose();
         _cts = null;
         _listener = null;

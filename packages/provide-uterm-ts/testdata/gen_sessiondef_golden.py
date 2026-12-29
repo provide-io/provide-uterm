@@ -89,6 +89,11 @@ CASES: list[tuple[str, dict[str, Any]]] = [
     ("an identifier in Cyrillic", {"session_id": "сессия"}),
     ("an identifier with an Arabic-Indic digit", {"session_id": "shell٣"}),
     ("an identifier with a combining accent", {"session_id": "café"}),
+    # Numbers that are no digits: Python's \w holds them, the routes do not.
+    ("an identifier with a superscript two", {"session_id": "shell²"}),
+    ("an identifier with a half", {"session_id": "shell½"}),
+    ("an identifier with a circled one", {"session_id": "shell①"}),
+    ("an identifier with a Roman numeral of one letter", {"session_id": "shellⅧ"}),
     ("an identifier with an emoji", {"session_id": "shell🐚"}),
     # Python's repr switches quote style rather than escaping, so these are
     # the cases that tell a faithful message apart from a plausible one.
@@ -116,6 +121,8 @@ CASES: list[tuple[str, dict[str, Any]]] = [
     ("a visibility the set has", {"session_id": "s", "visibility": "private"}),
     ("a visibility nobody defined", {"session_id": "s", "visibility": "everyone"}),
     ("a keystroke queue nobody defined", {"session_id": "s", "keystroke_queue": "drop"}),
+    ("replay without confirmation", {"session_id": "s", "keystroke_replay_confirm": False}),
+    ("a malformed replay switch", {"session_id": "s", "keystroke_replay_confirm": "maybe"}),
     ("the replay keystroke queue", {"session_id": "s", "keystroke_queue": "replay"}),
     ("recording left unsaid", {"session_id": "s"}),
     ("recording turned on", {"session_id": "s", "recording_enabled": True}),

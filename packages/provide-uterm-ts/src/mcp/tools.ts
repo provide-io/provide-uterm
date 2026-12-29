@@ -22,6 +22,7 @@
  * fed them is a prompt-injection surface.
  */
 
+import { pySplitLines } from "../pycompat/index.ts";
 import { stripAnsi } from "../screen/index.ts";
 import { isAllowedConnector, isInternalHost } from "./policy.ts";
 
@@ -96,7 +97,7 @@ export function trimTail(screen: string, tailLines: number | undefined): string 
   if (tailLines === undefined || tailLines <= 0) {
     return screen;
   }
-  const lines = splitLines(screen);
+  const lines = pySplitLines(screen);
   if (lines.length <= tailLines) {
     return screen;
   }
@@ -140,7 +141,7 @@ export function cleanSnapshot(
 }
 
 /**
- * The host a URL names, exactly as it was written.
+ * The host a URL names, without rewriting its numeric form.
  *
  * Not `new URL(...).hostname`, which *normalises*: JavaScript turns
  * `ws://2130706433/` into `127.0.0.1` where Python leaves it alone. Both
@@ -153,19 +154,11 @@ function urlHost(url: string): string | undefined {
   // established that the URL begins with one of the permitted schemes and a
   // separator, and refused it otherwise.
   const match = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/.exec(url) as RegExpExecArray;
-  const authority = match[1] as string;
+  // Like urlsplit, ignore ASCII tabs and newlines and fold the hostname.
+  const authority = (match[1] as string).replace(/[\t\r\n]/g, "");
   const afterUserinfo = authority.slice(authority.lastIndexOf("@") + 1);
   const host = afterUserinfo.startsWith("[")
     ? afterUserinfo.slice(1, afterUserinfo.indexOf("]"))
     : (afterUserinfo.split(":")[0] as string);
-  return host === "" ? undefined : host;
-}
-
-/** Split as Python's `str.splitlines()` does, dropping a trailing break. */
-function splitLines(text: string): string[] {
-  const lines = text.split(/\r\n|\r|\n/);
-  if (lines[lines.length - 1] === "") {
-    lines.pop();
-  }
-  return lines;
+  return host === "" ? undefined : host.toLowerCase();
 }

@@ -12,12 +12,12 @@ import sqlite3
 from collections.abc import Coroutine
 from types import SimpleNamespace
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
+from provide.uterm.cloudflare.auth.visitor import Rights
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 class _Request:
@@ -98,13 +98,12 @@ def _runtime() -> SessionRuntime:
     conn = sqlite3.connect(":memory:")
     ctx = SimpleNamespace(
         storage=SimpleNamespace(sql=SimpleNamespace(exec=conn.execute), setAlarm=lambda _ms: None),
-        id=SimpleNamespace(name=lambda: "fence-worker"),
+        id=SimpleNamespace(name="fence-worker"),
         getWebSockets=list,
     )
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=_KEY,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
     runtime = SessionRuntime(ctx, env)
@@ -112,7 +111,13 @@ def _runtime() -> SessionRuntime:
     async def admin_role(_request: object) -> str:
         return "admin"
 
+    async def yes(_request: object) -> bool:
+        return True
+
     runtime.browser_role_for_request = admin_role  # type: ignore[method-assign]
+    runtime.may_manage_session = yes  # type: ignore[method-assign]
+    everything = Rights("admin", there=True, reads=True, only_watches=False)
+    runtime.rights_of = lambda _visitor: everything  # type: ignore[method-assign]
     return runtime
 
 

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from provide.uterm.server.bridge.hub import event_bus as event_bus_module
-from provide.uterm.server.bridge.hub.event_bus import EventBus, _compile_pattern
+from provide.uterm.server.bridge.hub.event_bus import EventBus
 
 # ---------------------------------------------------------------------------
 # subscribe + _enqueue: basic delivery
@@ -482,120 +482,9 @@ async def test_subscriber_count_tracks_correctly() -> None:
     assert bus.subscriber_count("w1") == 0
 
 
-# ---------------------------------------------------------------------------
-# _compile_pattern helper
-# ---------------------------------------------------------------------------
-
-
-def test_compile_pattern_none_returns_none() -> None:
-    assert _compile_pattern(None) is None
-
-
-def test_compile_pattern_returns_compiled() -> None:
-    p = _compile_pattern(r"\d+")
-    assert p is not None
-    assert p.search("abc123") is not None
-
-
-def test_compile_pattern_invalid_raises() -> None:
-    with pytest.raises(ValueError, match="invalid watch pattern regex"):
-        _compile_pattern(r"[invalid")
-
-
-def test_compile_pattern_rejects_patterns_over_configured_length() -> None:
-    with pytest.raises(ValueError, match="watch pattern is too long"):
-        _compile_pattern("a" * 9, max_pattern_length=8)
-
-
-def test_compile_pattern_rejects_nested_quantifier_patterns() -> None:
-    with pytest.raises(ValueError, match="unsafe watch pattern"):
-        _compile_pattern(r"(a+)+$")
-
-
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        # Alternation inside a quantified group (non-capturing).
-        r"(?:a|aa)+",
-        # Alternation inside a quantified capturing group.
-        r"(a|b)+x",
-        # Lookahead wrapping a quantified subgroup, itself quantified.
-        r"(?=(a+))+",
-        # Counted-quantifier variant of the alternation case.
-        r"(?:a|aa){2,}",
-        # Nested quantified group (regression).
-        r"(a+)+$",
-        # Nested quantified subgroup inside a star-quantified group.
-        r"((a+))*",
-    ],
-)
-def test_compile_pattern_rejects_redos_shapes(pattern: str) -> None:
-    with pytest.raises(ValueError, match="unsafe watch pattern"):
-        _compile_pattern(pattern)
-
-
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        # Character class with a quantifier is linear-time.
-        r"[abc]+",
-        # Simple literal.
-        r"hello world",
-        # Single non-nested quantified literal.
-        r"a+",
-        # Alternation without a quantifier on the group.
-        r"(a|b)x",
-        # Quantified group with no alternation and no inner quantifier.
-        r"(ab)+",
-        # Escaped pipe is a literal, not alternation.
-        r"(a\|b)+",
-        # Lookbehind prefix ``(?<=`` — exercises the lookbehind ``<=``/``<!`` prefix-skip branch.
-        r"(?<=foo)bar",
-        # Negative lookbehind ``(?<!``.
-        r"(?<!foo)bar",
-        # Named capture group ``(?P<name>...)`` — exercises the ``P`` prefix-skip branch.
-        r"(?P<word>\w+)",
-        # Named group with unterminated ``>`` is tolerated (``end == -1`` path).
-        # Use a syntactically valid pattern that just doesn't close the named-group
-        # marker on the same character via raw string trickery — re.compile must
-        # still accept it.  ``(?P<a>b)`` works to also touch the ``end != -1`` path.
-        r"(?P<a>b)",
-        # Nested group: outer encloses an inner quantified group + literal so the
-        # inner-quantifier propagation branch (``group_stack[-1][0] = True``) runs
-        # when the inner group closes.
-        r"((a+)b)",
-        # Nested group with alternation propagation (``group_stack[-1][1] = True``).
-        r"((a|b)c)",
-        # Top-level (no enclosing group) alternation — exercises the ``if group_stack``
-        # False branch (334->336) where alternation lives outside any group.
-        r"foo|bar",
-        # Inline-flag group ``(?i...)`` — the prefix character is neither ``<``,
-        # ``P``, nor in ``":=!"`` so the validator falls through to the comment
-        # branch (313->316) without advancing ``i``.
-        r"(?i)abc",
-    ],
-)
-def test_compile_pattern_allows_safe_patterns(pattern: str) -> None:
-    # Must not raise.
-    compiled = _compile_pattern(pattern)
-    assert compiled is not None
-
-
-def test_compile_pattern_named_group_without_close_advances_safely() -> None:
-    """``(?P`` without closing ``>``: the validator must not advance ``i`` past EOF.
-
-    Exercises the ``end == -1`` branch in ``_validate_pattern_safety``: the
-    pattern-skip logic for ``(?P<name>`` finds no ``>``, leaves ``i`` alone, and
-    keeps scanning.  ``re.compile`` later rejects the malformed regex; the
-    validator must still complete without crashing first.
-    """
-    with pytest.raises(ValueError, match="invalid watch pattern regex"):
-        _compile_pattern(r"(?P abc")
-
-
 async def test_watch_rejects_patterns_over_configured_length() -> None:
     bus = EventBus(max_pattern_length=8)
-    with pytest.raises(ValueError, match="watch pattern is too long"):
+    with pytest.raises(ValueError, match="longer than 8 characters"):
         async with bus.watch("w1", pattern="a" * 9):
             pass
 

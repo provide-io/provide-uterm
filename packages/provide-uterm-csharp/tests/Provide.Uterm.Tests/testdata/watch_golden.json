@@ -120,5 +120,657 @@
       "value": "s/t-abc123",
       "id": "s/t-abc123"
     }
+  ],
+  "files": {
+    "default": "from-default",
+    "other": "from-other"
+  },
+  "tokens": [
+    {
+      "name": "a link",
+      "argv": [
+        "https://warp.example/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link over cleartext",
+      "argv": [
+        "http://warp.example/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link with a port",
+      "argv": [
+        "https://warp.example:8443/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link to an address of a private network",
+      "argv": [
+        "http://10.0.0.1:8080/s/t1"
+      ],
+      "host": "10.0.0.1",
+      "token": null
+    },
+    {
+      "name": "a link to the address of every interface",
+      "argv": [
+        "http://0.0.0.0:8080/s/t1"
+      ],
+      "host": "0.0.0.0",
+      "token": null
+    },
+    {
+      "name": "a link to another IPv6 address",
+      "argv": [
+        "http://[::2]:8080/s/t1"
+      ],
+      "host": "::2",
+      "token": null
+    },
+    {
+      "name": "a link to a mapped loopback address",
+      "argv": [
+        "http://[::ffff:7f00:1]:8080/s/t1"
+      ],
+      "host": "::ffff:7f00:1",
+      "token": null
+    },
+    {
+      "name": "a link to a name that begins like this machine",
+      "argv": [
+        "https://localhost.warp.example/s/t1"
+      ],
+      "host": "localhost.warp.example",
+      "token": null
+    },
+    {
+      "name": "a link to a name that ends like this machine",
+      "argv": [
+        "https://notlocalhost/s/t1"
+      ],
+      "host": "notlocalhost",
+      "token": null
+    },
+    {
+      "name": "a link to a name that begins like an address of this machine",
+      "argv": [
+        "https://127.0.0.1.warp.example/s/t1"
+      ],
+      "host": "127.0.0.1.warp.example",
+      "token": null
+    },
+    {
+      "name": "a link whose user is called like this machine",
+      "argv": [
+        "https://localhost@warp.example/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link whose query names this machine",
+      "argv": [
+        "https://warp.example/s/t1?host=localhost"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link to this machine by name",
+      "argv": [
+        "http://localhost:8080/s/t1"
+      ],
+      "host": "localhost",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by name, in capitals",
+      "argv": [
+        "http://LOCALHOST:8080/s/t1"
+      ],
+      "host": "localhost",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by address",
+      "argv": [
+        "http://127.0.0.1:8080/s/t1"
+      ],
+      "host": "127.0.0.1",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by another address",
+      "argv": [
+        "http://127.8.9.10:8080/s/t1"
+      ],
+      "host": "127.8.9.10",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by its IPv6 address",
+      "argv": [
+        "http://[::1]:8080/s/t1"
+      ],
+      "host": "::1",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and a token",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token",
+        "typed"
+      ],
+      "host": "warp.example",
+      "token": "typed"
+    },
+    {
+      "name": "a link and an empty token",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token",
+        ""
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link and a token file",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        "{other}"
+      ],
+      "host": "warp.example",
+      "token": "from-other"
+    },
+    {
+      "name": "a link and the default file, by name",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        "{default}"
+      ],
+      "host": "warp.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and a token file that does not exist",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        "{other}.none"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link and an empty name of a token file",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        ""
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link, a token and a token file",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token",
+        "typed",
+        "--token-file",
+        "{other}"
+      ],
+      "host": "warp.example",
+      "token": "typed"
+    },
+    {
+      "name": "a link and another server",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        "https://mine.example"
+      ],
+      "host": "mine.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and its own server",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        "https://warp.example"
+      ],
+      "host": "warp.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine and another server",
+      "argv": [
+        "http://localhost:8080/s/t1",
+        "--server",
+        "https://mine.example"
+      ],
+      "host": "mine.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and an empty name of a server",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        ""
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link, a server and a token",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        "https://mine.example",
+        "--token",
+        "typed"
+      ],
+      "host": "mine.example",
+      "token": "typed"
+    },
+    {
+      "name": "an identifier and a server",
+      "argv": [
+        "t1",
+        "--server",
+        "https://mine.example"
+      ],
+      "host": "mine.example",
+      "token": "from-default"
+    },
+    {
+      "name": "an identifier, a server and a token",
+      "argv": [
+        "t1",
+        "--server",
+        "https://mine.example",
+        "--token",
+        "typed"
+      ],
+      "host": "mine.example",
+      "token": "typed"
+    }
+  ],
+  "frames": [
+    {
+      "name": "nothing",
+      "messages": [
+        ""
+      ],
+      "read": [
+        []
+      ]
+    },
+    {
+      "name": "terminal output",
+      "messages": [
+        "output"
+      ],
+      "read": [
+        []
+      ]
+    },
+    {
+      "name": "one request",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "requests one after the other",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request after characters of two bytes",
+      "messages": [
+        "\u0010\u00020000004f:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/üü\",\"method\":\"GET\",\"url\":\"/üü\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/üü",
+            "method": "GET",
+            "url": "/üü"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request after characters of three bytes",
+      "messages": [
+        "\u0010\u000200000053:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/→→\",\"method\":\"GET\",\"url\":\"/→→\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/→→",
+            "method": "GET",
+            "url": "/→→"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request after characters of four bytes",
+      "messages": [
+        "\u0010\u000200000057:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/😀😀\",\"method\":\"GET\",\"url\":\"/😀😀\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/😀😀",
+            "method": "GET",
+            "url": "/😀😀"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "terminal output between requests",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}ü→\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "an escaped byte between requests",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}\u0010\u0010\u0002\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "frames of others between requests",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}\u0010\u00020000001d:{\"type\":\"hello\",\"title\":\"ü\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request in two messages",
+      "messages": [
+        "\u0010\u00020000004b:{\"_channel\":\"http\",",
+        "\"type\":\"http_req\",\"id\":\"/ü\",\"method\":\"GET\",\"url\":\"/ü\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/ü",
+            "method": "GET",
+            "url": "/ü"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request whose length is in two messages",
+      "messages": [
+        "\u0010\u0002000",
+        "00049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a length that is no number, and what follows",
+      "messages": [
+        "\u0010\u0002zzzzzzzz:{}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a length in capitals, and what follows",
+      "messages": [
+        "\u0010\u00020000000A:0123456789\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a frame that is no object, and what follows",
+      "messages": [
+        "\u0010\u000200000002:[]\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a frame that is no JSON, and what follows",
+      "messages": [
+        "\u0010\u000200000004:nope\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a length that ends inside a character, and what follows",
+      "messages": [
+        "\u0010\u000200000001:ü\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "an escape that is none, and what follows",
+      "messages": [
+        "\u0010x\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    }
   ]
 }

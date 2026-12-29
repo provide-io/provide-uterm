@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { getLogger } from "@provide-io/telemetry";
+import { TurnInput } from "./turn-input.js";
 import { LitElement, html, css, } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import type { AnyFrame } from "./generated/frames.js";
@@ -34,10 +36,8 @@ import {
   wsSend,
 } from "./hijack-websocket.js";
 
-// We import the CSS text directly or use a constructed stylesheet.
-// Since Vite is used, importing the CSS might just inject it globally if it's imported normally.
-// But we can also use Lit's css literal. Let's recreate the styles here from static/hijack.css
-// with :host replacing .provide-hijack.
+/** The page's link to the stylesheet of xterm.js, beside the script the terminal comes from. */
+const XTERM_STYLESHEET = 'link[rel~="stylesheet"][href*="/xterm.css"]';
 
 const hijackStyles = css`
   :host {
@@ -382,6 +382,7 @@ export class UtermSessionElement extends LitElement {
   /** Public `uterm:connection` / `uterm:close` events; see connection-events.ts. */
   private readonly _events = new ConnectionEvents(this);
   private _resolvedConfig!: ResolvedConfig;
+  private readonly _turn = new TurnInput();
   private _hijackState!: HijackState;
   private _handlers!: HijackHandlers;
 
@@ -395,6 +396,18 @@ export class UtermSessionElement extends LitElement {
   private _lastRows = 0;
 
   static override styles = [hijackStyles];
+
+  /**
+   * The page's stylesheet of xterm.js ends at this shadow root, and without it
+   * xterm shows the box it types into and the letters it measures. The copy of
+   * the page's link brings the same file: its version, its hash, its origin.
+   */
+  protected override createRenderRoot(): HTMLElement | DocumentFragment {
+    const root = super.createRenderRoot();
+    const link = this.ownerDocument.querySelector<HTMLLinkElement>(XTERM_STYLESHEET);
+    if (link) root.append(link.cloneNode());
+    return root;
+  }
 
   // Provide public API mirroring original ProvideHijack
   get terminal(): XTerminal | null {
@@ -456,7 +469,8 @@ export class UtermSessionElement extends LitElement {
       handleMessage: (msg) => this._handleMessage(msg),
       onSocketOpen: () => this._events.opened(),
       onSocketReplaced: () => this._events.dropped(),
-      onSocketClose: (info) => this._events.closed(info),
+      onSocketClose: (info, status) => this._events.closed(info, status),
+      refusal: () => this._events.refusal,
     };
   }
 
@@ -493,8 +507,8 @@ export class UtermSessionElement extends LitElement {
       this._hijackState.ws = null;
       try {
         ws.close();
-      } catch (err) {
-        console.debug("ProvideHijack: ws.close() failed during disconnect (best-effort cleanup)", err);
+      } catch {
+        getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed during disconnect (best-effort cleanup)");
       }
     }
     this._events.dropped();
@@ -505,6 +519,7 @@ export class UtermSessionElement extends LitElement {
     this.disconnect();
     stopReconnectAnim(this._hijackState);
     this._pendingApproval = null;
+    document.fonts?.removeEventListener("loadingdone", this._refitForFonts);
     if (this._activityFlashTimer) {
       clearTimeout(this._activityFlashTimer);
       this._activityFlashTimer = null;
@@ -520,6 +535,30 @@ export class UtermSessionElement extends LitElement {
   sendControlMessage(msg: Record<string, unknown>): void {
     wsSend(this._hijackState, msg);
   }
+
+  private readonly _fit = (): void => {
+    try {
+      this._fitAddon?.fit();
+      const term = this._hijackState.term;
+      if (term && term.cols > 0 && term.rows > 0) this._resolvedConfig.onResize?.(term.cols, term.rows);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: fit() failed (best-effort resize)");
+    }
+  };
+
+  /**
+   * A webfont arrived. xterm measured its cells with the fallback font and does
+   * so again only when a font option changes, so change one and put it back;
+   * otherwise the taller cells push the last rows out of the box.
+   */
+  private readonly _refitForFonts = (): void => {
+    const options = this._hijackState.term?.options;
+    if (!options) return;
+    const family = options.fontFamily;
+    options.fontFamily = "monospace";
+    options.fontFamily = family;
+    this._fit();
+  };
 
   private _ensureTerm(): XTerminal {
     if (this._hijackState.term) return this._hijackState.term;
@@ -563,27 +602,10 @@ export class UtermSessionElement extends LitElement {
     if (fitAddonGlobal) {
       this._fitAddon = new fitAddonGlobal.FitAddon();
       term.loadAddon(this._fitAddon);
-      requestAnimationFrame(() => {
-        try {
-          this._fitAddon?.fit();
-          if (this._hijackState.term && this._hijackState.term.cols > 0 && this._hijackState.term.rows > 0) {
-            this._resolvedConfig.onResize?.(this._hijackState.term.cols, this._hijackState.term.rows);
-          }
-        } catch (err) {
-          console.debug("ProvideHijack: fit() failed in requestAnimationFrame (best-effort resize)", err);
-        }
-      });
-      this._ro = new ResizeObserver(() => {
-        try {
-          this._fitAddon?.fit();
-          if (this._hijackState.term && this._hijackState.term.cols > 0 && this._hijackState.term.rows > 0) {
-            this._resolvedConfig.onResize?.(this._hijackState.term.cols, this._hijackState.term.rows);
-          }
-        } catch (err) {
-          console.debug("ProvideHijack: fit() failed in ResizeObserver callback (best-effort resize)", err);
-        }
-      });
+      requestAnimationFrame(this._fit);
+      this._ro = new ResizeObserver(this._fit);
       this._ro.observe(termDiv);
+      document.fonts?.addEventListener("loadingdone", this._refitForFonts);
     }
 
     // biome-ignore lint/suspicious/noExplicitAny: window global access
@@ -591,8 +613,8 @@ export class UtermSessionElement extends LitElement {
     if (webLinksAddonGlobal) {
       try {
         term.loadAddon(new webLinksAddonGlobal.WebLinksAddon());
-      } catch (err) {
-        console.warn("ProvideHijack: WebLinksAddon failed to load (optional addon, skipping)", err);
+      } catch {
+        getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: WebLinksAddon failed to load (optional addon, skipping)");
       }
     }
 
@@ -605,7 +627,7 @@ export class UtermSessionElement extends LitElement {
       if (this._hijackState.inputMode !== "open" && !this._hijackState.hijackedByMe) return;
       // Show activity indicator (no local echo — let server echo drive the display).
       this._showActivityIndicator();
-      wsSend(this._hijackState, { type: "input", data });
+      this._turn.send(this._hijackState, data);
     });
 
     return term;
@@ -625,6 +647,10 @@ export class UtermSessionElement extends LitElement {
   }
 
   private _handleMessage(rawMsg: Record<string, unknown>): void {
+    if (rawMsg.type === "auto_transfer_warning") {
+      this._resolvedConfig.onPresenceMessage?.(rawMsg);
+      return;
+    }
     const msg = rawMsg as AnyFrame;
     const state = this._hijackState;
     switch (msg.type) {
@@ -633,8 +659,8 @@ export class UtermSessionElement extends LitElement {
         if (msg.data) {
           try {
             this._ensureTerm().write(msg.data);
-          } catch (err) {
-            console.warn("ProvideHijack: term write failed for 'term' frame", err);
+          } catch {
+            getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: term write failed for 'term' frame");
           }
         }
         break;
@@ -676,8 +702,8 @@ export class UtermSessionElement extends LitElement {
           // wherever the painted rows ended; see snapshot-paint.ts.
           const restore = snapshotCursorRestore(screen, msg.cursor);
           if (restore) t.write(restore);
-        } catch (err) {
-          console.warn("ProvideHijack: snapshot write failed", err);
+        } catch {
+          getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: snapshot write failed");
         }
         break;
       }
@@ -692,6 +718,7 @@ export class UtermSessionElement extends LitElement {
         const hello = validateHelloFrame(rawMsg);
         if (!hello) break;
         const msg = hello;
+        if (!msg.resumed) this._turn.reset();
         state.canHijack = !!msg.can_hijack;
         state.hijacked = !!msg.hijacked;
         state.hijackedByMe = !!msg.hijacked_by_me;
@@ -727,6 +754,7 @@ export class UtermSessionElement extends LitElement {
       }
 
       case "worker_connected":
+        this._turn.workerChanged();
         if (state.wakingTimer) {
           clearTimeout(state.wakingTimer);
           state.wakingTimer = null;
@@ -756,6 +784,7 @@ export class UtermSessionElement extends LitElement {
       }
 
       case "worker_disconnected":
+        this._turn.workerChanged();
         if (state.wakingTimer) {
           clearTimeout(state.wakingTimer);
           state.wakingTimer = null;
@@ -811,6 +840,7 @@ export class UtermSessionElement extends LitElement {
       case "presence_update":
       case "presence_leave":
       case "control_transfer":
+        this._turn.receive(state, rawMsg);
         this._resolvedConfig.onPresenceMessage?.(rawMsg);
         break;
     }
@@ -872,8 +902,8 @@ export class UtermSessionElement extends LitElement {
       if (!resp.ok) {
         throw new Error(`Failed to ${action}: ${resp.statusText}`);
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      getLogger("provide.uterm.frontend").error({ event: "approval_request_failed" });
       if (btn) {
         btn.disabled = false;
         btn.textContent = action.charAt(0).toUpperCase() + action.slice(1);
@@ -955,12 +985,12 @@ export class UtermSessionElement extends LitElement {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
     const data = unescapeSendKeys(raw);
     this._showActivityIndicator();
-    wsSend(state, { type: "input", data });
+    this._turn.send(state, data);
     this.inputField.value = "";
     try {
       this._ensureTerm().focus();
-    } catch (err) {
-      console.debug("ProvideHijack: focus() failed after input send (best-effort UX)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: focus() failed after input send (best-effort UX)");
     }
   }
 
@@ -976,7 +1006,7 @@ export class UtermSessionElement extends LitElement {
     if (state.inputMode !== "open" && !state.hijackedByMe) return;
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
     this._showActivityIndicator();
-    wsSend(state, { type: "input", data });
+    this._turn.send(state, data);
   }
 
   override render() {

@@ -76,6 +76,27 @@ def test_inject_trace_context_branches(trace_id: str | None, span_id: str | None
         assert "traceparent" not in headers
 
 
+def test_disabled_context_leaves_outbound_headers_unchanged() -> None:
+    headers = {"Content-Type": "application/json"}
+    with (
+        patch("provide.uterm.server.tracing.should_allow", return_value=False) as allow,
+        patch("provide.uterm.server.tracing.inject_traceparent") as inject,
+    ):
+        inject_trace_context(headers)
+    allow.assert_called_once_with("context")
+    inject.assert_not_called()
+    assert headers == {"Content-Type": "application/json"}
+
+
+@pytest.mark.parametrize(("incoming_flags", "expected_flags"), [("00", "00"), ("g0", "01"), ("0g", "01"), ("AB", "01")])
+def test_only_valid_incoming_flags_replace_the_sdk_flags(incoming_flags: str, expected_flags: str) -> None:
+    incoming = f"00-{_TRACE_ID}-{'a' * 16}-{incoming_flags}"
+    headers: dict[str, str] = {}
+    with _active_span(), patch("provide.uterm.server.tracing.get_context", return_value={"traceparent": incoming}):
+        inject_trace_context(headers)
+    assert headers == {"traceparent": f"00-{_TRACE_ID}-{_SPAN_ID}-{expected_flags}"}
+
+
 # ---------------------------------------------------------------------------
 # 1) shared header builder (covers all 4 governance gate classes)
 # ---------------------------------------------------------------------------
@@ -114,17 +135,18 @@ async def test_webhook_delivery_includes_traceparent_end_to_end() -> None:
     """Exercise the real ``_deliver`` POST path under an active trace context."""
     manager = _make_manager()
     secret = "uterm-test-secret-32-byte-minimum-key"  # pragma: allowlist secret
-    cfg = await manager.register("s1", "https://example.com/hook", secret=secret)
+    with patch("provide.uterm.server.webhooks._resolve_hostname_sync", return_value=("93.184.216.34",)):
+        cfg = await manager.register("s1", "https://example.com/hook", secret=secret)
 
     captured_headers: list[dict[str, str]] = []
 
     async def _mock_post(*args: Any, **kwargs: Any) -> MagicMock:
         captured_headers.append(dict(kwargs.get("headers", {})))
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)), _active_span():
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)), _active_span():
         await manager._deliver(cfg, {"type": "snapshot", "data": {"screen": "$ traced"}})
 
     assert captured_headers

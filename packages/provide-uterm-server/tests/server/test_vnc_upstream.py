@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import socket
 import ssl
+import time
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Any
@@ -21,7 +22,6 @@ from provide.uterm.server.graphical_routes import _config_to_definition, seed_gr
 from provide.uterm.server.graphical_targets import (
     GraphicalTargetDefinition,
     InMemoryGraphicalTargetRegistry,
-    system_scope,
 )
 from provide.uterm.server.vnc_upstream import (
     DEFAULT_CONNECT_TIMEOUT_S,
@@ -32,6 +32,9 @@ from provide.uterm.server.vnc_upstream import (
     open_rfb_upstream,
     resolve_rfb_target,
 )
+
+# A deadline that is far enough.
+IN_TIME = time.monotonic() + 3600
 
 
 def test_dial_config_plain_from_definition() -> None:
@@ -136,7 +139,7 @@ def test_open_rfb_upstream_plain_uses_create_connection() -> None:
         return mock_sock
 
     dial = RfbDialConfig(host="127.0.0.1", port=5900, target_id="t")
-    r, w = open_rfb_upstream(dial, create_connection=_connect)
+    r, w = open_rfb_upstream(dial, IN_TIME, create_connection=_connect)
     assert r is mock_r
     assert w is mock_w
     assert mock_sock.makefile.call_count == 2
@@ -163,7 +166,7 @@ def test_open_rfb_upstream_tls_wraps_socket(monkeypatch: pytest.MonkeyPatch) -> 
         return raw
 
     dial = RfbDialConfig(host="127.0.0.1", port=5901, tls=True, tls_insecure=True, target_id="tls")
-    r, w = open_rfb_upstream(dial, create_connection=_connect)
+    r, w = open_rfb_upstream(dial, IN_TIME, create_connection=_connect)
     ctx.wrap_socket.assert_called_once()
     assert r is mock_r
     assert w is mock_w
@@ -182,25 +185,25 @@ def test_open_rfb_upstream_tls_verify_on_by_default(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr("provide.uterm.server.vnc_upstream._ssl_context", _fake_ssl_context)
     dial = RfbDialConfig(host="vnc.example", port=5901, tls=True, tls_insecure=False)
-    open_rfb_upstream(dial, create_connection=lambda *_a, **_k: MagicMock())
+    open_rfb_upstream(dial, IN_TIME, create_connection=lambda *_a, **_k: MagicMock())
     assert seen["insecure"] is False
 
 
-def test_factory_missing_target_returns_none() -> None:
+async def test_factory_missing_target_returns_none() -> None:
     reg = InMemoryGraphicalTargetRegistry()
     factory = make_vnc_upstream_factory(reg)
-    assert factory("w1", None) is None
-    assert factory("w1", "nope") is None
+    assert await factory("w1", None, "lab") is None
+    assert await factory("w1", "nope", "lab") is None
 
 
-def test_factory_non_rfb_returns_none() -> None:
+async def test_factory_non_rfb_returns_none() -> None:
     reg = InMemoryGraphicalTargetRegistry()
     reg.add_static(GraphicalTargetDefinition(target_id="mem", protocol="memory", tenant_id="lab"))
     factory = make_vnc_upstream_factory(reg)
-    assert factory("w1", "mem") is None
+    assert await factory("w1", "mem", "lab") is None
 
 
-def test_factory_dial_failure_returns_none() -> None:
+async def test_factory_dial_failure_returns_none() -> None:
     reg = InMemoryGraphicalTargetRegistry()
     reg.add_static(GraphicalTargetDefinition(target_id="lab", protocol="rfb", endpoint="127.0.0.1:1", tenant_id="lab"))
 
@@ -208,10 +211,10 @@ def test_factory_dial_failure_returns_none() -> None:
         raise ConnectionRefusedError("refused")
 
     factory = make_vnc_upstream_factory(reg, create_connection=_boom)
-    assert factory("w1", "lab") is None
+    assert await factory("w1", "lab", "lab") is None
 
 
-def test_factory_success_returns_streams() -> None:
+async def test_factory_success_returns_streams() -> None:
     reg = InMemoryGraphicalTargetRegistry()
     reg.add_static(
         GraphicalTargetDefinition(target_id="lab", protocol="rfb", endpoint="127.0.0.1:5900", tenant_id="lab")
@@ -220,7 +223,7 @@ def test_factory_success_returns_streams() -> None:
     mock_sock.makefile.side_effect = [BytesIO(b"x"), BytesIO()]
 
     factory = make_vnc_upstream_factory(reg, create_connection=lambda *_a, **_k: mock_sock)
-    streams = factory("w1", "lab")
+    streams = await factory("w1", "lab", "lab")
     assert streams is not None
     assert len(streams) == 2
 
@@ -228,7 +231,7 @@ def test_factory_success_returns_streams() -> None:
 def test_attach_sets_hub_attribute() -> None:
     hub = SimpleNamespace()
     reg = InMemoryGraphicalTargetRegistry()
-    attach_vnc_upstream_factory(hub, reg)
+    attach_vnc_upstream_factory(hub, reg, block_private=False)
     assert callable(hub.vnc_upstream_factory)
 
 
@@ -245,10 +248,9 @@ def test_resolve_rfb_target_from_seed() -> None:
         )
     ]
     reg = seed_graphical_targets(cfg)
-    got = resolve_rfb_target(reg, "lab-vnc")
+    got = resolve_rfb_target(reg, "lab", "lab-vnc")
     assert got is not None
     assert got.endpoint == "127.0.0.1:5900"
-    assert reg.get(system_scope(), "lab-vnc") is not None
 
 
 def test_ssl_context_insecure_disables_verify() -> None:
@@ -296,6 +298,9 @@ def test_dial_config_timeout_invalid_and_nonpositive() -> None:
 
 
 class _BadMakefileSock:
+    fileno = MagicMock(side_effect=OSError("no descriptor"))
+    do_handshake = MagicMock()
+
     def __init__(self) -> None:
         self.closed = False
 
@@ -318,39 +323,43 @@ def _plain_dial() -> RfbDialConfig:
 def test_open_rfb_upstream_closes_raw_on_failure() -> None:
     sock = _BadMakefileSock()
     with pytest.raises(OSError, match="makefile boom"):
-        open_rfb_upstream(_plain_dial(), create_connection=lambda *_a: sock)  # type: ignore[arg-type]
+        open_rfb_upstream(_plain_dial(), IN_TIME, create_connection=lambda *_a: sock)  # type: ignore[arg-type]
     assert sock.closed  # plain path: raw is not None → raw.close()
 
 
 def test_open_rfb_upstream_closes_wrapped_socket_on_tls_failure(monkeypatch: Any) -> None:
     bad = _BadMakefileSock()
-    fake_ctx = SimpleNamespace(wrap_socket=lambda _raw, server_hostname=None: bad)
+    fake_ctx = SimpleNamespace(wrap_socket=lambda _raw, **_kwargs: bad)
     monkeypatch.setattr(_vnc_upstream_mod, "_ssl_context", lambda *, tls_insecure: fake_ctx)
     dial = dial_config_from_target(
         GraphicalTargetDefinition(target_id="t", protocol="rfb", endpoint="h:5901", config={"tls": True})
     )
     assert dial is not None
     with pytest.raises(OSError, match="makefile boom"):
-        open_rfb_upstream(dial, create_connection=lambda *_a: object())  # type: ignore[arg-type]
+        open_rfb_upstream(dial, IN_TIME, create_connection=lambda *_a: object())  # type: ignore[arg-type]
     assert bad.closed  # tls path: raw set None → sock.close()
 
 
 def test_resolve_rfb_target_swallows_lookup_error() -> None:
     reg = MagicMock()
     reg.get.side_effect = RuntimeError("lookup boom")
-    assert resolve_rfb_target(reg, "tid") is None
+    assert resolve_rfb_target(reg, "lab", "tid") is None
 
 
-def test_factory_returns_none_on_tls_error(monkeypatch: Any) -> None:
+async def test_factory_returns_none_on_tls_error(monkeypatch: Any) -> None:
     reg = InMemoryGraphicalTargetRegistry()
-    reg.add_static(GraphicalTargetDefinition(target_id="t", protocol="rfb", endpoint="h:5901", config={"tls": True}))
+    reg.add_static(
+        GraphicalTargetDefinition(
+            target_id="t", protocol="rfb", endpoint="127.0.0.1:5901", tenant_id="lab", config={"tls": True}
+        )
+    )
 
-    def _boom(_dial: object, *, create_connection: object = None) -> Any:
+    def _boom(_dial: object, _deadline: float, *, create_connection: object = None) -> Any:
         raise ssl.SSLError("tls handshake boom")
 
     monkeypatch.setattr(_vnc_upstream_mod, "open_rfb_upstream", _boom)
     factory = make_vnc_upstream_factory(reg)
-    assert factory("worker", "t") is None
+    assert await factory("worker", "t", "lab") is None
 
 
 def test_dial_config_unrecognized_bool_string_uses_default() -> None:
@@ -362,16 +371,16 @@ def test_dial_config_unrecognized_bool_string_uses_default() -> None:
     assert dial.tls is False
 
 
-def test_factory_returns_none_on_plain_dial_error(monkeypatch: Any) -> None:
+async def test_factory_returns_none_on_plain_dial_error(monkeypatch: Any) -> None:
     reg = InMemoryGraphicalTargetRegistry()
-    reg.add_static(GraphicalTargetDefinition(target_id="t", protocol="rfb", endpoint="h:5900"))
+    reg.add_static(GraphicalTargetDefinition(target_id="t", protocol="rfb", endpoint="127.0.0.1:5900", tenant_id="lab"))
 
-    def _boom(_dial: object, *, create_connection: object = None) -> Any:
+    def _boom(_dial: object, _deadline: float, *, create_connection: object = None) -> Any:
         raise OSError("connection refused")
 
     monkeypatch.setattr(_vnc_upstream_mod, "open_rfb_upstream", _boom)
     factory = make_vnc_upstream_factory(reg)
-    assert factory("worker", "t") is None
+    assert await factory("worker", "t", "lab") is None
 
 
 def test_dial_config_non_scalar_bool_value_uses_default() -> None:
@@ -381,3 +390,55 @@ def test_dial_config_non_scalar_bool_value_uses_default() -> None:
     )
     assert dial is not None
     assert dial.tls is False
+
+
+def _two_tenants(endpoint: str = "127.0.0.1:5900") -> InMemoryGraphicalTargetRegistry:
+    reg = InMemoryGraphicalTargetRegistry()
+    reg.add_static(GraphicalTargetDefinition(target_id="acme-vnc", tenant_id="acme", endpoint=endpoint))
+    return reg
+
+
+@pytest.mark.parametrize("tenant", ["globex", "", None])
+async def test_factory_never_dials_another_tenants_target(tenant: str | None) -> None:
+    dialled: list[object] = []
+    factory = make_vnc_upstream_factory(_two_tenants(), create_connection=lambda *a: dialled.append(a))  # type: ignore[arg-type]
+    assert await factory("w1", "acme-vnc", tenant) is None
+    assert dialled == []
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "block_private"),
+    [("169.254.169.254:80", False), ("127.0.0.1:5900", True)],
+    ids=["metadata, always", "internal, when blocked"],
+)
+async def test_factory_applies_the_egress_guard_before_the_dial(endpoint: str, block_private: bool) -> None:
+    dialled: list[object] = []
+    factory = make_vnc_upstream_factory(
+        _two_tenants(endpoint),
+        block_private=block_private,
+        create_connection=lambda *a: dialled.append(a),  # type: ignore[arg-type]
+    )
+    assert await factory("w1", "acme-vnc", "acme") is None
+    assert dialled == []
+
+
+async def test_factory_dials_the_addresses_it_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The name is resolved once, so a second answer cannot redirect the dial."""
+
+    async def _resolve(_host: str) -> tuple[str, ...]:
+        return ("192.0.2.1", "192.0.2.2")
+
+    monkeypatch.setattr("provide.uterm.server.egress._resolve_host", _resolve)
+    dialled: list[object] = []
+    sock = MagicMock(spec=socket.socket)
+    sock.makefile.side_effect = [BytesIO(b"x"), BytesIO()]
+
+    def _connect(address: object, _timeout: float) -> socket.socket:
+        dialled.append(address)
+        if len(dialled) == 1:
+            raise ConnectionRefusedError("refused")
+        return sock
+
+    factory = make_vnc_upstream_factory(_two_tenants("console.acme.example:5900"), create_connection=_connect)
+    assert await factory("w1", "acme-vnc", "acme") is not None
+    assert dialled == [("192.0.2.1", 5900), ("192.0.2.2", 5900)]

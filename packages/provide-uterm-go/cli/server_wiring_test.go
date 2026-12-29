@@ -28,9 +28,9 @@ func (c *wiringConn) UtermPrincipal() any { return c.principal }
 // but silently discarded server-wide.
 func TestEventBusDropMetricReachesMetricsRegistry(t *testing.T) {
 	b := buildForRateLimits(t, nil)
-	bus := b.registry.EventBus()
+	bus := b.hub.EventBus()
 	if bus == nil {
-		t.Fatal("factory must wire an EventBus into the registry")
+		t.Fatal("factory must wire an EventBus into the hub")
 	}
 	sub, remove, err := bus.Watch("w-drop", nil, nil)
 	if err != nil {
@@ -38,8 +38,9 @@ func TestEventBusDropMetricReachesMetricsRegistry(t *testing.T) {
 	}
 	defer remove()
 
-	// One event past the queue depth forces exactly the ring-buffer drop path.
-	for i := 0; i <= cap(sub.Queue); i++ {
+	// Until the queue holds no more: one is dropped for the last.
+	for held := -1; sub.Pending() > held; {
+		held = sub.Pending()
 		bus.Enqueue("w-drop", map[string]any{"type": "output"})
 	}
 	if sub.Dropped() == 0 {

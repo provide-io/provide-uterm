@@ -11,6 +11,7 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using Provide.Uterm.Tests.Server;
 using Provide.Uterm.Tunnel;
 
 namespace Provide.Uterm.Tests;
@@ -23,15 +24,6 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
 {
     // Well under half of macOS's default listen-queue limit (somaxconn 128).
     private const int BurstConnections = 16;
-
-    private static int FreePort()
-    {
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     private static async Task<(UtermServer Server, HttpClient Http, string Token)> StartServerAsync(
         Action<UtermServerConfig>? configure = null)
@@ -272,9 +264,10 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
     }
 
     [Fact]
-    public async Task Fanout_Configured_Unsupported_Governance_Fails_Closed()
+    public async Task Fanout_Is_Refused_When_The_Policy_Engine_Cannot_Answer()
     {
-        var (server, http, _) = await StartServerAsync(cfg => cfg.Governance.PolicyWebhookUrl = "https://policy.example.test");
+        await using var policy = await PolicyServer.StartAsync("unavailable");
+        var (server, http, _) = await StartServerAsync(policy.Govern);
         await using (server)
         using (http)
         {
@@ -287,7 +280,10 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
             var send = await http.PostAsync(
                 $"/api/fanout/groups/{groupId}/send",
                 new StringContent("""{"data":"id"}""", Encoding.UTF8, "application/json"));
-            Assert.Equal(HttpStatusCode.NotImplemented, send.StatusCode);
+            var answer = await send.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.NotEqual(JsonValueKind.Null, answer.GetProperty("error").ValueKind);
+            Assert.Empty(answer.GetProperty("results").EnumerateArray());
+            Assert.Single(policy.Questions);
         }
     }
 }

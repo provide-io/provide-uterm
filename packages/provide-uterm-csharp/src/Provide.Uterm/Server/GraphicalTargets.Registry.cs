@@ -184,9 +184,12 @@ public sealed class InMemoryGraphicalTargetRegistry : IGraphicalTargetRegistry
                 throw new GraphicalTargetException(GraphicalTargetErrorCode.Invalid, ex.Message);
             }
 
-            if (_static.ContainsKey(clone.TargetId))
+            if (_static.TryGetValue(clone.TargetId, out var seeded))
             {
-                throw new GraphicalTargetException(GraphicalTargetErrorCode.Immutable, "static graphical target is immutable");
+                throw scope.Permits(seeded.TenantId)
+                    ? new GraphicalTargetException(GraphicalTargetErrorCode.Immutable, "static graphical target is immutable")
+                    // Not "forbidden": that would tell one tenant what another has.
+                    : new GraphicalTargetException(GraphicalTargetErrorCode.NotFound, "graphical target not found");
             }
 
             if (!_runtime.TryGetValue(clone.TargetId, out var current))
@@ -216,7 +219,8 @@ public sealed class InMemoryGraphicalTargetRegistry : IGraphicalTargetRegistry
             {
                 if (!scope.Permits(staticTarget.TenantId))
                 {
-                    throw new GraphicalTargetException(GraphicalTargetErrorCode.Forbidden, "graphical target tenant scope denied");
+                    // As for one nobody has: the refusal must not say it exists.
+                    throw new GraphicalTargetException(GraphicalTargetErrorCode.NotFound, "graphical target not found");
                 }
 
                 throw new GraphicalTargetException(GraphicalTargetErrorCode.Immutable, "static graphical target is immutable");

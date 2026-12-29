@@ -163,22 +163,6 @@ class TestAdditionalCoverage:
         fake_proc.wait.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_stop_process_tree_no_process_paths(self, pm):
-        with (
-            patch.object(process_module.os, "name", "nt"),
-            patch.object(pm, "_taskkill_process_tree", new_callable=AsyncMock) as mock_taskkill,
-        ):
-            await pm._stop_process_tree(agent_id="a", process=None, pid=77)
-        mock_taskkill.assert_awaited_once_with(77)
-
-        with (
-            patch.object(process_module.os, "name", "posix"),
-            patch.object(pm, "_signal_posix_process_group") as mock_signal,
-        ):
-            await pm._stop_process_tree(agent_id="b", process=None, pid=88)
-        mock_signal.assert_called_once()
-
-    @pytest.mark.asyncio
     async def test_spawn_swarm_grouping_and_failure_path(self, pm, manager):
         manager.broadcast_status = AsyncMock()
         with (
@@ -191,7 +175,7 @@ class TestAdditionalCoverage:
 
     @pytest.mark.asyncio
     async def test_launch_queued_agent_failure_marks_error(self, pm, manager):
-        manager.agents["agent_009"] = AgentStatusBase(agent_id="agent_009", state="queued")
+        manager.agents["agent_009"] = AgentStatusBase(agent_id="agent_009", pid=0, state="queued")
         manager.broadcast_status = AsyncMock()
         with patch.object(pm, "spawn_agent", new_callable=AsyncMock, side_effect=RuntimeError("bad")):
             await pm._launch_queued_agent("agent_009", "cfg")

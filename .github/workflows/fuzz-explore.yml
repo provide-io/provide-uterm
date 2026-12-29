@@ -1,4 +1,4 @@
-name: "🎲 Fuzz Explore (control channel)"
+name: "🎲 Fuzz Explore (control channel, Rust targets)"
 
 # Why this exists, separate from the deterministic corpus replay in ci.yml:
 #
@@ -84,3 +84,17 @@ jobs:
       # Fresh random seeds. On failure the seed + offending input are in the log.
       - name: "Explore with fresh seeds"
         run: bash ci/fuzz_explore.sh "${{ inputs.rounds || '8' }}" "${{ inputs.iterations || '50000' }}"
+
+  # The Rust port's cargo-fuzz targets, each for a short burst of fresh input.
+  # Here rather than in ci.yml for the reason above: a crash on a random input
+  # is not evidence against the commit that happened to be running.
+  rust-fuzz-smoke:
+    runs-on: ubuntu-latest
+    # Under a hundred targets at 20 seconds each, plus the sanitizer build.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Pinned cargo-fuzz and the nightly toolchain that libFuzzer needs.
+      - run: packages/provide-uterm-rust/ci/install_tools.sh fuzz
+      # Build and run every target; a crash prints its log and fails.
+      - run: make -C packages/provide-uterm-rust fuzz-smoke

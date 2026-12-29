@@ -16,16 +16,20 @@ killed==100 with no real subprocess.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
+import sys
 import termios
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
 from provide.uterm.pty.connector import PTYConnector
+
+from ._connector_helpers import REFUSAL, REFUSED, fork_parent
 
 
 def _conn(**config: Any) -> PTYConnector:
@@ -98,7 +102,7 @@ async def test_snapshot_full_structure() -> None:
         "screen_hash": hashlib.md5(b"hello").hexdigest(),  # noqa: S324
         "cursor_at_end": True,
         "has_trailing_space": False,
-        "prompt_detected": False,
+        "prompt_detected": None,
         "ts": snap["ts"],
     }
     assert isinstance(snap["ts"], float)
@@ -163,21 +167,24 @@ async def test_poll_messages_reads_and_snapshots() -> None:
             os.close(conn._master_fd)
 
 
-async def test_poll_messages_empty_when_not_connected_or_paused() -> None:
+async def test_poll_messages_reads_only_when_connected_and_not_held_back() -> None:
     conn = _conn()
-    assert await conn.poll_messages() == []  # not connected
-    r, w = os.pipe()
-    try:
-        # Non-blocking so an ``or``->``and`` guard mutant (which falls through to
-        # read while paused) returns fast instead of blocking on the empty pipe
-        # and timing out the mutant.
-        os.set_blocking(r, False)
-        _connected(conn, r)
-        conn._paused = True
-        assert await conn.poll_messages() == []  # paused
-    finally:
-        os.close(w)
-        os.close(r)
+    conn._master_fd = 7
+    with patch.object(conn, "_read_master", return_value=b"data") as read:
+        assert await conn.poll_messages() == []
+        conn._connected = conn._flow_paused = True
+        assert await conn.poll_messages() == []
+        read.assert_not_called()
+        conn._flow_paused, conn._paused = False, True
+        assert [message["screen"] for message in await conn.poll_messages()] == ["data"]
+
+
+async def test_handle_input_writes_during_a_hijack() -> None:
+    conn = _conn()
+    conn._connected, conn._master_fd, conn._paused = True, 7, True
+    with patch("provide.uterm.pty.connector.os.write", return_value=3) as write:
+        await conn.handle_input("h\u00e9")
+    write.assert_called_once_with(7, b"h\xc3\xa9")
 
 
 async def test_poll_messages_truncates_buffer() -> None:
@@ -219,9 +226,8 @@ async def test_poll_messages_disconnected_with_data_returns_empty() -> None:
         conn = _conn()
         conn._connected = False  # is_connected() False ...
         conn._master_fd = r  # ... but fd is set, with data waiting
-        conn._paused = False
         os.write(w, b"data")
-        assert await conn.poll_messages() == []  # `not connected or paused` → []
+        assert await conn.poll_messages() == []
     finally:
         os.close(w)
         os.close(r)
@@ -231,27 +237,6 @@ async def test_handle_input_noop_when_not_connected() -> None:
     conn = _conn()  # not connected, _master_fd None
     out = await conn.handle_input("hi")
     assert out[0]["type"] == "snapshot"  # still returns a snapshot, no write
-
-
-async def test_handle_input_no_write_when_connected_but_paused() -> None:
-    """Paused (connected, fd set) → the guard is False → no write. Pins
-    ``not self._paused`` so a ``self._paused`` mutant (which would write while
-    paused) is killed."""
-    r, w = os.pipe()
-    try:
-        os.set_blocking(r, False)
-        conn = _conn()
-        _connected(conn, w)
-        conn._paused = True
-        await conn.handle_input("nope")
-        try:
-            got = os.read(r, 16)
-        except BlockingIOError:
-            got = b""
-        assert got == b""
-    finally:
-        os.close(r)
-        os.close(w)
 
 
 async def test_handle_input_no_write_when_disconnected_with_fd() -> None:
@@ -300,23 +285,6 @@ async def test_poll_messages_empty_when_connected_but_read_yields_nothing() -> N
     finally:
         os.close(r)
         os.close(w)
-
-
-async def test_poll_messages_empty_when_paused_even_with_data_available() -> None:
-    """Paused short-circuits *before* reading → []. Pins the ``... or self._paused``
-    term: the ``or``->``and`` mutant (which, when connected, drops the paused
-    short-circuit and falls through to read) is killed. Uses a mocked
-    _read_master so the kill is deterministic rather than depending on a real
-    pipe-read race (the existing disconnected-with-data pipe test did not fire
-    under mutmut for exactly that reason)."""
-    conn = _conn()
-    conn._connected = True
-    conn._master_fd = 7  # any non-None fd; must never actually be read
-    conn._paused = True
-    with patch.object(conn, "_read_master", return_value=b"data") as read:
-        assert await conn.poll_messages() == []  # paused → [] without reading
-        read.assert_not_called()  # the or->and mutant would read here instead
-    assert conn._buffer == ""
 
 
 def test_read_master_none_fd_returns_empty() -> None:
@@ -422,12 +390,11 @@ async def test_stop_cleans_capture_tmpdir_and_pam_to_none(tmp_path: Path) -> Non
 async def test_handle_input_requires_connected_not_just_master_fd() -> None:
     """A set master_fd alone must NOT enable writes — is_connected() must be true too.
 
-    Pins the ``and`` (vs ``or``): not connected but master_fd set + not paused.
+    Pins the ``and`` (vs ``or``): not connected but master_fd set.
     """
     conn = _conn()
     conn._connected = False  # is_connected() is False ...
     conn._master_fd = 7  # ... even though master_fd is set
-    conn._paused = False
     with patch("provide.uterm.pty.connector.os.write") as write_mock:
         await conn.handle_input("x")
     write_mock.assert_not_called()  # `and` short-circuits; `or` would write
@@ -443,20 +410,76 @@ def _parent_patches() -> list[Any]:
         patch("provide.uterm.pty.connector.fcntl.fcntl", return_value=0),
         patch("provide.uterm.pty.connector.termios.tcgetattr", return_value=[0, 0, 0, 0xFF, 0, 0, []]),
         patch("provide.uterm.pty.connector.termios.tcsetattr"),
-        patch("provide.uterm.pty.connector.os.fork", return_value=4242),
+        fork_parent(),
         patch("provide.uterm.pty.connector.os.close"),
+        patch("provide.uterm.pty.connector.fcntl.ioctl"),
     ]
 
 
-async def test_start_parent_branch_sets_state_and_closes_slave() -> None:
+async def test_start_parent_branch_sets_state_and_keeps_the_slave() -> None:
     conn = _conn()
     patches = _parent_patches()
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as close_mock:
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as close_mock, patches[6]:
         await conn.start()
     assert conn._master_fd == 31
+    assert conn._slave_fd == 32
     assert conn._child_pid == 4242
     assert conn._connected is True
-    close_mock.assert_any_call(32)  # parent closes the slave fd (not None)
+    assert close_mock.call_args_list == [call(REFUSED), call(REFUSAL)]
+
+
+@pytest.mark.parametrize(
+    ("number", "error", "why"),
+    [
+        (errno.ENOENT, ValueError, "no such file or directory"),
+        (errno.EACCES, ValueError, "permission denied"),
+        (errno.EAGAIN, RuntimeError, os.strerror(errno.EAGAIN).lower()),
+        (errno.ENOMEM, RuntimeError, "cannot allocate memory"),
+    ],
+)
+async def test_start_says_why_the_program_cannot_be_run(number: int, error: type[Exception], why: str) -> None:
+    """A ValueError ends the session; without room for another program there may be some later."""
+    conn = _conn()
+    patches = _parent_patches()
+    patches[4] = fork_parent(refused=str(number).encode())
+    stop = patch.object(conn, "stop", AsyncMock())
+    with (
+        patches[0],
+        patches[1],
+        patches[2],
+        patches[3],
+        patches[4],
+        patches[5] as close_mock,
+        patches[6],
+        stop as stopped,
+    ):
+        with pytest.raises(error) as raised:
+            await conn.start()
+    assert (type(raised.value), str(raised.value)) == (error, f"cannot run {conn._command}: {why}")
+    assert close_mock.call_args_list == [call(REFUSED), call(REFUSAL)]
+    assert (conn._child_pid, conn._master_fd, conn._slave_fd, conn._connected) == (4242, 31, 32, False)
+    stopped.assert_awaited_once_with()
+
+
+@pytest.mark.parametrize(
+    ("cols", "rows", "size"),
+    [(132, 50, b"\x32\x00\x84\x00"), (70000, -1, b"\x00\x00\xff\xff"), (0, 65535, b"\xff\xff\x00\x00")],
+)
+async def test_start_sets_the_size_of_the_terminal(cols: int, rows: int, size: bytes) -> None:
+    conn = _conn(cols=cols, rows=rows)
+    patches = _parent_patches()
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6] as ioctl:
+        await conn.start()
+    assert sys.byteorder == "little"
+    ioctl.assert_called_once_with(32, termios.TIOCSWINSZ, size + bytes(4))
+
+
+async def test_start_looks_for_the_capture_library_only_to_use_it() -> None:
+    patches = _parent_patches()
+    library = patch("provide.uterm.pty.connector.get_capture_lib_path", return_value=None)
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], library as looked_for:
+        await _conn().start()
+    looked_for.assert_not_called()
 
 
 async def test_start_sets_master_nonblocking_and_clears_echo() -> None:
@@ -466,8 +489,9 @@ async def test_start_sets_master_nonblocking_and_clears_echo() -> None:
         patch("provide.uterm.pty.connector.fcntl.fcntl", return_value=0) as fcntl_mock,
         patch("provide.uterm.pty.connector.termios.tcgetattr", return_value=[0, 0, 0, 0xFF, 0, 0, []]),
         patch("provide.uterm.pty.connector.termios.tcsetattr") as tcset_mock,
-        patch("provide.uterm.pty.connector.os.fork", return_value=4242),
+        fork_parent(),
         patch("provide.uterm.pty.connector.os.close"),
+        patch("provide.uterm.pty.connector.fcntl.ioctl"),
     ):
         await conn.start()
     # F_SETFL is called with the existing flags (0) OR O_NONBLOCK (kills the dropped-arg mutant).
@@ -487,8 +511,9 @@ async def test_start_pam_authenticates_with_username_and_password() -> None:
         patch("provide.uterm.pty.connector.fcntl.fcntl", return_value=0),
         patch("provide.uterm.pty.connector.termios.tcgetattr", return_value=[0, 0, 0, 0xFF, 0, 0, []]),
         patch("provide.uterm.pty.connector.termios.tcsetattr"),
-        patch("provide.uterm.pty.connector.os.fork", return_value=4242),
+        fork_parent(),
         patch("provide.uterm.pty.connector.os.close"),
+        patch("provide.uterm.pty.connector.fcntl.ioctl"),
         patch.object(conn._uid_map, "resolve", return_value=None),
     ):
         await conn.start()

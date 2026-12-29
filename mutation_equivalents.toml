@@ -84,7 +84,7 @@ NullRecordingStore.retire_session is a pure no-op (`_ = session_id; return`), li
 start/append/end siblings above. `_ = None` changes no state and no return value."""
 
 [[equivalent]]
-mutant = "provide.uterm.recording.x__instance_on_file__mutmut_39"
+mutant = "provide.uterm.recording.x__instance_on_file__mutmut_49"
 reason = """\
 `recording_instance(data) if isinstance(data, dict) else None` -> `... if (...) or True ...`. \
 recording_instance itself returns None for any non-dict argument (its own isinstance \
@@ -127,16 +127,16 @@ reason = 'cast("DICT[STR, ANY]", ...) — typing.cast runtime no-op; type-string
 # them). The equivalence reasons are unchanged — verified against the mutants/
 # tree, which still shows exactly these four cast() variants.
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_88"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_91"
 reason = "cast(None, _snapshot) — typing.cast runtime no-op; value returned unchanged."
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_92"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_95"
 reason = 'cast("XXdict[str, Any]XX", _snapshot) — typing.cast runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_93"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_96"
 reason = 'cast("dict[str, any]", _snapshot) — typing.cast runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_94"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_97"
 reason = 'cast("DICT[STR, ANY]", _snapshot) — typing.cast runtime no-op.'
 
 # Dead initial values: `browser_count = -1` is ALWAYS overwritten by
@@ -185,37 +185,15 @@ reason = "Same as _rollback_browser_quota__mutmut_17 but in _update_lock_state's
 # Re-enabled at killed==100 via a fully network-mocked kill suite
 # (test_webhooks_mutation_killing.py): the real socket.getaddrinfo / HTTP client are
 # never driven in a mutmut-forked child, which removes the 307/406-mutant
-# segfault that deferred this file. Six residual equivalents:
-#
-# (a) Four trampoline-masked default-arg mutations (the documented auth.py class):
-# the generated dispatcher keeps the ORIGINAL `allow_loopback_destinations=False`
-# signature, binds it, and forwards it EXPLICITLY to the variant, so the variant's
-# mutated `=True` default is dead code no caller reaches. (The real False default IS
-# regression-tested — e.g. localhost denied by default / _address_allowed("127.0.0.1")
-# is False.)
+# segfault that deferred this file. Two residual equivalents: a rstrip char-set
+# mutation on an ALWAYS-lowercase value, below, and `_address_allowed`'s dead
+# OR-operand, with the other renumbered entries further down.
 [[equivalent]]
-mutant = "provide.uterm.server.webhooks.x_validate_webhook_url__mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True; the dispatcher forwards the bound False default, so the variant default is never reached. Real default tested (localhost denied by default)."
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.xǁWebhookManagerǁ__init____mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in WebhookManager.__init__; dispatcher forwards the bound False. Real default tested (WebhookManager()._allow_loopback_destinations is False)."
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__delivery_url_allowed__mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in _delivery_url_allowed; dispatcher forwards the bound False. Real default tested (loopback denied without the flag)."
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__address_allowed__mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in _address_allowed; dispatcher forwards the bound False. Real default tested (_address_allowed('127.0.0.1') is False)."
-# (b) rstrip char-set mutation on an ALWAYS-lowercase value:
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x_validate_webhook_url__mutmut_25"
+mutant = "provide.uterm.server.webhooks.x_validate_webhook_url__mutmut_26"
 reason = "parsed.hostname.rstrip('.') -> rstrip('XX.XX'). urlparse always lowercases the hostname, so the extra uppercase 'X' chars in the mutated strip-set never match; both strip only trailing '.' — byte-identical result. Equivalent."
-# (c) dead OR-operand: an IP is never link-local-without-being-private:
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__address_allowed__mutmut_10"
-reason = "(is_loopback or is_link_local) -> (is_loopback and is_link_local) in the deny chain. is_loopback is always False here (the earlier `if ip.is_loopback: return` short-circuits), and EVERY link-local address also satisfies is_private (the first operand) — verified no ip has is_link_local and not is_private — so the mutated sub-expression can never change the chain's result. Equivalent."
 
 [[equivalent]]
-mutant = "provide.uterm.server.config_schema.x__require_secure_url__mutmut_14"
+mutant = "provide.uterm.server.config_schema.x__require_secure_url__mutmut_15"
 reason = """\
 (parsed.hostname or "") -> (parsed.hostname or "XXXX"): the fallback string is read \
 ONLY when parsed.hostname is falsy (a URL with no host, reachable solely via the \
@@ -226,11 +204,11 @@ value is never observable downstream — behaviorally equivalent."""
 
 # --- registry.py (SessionRegistry) ----------------------------------------
 [[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁcreate_session__mutmut_91"
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁcreate_session__mutmut_96"
 reason = "In-lock `_release_mine(session.session_id, reservation)` -> `_release_mine(None, reservation)`: the mutated call is a no-op (no reservation is keyed None), and the `finally` releases the same reservation straight after. Nothing awaits between leaving the lock and that `finally` (Lock.release is synchronous and `_runtime_for` is sync), so no other task can observe the id still reserved: the release lands at the same scheduling point."
 [[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁcreate_session__mutmut_92"
-reason = "In-lock `_release_mine(session.session_id, reservation)` -> `_release_mine(session.session_id, None)`: the identity check `self._retiring.get(id) is None` is False while the reservation is held, so the call is a no-op, and the `finally` releases the reservation with no await in between (see create_session__mutmut_91)."
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁcreate_session__mutmut_97"
+reason = "In-lock `_release_mine(session.session_id, reservation)` -> `_release_mine(session.session_id, None)`: the identity check `self._retiring.get(id) is None` is False while the reservation is held, so the call is a no-op, and the `finally` releases the reservation with no await in between (see create_session__mutmut_96)."
 [[equivalent]]
 mutant = "provide.uterm.server.registry.xǁSessionRegistryǁ_reserve_for_create__mutmut_17"
 reason = "`if remaining <= 0: raise TimeoutError` -> `< 0`. The arms differ only at remaining == 0.0 exactly, where the mutant instead runs `asyncio.wait_for(pending.wait(), 0)`; wait_for with a zero timeout on an event that is not set (it is only set when its reservation is released, and none was released since it was read under the lock, with no await in between) raises TimeoutError too, which the same `except` turns into the same ValueError."
@@ -253,22 +231,22 @@ reason = "max_events=50->51 — Trampoline-masked default-argument mutations (th
 mutant = "provide.uterm.server.registry.xǁSessionRegistryǁstream_session_events__mutmut_1"
 reason = "heartbeat_s=15.0->16.0 — Trampoline-masked default-argument mutations (the documented auth.py class): the generated dispatcher keeps the ORIGINAL default and forwards the bound value, so the variant's mutated default is dead code. Real defaults are exercised by the suite."
 [[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁset_mode__mutmut_4"
-reason = "mode='python'->None — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
-[[equivalent]]
 mutant = "provide.uterm.server.registry.xǁSessionRegistryǁset_mode__mutmut_5"
-reason = "mode='python'->'XXpythonXX' — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
+reason = "mode='python'->None — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
 [[equivalent]]
 mutant = "provide.uterm.server.registry.xǁSessionRegistryǁset_mode__mutmut_6"
-reason = "mode='python'->'PYTHON' — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
-[[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁupdate_session__mutmut_19"
-reason = "mode='python'->None — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
-[[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁupdate_session__mutmut_20"
 reason = "mode='python'->'XXpythonXX' — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
 [[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁupdate_session__mutmut_21"
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁset_mode__mutmut_7"
+reason = "mode='python'->'PYTHON' — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
+[[equivalent]]
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁupdate_session__mutmut_22"
+reason = "mode='python'->None — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
+[[equivalent]]
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁupdate_session__mutmut_23"
+reason = "mode='python'->'XXpythonXX' — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
+[[equivalent]]
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁupdate_session__mutmut_24"
 reason = "mode='python'->'PYTHON' — model_dump(mode=...) is a serialization-format switch only; the result is fed straight back to model_validate (which accepts both python and json shapes), and pydantic treats any non-'json' mode as python — VERIFIED that 'PYTHON'/'XXpythonXX'/None all dump+validate identically. The mode value is never observable in set_mode/update_session."
 [[equivalent]]
 mutant = "provide.uterm.server.registry.xǁSessionRegistryǁ_on_worker_empty__mutmut_15"
@@ -280,13 +258,13 @@ reason = "drop getattr default — getattr(self._hub, 'event_bus', None) -> geta
 mutant = "provide.uterm.server.registry.xǁSessionRegistryǁstream_session_events__mutmut_7"
 reason = "drop getattr default — getattr(self._hub, 'event_bus', None) -> getattr(self._hub, 'event_bus') (drop default). TermHub ALWAYS exposes an event_bus attribute (VERIFIED hasattr(TermHub(), 'event_bus')), so the getattr default is never reached."
 [[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁwatch_session_events__mutmut_33"
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁwatch_session_events__mutmut_35"
 reason = "dropped=0->None — Dead initial value: `dropped = 0` is UNCONDITIONALLY overwritten by `dropped = sub.dropped` at the end of the `async with` body (always reached), so the initial 0/None/1 is never read."
 [[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁwatch_session_events__mutmut_34"
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁwatch_session_events__mutmut_36"
 reason = "dropped=0->1 — Dead initial value: `dropped = 0` is UNCONDITIONALLY overwritten by `dropped = sub.dropped` at the end of the `async with` body (always reached), so the initial 0/None/1 is never read."
 [[equivalent]]
-mutant = "provide.uterm.server.registry.xǁSessionRegistryǁwatch_session_events__mutmut_44"
+mutant = "provide.uterm.server.registry.xǁSessionRegistryǁwatch_session_events__mutmut_56"
 reason = "remaining <= 0 -> remaining < 0 — `remaining <= 0` -> `remaining < 0` on the deadline-exceeded guard. `remaining = deadline - time.monotonic()` and deadline = monotonic()+timeout_s; the monotonic clock ALWAYS advances between those two reads, so when timeout_s makes the branch reachable, remaining is strictly < 0 (never exactly 0) — `<= 0` and `< 0` take the identical branch. Equivalent."
 
 # --- routes/ (server API route helpers) -----------------------------------
@@ -452,10 +430,10 @@ mutant = "provide.uterm.server.routes.pages.x__is_secure_request__mutmut_10"
 reason = "forwarded_proto default mutation: the default is read only when the x-forwarded-proto header is absent, and its sole consumer (a substring-of-https test) treats empty / str-of-None / xxxx identically -- all fall through to the url.scheme check. Equivalent."
 
 # ---------------------------------------------------------------------------
-# manager/process_impl.py (AgentProcessManager) — 14 documented equivalents.
-# Residual after the test_process_*.py + test_coverage_*.py suites + the dedicated
-# test_process_kill_part0*.py kill-suite (each <500 LOC). All NON-equivalent mutants
-# are killed (664/664). On CI exactly one of these equivalents may surface as a
+# manager/process_impl.py (AgentProcessManager) — 9 documented equivalents.
+# Residual after the test_process_*.py + test_coverage_*.py suites, the suites of the
+# fleet as a whole and the dedicated test_process_kill_part0*.py kill-suite. All
+# NON-equivalent mutants are killed. On CI exactly one of these equivalents may surface as a
 # wall-clock `timeout` rather than `survived` (excused either way — see the header
 # note above). See pyproject [tool.mutmut] note.
 # ---------------------------------------------------------------------------
@@ -476,32 +454,8 @@ reason = "getattr(config, 'auth_worker_token_env_var', <default>): ManagerConfig
 mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁ_scope_worker_tokens__mutmut_13"
 reason = "getattr(config, 'auth_worker_token_env_var', <default>): ManagerConfig always defines auth_worker_token_env_var (Pydantic field, config.py:44), so the getattr default is never reached; mutating or dropping it is dead code."
 
-# _stop_process_tree was extracted into the sibling process_impl_spawn.py as a
-# module-level function (see the process_impl.py split), so its mutmut mutants are
-# now named with module-function mangling (x__stop_process_tree__mutmut_N) under
-# the process_impl_spawn module path; the trailing numbers + reasons are unchanged.
 [[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_20"
-reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_42"
-reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_63"
-reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_71"
-reason = "contextlib.suppress(TimeoutError, OSError, RuntimeError) -> (OSError, RuntimeError): TimeoutError is a subclass of OSError (Python 3.10+), so it is still suppressed by OSError — behaviorally identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁkill_agent__mutmut_16"
-reason = "getattr(agent, 'pid', 0) -> getattr(agent, 'pid', None): when agent is None, int(getattr(None,'pid',None) or 0) == int(getattr(None,'pid',0) or 0) == 0; when agent is present its pid attribute is read directly — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_12"
+mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_8"
 reason = "_monitor_iter += 1 -> -= 1: _monitor_iter is consumed ONLY by `_monitor_iter % 360 == 0`; -360 % 360 == 0 just like 360 % 360, so the hourly log cleanup still fires every 360 iterations of the infinite loop — observably identical."
 
 # allocate_agent_id defensive-bound equivalents (added 2026-06-03 with the
@@ -585,7 +539,7 @@ mutant = "provide.uterm.tunnel.intercept.x_parse_action_message__mutmut_13"
 reason = "action validation tuple 'forward'->'FORWARD'; redundant with the reset-to-'forward' default (action 'forward' is reset to the same 'forward') — unobservable."
 # --- deckmux/_service.py
 [[equivalent]]
-mutant = "provide.uterm.deckmux._service.xǁDeckMuxPresenceǁhandle_message__mutmut_40"
+mutant = "provide.uterm.deckmux._service.xǁDeckMuxPresenceǁhandle_message__mutmut_35"
 reason = "except-ValueError fallback user = None -> ''; user is only consumed by the immediately-following `if user:` truthiness guard, and both None and '' are falsy → the broadcast is skipped identically — unobservable."
 # --- detection/engine.py (full-perimeter survivors) ---
 [[equivalent]]
@@ -605,24 +559,6 @@ reason = "stripped.split(None, 2)-> split(None); only parts[1] (the 2nd whitespa
 mutant = "provide.uterm.auth.x__coerce_to_binary_pubkey__mutmut_16"
 reason = "stripped.split(None, 2->3); only parts[1] and the len>=2 guard are used; a larger maxsplit changes only parts[2+], which is never read. Unobservable."
 [[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_14"
-reason = "options_str = ''->None in the keytype-first branch; options_str is consumed only by `opts = _parse_options(options_str) if options_str else {}`, and '' and None are both falsy -> opts={} identically. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_19"
-reason = "line[first_token_end:].lstrip()-> rstrip(); rest is consumed only by rest.split(None, 2), which already ignores leading whitespace, and the only field that could retain whitespace (parts[2], the comment) is .strip()'d downstream — so parts[0]/parts[1]/the final subject are identical. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_46"
-reason = "blob_text.encode('ascii'->'ASCII'); codec name lookup is case-insensitive and normalizes 'ASCII'->'ascii', identical bytes for the ASCII keytype+payload text. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_49"
-reason = "opts = _parse_options(options_str) if options_str else {} -> `if (options_str) or True` (mutmut 3.8 ternary condition): always calls _parse_options. options_str is always a str (the literal '' or a slice of line), so the only falsy value is '', and _parse_options('') iterates _split_options('') == [] and returns {} — the same as the else arm. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__find_first_token_end__mutmut_1"
-reason = "in_quotes = False->None; in_quotes is only read via `not in_quotes` and toggled via `not in_quotes` — `not False` and `not None` are both True, so False and None drive identical control flow. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__split_options__mutmut_3"
-reason = "in_quotes = False->None; identical to _find_first_token_end — in_quotes is only used through `not in_quotes`, where False and None are indistinguishable. Unobservable."
-[[equivalent]]
 mutant = "provide.uterm.auth.x_fingerprint_from_openssh_blob__mutmut_11"
 reason = "base64.b64encode(digest).decode('ascii'->'ASCII'); case-insensitive codec, identical decode of the ASCII base64 digest. Unobservable."
 [[equivalent]]
@@ -630,19 +566,23 @@ mutant = "provide.uterm.auth.x_fingerprint_from_openssh_blob__mutmut_12"
 reason = "...decode('ascii').rstrip('='->'XX=XX'); the digest is always a 32-byte SHA-256, whose base64 is 44 chars ending in one '='. The char before the padding (index 42) encodes only 4 significant bits + 2 zero pad bits, so its base64 index is always a multiple of 4 and can never be 'X' (index 23). rstrip('X=') therefore strips exactly the same single '=' as rstrip('='). Verified by search: no input produces an 'X'-before-padding fingerprint. Unobservable."
 
 # --- pty/connector.py — codec-name case flips + buffer-cap boundary (L7 hygiene) ---
-# The 4 `# pragma: no mutate` markers on the codec/decode/truncation lines were
-# removed (re-audit L7); their killable mutants are now killed by
-# test_connector_mutation_mocked{,_part2}.py. These three residual mutants are
-# genuinely equivalent and documented here.
+# test_connector_mutation_mocked{,_part2}.py kill every other mutant of this file.
 [[equivalent]]
-mutant = "provide.uterm.pty.connector.xǁPTYConnectorǁ__init____mutmut_121"
+mutant = "provide.uterm.pty.connector.xǁPTYConnectorǁ__init____mutmut_123"
 reason = "codecs.getincrementaldecoder('utf-8'->'UTF-8'); the codec registry lookup is case-insensitive (encodings.normalize_encoding folds 'UTF-8'->'utf-8'), so both select the identical incremental decoder and produce byte-identical output for every input. Verified: decoding b'\\xff' yields U+FFFD under both. Unobservable."
+
 [[equivalent]]
-mutant = "provide.uterm.pty.connector.xǁPTYConnectorǁpoll_messages__mutmut_8"
-reason = "`if len(self._buffer) > 32768:` -> `>= 32768`, guarding `self._buffer = self._buffer[-32768:]`. The predicate differs only at len == 32768: the original skips truncation (buffer is already 32768 chars), the mutant truncates via [-32768:], which on a 32768-char string returns the identical string. For every other length the predicate value is unchanged. The buffer is byte-identical in all cases. Unobservable."
+mutant = "provide.uterm.server.pam_owner_hook.x__http_post__mutmut_15"
+reason = "send_checked('POST'->'post'): httpx2.Request upper-cases the method it is given (Request('post', url).method == 'POST'), so the bytes on the wire are the same. Unobservable."
+
+# --- capture_adopt.py -----------------------------------------------------
 [[equivalent]]
-mutant = "provide.uterm.pty.connector.xǁPTYConnectorǁhandle_input__mutmut_11"
-reason = "data.encode('utf-8'->'UTF-8'); case-insensitive codec lookup normalizes 'UTF-8'->'utf-8', identical bytes written to the PTY master for every input. Verified: 'hi'.encode('UTF-8') == b'hi'. Unobservable."
+mutant = "provide.uterm.server.capture_adopt.x__read_record__mutmut_26"
+reason = "os.fdopen(fd, 'rb', closefd=False->None): io.FileIO takes closefd as a C int-converted truth value ('p'), so None is False. The descriptor stays open for the os.close in the finally either way. Unobservable."
+
+[[equivalent]]
+mutant = "provide.uterm.server.capture_adopt.x_scan_login_records__mutmut_197"
+reason = "On an exception opening a session, replacing made = False with made = None leaves the only use, if made, false. Both values count one skipped login and retain the record for retry."
 
 [[equivalent]]
 mutant = "provide.uterm.ws_bytes.x_channel_str_to_bytes__mutmut_6"
@@ -695,27 +635,6 @@ check back, which is why it stays rather than being deleted.\
 """
 
 [[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__delivery_url_is_loopback_only__mutmut_4"
-reason = """\
-`return not await _delivery_url_allowed(url, resolver, allow_loopback_destinations=False)` mutated \
-to pass `=None` instead of `=False`. Traced through every consumer of that value: `_address_allowed` \
-returns it verbatim only from `if ip.is_loopback: return allow_loopback_destinations` (None or False, \
-unchanged), which reaches `_delivery_url_allowed`'s `all(_address_allowed(...) for address in \
-addresses)` — `all()` uses truthiness, and None and False are both falsy — then this function's own \
-`not ...`, which is likewise truthiness-only. No comparison anywhere on this path is `is True` / \
-`is False`; every point of use treats None and False identically, so no input distinguishes them.\
-"""
-
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__delivery_url_is_loopback_only__mutmut_7"
-reason = """\
-The explicit `allow_loopback_destinations=False` keyword argument dropped from the call to \
-`_delivery_url_allowed(url, resolver, )`. `_delivery_url_allowed`'s own signature is \
-`allow_loopback_destinations: bool = False` — omitting the keyword falls back to the identical \
-default value. Passing `False` explicitly and letting it default to `False` are the same call; \
-no input can tell them apart.\
-"""
-[[equivalent]]
 mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_18"
 reason = "typing.cast type-string mutation -- cast is a runtime no-op (type arg ignored, value returned unchanged; VERIFIED cast(None, o) is o and cast('XXPrincipalXX', o) is o). Equivalent."
 [[equivalent]]
@@ -728,105 +647,24 @@ reason = "typing.cast type-string mutation -- cast is a runtime no-op (type arg 
 mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_24"
 reason = "typing.cast type-string mutation -- cast is a runtime no-op (type arg ignored, value returned unchanged; VERIFIED cast(None, o) is o and cast('XXPrincipalXX', o) is o). Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_84"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_80"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_85"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_81"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_89"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_75"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_90"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_76"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
-
-# ---------------------------------------------------------------------------
-# routes/tunnels.py — mutmut names every mutant after the enclosing factory
-# (``x_tunnel_capability_handlers__mutmut_N``) because the four handlers are
-# nested defs inside it, so the ids below span all four.
-#
-# Two families, both unkillable rather than untested.
-#
-# 1. typing.cast(type, value) is a RUNTIME NO-OP: it returns `value` unchanged
-#    and never inspects the type argument, which exists only for static
-#    checkers. Nulling or mangling that string cannot change behaviour. Same
-#    reasoning as the connection.py / connection_hijack.py cast() entries above.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_283"
-reason = "cast(None, uterm_tunnel_tokens) in create_tunnel — typing.cast is a runtime no-op; the type arg is ignored."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_288"
-reason = 'cast(<mangled type string>, uterm_tunnel_tokens) — runtime no-op; the type string (XX-wrapped or upper-cased) is ignored.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_287"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) — runtime no-op; type-string case has no effect.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_290"
-reason = "cast(None, uterm_tunnel_invites) in create_tunnel — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_295"
-reason = 'cast(<mangled type string>, uterm_tunnel_invites) — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_294"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_482"
-reason = "cast(None, uterm_tunnel_tokens) in revoke_tunnel_tokens — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_487"
-reason = 'cast(<mangled type string>, uterm_tunnel_tokens) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_486"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_493"
-reason = "cast(None, uterm_tunnel_invites) in revoke_tunnel_tokens — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_498"
-reason = 'cast(<mangled type string>, uterm_tunnel_invites) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_497"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) in revoke — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_557"
-reason = "cast(None, uterm_tunnel_tokens) in rotate_tunnel_tokens — typing.cast runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_562"
-reason = 'cast(<mangled type string>, uterm_tunnel_tokens) in rotate — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_561"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) in rotate — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_564"
-reason = "cast(None, uterm_tunnel_invites) in rotate_tunnel_tokens — typing.cast runtime no-op. Sits between two mutants that are NOT equivalent (563 replaces the variable with None, 565 replaces the cast's value argument); both are killed by the invite-store assertions."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_569"
-reason = 'cast(<mangled type string>, uterm_tunnel_invites) in rotate — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_568"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) in rotate — runtime no-op.'
-# NOTE: the sibling mutants that replace the cast's *value* argument
-# (``= None``, ``cast(type, None)``) are NOT listed — those change behaviour and
-# are killed by the invite-store assertions in
-# test_routes_tunnels_tokens_mutation_killing.py.
-#
-# 2. quick_connect's ``payload.get("tags", [])`` default is unreachable: the very
-#    next line guards with ``isinstance(tags_raw, list)``, so a missing "tags"
-#    key yields [] whether the default is [], None, or absent entirely. The
-#    default is defensive style, not behaviour.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_43"
-reason = 'payload.get("tags", None) — the isinstance(tags_raw, list) guard maps both None and [] to the same empty tag list.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_45"
-reason = 'payload.get("tags") with the default dropped — identical: get returns None, the isinstance guard yields [].'
 
 # ---------------------------------------------------------------------------
 # routes/sessions.py — mutmut names every mutant after the enclosing factory
 # (``x_session_capability_handlers__mutmut_N``); the 19 handlers are nested defs
 # inside it, so the ids below span several of them.
 #
-# Four families, each unkillable for a different reason. Verified individually,
+# Two families, each unkillable for a different reason. Verified individually,
 # not assumed: the sibling mutants on the same lines ARE killed by
 # test_routes_sessions_*_mutation_killing.py.
 #
@@ -857,48 +695,16 @@ reason = 'list_sessions order default -> "XXdescXX": reverse is `order != "asc"`
 [[equivalent]]
 mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_4"
 reason = 'list_sessions order default -> "DESC": same, `!= "asc"` is true either way.'
-# 2. The "created_at" MEMBER of the sort whitelist. Mangling it means
-#    sort="created_at" is no longer recognised — and the else-branch supplies
-#    exactly "created_at" anyway. The other two members are killable and are
-#    killed (see TestListSortWhitelistMembers).
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_82"
-reason = 'sort whitelist member "created_at" -> "XXcreated_atXX": unrecognised input falls back to the same key the member would have selected.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_83"
-reason = 'sort whitelist member "created_at" -> "CREATED_AT": same — the fallback is "created_at" either way.'
-# 3. set_mode's `payload.get("input_mode", <default>)`. Every mutated default
-#    ("XXXX", None, absent) is still outside {"open", "hijack"}, so the handler
-#    raises the same 422 with the same message. Only a default that WAS a valid
-#    mode would change behaviour.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_564"
-reason = 'set_mode input_mode default -> None: str(None)="None", still outside {"open","hijack"} — same 422, same detail.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_566"
-reason = "set_mode input_mode default dropped: get returns None, str(None)=\"None\" — same 422."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_569"
-reason = 'set_mode input_mode default -> "XXXX": still not a valid mode — same 422, same detail.'
-# 4. typing.cast type-arg (runtime no-op) and FileResponse's media_type, which
-#    Starlette guesses from the filename when omitted. Verified empirically:
+# 2. FileResponse's media_type, which Starlette guesses from the filename when
+#    omitted. Verified empirically:
 #    FileResponse("x.json", filename="x.json", media_type=None).media_type ==
 #    "application/json", the same value the literal supplies.
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_423"
-reason = "cast(None, uterm_tunnel_tokens) in delete_session — typing.cast is a runtime no-op."
+mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1075"
+reason = 'recording_download media_type -> None: Starlette guesses "application/json" from the .json filename, so the response header is byte-identical.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_427"
-reason = 'cast("XXdict[str, dict[str, object]]XX", uterm_tunnel_tokens) — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_428"
-reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) — runtime no-op.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1002"
-reason = 'recording_download media_type -> None: Starlette guesses "application/json" from the .json filename, so the response header is byte-identical. (Was _1000 until annotate began auditing evt["data"] on 2026-10-10, _993 until the 2026-08-15 renumbering, _996 until mutmut 3.8.)'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1005"
-reason = "recording_download media_type argument dropped: same guess from the filename — identical response. (Was _1003 until annotate began auditing evt[\"data\"] on 2026-10-10, _996 until the 2026-08-15 renumbering, _999 until mutmut 3.8.)"
+mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1078"
+reason = "recording_download media_type argument dropped: same guess from the filename — identical response."
 
 # -------------------------------------------------------------------------
 # routes/route_defs.py — the shared binder. Two verified-equivalent pairs in
@@ -924,76 +730,6 @@ reason = "Allow header name lowercased -- Starlette lowercases header names, so 
 [[equivalent]]
 mutant = "provide.uterm.server.routes.route_defs.x_bind_api_routes__mutmut_63"
 reason = "Allow header name uppercased -- same, the name is lowercased before it reaches the wire."
-# -------------------------------------------------------------------------
-# routes/profiles.py -- four verified-equivalent families; everything else is
-# killed by tests/server/test_routes_profiles_mutation_killing.py.
-#
-# 1. typing.cast type arguments (12). cast(t, v) returns v untouched and
-#    never inspects t, which exists only for static checkers.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_68"
-reason = "create_profile connector_type cast type arg nulled -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_72"
-reason = "create_profile connector_type cast type arg padded -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_73"
-reason = "create_profile connector_type cast type arg lowercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_74"
-reason = "create_profile connector_type cast type arg uppercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_85"
-reason = "create_profile input_mode cast type arg nulled -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_89"
-reason = "create_profile input_mode cast type arg padded -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_90"
-reason = "create_profile input_mode cast type arg lowercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_91"
-reason = "create_profile input_mode cast type arg uppercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_102"
-reason = "create_profile visibility cast type arg nulled -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_106"
-reason = "create_profile visibility cast type arg padded -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_107"
-reason = "create_profile visibility cast type arg lowercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_108"
-reason = "create_profile visibility cast type arg uppercased -- typing.cast is a runtime no-op."
-# 2. The tags default. The next line guards with isinstance(tags_raw, list),
-#    so None and the empty list both yield the empty tag list.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_57"
-reason = "create_profile tags default nulled -- the isinstance(list) guard maps it to an empty list either way."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_59"
-reason = "create_profile tags default dropped -- get returns None, and the isinstance(list) guard maps it to an empty list."
-# 3. bool(...) around the recording flag: bool(None) is False, which is the
-#    value the literal default supplies.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_182"
-reason = "create_profile recording_enabled default nulled -- bool(None) is False, identical to the literal."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_184"
-reason = "create_profile recording_enabled default dropped -- bool(None) is False, identical to the literal."
-# 4. model_dump mode. Measured on ConnectionProfile: python mode, None, a
-#    mangled string and even json mode all produce byte-identical output,
-#    because every field is a primitive whose representations coincide.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_190"
-reason = "create_profile model_dump mode nulled -- ConnectionProfile is all primitives, so every mode yields identical output."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_191"
-reason = "create_profile model_dump mode padded -- same, no field distinguishes the modes."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_192"
-reason = "create_profile model_dump mode uppercased -- same, no field distinguishes the modes."
 
 # --- control_channel.py ----------------------------------------------------
 #
@@ -1106,7 +842,7 @@ Scan-miss sentinel: `idx = buf_len if nxt < 0 else nxt` -> `if nxt < 1`. `nxt < 
 _drain__mutmut_26 entry above for why."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_send_worker__mutmut_53"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_send_worker__mutmut_57"
 reason = """\
 Codec-name case flip: the tunnel input path does data.encode("utf-8") -> encode("UTF-8"). \
 Python's codec registry lookup is case-insensitive (encodings.normalize_encoding lowercases \
@@ -1116,25 +852,25 @@ already documented for tunnel/token_hash x_hash_token__mutmut_9.\
 """
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_127"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_122"
 reason = """\
 zip strictness: `zip(browsers_with_roles, results, strict=True)` -> `strict=None`. \
 `results` is constructed from `browsers_with_roles` on both arms -- one append per browser \
-in the sequential arm, one gather result per coroutine in the concurrent arm -- so the two \
+in the sequential arm, one result per task in the concurrent arm -- so the two \
 sequences cannot differ in length and the strict check never fires. `strict=None` is falsy \
 and therefore identical to `strict=False`, which the two entries below also cover."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_130"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_125"
 reason = """\
 zip strictness: the `strict=True` keyword is dropped entirely. Same equivalence as \
-__mutmut_127 -- the two sequences are built from each other and cannot differ in length, \
+__mutmut_122 -- the two sequences are built from each other and cannot differ in length, \
 so nothing distinguishes a strict zip from a lenient one here."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_131"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_126"
 reason = """\
-zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_127."""
+zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_122."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_send_hijack_state_to__mutmut_16"
@@ -1162,7 +898,7 @@ reason = """\
 see __mutmut_16."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_broadcast_hijack_state__mutmut_21"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_broadcast_hijack_state__mutmut_24"
 reason = """\
 Unused parameter: the `router` positional handed to `send_hijack_state_to` is replaced by \
 None. `send_hijack_state_to` never dereferences it -- the body uses only its keyword \
@@ -1172,12 +908,12 @@ parameter is kept because every function in this module takes the MessageRouter 
 convention for callers in router_impl."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_broadcast_hijack_state__mutmut_61"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_broadcast_hijack_state__mutmut_67"
 reason = """\
-Unused parameter: the same `router` positional on the second-pass call. See __mutmut_21."""
+Unused parameter: the same `router` positional on the second-pass call. See __mutmut_24."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_broadcast_hijack_state__mutmut_63"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_broadcast_hijack_state__mutmut_69"
 reason = """\
 Dead argument under suppression: the second-pass call passes `worker_id=None`. \
 `send_hijack_state_to` reads worker_id in exactly one place -- the \
@@ -1205,120 +941,16 @@ Unused parameter: the `self` positional forwarded as the impl's `router` argumen
 replaced by None. `router_broadcast.send_hijack_state_to` never dereferences it -- the \
 body uses only its keyword arguments plus module-level imports -- so no input can observe \
 the difference. Same equivalence already documented on the callee side for \
-router_broadcast.broadcast_hijack_state __mutmut_21 / __mutmut_61; the parameter exists \
+router_broadcast.broadcast_hijack_state __mutmut_24 / __mutmut_67; the parameter exists \
 because every function in that module takes the MessageRouter first."""
 
-# app/factory_impl.py -- typing.cast() type arguments. cast() returns its second
-# argument unchanged and never inspects the first at runtime, so mutating the
-# type string is a no-op that no input can observe. Same equivalence class
-# already documented for router_broadcast.send_hijack_state_to.
+# app/factory_impl.py
 
 [[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_90"
-reason = '''cast() type argument -> None on resolve_ws_principal; cast is a runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_94"
-reason = '''cast() type argument -> "XXWebSocketXX" on resolve_ws_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_95"
-reason = '''cast() type argument -> "websocket" on resolve_ws_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_96"
-reason = '''cast() type argument -> "WEBSOCKET" on resolve_ws_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_101"
-reason = '''cast() type argument -> None on resolve_http_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_105"
-reason = '''cast() type argument -> "XXRequestXX" on resolve_http_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_106"
-reason = '''cast() type argument -> "request" on resolve_http_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_107"
-reason = '''cast() type argument -> "REQUEST" on resolve_http_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_110"
-reason = '''cast() type argument -> None on idp.resolve_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_114"
-reason = '''cast() type argument -> "XXRequest | WebSocketXX" on idp.resolve_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_115"
-reason = '''cast() type argument -> "request | websocket" on idp.resolve_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_116"
-reason = '''cast() type argument -> "REQUEST | WEBSOCKET" on idp.resolve_principal; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_361"
-reason = '''cast() type argument -> None on ControlPlaneResumeStore; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_365"
-reason = '''cast() type argument -> "XX_ControlPlaneResumeBackendXX" on ControlPlaneResumeStore; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_366"
-reason = '''cast() type argument -> "_controlplaneresumebackend" on ControlPlaneResumeStore; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_367"
-reason = '''cast() type argument -> "_CONTROLPLANERESUMEBACKEND" on ControlPlaneResumeStore; runtime no-op.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_14"
+mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_15"
 reason = '''Unset-environment default: os.environ.get("UTERM_API_ONLY", "") -> "XXXX". The
 default is only used when the variable is unset, and neither "" nor "xxxx" is in
 {"1", "true", "yes"}, so the membership test is False either way.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_188"
-reason = '''Unreachable default: connection.scope.get("path", "") -> None. The default is
-only used for a scope that carries no "path", and NO default value starts with
-"/ws/worker/", so the guard is False either way. Covers the two siblings below.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_190"
-reason = '''The "path" default is dropped entirely, yielding None. Equivalent for the same
-reason as __mutmut_188.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_193"
-reason = '''The "path" default becomes "XXXX", which still does not start with
-"/ws/worker/". Equivalent for the same reason as __mutmut_188.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_205"
-reason = '''Guarded or-fallback: compare_digest(..., config.auth.worker_bearer_token or "")
--> or "XXXX". This branch is reached only under `if config.auth.worker_bearer_token and
-...`, so the value is always truthy here and the `or` never yields its fallback. NOTE the
-sibling fallback on the TOKEN side is NOT equivalent -- a missing bearer would then match
-a short configured token, and the config accepts short tokens -- and it is killed by
-test_a_missing_bearer_never_matches_the_configured_worker_token.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_440"
-reason = '''Constructor-absorbed default: FanOutController(store=InMemoryFanOutStore()) ->
-store=None. The controller does `store if store is not None else InMemoryFanOutStore()`,
-so passing None yields an equivalent fresh store of the same type. Nothing distinguishes
-the two, since the factory passes a newly constructed store either way.'''
-
-[[equivalent]]
-mutant = "provide.uterm.server.app.factory_impl.x_create_server_app__mutmut_447"
-reason = '''The `store=InMemoryFanOutStore()` argument is dropped entirely, which lands on
-the same constructor default as __mutmut_440. Equivalent for the same reason.'''
 
 # ---------------------------------------------------------------------------
 # bridge/routes/rest_gui.py — 5 equivalents, measured 2026-09-04
@@ -1443,35 +1075,35 @@ reason = """In the reserved_sender branch, `error = None if ok else "no_worker"`
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_338"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_321"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to None.
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_339"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_322"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to "no_worker" (`ok and False`).
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_340"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_323"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to None (`ok or True`).
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_341"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_324"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` with the literal mangled to "XXno_workerXX".
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_342"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_325"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` with the literal upper-cased to "NO_WORKER".
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
@@ -1534,164 +1166,174 @@ token: no input distinguishes them."""
 # ---------------------------------------------------------------------------
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_browser.x_dispatch_browser_event__mutmut_188"
+mutant = "provide.uterm.server.bridge.routes.websockets_browser.x_dispatch_browser_event__mutmut_193"
 reason = """`_fo_is_admin = False` in the fan-out authz `except Exception:` handler ->
 `= None`. Its only later use is `if not _fo_is_admin:`, and `not None` is
 `not False`, so the rejection path is identical."""
 
 # ---------------------------------------------------------------------------
-# bridge/routes/websockets_worker.py — 33 equivalents, measured 2026-09-23
+# bridge/routes/websockets_worker.py — 34 equivalents, measured 2026-12-25
 # ---------------------------------------------------------------------------
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_4"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_8"
+reason = """`allow_nan=False` -> `allow_nan=None`. json only asks whether it is true, in the encoder of
+Python and in the one of C, so both refuse a number that is not finite."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_4"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_8"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_8"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_9"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_9"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_10"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_10"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_43"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_43"
 reason = """typing.cast("dict[str, int]", cursor) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_47"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_47"
 reason = """typing.cast("dict[str, int]", cursor) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_48"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_48"
 reason = """typing.cast("dict[str, int]", cursor) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_107"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_107"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_111"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_111"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_112"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_112"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_113"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_113"
 reason = """typing.cast("dict[str, Any] | None", prompt_detected) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_117"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_117"
 reason = """typing.cast("str | None", raw_tail) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_121"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_121"
 reason = """typing.cast("str | None", raw_tail) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_122"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_122"
 reason = """typing.cast("str | None", raw_tail) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_123"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_123"
 reason = """typing.cast("str | None", raw_tail) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_145"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_145"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_149"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_149"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_150"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_150"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_151"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_151"
 reason = """typing.cast("dict[str, Any]", ...) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_176"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_176"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument replaced by None. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_180"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_180"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument mangled to "XX...XX". cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_181"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_181"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument lower-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_182"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_182"
 reason = """typing.cast("dict[str, Any]", coerce_worker_status_frame(msg)) -> the type argument upper-cased. cast() returns its second
 argument unchanged at runtime and never inspects the first, so the built frame
 is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_101"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_101"
 reason = """bool(msg.get("has_trailing_space", False)) -> the default replaced by None. The value is
 wrapped in bool(), and bool(None) == bool(False), so a missing key yields False
 either way."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_103"
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_103"
 reason = """bool(msg.get("has_trailing_space", False)) -> the default dropped (.get defaults to None). The value is
 wrapped in bool(), and bool(None) == bool(False), so a missing key yields False
 either way."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_7"
+reason = """json.dumps(ensure_ascii=False) -> ensure_ascii=None. The encoder only asks whether
+it is true, so what is not ASCII stays as it is either way."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__handle_worker_hello__mutmut_12"
@@ -1768,25 +1410,11 @@ and only ever read as `if not session_committed:` in the finally block, and
 cases."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_acquire__mutmut_146"
+mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_acquire__mutmut_156"
 reason = """`error_msgs.get(err or "", str(err))` -> `err or "XXXX"`. The fallback key is
 used only when err is falsy, and neither "" nor "XXXX" is a key of error_msgs
 (no_worker / already_hijacked / open_mode), so both lookups miss and return the
 same default str(err)."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_release__mutmut_52"
-reason = """`should_resume = False` in the still-hijacked re-check -> `None`.
-`should_resume` is only read afterwards as `if should_resume:`, never returned or
-passed on, so None and False are indistinguishable (the WebSocket twin's
-_do_resume equivalent, browser_handlers._handle_hijack_release mutmut_10)."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_release__mutmut_77"
-reason = """`hub.notify_hijack_changed(worker_id, enabled=False, owner=None)` -> the
-`owner=None` keyword dropped. notify_hijack_changed declares `owner: str | None =
-None` (hub core_impl/store/lease and the TermHub protocol), so omitting it passes
-the same None."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.hub.semantics.xǁCommandSplitterǁsplit__mutmut_3"
@@ -1870,117 +1498,174 @@ reason = """`msg.get("type") or ""` default -> "XXXX". The value is only compare
 "input"; neither default equals it, so a missing/empty type takes the same branch."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_10"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_8"
 reason = """`websocket.headers.get("authorization", "")` default -> "XXXX". A missing header then
 fails `startswith("Bearer ")` exactly as "" does, the else branch substitutes its own
 "", and `auth_header` is never read again."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_64"
-reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
-owner=None)`; the parameter defaults to None, so the call is identical."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_349"
-reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
-owner=None)`; the parameter defaults to None, so the call is identical."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_71"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_78"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_75"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_82"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_76"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_83"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_77"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_84"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_161"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_173"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_165"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_177"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_166"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_178"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_179"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_109"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_137"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_167"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_320"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_324"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_325"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_326"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_102"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
 both paths run the same `finally` and then return None."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_125"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_155"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_215"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_249"
-reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
-both paths run the same `finally` and then return None."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_353"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_71"
 reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
 owner=None)`; the parameter defaults to None, so the call is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_342"
-reason = """`_do_resume` = False -> None; the flag is only read as a truthiness check afterwards, so
-None and False are indistinguishable."""
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_221"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_368"
-reason = """`resume_without_owner` = False -> None; the flag is only read as a truthiness check
-afterwards, so None and False are indistinguishable."""
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_255"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_38"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_42"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_43"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_44"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__worker_left__mutmut_67"
+reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
+owner=None)`; the parameter defaults to None, so the call is identical."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__browser_left__mutmut_38"
+reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
+owner=None)`; the parameter defaults to None, so the call is identical."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.departure.x_see_through__mutmut_11"
+reason = """`left > 0` -> `>= 0`. With exactly nothing left `asyncio.wait` returns at once, and the next time
+around there is less than nothing, so the handler goes on in the same moment."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.public_key_text.x_algorithms_for_key__mutmut_9"
+reason = """Codec-name case flip: `key.decode("latin-1")` -> `"LATIN-1"`. The codec registry looks
+names up without regard to case, so both decode alike."""
+# --- server/gateway_pass.py ---
+[[equivalent]]
+mutant = "provide.uterm.server.gateway_pass.x__object__mutmut_18"
+reason = "json.dumps(value, ensure_ascii=False->None); json only asks whether ensure_ascii is true, so None and False choose the same encoder and write the same text. Unobservable."
+
+[[equivalent]]
+mutant = "provide.uterm.json_nesting.x_nests_deeper__mutmut_6"
+reason = """`<= levels` -> `< levels` in the shortcut for a text with few brackets. With just as many of
+them the count itself is made, and says as well that it is not deeper: no more can be open than there are."""
+
+[[equivalent]]
+mutant = "provide.uterm.json_nesting.xǁNestingCountǁexceeded_by__mutmut_17"
+reason = """`len(text) - len(text.rstrip(...))` -> `+`. Only whether it is odd is asked, and a sum of two
+numbers is odd when their difference is."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.browser_outbox.xǁBrowserOutboxǁ_write__mutmut_4"
+reason = """\
+Falsy for falsy: `self._waiting.missed = False` -> `= None`. The attribute is only read \
+as a condition (`output and self.missed`, `stuck or ...missed or ...`, `missed or bool(frames)`, \
+`if ...missed`), and None and False are the same there. `reading` negates the whole of it, \
+so no None gets out. The mutant that sets it to True is killed."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.json_bodies.xǁ_Bodyǁchecked__mutmut_5"
+reason = """\
+When the encoding is told: `len(self._begin) < 4` -> `<= 4`. json.detect_encoding reads \
+no more than four bytes, so with a fifth it says the same. Until then the bytes are kept in \
+_begin and counted with the next piece, and four bytes cannot nest deeper than MAX_NESTING, \
+so a body that ends there is passed on either way."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.json_bodies.xǁ_Bodyǁchecked__mutmut_6"
+reason = """\
+The same as __mutmut_5, written `< 5`."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.capture_record.x_read_file__mutmut_38"
+reason = """`os.fdopen(fd, "rb", closefd=False)` -> `closefd=None`. The C implementation of
+open() reads the argument as a truth value once, so None leaves the descriptor open as
+False does, and the handle even says `closefd` is False."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.lease_end.x_end_lease__mutmut_10"
+reason = "`should_resume = False` -> `None`: it is a local that is only asked in `if should_resume`, and both are false there."
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.lease_end.x_end_lease__mutmut_35"
+reason = "`notify_hijack_changed(worker_id, enabled=False, owner=None)` without `owner`: the hub's own default of it is None, so the call is the same."
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.lease_end.x_end_with_the_right__mutmut_41"
+reason = "`ending.add(task)` -> `ending.add(None)`: the set only keeps a second reference to a task that the event loop and whatever the task waits for refer to as well; nothing reads it, and `discard` does not mind a task that is not in it."
+
+[[equivalent]]
+mutant = "provide.uterm.server.auth.x__claim__mutmut_8"
+reason = "`if dot` -> `if dot or True`: a name without a dot is the whole of `first`, which is not in `claims` (the line above returned it otherwise), so the call is `_claim(None, '')` and that is None too."

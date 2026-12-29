@@ -11,15 +11,16 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
@@ -82,9 +83,6 @@ type WebhookOptions struct {
 	HasLiveTunnelShare func(sessionID string) bool
 	// OnMetric receives counter increments. nil discards them.
 	OnMetric func(name string, value int)
-	// HTTPClient performs deliveries. nil uses a client bounded by
-	// webhookDeliverTimeout.
-	HTTPClient *http.Client
 	// Now is the wall clock (seconds) stamped onto payloads and signatures.
 	// nil uses the real clock.
 	Now func() float64
@@ -101,9 +99,10 @@ type webhookEntry struct {
 	id         string
 	sessionID  string
 	url        string
-	eventTypes []string // nil = every event type
-	pattern    string   // "" = no text filter
-	secret     string   // "" = unsigned
+	eventTypes []string       // nil = every event type
+	pattern    string         // "" = no text filter
+	secret     string         // "" = unsigned
+	view       *hub.EventView // nil = no output policy; the bus matches the pattern
 
 	// stop tears down the bus subscription and releases the delivery loop.
 	stop func()
@@ -153,7 +152,6 @@ func NewWebhookRegistry(opts WebhookOptions) *WebhookRegistry {
 		allowLB:     opts.AllowLoopbackDestinations,
 		liveShare:   opts.HasLiveTunnelShare,
 		onMetric:    opts.OnMetric,
-		client:      opts.HTTPClient,
 		now:         opts.Now,
 		logger:      opts.Logger,
 		retryDelays: opts.RetryDelays,
@@ -162,14 +160,14 @@ func NewWebhookRegistry(opts WebhookOptions) *WebhookRegistry {
 	if m.guard == nil {
 		m.guard = NewEgressGuard(nil, nil)
 	}
-	if m.client == nil {
-		m.client = &http.Client{Timeout: webhookDeliverTimeout}
-	}
+	m.client = m.guard.Client(webhookDeliverTimeout)
 	if m.now == nil {
 		m.now = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	}
 	if m.logger == nil {
-		m.logger = ptel.GetLogger(context.Background(), "provide.uterm.server.webhooks")
+		m.logger = diagnostics.GetLogger(context.Background(), "provide.uterm.server.webhooks")
+	} else {
+		m.logger = diagnostics.Protect(m.logger)
 	}
 	if m.retryDelays == nil {
 		m.retryDelays = webhookRetryDelays
@@ -180,9 +178,10 @@ func NewWebhookRegistry(opts WebhookOptions) *WebhookRegistry {
 // ValidateURL implements [WebhookManager]: refuse a destination the guard will
 // not deliver to. Registration-time half of the egress contract.
 func (m *WebhookRegistry) ValidateURL(url string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), webhookDeliverTimeout)
+	// Somebody waits for this answer: _REGISTER_DNS_TIMEOUT_S, not a delivery's time.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, err := m.guard.CheckWebhookDestination(ctx, url, m.allowLB)
+	_, _, err := m.guard.CheckWebhookDestination(ctx, url, m.allowLB)
 	return err
 }
 
@@ -190,14 +189,17 @@ func (m *WebhookRegistry) ValidateURL(url string) error {
 // event bus will accept, so a webhook cannot smuggle in a filter that would be
 // rejected only later, inside a delivery goroutine where nobody sees the error.
 func (m *WebhookRegistry) ValidatePattern(pattern string) error {
-	return hub.ValidateWatchPattern(pattern)
+	if err := hub.ValidateWatchPattern(pattern); err != nil {
+		return fmt.Errorf("invalid pattern: %w", err)
+	}
+	return nil
 }
 
 // Register implements [WebhookManager]. It re-validates rather than trusting the
 // route to have done it: this is the only entry point, so it is the only place
 // the invariant can be guaranteed.
 func (m *WebhookRegistry) Register(
-	sessionID, url string, eventTypes []string, pattern, secret string,
+	sessionID, url string, eventTypes []string, pattern, secret string, view *hub.EventView,
 ) (map[string]any, error) {
 	if err := m.ValidateURL(url); err != nil {
 		return nil, err
@@ -214,6 +216,7 @@ func (m *WebhookRegistry) Register(
 		eventTypes: eventTypes,
 		pattern:    pattern,
 		secret:     secret,
+		view:       view,
 	}
 	if err := m.subscribe(e); err != nil {
 		return nil, err
@@ -226,11 +229,8 @@ func (m *WebhookRegistry) Register(
 
 // subscribe opens the bus subscription and starts the delivery loop.
 //
-// Deviation from the reference: the subscription is opened *synchronously*,
-// before Register returns, where the Python version opens it inside the
-// background task. An event published immediately after a successful
-// registration is therefore never missed here — the caller has been told the
-// webhook exists, so it has to be watching.
+// The subscription is opened before Register returns: whoever registers a webhook has
+// been told that it exists, so it hears every event from then on.
 func (m *WebhookRegistry) subscribe(e *webhookEntry) error {
 	if m.bus == nil {
 		// No bus: the webhook is registered and inert. Matches the reference's
@@ -239,10 +239,10 @@ func (m *WebhookRegistry) subscribe(e *webhookEntry) error {
 		return nil
 	}
 	var patternPtr *string
-	if e.pattern != "" {
+	if e.pattern != "" && e.view == nil {
 		patternPtr = &e.pattern
 	}
-	sub, remove, err := m.bus.Watch(e.sessionID, e.eventTypes, patternPtr)
+	sub, remove, err := m.bus.WatchSession(e.sessionID, e.eventTypes, patternPtr)
 	if err != nil {
 		return err
 	}
@@ -260,21 +260,35 @@ func (m *WebhookRegistry) subscribe(e *webhookEntry) error {
 }
 
 // deliveryLoop is the per-webhook background delivery task. Port of
-// _delivery_loop: drain the subscription until the worker-disconnect sentinel
-// (a nil event) or teardown.
+// _delivery_loop: send the events of whichever worker the session has, until
+// teardown.
 func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, done <-chan struct{}) {
 	defer m.wg.Done()
 	for {
 		select {
 		case <-done:
 			return
-		case event := <-sub.Queue:
-			if event == nil {
-				return // worker-disconnected sentinel
+		case <-sub.Ready():
+			if event := m.shown(e, sub.Take()); event != nil {
+				m.deliver(e, event)
 			}
-			m.deliver(e, event)
 		}
 	}
+}
+
+// shown returns event as whoever registered e may see it, or nil when there is
+// nothing to send: it does not match, or the output policy cannot be asked and
+// what must be hidden is not known.
+func (m *WebhookRegistry) shown(e *webhookEntry, event map[string]any) map[string]any {
+	if e.view == nil {
+		return event
+	}
+	shown, err := e.view.Show(context.Background(), event)
+	if err != nil {
+		m.logger.Warn("webhook_output_policy_failed", "webhook_id", e.id, "error", err)
+		return nil
+	}
+	return shown
 }
 
 // deliver runs the delivery-time guard then POSTs. This is where §4 lives: the
@@ -282,9 +296,7 @@ func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, d
 // POST /api/tunnels while the server runs), so it cannot be folded into the
 // load-time permission — at config load it is neither true nor false yet.
 func (m *WebhookRegistry) deliver(e *webhookEntry, event map[string]any) {
-	ctx, cancel := context.WithTimeout(context.Background(), webhookDeliverTimeout)
-	loopback, err := m.guard.CheckWebhookDestination(ctx, e.url, m.allowLB)
-	cancel()
+	route, loopback, err := m.guard.CheckWebhookDestination(context.Background(), e.url, m.allowLB)
 	if err != nil {
 		m.recordGuardBlock(e, err)
 		return
@@ -303,7 +315,7 @@ func (m *WebhookRegistry) deliver(e *webhookEntry, event map[string]any) {
 		// asked for.
 		m.metric("webhook_delivery_blocked_tunnel_total", 1)
 		m.logger.Warn("webhook_delivery_blocked",
-			"webhook_id", e.id, "url", e.url, "session_id", e.sessionID,
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "session_id", e.sessionID,
 			"reason", "loopback_destination_with_live_tunnel_share")
 		return
 	}
@@ -312,7 +324,7 @@ func (m *WebhookRegistry) deliver(e *webhookEntry, event map[string]any) {
 	m.mu.Lock()
 	e.blocked = 0
 	m.mu.Unlock()
-	m.post(e, event)
+	m.post(e, route, event)
 }
 
 // recordGuardBlock counts an egress-guard refusal and auto-unregisters the
@@ -324,12 +336,12 @@ func (m *WebhookRegistry) recordGuardBlock(e *webhookEntry, cause error) {
 	m.mu.Unlock()
 	m.metric("webhook_delivery_blocked_total", 1)
 	m.logger.Warn("webhook_delivery_blocked",
-		"webhook_id", e.id, "url", e.url, "reason", "unsafe_destination",
+		"webhook_id", e.id, "url", egress.DisplayURL(e.url), "reason", "unsafe_destination",
 		"count", count, "error", cause)
 	if count >= webhookMaxBlockedDeliveries {
 		m.metric("webhook_auto_unregistered_total", 1)
 		m.logger.Error("webhook_auto_unregistered",
-			"webhook_id", e.id, "url", e.url, "reason", "ssrf_guard_threshold", "count", count)
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "reason", "ssrf_guard_threshold", "count", count)
 		// Unregister never waits for the delivery loop, so calling it from
 		// inside that loop is safe (the Python version has to schedule a task
 		// to avoid awaiting itself).
@@ -347,7 +359,7 @@ func (m *WebhookRegistry) hasLiveTunnelShare(sessionID string) bool {
 
 // post delivers one event with the ported retry schedule. Port of _deliver's
 // send loop: attempt, then each retry delay, then give up loudly.
-func (m *WebhookRegistry) post(e *webhookEntry, event map[string]any) {
+func (m *WebhookRegistry) post(e *webhookEntry, route egress.Route, event map[string]any) {
 	payload := map[string]any{
 		"webhook_id": e.id,
 		"session_id": e.sessionID,
@@ -357,7 +369,7 @@ func (m *WebhookRegistry) post(e *webhookEntry, event map[string]any) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		// Only reachable if an event carries a value encoding/json refuses.
-		m.logger.Warn("webhook_delivery_error", "webhook_id", e.id, "url", e.url, "error", err)
+		m.logger.Warn("webhook_delivery_error", "webhook_id", e.id, "url", egress.DisplayURL(e.url), "error", err)
 		return
 	}
 	header := http.Header{"Content-Type": []string{"application/json"}}
@@ -367,7 +379,7 @@ func (m *WebhookRegistry) post(e *webhookEntry, event map[string]any) {
 		header.Set("X-Uterm-Signature", serverauth.BuildWebhookSignature(e.secret, body, ts))
 	}
 	for attempt := 0; ; attempt++ {
-		if m.attempt(e, body, header, attempt) {
+		if m.attempt(e, route, body, header, attempt) {
 			return
 		}
 		if attempt >= len(m.retryDelays) {
@@ -376,24 +388,24 @@ func (m *WebhookRegistry) post(e *webhookEntry, event map[string]any) {
 		time.Sleep(m.retryDelays[attempt])
 	}
 	m.metric("webhook_delivery_giving_up_total", 1)
-	m.logger.Error("webhook_delivery_giving_up", "webhook_id", e.id, "url", e.url)
+	m.logger.Error("webhook_delivery_giving_up", "webhook_id", e.id, "url", egress.DisplayURL(e.url))
 }
 
-// attempt performs one POST and reports whether it succeeded (2xx).
-func (m *WebhookRegistry) attempt(e *webhookEntry, body []byte, header http.Header, attempt int) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), webhookDeliverTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url, bytes.NewReader(body))
+// attempt performs one POST to one of the checked addresses and reports whether
+// it succeeded (2xx). A redirect is an answer like any other and not a success:
+// nothing has checked where it points.
+func (m *WebhookRegistry) attempt(e *webhookEntry, route egress.Route, body []byte, header http.Header, attempt int) bool {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.url, bytes.NewReader(body))
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
-			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "error", egress.ErrorText(err), "attempt", attempt+1)
 		return false
 	}
 	req.Header = header.Clone()
-	resp, err := m.client.Do(req)
+	resp, err := m.client.Do(egress.Via(req, route))
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
-			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "error", egress.ErrorText(err), "attempt", attempt+1)
 		return false
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -402,7 +414,7 @@ func (m *WebhookRegistry) attempt(e *webhookEntry, body []byte, header http.Head
 	}
 	m.metric("webhook_delivery_failed_total", 1)
 	m.logger.Warn("webhook_delivery_failed",
-		"webhook_id", e.id, "url", e.url, "status", resp.StatusCode, "attempt", attempt+1)
+		"webhook_id", e.id, "url", egress.DisplayURL(e.url), "status", resp.StatusCode, "attempt", attempt+1)
 	return false
 }
 
@@ -447,6 +459,14 @@ func (m *WebhookRegistry) Unregister(webhookID string) bool {
 	return true
 }
 
+// UnregisterSession drops every webhook of a session that is gone, so that a
+// later one of the same name does not send its events to them.
+func (m *WebhookRegistry) UnregisterSession(sessionID string) {
+	for _, webhook := range m.ListWebhooks(sessionID) {
+		m.Unregister(webhook["webhook_id"].(string))
+	}
+}
+
 // Shutdown releases every delivery loop and clears the registry, then waits for
 // the loops to exit so a caller can be sure nothing will POST after it returns.
 // Never call it from a delivery loop.
@@ -485,7 +505,7 @@ func webhookView(e *webhookEntry) map[string]any {
 	return map[string]any{
 		"webhook_id":  e.id,
 		"session_id":  e.sessionID,
-		"url":         e.url,
+		"url":         egress.DisplayURL(e.url),
 		"event_types": eventTypes,
 		"pattern":     pattern,
 	}

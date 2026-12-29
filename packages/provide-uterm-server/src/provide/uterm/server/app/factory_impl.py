@@ -8,16 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
-import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketException, status
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, status
 from starlette.requests import HTTPConnection  # noqa: TC002
 
 from provide.telemetry import get_logger
+from provide.uterm.same_secret import same_secret
 from provide.uterm.server.api_keys import ApiKeyStore
 from provide.uterm.server.app.auth import (
     _is_loopback_host,
@@ -51,6 +50,14 @@ from provide.uterm.server.app.factory_sweeps import (
 from provide.uterm.server.app.factory_tunnel_auth import (
     resolve_tunnel_share_principal,
     resolve_tunnel_ws_worker_principal,
+    share_session_patterns,
+    with_link,
+)
+from provide.uterm.server.app.gateways import (
+    _build_gateway_logins,
+    _validate_gateways,
+    admit_through_gateway,
+    follow_sign_in,
 )
 from provide.uterm.server.app.hub_authz import build_require_hub_route_authz
 from provide.uterm.server.app.middleware import (
@@ -59,7 +66,6 @@ from provide.uterm.server.app.middleware import (
 )
 from provide.uterm.server.app.posture import compute_security_posture
 from provide.uterm.server.app.routes_wiring import install_routers, mount_frontend_assets
-from provide.uterm.server.app.ws_denial import WebSocketAuthDenied, install_ws_denial_support
 from provide.uterm.server.audit import audit_event, configure_audit_chain
 from provide.uterm.server.auth import (
     LocalIdentityProvider,
@@ -71,19 +77,22 @@ from provide.uterm.server.bridge.hub import ControlPlaneResumeStore, EventBus, R
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.capture_state import build_capture_state, restore_capture_sessions
 from provide.uterm.server.graphical_routes import seed_graphical_targets
-from provide.uterm.server.pam_integration import capture_socket_allowed
+from provide.uterm.server.pam_integration import OpenLogins, capture_socket_allowed
 from provide.uterm.server.policy import SessionPolicyResolver
 from provide.uterm.server.profiles import FileProfileStore
 from provide.uterm.server.registry import SessionRegistry
+from provide.uterm.server.ushell_web import ushell_send
 from provide.uterm.server.vnc_upstream import attach_vnc_upstream_factory
 from provide.uterm.server.webhooks import WebhookManager
+from provide.uterm.server.withdrawal import Visits
+from provide.uterm.server.withdrawal_judge import ADMITTED_ADHOC, ADMITTED_ROLE, SessionJudge
+from provide.uterm.server.ws_denial import WebSocketAuthDenied, install_ws_denial_support
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
     from typing import Protocol
 
     from provide.uterm.server.audit_chain import AuditChain
-    from provide.uterm.server.bridge.hub.resume import _ControlPlaneResumeBackend
     from provide.uterm.server.bridge.identity import IdentityProvider
     from provide.uterm.server.models import ServerConfig, SessionDefinition
 
@@ -91,11 +100,6 @@ if TYPE_CHECKING:
         """Structural type for a governance webhook gate that pools an HTTP client."""
 
         async def aclose(self) -> None: ...
-
-    class _Shutdown(Protocol):
-        """Structural type for the session registry's shutdown."""
-
-        async def shutdown(self) -> None: ...
 
     class _Closeable(Protocol):
         """Structural type for the control plane's close."""
@@ -111,16 +115,6 @@ logger = get_logger(__name__)
 # Delay between FastAPI startup completing and the auto-start session loop
 # beginning.  Gives the event loop time to finish route/middleware init.
 _AUTO_START_DELAY_S = 0.15
-
-_SHARE_SESSION_PATTERNS = (
-    re.compile(r"^/api/sessions/(?P<session_id>[\w\-]+)(?:/.*)?$"),
-    # ``inspect`` is included so HTTP-tunnel share cookies reach the inspector
-    # page that the CLI documents.  Without it, /app/inspect/{id} falls through
-    # to normal JWT auth and returns 401 even after a valid invite bootstrap.
-    re.compile(r"^/app/(?:session|operator|replay|inspect)/(?P<session_id>[\w\-]+)$"),
-    re.compile(r"^/ws/browser/(?P<session_id>[\w\-]+)/term$"),
-    re.compile(r"^/worker/(?P<session_id>[\w\-]+)/hijack(?:/.*)?$"),
-)
 
 
 async def _aclose_webhook_gates(*gates: _GateClient | None) -> None:
@@ -139,26 +133,29 @@ async def _aclose_webhook_gates(*gates: _GateClient | None) -> None:
             await gate.aclose()
 
 
-async def _shutdown_registry_then_close(registry: _Shutdown, control_plane: _Closeable) -> None:
-    """Shut the session registry down, then close the control plane, always.
+class _ClosedAtTheEnd:
+    """Close the control plane whichever way the server ends, a failed start included.
 
-    ``registry.shutdown()`` re-raises the first ``runtime.stop()`` failure (a
-    recording whose final flush failed). The control plane is closed regardless,
-    and the SHUTDOWN failure is the one that propagates: a close that also fails
-    is logged (``server_control_plane_close_failed``) rather than allowed to
-    replace it. With a clean shutdown, a close failure propagates as itself.
-    A module-level helper for the same Python 3.11 coverage reason as
-    ``_aclose_webhook_gates``.
+    A database that stays open keeps its thread, and that keeps the process.
+    What ended the server is what propagates: a close that also fails is logged
+    (``server_control_plane_close_failed``) rather than allowed to replace it.
+    After a clean end a close failure propagates as itself.
+    A class for the same Python 3.11 coverage reason as ``_aclose_webhook_gates``.
     """
-    try:
-        await registry.shutdown()
-    except BaseException:
+
+    def __init__(self, control_plane: _Closeable) -> None:
+        self._control_plane = control_plane
+
+    async def __aenter__(self) -> None:
+        """Nothing is open yet."""
+
+    async def __aexit__(self, _kind: object, ended_by: BaseException | None, _trace: object) -> None:
         try:
-            await control_plane.close()
+            await self._control_plane.close()
         except Exception as close_exc:
-            logger.warning("server_control_plane_close_failed error=%s", close_exc)
-        raise
-    await control_plane.close()
+            if ended_by is None:
+                raise
+            logger.warning("server_control_plane_close_failed error=%s", type(close_exc).__name__)
 
 
 def create_server_app(
@@ -188,6 +185,7 @@ def create_server_app(
     _validate_auth_config(config)
     _validate_security_config(config)
     _validate_environment_profile(config)
+    _validate_gateways(config)
     _api_only_env = os.environ.get("UTERM_API_ONLY", "").strip().lower() in {"1", "true", "yes"}
     if not api_only and not _api_only_env:
         _app_pkg._validate_frontend_assets()
@@ -214,8 +212,8 @@ def create_server_app(
         AuthorizationProvider,
         AuthorizationService,
         LocalAuthorizationProvider,
-        WebhookAuthorizationProvider,
     )
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     authz_provider: AuthorizationProvider = LocalAuthorizationProvider()
     if config.governance.authz_webhook_url:
@@ -223,6 +221,7 @@ def create_server_app(
             url=config.governance.authz_webhook_url,
             secret=config.governance.authz_webhook_secret,
             timeout_s=config.governance.authz_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     authz = AuthorizationService(authz_provider)
     policy = SessionPolicyResolver(config.auth, authz=authz)
@@ -236,19 +235,32 @@ def create_server_app(
     def _inc_metric(name: str, value: int = 1) -> None:
         metrics[name] = metrics.get(name, 0) + value
 
+    share_patterns = share_session_patterns(config.ui)
+
     async def _require_authenticated(connection: HTTPConnection) -> None:
         async def _resolve_configured_principal(connection: HTTPConnection) -> Principal:
+            resolved = await _ask_identity_provider(connection)
+            await follow_sign_in(connection, resolved, gateway_logins)
+            return resolved
+
+        async def _ask_identity_provider(connection: HTTPConnection) -> Principal:
             # Keep the existing local-auth resolver path (including API-key
             # store lookups) and route webhook mode through the configured IDP.
+            request_or_socket: Any = connection
             if isinstance(idp, LocalIdentityProvider):
                 if connection.scope.get("type") == "websocket":
-                    return await resolve_ws_principal(cast("WebSocket", connection), config.auth)
-                return await resolve_http_principal(cast("Request", connection), config.auth)
+                    return await resolve_ws_principal(request_or_socket, config.auth)
+                return await resolve_http_principal(request_or_socket, config.auth)
 
-            resolved = await idp.resolve_principal(cast("Request | WebSocket", connection))
+            resolved = await idp.resolve_principal(request_or_socket)
             if resolved is None:
                 return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
             return resolved
+
+        # Before every other way in: whatever else a request with a pass brings
+        # counts for nothing.
+        if await admit_through_gateway(connection, gateway_logins, _inc_metric):
+            return
 
         # Multi-backend Playwright e2e (UTERM_TEST_MODE=1): mint admin principal
         # for WebSocket so browser pages need no JWT cookie — matches Go/C#
@@ -262,9 +274,9 @@ def create_server_app(
             )
             return
 
-        share_principal = resolve_tunnel_share_principal(connection, config=config, patterns=_SHARE_SESSION_PATTERNS)
-        if share_principal is not None:
-            connection.state.uterm_principal = share_principal
+        link = resolve_tunnel_share_principal(connection, config=config, patterns=share_patterns)
+        if link is not None:
+            connection.state.uterm_principal = with_link(await _resolve_configured_principal(connection), link)
             return
 
         # In JWT mode, tunnel workers authenticate with tunnel tokens before
@@ -282,10 +294,10 @@ def create_server_app(
         if (
             config.auth.worker_bearer_token
             and connection.scope.get("type") == "websocket"
-            and str(connection.scope.get("path", "")).startswith("/ws/worker/")
+            and connection.scope["path"].startswith("/ws/worker/")
         ):
             token = extract_bearer_token(connection.headers)
-            if secrets.compare_digest(token or "", config.auth.worker_bearer_token or ""):
+            if same_secret(token or "", config.auth.worker_bearer_token):
                 connection.state.uterm_principal = Principal(
                     subject_id="worker", roles=frozenset({"admin"}), scopes=frozenset({"*"})
                 )
@@ -300,7 +312,7 @@ def create_server_app(
                 # below and the Go and C# ports. Starlette's unaided refusal is a
                 # pre-accept close, which every ASGI server reports as 403 — an
                 # authorization answer to an authentication failure. See
-                # app/ws_denial.py.
+                # ws_denial.py.
                 raise WebSocketAuthDenied(status.HTTP_401_UNAUTHORIZED, "authentication required")
             return
         principal = await _resolve_configured_principal(connection)
@@ -312,6 +324,8 @@ def create_server_app(
 
     _require_hub_route_authz = build_require_hub_route_authz(registry_getter=lambda: registry)
 
+    configured_at = {session.session_id: session.created_at for session in config.sessions}
+
     async def _on_resume(_token: str, session: ResumeSession) -> bool:
         """Reject resume if the backing session no longer exists or has been recreated."""
         if registry is None:  # pragma: no cover — always initialized before first WS connection
@@ -319,6 +333,10 @@ def create_server_app(
         session_def = await registry.get_definition(session.worker_id)
         if session_def is None:
             return False
+        # One of the configuration is the same as before a restart, though it was
+        # created anew with this server.
+        if session_def.created_at == configured_at.get(session.worker_id):
+            return True
         # Guard against delete-and-recreate: if the session was created after
         # this token was issued, it is a different session and the token is stale.
         return not (session.wall_created_at > 0 and session_def.created_at.timestamp() > session.wall_created_at)
@@ -333,21 +351,13 @@ def create_server_app(
                 if principal is None:
                     principal = Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
         session = await registry.get_definition(worker_id) if registry is not None else None
-        if session is None:
-            # No registered SessionDefinition (worker connected ad-hoc). There
-            # is no visibility policy to consult, so fail closed: only a global
-            # admin may observe an unregistered worker. Operators/viewers are
-            # rejected unless the operator explicitly opts in.
-            if "admin" in principal.roles:
-                return "admin"
-            if config.auth.allow_adhoc_browser_observers:
-                if "operator" in principal.roles:
-                    return "operator"
-                return "viewer"
-            raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="insufficient privileges")
-        if not await authz.can_read_session(principal, session):
-            raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="insufficient privileges")
-        return await policy.role_for(principal, session)
+        may = await policy.browser_role(principal, session)
+        if may is None:
+            raise WebSocketAuthDenied(status.HTTP_403_FORBIDDEN, "insufficient privileges")
+        ws.state.uterm_only_watches = may.only_watches
+        setattr(ws.state, ADMITTED_ROLE, may.role)
+        setattr(ws.state, ADMITTED_ADHOC, session is None)
+        return may.role
 
     # Choose Identity Provider + governance gates based on config.
     api_key_store = ApiKeyStore()
@@ -360,31 +370,43 @@ def create_server_app(
     telemetry_sink = _gates.telemetry_sink
 
     control_plane = _build_control_plane(config)
+
+    def _session_tenant(session_id: str) -> str | None:
+        return registry.tenant_of(session_id) if registry is not None else None
+
+    gateway_logins = _build_gateway_logins(config, control_plane, _session_tenant)
     # The shared ``ControlPlane`` Protocol intentionally omits the resume-only
     # ``token_store`` method (kept out of the public Protocol so embedders can
     # ship plane backends without resume support).  Concrete plane engines we
-    # build here (memory + sqlite) implement it; cast for the resume backend.
-    resume_store = ControlPlaneResumeStore(cast("_ControlPlaneResumeBackend", control_plane))
+    # build here (memory + sqlite) implement it.
+    keeps_tokens: Any = control_plane
+    resume_store = ControlPlaneResumeStore(keeps_tokens)
 
     # Default production hub includes DeckMux collaborative presence (mixin).
     # Callers may still pass hub_class=TermHub to opt out, or a custom subclass.
     if hub_class is None:
         from provide.uterm.deckmux import DeckMuxMixin
+        from provide.uterm.server.hosted_presence import HostedPresence
 
         class _DefaultTermHub(DeckMuxMixin, TermHub):
             """Reference server hub with DeckMux presence routing enabled."""
 
             def __init__(self, **kwargs: Any) -> None:
                 super().__init__(**kwargs)
-                self._deckmux_init()
+                self.deckmux = HostedPresence(self, lambda name: registry.definition(name) if registry else None)
+                self.presence_enabled = self.deckmux.enabled
+                self.presence_activity = self.deckmux.activity
+                self.reset_turn = self.deckmux.reset
 
         _hub_class: type[TermHub] = _DefaultTermHub
     else:
         _hub_class = hub_class
     hub = _hub_class(
         resolve_browser_role=_resolve_browser_role,
+        session_tenant=_session_tenant,
         on_metric=_inc_metric,
         worker_token=config.auth.worker_bearer_token,
+        join_screen_timeout=config.join_screen_timeout,
         worker_frame_on_invalid=config.worker_frame_on_invalid,
         resume_store=resume_store,
         on_resume=_on_resume,
@@ -404,13 +426,14 @@ def create_server_app(
         telemetry_sink=telemetry_sink,
     )
     # Attach the fan-out controller so routes and WS dispatch can find it.
-    from provide.uterm.server.bridge.fanout import FanOutController, InMemoryFanOutStore
+    from provide.uterm.server.bridge.fanout import FanOutController
 
     async def _resolve_fanout_session(worker_id: str) -> SessionDefinition | None:
         return await registry.get_definition(worker_id) if registry is not None else None
 
     async def _authorize_fanout_session(principal: Principal, session: SessionDefinition) -> bool:
-        return await authz.can_read_session(principal, session)
+        # A group types, which whoever may only watch does not.
+        return await authz.belongs(principal, session) and await authz.can_read_session(principal, session)
 
     async def _authorize_fanout_admin(principal: Principal) -> bool:
         return await authz.is_admin(principal)
@@ -420,7 +443,6 @@ def create_server_app(
         "fan_out_controller",
         FanOutController(
             hub=hub,
-            store=InMemoryFanOutStore(),
             fanout_policy_gate=fanout_policy_gate,
             is_global_admin=_authorize_fanout_admin,
             resolve_session=_resolve_fanout_session,
@@ -466,6 +488,7 @@ def create_server_app(
         # which point a loopback webhook destination stops being local-only —
         # see ``WebhookManager._deliver``.
         tunnel_tokens=tunnel_tokens,
+        egress_proxy_url=config.security.egress_proxy_url,
     )
     # Annotation detector scans snapshot/send text for security-relevant patterns.
     # Imported lazily — annotation lives in the separate provide-uterm-annotation
@@ -482,6 +505,22 @@ def create_server_app(
     capture_state = build_capture_state(config)
 
     detector = PatternDetector()
+
+    def _forget_session(session_id: str) -> None:
+        webhook_manager.forget_session(session_id)
+        hub.registry.end_session(session_id)
+        # Its links are gone with it.
+        visits.session_changed(session_id)
+
+    visits = Visits(
+        SessionJudge(
+            policy,
+            definition=lambda session_id: registry.definition(session_id) if registry is not None else None,
+            tunnel_tokens=tunnel_tokens,
+            api_keys=api_key_store,
+        )
+    )
+
     registry = SessionRegistry(
         config.sessions,
         hub=hub,
@@ -493,9 +532,13 @@ def create_server_app(
         detector=detector,
         tunnel_tokens=tunnel_tokens,
         block_private_connector_targets=config.security.block_private_connector_targets,
+        ushell_send=ushell_send(config.security),
         default_visibility=config.security.default_session_visibility,
         capture_state=capture_state,
         capture_socket_mode=config.pam.capture_socket_mode,
+        on_removed=_forget_session,
+        on_created=visits.session_created,
+        on_changed=visits.session_changed,
     )
     profile_store = FileProfileStore(config.profiles.directory)
     # Seed the tenant-scoped graphical-target registry from config. Enabled
@@ -504,10 +547,10 @@ def create_server_app(
     graphical_targets = seed_graphical_targets(config)
     # Wire the production RFB dial factory so /gui/vnc can open plain/TLS
     # upstreams for seeded targets (tests may still override hub.vnc_upstream_factory).
-    attach_vnc_upstream_factory(hub, graphical_targets)
+    attach_vnc_upstream_factory(hub, graphical_targets, block_private=config.security.block_private_connector_targets)
 
     @asynccontextmanager
-    async def _lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+    async def _running(_app: FastAPI) -> AsyncGenerator[None]:
         async def _delayed_boot() -> None:
             # Yield to the event loop so FastAPI finishes its own startup tasks
             # (route registration, middleware init) before we connect sessions.
@@ -525,15 +568,22 @@ def create_server_app(
         # was down left a login record (pam_uterm writes it before notifying).
         # Runs after restore_capture_sessions (so the two never make the same
         # session) and before auto-start. Only in capture mode.
+        pam_logins = OpenLogins()
         if config.pam.mode == "capture":
             try:
                 from provide.uterm.server.capture_adopt import scan_login_records
 
-                adopted, skipped = await scan_login_records(config.pam, registry)
+                adopted, skipped = await scan_login_records(
+                    config.pam,
+                    registry,
+                    logins=pam_logins,
+                    on_metric=_inc_metric,
+                    egress_proxy_url=config.security.egress_proxy_url,
+                )
                 if adopted or skipped:
                     logger.info("capture_sessions_adopted adopted=%s skipped=%s", adopted, skipped)
             except Exception:
-                logger.error("capture_sessions_adopt_failed", exc_info=True)
+                logger.error("capture_sessions_adopt_failed")
 
         # WORM audit chain (opt-in): resume+verify the chain, then start the
         # periodic head checkpoint.  ``audit_event`` is threaded so the resume
@@ -549,29 +599,32 @@ def create_server_app(
         boot_task = asyncio.create_task(_delayed_boot())
         boot_task.add_done_callback(
             lambda t: (
-                logger.error("auto_start_sessions_failed error=%s", t.exception())
+                logger.error("auto_start_sessions_failed error=%s", type(t.exception()).__name__)
                 if not t.cancelled() and t.exception() is not None
                 else None
             )
         )
         sweep_task = asyncio.create_task(
-            sweep_expired_tunnel_tokens(tunnel_tokens=tunnel_tokens, tunnel_invites=tunnel_invites)
+            sweep_expired_tunnel_tokens(tunnel_tokens=tunnel_tokens, tunnel_invites=tunnel_invites, visits=visits)
         )
         approval_sweep_task = asyncio.create_task(sweep_expired_approvals(hub=hub))
         idle_sweep_task = asyncio.create_task(sweep_idle_sessions(config=config, hub=hub))
         retention_sweep_task = asyncio.create_task(sweep_expired_sessions(config=config, registry=registry))
-        recording_retention_sweep_task = asyncio.create_task(sweep_expired_recordings(config=config))
+        recording_retention_sweep_task = asyncio.create_task(sweep_expired_recordings(config=config, registry=registry))
         previous_sessions_sweep_task = asyncio.create_task(sweep_previous_sessions(store=capture_state))
         heartbeat_task = asyncio.create_task(node_registry_heartbeat(config=config, hub=hub))
         # Both backends soft-delete (set deleted_at/revoked_at/resolved_at and
         # leave expired rows in place), so both need the reaper to physically
         # prune past the retention cutoff. Schedule it unconditionally.
         reap_task = asyncio.create_task(sweep_control_plane_reap(config=config, control_plane=control_plane))
+        gateway_tasks = [] if gateway_logins is None else [asyncio.create_task(gateway_logins.keep_rechecking())]
         pam_task: asyncio.Task[None] | None = None
         with contextlib.suppress(ImportError):
             from provide.uterm.server.pam_integration import run_pam_integration
 
-            pam_task = asyncio.create_task(run_pam_integration(config, registry, on_metric=_inc_metric))
+            pam_task = asyncio.create_task(
+                run_pam_integration(config, registry, on_metric=_inc_metric, logins=pam_logins)
+            )
         # All startup work complete — mark the app as ready so /readyz and
         # /api/health return 200.  If migrate() raised above (before we reach
         # here), uterm_ready stays False for the lifetime of the process.
@@ -610,6 +663,7 @@ def create_server_app(
                 approval_sweep_task,
                 sweep_task,
                 boot_task,
+                *gateway_tasks,
             )
             # coverage.py on Python 3.11 mis-tracks this async-generator resume after
             # the awaited cancel_and_drain (covered on 3.12+; run by every app-shutdown test).
@@ -622,7 +676,12 @@ def create_server_app(
             # Delegated to a module-level helper so the branchy close loop is
             # tracked correctly on Python 3.11 (see ``_aclose_webhook_gates``).
             await _aclose_webhook_gates(policy_gate, fanout_policy_gate, behavioral_audit_gate, telemetry_sink)
-            await _shutdown_registry_then_close(registry, control_plane)
+            await registry.shutdown()
+
+    @asynccontextmanager
+    async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        async with _ClosedAtTheEnd(control_plane), _running(app):
+            yield
 
     app = FastAPI(title=config.server.title, lifespan=_lifespan)
     install_ws_denial_support(app)
@@ -631,6 +690,7 @@ def create_server_app(
     app.state.uterm_authz = authz
     app.state.uterm_hub = hub
     app.state.uterm_registry = registry
+    app.state.uterm_visits = visits
     app.state.uterm_capture_state = capture_state
     # Readiness flag — False until the lifespan finishes migrate() + task creation.
     # /readyz and /api/health gate on this so a half-initialized pod never passes
@@ -646,6 +706,7 @@ def create_server_app(
     app.state.uterm_api_key_store = api_key_store
     app.state.uterm_graphical_targets = graphical_targets
     app.state.uterm_idp = idp
+    app.state.uterm_gateway_logins = gateway_logins
     app.state.uterm_startup_time = time.time()
 
     @app.get("/api/durability/capabilities", dependencies=[Depends(_require_authenticated)])

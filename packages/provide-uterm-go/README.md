@@ -25,7 +25,7 @@ outputs, and the Go tests must match — byte-for-byte where the format demands
 it. A deterministic subset of each corpus is committed under the package's
 `testdata/` so Go CI re-verifies parity without a Python toolchain.
 
-Go is one of the four served server backends (Python, Go, C#, Cloudflare).
+Go is one of the five served server backends (Python, Go, C#, Rust, Cloudflare).
 Parity-label definitions — `served`, `unserved`, `unsupported`, `partial`,
 `N/A` — are in [`docs/parity-labels.md`](../../docs/parity-labels.md).
 
@@ -63,8 +63,10 @@ Highlights:
   presence/resume + TermHub) → `hub`
 - server `auth*` / `authorization` / `webhook*` / `api_keys` / `dev_idp` →
   `serverauth`; `config*` / `profiles` → `serverconfig`
-- server `routes/*` + `app/*` + `runtime` (HTTP/WS) → `server`
-- server `connectors/*` (shell/ssh/telnet/websocket sessions) → `connectors`
+- server `routes/*` + `app/*` + `runtime` (HTTP/WS) → `server`; `audit_chain` →
+  `audit`; `capture_state` / `capture_record` → `capturestate`; the egress guard
+  (`conformance/EGRESS_GUARD.md`) → `egress`
+- server `connectors/*` (shell/ssh/telnet/websocket/ushell sessions) → `connectors`
 - server `bridge/fanout` (difflib-exact divergence controller) → `fanout`
 - server `gateway` (telnet/SSH listener) → `gateway`
 - server `tunnel` / `tunnel_invites` / `pam_tunnel` → `tunnel`; cli
@@ -73,6 +75,9 @@ Highlights:
 - platform `manager` (agent-fleet External Management Tier) → `manager`
   (+ `cmd/uterm-manager` binary)
 - platform `pty` (+ `pam.py` / `pam_listener.py`) → `pty`
+- (Go only) `routetable`: the mux that lists its routes, so that a test can ask each one
+  without credentials (`server/public_routes_test.go`, `manager/public_routes_test.go`)
+- (Go only) `processgroup`: ends a child together with everybody in its process group
 - `provide-uterm-annotation` package → `annotation`
 - `cli` + `server/cli` → `cli` (logic) + `cmd/uterm` / `cmd/uterm-mcp` /
   `cmd/uterm-manager` (binaries)
@@ -99,18 +104,55 @@ inspection workflows. Compare the [Python client](../provide-uterm-client/README
 and [C# server](../provide-uterm-csharp/README.md) for interop.
 
 > **Terminal UI proxy embed** (`mount_terminal_ui` / FastAPI `WsTerminalProxy` router mount) is **Python-only** (permanent de-scope).
-> Go operators use `uterm proxy` for the browser WS → telnet/SSH wire path.
+> Go operators use `uterm proxy` for the browser WS → telnet/SSH wire path;
+> `--frontend-dir` names a built frontend to serve the terminal page from.
 
+### Pictures
+
+`render` in a `ushell` session, and the `render` package, read PNG, APNG, GIF and
+JPEG. PNG and GIF come out as Pillow draws them, pixel for pixel; a JPEG comes out
+close to it, since the decoder of the standard library does not smooth colours that
+the file has fewer of than pixels. WebP, BMP and TIFF are refused by name.
+
+### Settings
+
+The configuration document is the one every backend reads, and
+[`cli/setting_support_table.go`](cli/setting_support_table.go) says of each
+setting in it what this server does:
+
+- **applied**: it acts on the setting. That is almost all of them;
+- **warned**: ignoring it is harmless, and the server logs
+  `setting_without_effect` for `tunnel.token_transport`, `governance.external_connectors`,
+  `graphical_targets.description` and `graphical_targets.is_static`.
+
+Set `presence` to `true` for a shared roster and advisory turns. With someone
+waiting, an idle turn passes after `auto_transfer_idle_s` seconds (default 30,
+zero disables automatic transfer). A turn leaves input permissions and hijack
+leases unchanged. Each waiting tab sees its own queued keys. The default
+`keystroke_queue` is `display`. In `replay` mode the browser asks before
+sending those keys unless `keystroke_replay_confirm` is explicitly disabled.
+
+A name that the schema does not define and a value of the wrong type stop the
+server too. A setting that is new in the schema fails a test until the table
+says what becomes of it.
+
+Of the token signatures that `auth.jwt_algorithms` can name, ES256K and EdDSA
+with an Ed448 key verify nothing: no library this uses has them, so a token
+signed with one is refused.
 
 ## Dependencies
 
 Deliberately small, preferring maintained libraries over 1:1 ports where the
 wire format is not at stake:
 
-- `github.com/provide-io/provide-telemetry/go` — logging/tracing. Library
-  packages accept an injectable `*slog.Logger` (what `ptel.GetLogger`
-  returns); transports and higher layers call `ptel.GetLogger` directly.
-  Never import OpenTelemetry directly.
+- `github.com/provide-io/provide-telemetry/go` provides logging and tracing.
+  Use `internal/diagnostics.GetLogger` for SDK defaults and
+  `diagnostics.Protect` for host-supplied `*slog.Logger` values. The handler
+  allows reviewed event names and fields before delegating to one sink.
+  The SDK controls consent and sampling for its loggers. A host that
+  supplies its own logger controls admission for that sink. Library code
+  leaves process defaults alone. Audit records use the separate audit
+  trail and retain their attribution. Never import OpenTelemetry directly.
 - `github.com/coder/websocket` — WebSocket client (maintained successor of
   nhooyr/websocket, context-first).
 - `golang.org/x/crypto/ssh` — SSH client.
@@ -126,11 +168,20 @@ were derived — see the package doc and the introducing commit).
 
 ## Quality gate
 
+See [Go diagnostics](../../docs/operations/go-diagnostics.md) for scoped lifecycle checks, goroutine labels and opt-in trace capture.
+
 ```bash
-make quality-gate   # fmt-check, vet, golangci-lint, race tests, coverage = 100%
+make diagnostics-check  # focused race tests for timing, leak checks and tracing
+make quality-gate       # formatting, vet, lint, full race tests and coverage
+make build-binaries     # uterm, uterm-manager and uterm-mcp
 ```
 
-Every statement in the cover profile is executed: the floor is
+The [Makefile](Makefile) pins golangci-lint for local runs and CI. To use an
+installed binary, run `make lint GOLANGCI_LINT=golangci-lint`. Use
+`GOWORK=off` if a parent workspace selects a different module.
+
+The [coverage check](ci/coverage.awk) compares the raw statement counts before
+rounding, so one missed statement fails even if Go displays 100.0%. The floor is
 `COVER_THRESHOLD=100.0`, measured after filtering `cmd/`, `benchmarks/` and the
 `vnc/gen/` protoc output (see the `cover` target for why each is out). OS,
 socket and encoder failure arms are reached through package-level seams that
@@ -139,6 +190,12 @@ excluded (see the Makefile header). `go vet`, `golangci-lint`, and `-race`
 cleanliness are enforced across every package. New files need the SPDX header block.
 `testdata/` golden corpora are excluded from detect-secrets (synthetic test
 vectors, not credentials).
+
+The CLI tests start hundreds of independent loopback servers for settings and
+request bodies. On shared hosts where sockets accumulate in TIME_WAIT, run
+`UTERM_TEST_SERVER_DELAY_MS=100 go test ./cli` to pause before each of these
+servers starts. The setting accepts whole milliseconds from 1 through 1000.
+Leave it unset for the default of no delay.
 
 ### Interop gate
 
@@ -149,7 +206,9 @@ make interop-test   # live Go client -> a real `uv run uterm server` (Python)
 Drives a real Python server over the wire from the Go client
 (`client.HijackClient`/`client.ControlWSClient`): REST + hijack lease
 round-trip, then a browser control-WS round-trip. Skips gracefully when `uv`
-or the Python deps are absent. Kept out of `quality-gate` because it needs a
+or the Python deps are absent in a local checkout. Set
+`UTERM_REQUIRE_GO_INTEROP=1` to fail on unavailable prerequisites in either
+direction, as the two dedicated CI steps do. Kept out of `quality-gate` because it needs a
 Python toolchain; CI's `go-quality` job runs it, plus the mirror-direction
 proof — a real Python client driving a real built `./cmd/uterm` binary —
 via `packages/provide-uterm-client/tests/test_go_server_interop.py`
@@ -157,21 +216,29 @@ via `packages/provide-uterm-client/tests/test_go_server_interop.py`
 
 ### Mutation gate
 
-```bash
-make mutation-gate   # gremlins over sanitizer/colors/filters/lineeditor/redaction/channels/frames
-```
+Run `make mutation-gate` with Python 3.11 or later and the Go toolchain.
+[`ci/mutation_gate.py`](ci/mutation_gate.py) uses a pinned
+[gremlins](https://github.com/go-gremlins/gremlins) release via `go run`.
+An uncovered mutant, a timeout, or a survivor without a documented equivalent
+in [`mutation_equivalents.toml`](mutation_equivalents.toml) fails the gate.
 
-Coverage proves lines execute; mutation testing proves the tests actually
-*assert* on behavior. `make mutation-gate` runs
-[gremlins](https://github.com/go-gremlins/gremlins) (via `go run`, no `go.mod`
-entry) over a small perimeter of already-~100%-covered pure-function packages —
-`sanitizer`, `colors`, `filters`, `lineeditor`, `redaction`, `channels`,
-`frames` — and enforces the same bar as
-the Python side: **every mutant must be KILLED**, except a documented allowlist
-of genuinely-equivalent survivors in `mutation_equivalents.toml`. The gate
-(`ci/mutation_gate.py`, stdlib-only, needs `python3` >= 3.11) fails on any
-unexcused survivor, uncovered mutant, or timeout. It is kept out of
-`quality-gate` because it is minutes-slow and needs Python; the CI
-`go-mutation-gate` job runs it separately. The perimeter is intentionally small
-(mutation testing recompiles+reruns the test binary per mutant); extend it one
-well-covered package at a time.
+The `PERIMETER` list in the script names every package and source file under
+test. The baseline and mutants both run in isolated copies of the Go module.
+Shared fixtures come from the original checkout via `UTERM_TEST_REPO_ROOT`.
+The gate respects a smaller `GOMAXPROCS`, uses at most four workers, and runs
+one worker for `server`, `cli`, `egress` and `withdrawal` to limit concurrent sockets.
+
+Each mutant runs the full package tests except in the three scopes below.
+For those scopes the gate runs the full unmodified package first, then
+requires the selected tests to exercise every previously covered statement
+block in the files under mutation. An empty selection or a loss of
+coverage fails the gate. It prints the test names before each comparison.
+
+| Mutated files | Tests repeated per mutant |
+| --- | --- |
+| `server/server_egress.go` | `server_egress*_test.go`, `egress_proxy_corpus_test.go` |
+| `server/server_egress_webhook.go`, `server/server_webhooks.go` | `server_egress*_test.go`, `server_webhooks*_test.go`, `webhook_answers_corpus_test.go`, `egress_proxy_corpus_test.go`, `TestUnregisterSession` |
+| `cli/registry.go` | `registry*_test.go`, `TestACreatedCaptureSessionIsWrittenAndRewrittenAsItChanges`, `TestADeletedRunningSessionSavesItsScreenFirst` |
+
+Each pattern selects all top-level Go tests in matching files in the package,
+including their subtests. CI runs the gate in the separate `go-mutation-gate` job.

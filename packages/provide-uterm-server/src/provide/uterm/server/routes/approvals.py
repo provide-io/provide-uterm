@@ -10,11 +10,18 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 
+from provide.uterm.identity import identity_in, identity_of
+from provide.uterm.server.bridge.hub.approval_announcements import is_for_admin
 from provide.uterm.server.bridge.hub.approvals import ApprovalStatus
 from provide.uterm.server.bridge.hub.ext import PolicyDecision
 
 if TYPE_CHECKING:
     from provide.uterm.server.authorization import AuthorizationService
+    from provide.uterm.server.bridge.hub.approvals import ApprovalRequest
+
+
+def _submitted(principal: Any, request: ApprovalRequest) -> bool:
+    return identity_of(principal) == identity_in(request.submitter_tenant_id, request.submitter_id)
 
 
 def create_approvals_router() -> APIRouter:
@@ -22,21 +29,23 @@ def create_approvals_router() -> APIRouter:
 
     @router.get("")
     async def list_approvals(request: Request) -> list[dict[str, Any]]:
-        await _require_admin(request)
+        admin = await _require_admin(request)
         hub = request.app.state.uterm_hub
         return [
             {
                 "id": req.id,
                 "worker_id": req.worker_id,
-                "group_id": getattr(req, "group_id", None),
-                "is_fanout": getattr(req, "is_fanout", False),
+                "group_id": req.group_id,
+                "is_fanout": req.is_fanout,
                 "submitter_id": req.submitter_id,
+                "submitter_tenant_id": req.submitter_tenant_id,
                 "command": req.command,
                 "status": req.status.value,
                 "created_at": req.created_at,
                 "expires_at": req.expires_at,
             }
             for req in hub.approval_store.pending()
+            if await is_for_admin(request.app.state, admin, req)
         ]
 
     async def _require_admin(request: Request) -> Any:
@@ -54,12 +63,12 @@ def create_approvals_router() -> APIRouter:
         approver = await _require_admin(request)
         hub = request.app.state.uterm_hub
         approval_req = hub.approval_store.get(request_id)
-        if not approval_req:
+        if not approval_req or not await is_for_admin(request.app.state, approver, approval_req):
             raise HTTPException(status_code=404, detail="Approval request not found")
-        # require_different_user: no self-approval. The approval gate is a two-person
-        # control, so the admin resolving a command must not be the principal that
-        # submitted it (submitter_id is the submitter's principal subject_id).
-        if approval_req.submitter_id == getattr(approver, "subject_id", None):
+        # require_different_user: the approval gate is a two-person control, so the
+        # admin deciding a command, either way, must not be the person that
+        # submitted it. Their namesake in another tenant is somebody else.
+        if _submitted(approver, approval_req):
             raise HTTPException(status_code=403, detail="Cannot approve your own command")
 
         claimed = hub.approval_store.claim_request(
@@ -91,11 +100,13 @@ def create_approvals_router() -> APIRouter:
 
     @router.post("/{request_id}/reject")
     async def reject_command(request_id: str, request: Request, reason: str | None = None) -> dict[str, str]:
-        await _require_admin(request)
+        decider = await _require_admin(request)
         hub = request.app.state.uterm_hub
         approval_req = hub.approval_store.get(request_id)
-        if not approval_req:
+        if not approval_req or not await is_for_admin(request.app.state, decider, approval_req):
             raise HTTPException(status_code=404, detail="Approval request not found")
+        if _submitted(decider, approval_req):
+            raise HTTPException(status_code=403, detail="Cannot reject your own command")
 
         claimed = hub.approval_store.claim_request(
             request_id, ApprovalStatus.REJECTED, expected_revision=approval_req.revision

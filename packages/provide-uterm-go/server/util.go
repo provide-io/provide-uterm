@@ -20,11 +20,3 @@ func clampInt(v, minV, maxV int) int {
 	}
 	return v
 }
-
-// truncate returns s limited to at most n bytes (used for event previews).
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}

@@ -216,7 +216,7 @@ def test_undiffable_ref_is_an_error_not_a_pass(monkeypatch) -> None:
 # ---------------------------------------------------------------------------
 # The capture wire's channel bytes
 #
-# Python, Go, TypeScript and the C shim each declare the capture channels. Go
+# All five ports and the C shim each declare the capture channels. Go
 # had only three of Python's four for as long as stats existed, and nothing
 # noticed: an unknown channel is ignored, so nothing fails, the port just
 # quietly does less.
@@ -245,11 +245,13 @@ def _channel_sites(monkeypatch, tmp_path: Path, python: str, go: str, c: str) ->
 
 
 def test_every_capture_channel_site_is_real() -> None:
+    languages = {label.split("/")[0] for label, _, _ in check_protocol_drift.CAPTURE_CHANNEL_SITES}
+    assert languages == {"python", "go", "typescript", "rust", "csharp", "c"}
     for label, relative, pattern in check_protocol_drift.CAPTURE_CHANNEL_SITES:
         path = check_protocol_drift.ROOT / relative
         assert path.is_file(), f"{label}: {relative} does not exist"
         names = dict(re.findall(pattern, path.read_text(encoding="utf-8"), re.MULTILINE))
-        assert {"STDOUT", "STDIN", "CONNECT", "STATS", "GEOMETRY"} <= {n.upper() for n in names}, label
+        assert {"STDOUT", "STDIN", "CONNECT", "STATS", "GEOMETRY", "INPUT"} <= {n.upper() for n in names}, label
 
 
 def test_agreeing_capture_channels_pass(monkeypatch, tmp_path: Path) -> None:
@@ -285,3 +287,51 @@ def test_a_site_declaring_no_capture_channels_is_an_error(monkeypatch, tmp_path:
     errors = check_protocol_drift.check_capture_channels()
 
     assert any("no capture channel declarations" in error for error in errors)
+
+
+def test_tunnel_security_changes_require_the_protocol_matrix(monkeypatch) -> None:
+    for source in ("gateway_redirects", "inspect_actions", "tunnel_registration"):
+        path = f"spec/{source}.json"
+        monkeypatch.setattr(check_protocol_drift, "_changed_files", lambda _ref, path=path: [path])
+        errors = check_protocol_drift.check_docs_followed("base")
+        assert errors and path in errors[0]
+
+
+def test_contract_pages_are_linked_and_count_as_protocol_docs(monkeypatch) -> None:
+    index = (_ROOT / "docs/protocol-matrix.md").read_text(encoding="utf-8")
+    for topic in ("sessions", "tunnels", "capture", "operations", "typescript"):
+        page = f"protocol/{topic}.md"
+        assert f"]({page})" in index
+        assert (_ROOT / "docs" / page).is_file()
+        monkeypatch.setattr(
+            check_protocol_drift,
+            "_changed_files",
+            lambda ref, page=page: ["spec/behavior.json", f"docs/{page}"],
+        )
+        assert check_protocol_drift.check_docs_followed("origin/main") == []
+
+
+def test_comparisons_cover_every_hosted_runtime() -> None:
+    docs = _ROOT / "docs"
+    comparison = (docs / "protocol-matrix.md").read_text(encoding="utf-8")
+    recording = (docs / "operations/recording-store-parity.md").read_text(encoding="utf-8")
+    languages = {"Rust", "Python", "Go", "C#", "TypeScript"}
+    for page, title in ((comparison, "Feature"), (recording, "Operation")):
+        header = next((line for line in page.splitlines() if line.startswith(f"| {title} |")), "")
+        assert {cell.strip() for cell in header.split("|")[2:-1]} == languages
+    routes = recording.split("## Recording routes", 1)[1].split("##", 1)[0]
+    for language in languages:
+        assert f"| {language} |" in routes
+    assert "](operations/recording-store-parity.md)" in comparison
+
+
+def test_mcp_comparison_counts_the_csharp_websocket_tools() -> None:
+    source = _ROOT / "packages/provide-uterm-csharp/src/Provide.Uterm/Server/UtermServer.Mcp.cs"
+    listing = source.read_text(encoding="utf-8").split("public object ListTools()", 1)[1].split("[JsonRpcMethod", 1)[0]
+    names = re.findall(r'^\s*name = "([^"]+)",', listing, re.MULTILINE)
+    assert names and len(names) == len(set(names))
+    assert all(name.startswith("hijack_") for name in names)
+    lines = (_ROOT / "docs/protocol-matrix.md").read_text(encoding="utf-8").splitlines()
+    header = next(line for line in lines if line.startswith("| Feature |")).split("|")
+    counts = next(line for line in lines if line.startswith("| [MCP tools]")).split("|")
+    assert counts[header.index(" C# ")].strip() == f"{len(names)} (lease only)"

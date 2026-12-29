@@ -42,20 +42,12 @@ public sealed class SessionReferenceParityTests
         "recording_enabled",
         "recording_available",
         "owner",
+        "tenant_id",
         "visibility",
         "stopped_at",
         "last_error",
         "config_pending_restart",
     ];
-
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>
     /// A server on the *default* configuration — the one the live driver serves —

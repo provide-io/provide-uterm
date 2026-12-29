@@ -50,8 +50,8 @@ follow this policy.
 
 | Version line | Supported |
 |---|:---:|
-| `0.5.x` (current) | ✅ |
-| `< 0.5` | ❌ |
+| `0.6.x` (current) | ✅ |
+| `< 0.6` | ❌ |
 
 The 0.x line follows semantic-minor support: only the current minor receives
 security fixes. Once 1.0 ships, the policy will broaden to the current
@@ -83,8 +83,9 @@ Out of scope:
 For a comprehensive map of what's already in place and what remains, see
 [`docs/security-considerations.md`](docs/security-considerations.md). The
 short version: deploy behind TLS, use `--auth jwt` for production or
-`--auth dev_token` for local development, run with `--require-authorized-keys`
-if exposing SSH, and route recordings through an encrypted-at-rest store if
+`--auth dev_token` for local development, let people in over SSH only through
+`uterm gateway`, where each of them registers a key, and route recordings
+through an encrypted-at-rest store if
 they may contain credentials.
 The reference recording module writes plaintext JSONL by design (it's
 the operator-friendly default for the AGPL build); enterprise

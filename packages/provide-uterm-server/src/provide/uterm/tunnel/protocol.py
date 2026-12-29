@@ -10,6 +10,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from provide.uterm.json_nesting import loads
+
 CHANNEL_CONTROL: int = 0x00
 CHANNEL_DATA: int = 0x01
 CHANNEL_TCP: int = 0x02
@@ -71,7 +73,7 @@ def encode_control(msg: dict[str, Any]) -> bytes:
 def decode_control(payload: bytes) -> dict[str, Any]:
     """Decode a control payload (JSON bytes) into a dict."""
     try:
-        obj = json.loads(payload.decode())
+        obj = loads(payload.decode())
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         msg = "invalid control payload"
         raise TunnelProtocolError(msg) from exc

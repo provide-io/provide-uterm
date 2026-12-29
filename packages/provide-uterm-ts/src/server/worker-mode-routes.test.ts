@@ -32,6 +32,8 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { startRouteSessions } from "../testing/route-sessions.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest, WORKER_MODE_ACTIVE_HIJACK_ERROR, WORKER_MODE_NO_WORKER_ERROR } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -45,7 +47,7 @@ const SESSION = "provide-shell";
 /** A server with its configured session started and attached to the hub. */
 async function running() {
   const bootstrapped = bootstrapServer({ authMode: "dev_token", now: () => 1_700_000_000 });
-  await bootstrapped.runtimes.startAutoStart();
+  await startRouteSessions(bootstrapped);
   return bootstrapped;
 }
 
@@ -186,7 +188,7 @@ describe("what the mode route refuses before it reaches the hub", () => {
   it("refuses a caller who may read the session but not steer it", async () => {
     const hub = new SessionHub({ wallNow: () => 1_700_000_000 });
     hub.registerWorker(SESSION, { sendText: async () => {} }, "hijack");
-    const { registry } = bootstrapServer({ authMode: "jwt" });
+    const { registry } = bootstrapServer({ document: { auth: JWT_AUTH } });
     const answer = await handleHijackRequest(
       new Request(`${BASE}/worker/${SESSION}/input_mode`, {
         method: "POST",
@@ -235,10 +237,6 @@ describe("what the mode route refuses before it reaches the hub", () => {
 
   it("leaves every other worker path to whoever else claims it", async () => {
     const { app, token } = await running();
-    // Not a verb this port serves. `disconnect_worker` is the reference's
-    // other worker-control route and is not ported, so it is a 404 here rather
-    // than a route that answers something approximate.
-    expect((await ask(app, token, "POST", `/worker/${SESSION}/disconnect_worker`, {})).status).toBe(404);
     expect((await ask(app, token, "POST", `/worker/${SESSION}/hijack`, {})).status).toBe(404);
     expect((await ask(app, token, "POST", `/worker/${SESSION}`, {})).status).toBe(404);
     expect((await ask(app, token, "POST", `/worker/${SESSION}/input_mode/extra`, {})).status).toBe(404);

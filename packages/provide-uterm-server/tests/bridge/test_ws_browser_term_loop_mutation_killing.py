@@ -54,16 +54,6 @@ difference exists):
   defaults ``owner`` to ``None``. Omitting an explicit ``owner=None`` and
   falling back to that same default is not observable from the caller's
   side.
-
-Mutants 62/63 (``_dm_disconnect(worker_id, principal=...)`` dropping the
-``websocket`` positional, and ``_dm_disconnect(worker_id, websocket, )``
-dropping the ``principal`` kwarg) are not asserted on directly: the fake
-``deckmux_on_browser_disconnect`` recorder below declares ``websocket`` and
-``principal`` as required parameters with no defaults, mirroring the
-technique the sibling ``resume_worker_on_disconnect`` kill-suite uses for
-dropped-argument mutants — a mutated call missing either one raises
-``TypeError`` before this suite's own (unmutated-baseline) assertions would
-even run.
 """
 
 from __future__ import annotations
@@ -76,6 +66,7 @@ import pytest
 from fastapi import WebSocketDisconnect
 
 from provide.uterm.control_channel import ControlFrameProtocolError
+from provide.uterm.server.bridge.hub.approvals import InMemoryApprovalStore
 from provide.uterm.server.bridge.routes import websockets_impl
 from provide.uterm.server.bridge.routes.websockets_impl import _ws_browser_term
 
@@ -208,18 +199,13 @@ class _ResumeRecorder:
 
 
 class _DeckmuxDisconnectRecorder:
-    """Fake ``hub.deckmux_on_browser_disconnect``.
-
-    ``websocket``/``principal`` are required (no defaults) so that mutants
-    62/63, which drop one or the other from the real call, raise
-    ``TypeError`` rather than silently succeeding — see the module docstring.
-    """
+    """Fake ``hub.deckmux_on_browser_disconnect``."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, Any, Any]] = []
+        self.calls: list[tuple[str, Any]] = []
 
-    async def __call__(self, worker_id: str, websocket: Any, *, principal: Any) -> None:
-        self.calls.append((worker_id, websocket, principal))
+    async def __call__(self, worker_id: str, websocket: Any) -> None:
+        self.calls.append((worker_id, websocket))
 
 
 class _FakeLogger:
@@ -267,6 +253,8 @@ class FakeHub:
         self.browser_rate_limit_per_sec = 100.0
         self.browser_control_rate_limit_per_sec = 100.0
         self.resume_store = None
+        self.approval_store = InMemoryApprovalStore()
+        self._background_tasks: set[Any] = set()
         self._role = role
         self._cleanup_result = cleanup_result or _default_cleanup_result()
         self._check_still_hijacked_result = check_still_hijacked_result
@@ -304,8 +292,8 @@ class FakeHub:
         self._record("hijack_state_msg_for", worker_id, websocket)
         return {"type": "hijack_state"}
 
-    async def request_snapshot(self, worker_id: str) -> None:
-        self._record("request_snapshot", worker_id)
+    async def request_screen_for(self, worker_id: str, ws: Any) -> None:
+        self._record("request_screen_for", worker_id, ws)
 
     async def activate_browser_broadcasts(self, worker_id: str, websocket: Any) -> None:
         self._record("activate_browser_broadcasts", worker_id, websocket)
@@ -345,11 +333,7 @@ def _patch_common(monkeypatch: pytest.MonkeyPatch, logger: _FakeLogger) -> None:
 
 
 async def test_idle_timeout_logs_exact_message_and_stops_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills mutants 1-4: every rewrite of the
-    ``logger.info("ws_browser_idle_timeout worker_id=%s", worker_id)`` call
-    (``worker_id`` dropped/replaced with ``None``, and the format string's
-    content/case mangled) makes the recorded call compare unequal to the
-    exact expected 2-arg call."""
+    """An idle browser is logged once before it is pruned."""
     logger_fake = _FakeLogger()
     _patch_common(monkeypatch, logger_fake)
     monkeypatch.setenv("UTERM_TEST_MODE", "1")
@@ -358,7 +342,7 @@ async def test_idle_timeout_logs_exact_message_and_stops_the_loop(monkeypatch: p
 
     await _run(hub, ws)
 
-    assert logger_fake.infos == [(("ws_browser_idle_timeout worker_id=%s", WID), {})]
+    assert logger_fake.infos == [(("ws_browser_idle_timeout",), {})]
     assert hub.calls_named("prune_if_idle") == [((WID,), {})]
 
 
@@ -384,7 +368,7 @@ async def test_oversized_boundary_is_strictly_greater_than(monkeypatch: pytest.M
 
     await _run(hub, ws)
 
-    assert not any(args and args[0] == "ws_browser_oversized worker_id=%s size=%d" for args, _ in logger_fake.warnings)
+    assert not any(args and args[0] == "ws_browser_oversized size=%d" for args, _ in logger_fake.warnings)
     assert len(dispatch.calls) == 1
 
 
@@ -403,7 +387,7 @@ async def test_oversized_message_logs_exact_warning_and_is_dropped(monkeypatch: 
 
     await _run(hub, ws)
 
-    assert logger_fake.warnings == [(("ws_browser_oversized worker_id=%s size=%d", WID, 5), {})]
+    assert logger_fake.warnings == [(("ws_browser_oversized size=%d", 5), {})]
     assert dispatch.calls == []
 
 
@@ -414,13 +398,7 @@ async def test_oversized_message_logs_exact_warning_and_is_dropped(monkeypatch: 
 
 
 async def test_bad_stream_logs_closes_and_debug_logs_with_exact_args(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills mutants 9-16 (every arg/format-string rewrite of the
-    ``ws_browser_bad_stream`` warning), 18-23 (every arg rewrite of
-    ``websocket.close(code=1003, reason=str(exc))``), and 24-29 (every
-    arg/format-string rewrite of the ``ws_browser_closed_protocol_error``
-    debug log) — each assertion below pins one call's exact args, and a
-    dropped argument changes the tuple's length/equality just as much as a
-    substituted one."""
+    """Only the closing browser receives the reason."""
     logger_fake = _FakeLogger()
     _patch_common(monkeypatch, logger_fake)
     monkeypatch.setenv("UTERM_TEST_MODE", "1")
@@ -432,14 +410,10 @@ async def test_bad_stream_logs_closes_and_debug_logs_with_exact_args(monkeypatch
     assert len(logger_fake.warnings) == 1
     args, kwargs = logger_fake.warnings[0]
     assert kwargs == {}
-    assert args[0] == "ws_browser_bad_stream worker_id=%s: %s"
-    assert args[1] == WID
-    bad_stream_exc = args[2]
-    assert isinstance(bad_stream_exc, ControlFrameProtocolError)
-    assert str(bad_stream_exc) == "boom123"
+    assert args == ("ws_browser_bad_stream",)
 
     assert ws.closed == [(1003, "boom123")]
-    assert logger_fake.debugs == [(("ws_browser_closed_protocol_error worker_id=%s", WID), {})]
+    assert logger_fake.debugs == [(("ws_browser_closed_protocol_error",), {})]
 
 
 async def test_bad_stream_close_failure_is_suppressed_not_propagated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -464,7 +438,7 @@ async def test_bad_stream_close_failure_is_suppressed_not_propagated(monkeypatch
     await _run(hub, ws)
 
     assert len(logger_fake.warnings) == 1
-    assert logger_fake.warnings[0][0][0] == "ws_browser_bad_stream worker_id=%s: %s"
+    assert logger_fake.warnings[0][0][0] == "ws_browser_bad_stream"
     assert logger_fake.debugs == []
 
 
@@ -502,9 +476,7 @@ async def test_dispatch_browser_event_receives_exact_can_hijack_and_owned_hijack
 
 
 async def test_unexpected_dispatch_exception_logs_exact_outer_warning(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills mutants 33-40: every arg/format-string rewrite of
-    ``logger.warning("term_browser_ws_error worker_id=%s error=%s",
-    worker_id, exc)`` in the outer ``except Exception`` handler."""
+    """Report the failed browser connection without recording its exception."""
     logger_fake = _FakeLogger()
     _patch_common(monkeypatch, logger_fake)
     monkeypatch.setenv("UTERM_TEST_MODE", "1")
@@ -515,7 +487,7 @@ async def test_unexpected_dispatch_exception_logs_exact_outer_warning(monkeypatc
 
     await _run(hub, ws)
 
-    assert logger_fake.warnings == [(("term_browser_ws_error worker_id=%s error=%s", WID, boom), {})]
+    assert logger_fake.warnings == [(("term_browser_ws_error",), {})]
 
 
 # ---------------------------------------------------------------------------
@@ -551,80 +523,14 @@ async def test_finally_emits_exact_disconnect_metrics_touch_activity_and_prune(
     assert hub.calls_named("prune_if_idle") == [((WID,), {})]
 
 
-# ---------------------------------------------------------------------------
-# UTERM_TEST_MODE env check gating the DeckMux disconnect principal lookup
-# (mutants 48-51)
-# ---------------------------------------------------------------------------
-
-
-async def test_env_check_variants_all_collapse_to_skipping_principal_lookup(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Kills mutants 48-51 (the env-var name's case/content mangled, the
-    ``!=``/``"1"`` comparison flipped or its literal mangled): with
-    ``UTERM_TEST_MODE=1`` the real check must SKIP computing the principal
-    from ``websocket.state`` (it stays ``None``) even though a real
-    principal is present on the socket. Any of these four mutants makes the
-    check effectively always-true regardless of the real env value, so it
-    would compute the real principal instead."""
-    logger_fake = _FakeLogger()
-    _patch_common(monkeypatch, logger_fake)
-    monkeypatch.setenv("UTERM_TEST_MODE", "1")
+async def test_deckmux_is_told_which_connection_went(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_common(monkeypatch, _FakeLogger())
     dm_recorder = _DeckmuxDisconnectRecorder()
-    hub = FakeHub(deckmux_disconnect=dm_recorder)
-    ws = FakeWebSocket([_DISCONNECT], principal="REAL_PRINCIPAL")
+    ws = FakeWebSocket([_DISCONNECT])
 
-    await _run(hub, ws)
+    await _run(FakeHub(deckmux_disconnect=dm_recorder), ws)
 
-    assert dm_recorder.calls == [(WID, ws, None)]
-
-
-# ---------------------------------------------------------------------------
-# Principal lookup from websocket.state when NOT in test mode
-# (mutants 52-54, 56-61; mutant 55 separately below)
-# ---------------------------------------------------------------------------
-
-
-async def test_principal_lookup_reads_real_state_when_not_test_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kills mutants 52-54 (the ``getattr`` chain short-circuited to
-    ``None`` at various points), 56-59 (the ``"state"``/``"uterm_principal"``
-    attribute-name literals mangled, so the lookup silently misses and falls
-    back to the default ``None``), and 60-61 (the ``_dm_disconnect`` call's
-    ``websocket``/``principal`` args replaced with ``None``): with
-    ``UTERM_TEST_MODE`` unset, a real, non-``None`` principal on
-    ``websocket.state.uterm_principal`` must reach the DeckMux disconnect
-    call unchanged, and the exact websocket object must be passed through."""
-    logger_fake = _FakeLogger()
-    _patch_common(monkeypatch, logger_fake)
-    monkeypatch.setenv("UTERM_TEST_MODE", "0")
-    dm_recorder = _DeckmuxDisconnectRecorder()
-    hub = FakeHub(deckmux_disconnect=dm_recorder, role="admin")
-    ws = FakeWebSocket([_DISCONNECT], principal="REAL_PRINCIPAL")
-
-    await _run(hub, ws)
-
-    assert dm_recorder.calls == [(WID, ws, "REAL_PRINCIPAL")]
-
-
-async def test_principal_lookup_defaults_to_none_when_websocket_has_no_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Kills mutant 55 (``getattr(websocket, "state", None)`` -> drops the
-    default, i.e. ``getattr(websocket, "state")``): with a websocket that
-    genuinely has no ``.state`` attribute, the real two-arg-with-default form
-    falls back to ``None`` and the call completes normally. The mutant's
-    default-less form raises ``AttributeError`` instead, which would
-    propagate out of this (unmutated-baseline) call as a test error."""
-    logger_fake = _FakeLogger()
-    _patch_common(monkeypatch, logger_fake)
-    monkeypatch.setenv("UTERM_TEST_MODE", "0")
-    dm_recorder = _DeckmuxDisconnectRecorder()
-    hub = FakeHub(deckmux_disconnect=dm_recorder, role="admin")
-    ws = FakeWebSocket([_DISCONNECT], has_state=False)
-
-    await _run(hub, ws)
-
-    assert dm_recorder.calls == [(WID, ws, None)]
+    assert dm_recorder.calls == [(WID, ws)]
 
 
 # ---------------------------------------------------------------------------

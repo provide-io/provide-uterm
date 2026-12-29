@@ -37,6 +37,7 @@ from provide.telemetry import get_logger
 from provide.uterm.redaction import redact_structure
 from provide.uterm.server.bridge.frames import make_hijack_state_frame
 from provide.uterm.server.bridge.hub import snapshot_metrics
+from provide.uterm.server.bridge.hub.event_view import EventView, policy_redactor
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.router_behavioral import (
     audit_all_browsers as _audit_all_browsers_impl,
@@ -69,9 +70,13 @@ from provide.uterm.server.bridge.hub.router_broadcast import (
 # Re-exported so the ``router_impl`` namespace (and tests importing these from
 # it) is unchanged after the redaction helpers moved to ``router_redaction``.
 from provide.uterm.server.bridge.hub.router_redaction import (
+    CONTENT_EVENT_TYPES,
     _redact_frame_fields,
     _redact_value,
+    redact_event,
+    without_people,
 )
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.bridge.rest_helpers import extract_prompt_id
 
 if TYPE_CHECKING:
@@ -112,9 +117,10 @@ class MessageRouter:
     # Content event types whose payloads carry terminal output and must be
     # redacted at write time before landing in the ring buffer. ``annotation``
     # is free text an operator (or a detector quoting the screen) wrote, so it
-    # carries the same secrets. Other event types (hijack_*, input_send,
-    # worker_status, ...) carry control metadata and pass through unredacted.
-    _REDACTED_EVENT_TYPES = frozenset({"term", "snapshot", "analysis", "annotation"})
+    # carries the same secrets. What was typed (hijack_send, input_send,
+    # terminal.fanout.hold) is redacted by who appends it, before the cut;
+    # the other event types carry control metadata and no text.
+    _REDACTED_EVENT_TYPES = CONTENT_EVENT_TYPES
 
     __slots__ = ("_event_redactor", "_hub", "_keystroke_timestamps")
 
@@ -291,6 +297,8 @@ class MessageRouter:
                 "type": "snapshot",
                 "data": ring_data,
             }
+            if st.screen_timeout is not None:
+                st.end_screen_wait()
             st.last_snapshot = committed
             st.events.append(evt)
             st.min_event_seq = int(st.events[0]["seq"])
@@ -315,14 +323,16 @@ class MessageRouter:
         *,
         expected_worker: WebSocket | None = None,
         expected_event_seq: int | None = None,
+        only: frozenset[WebSocket] | None = None,
     ) -> None:
-        """Send *msg* to all browser WebSockets registered for *worker_id*."""
+        """Send *msg* to all browser WebSockets registered for *worker_id*, or to those of them in *only*."""
         await _broadcast_impl(
             self,
             worker_id,
             msg,
             expected_worker=expected_worker,
             expected_event_seq=expected_event_seq,
+            only=only,
         )
 
     async def send_hijack_state_to(
@@ -367,10 +377,9 @@ class MessageRouter:
         """Send *msg* to the worker WebSocket; returns False if no worker is connected.
 
         Tunnel workers (``is_tunnel_worker=True``) use the binary tunnel
-        protocol: ``input`` messages are sent as raw UTF-8 PTY bytes, HTTP
-        inspect controls are sent on ``CHANNEL_HTTP``, and other message
-        types are dropped because the worker's bridge loop has no JSON
-        envelope handling.
+        protocol: ``input`` messages are sent as UTF-8 on ``CHANNEL_DATA``,
+        HTTP inspect controls on ``CHANNEL_HTTP``, and other message types are
+        dropped because an agent has nothing to do with them.
         """
         return await _send_worker_impl(self, worker_id, msg, source=source, expected_worker=expected_worker)
 
@@ -554,16 +563,15 @@ class MessageRouter:
         no rules; otherwise returns a redacted copy built by
         :func:`_redact_frame_fields`. The input *snapshot* is never mutated, so
         the stored ``last_snapshot`` is safe to redact-on-read repeatedly with
-        different recipient roles. Callers must only invoke this when the gate
-        is active (it re-checks defensively).
+        different recipient roles.
         """
         hub = self._hub
         gate = hub._output_policy_gate
-        if gate is None:  # pragma: no cover — callers guard on gate; defensive
+        if gate is None:
             return snapshot
         context = await hub.prepare_policy_context(recipient, worker_id, action="output")
-        rules = await gate.get_redaction_rules(context)
-        if not rules:
+        redactor = await policy_redactor(gate, context)
+        if redactor is None:
             return snapshot
         # Force the snapshot frame type so _redact_frame_fields' field map fires
         # even if a stored snapshot somehow lacks an explicit ``type`` key (the
@@ -571,7 +579,7 @@ class MessageRouter:
         # a copy — the stored last_snapshot is never mutated. Setting the key
         # when it is already "snapshot" is a harmless idempotent overwrite.
         to_redact = {**snapshot, "type": "snapshot"}
-        return _redact_frame_fields(to_redact, StreamRedactor(rules))
+        return _redact_frame_fields(to_redact, redactor)
 
     async def redact_texts_for_recipient(self, worker_id: str, texts: list[str], recipient: Any) -> list[str]:
         """Return *texts* as the output-redaction policy lets *recipient* read them.
@@ -586,11 +594,18 @@ class MessageRouter:
         if gate is None:
             return texts
         context = await hub.prepare_policy_context(recipient, worker_id, action="output")
-        rules = await gate.get_redaction_rules(context)
-        if not rules:
+        redactor = await policy_redactor(gate, context)
+        if redactor is None:
             return texts
-        redactor = StreamRedactor(rules)
         return [redactor.redact(text) for text in texts]
+
+    async def redact_text_for_principal(self, worker_id: str, text: str, principal: Any) -> str:
+        """Return *text* as the output-redaction policy lets *principal* read it."""
+        gate = self._hub._output_policy_gate
+        if gate is None:
+            return text
+        redactor = await policy_redactor(gate, self._hub.state.policy_context_for(principal, worker_id, "output"))
+        return text if redactor is None else redactor.redact(text)
 
     async def get_last_snapshot(self, worker_id: str, recipient: Any = None) -> dict[str, Any] | None:
         """Return an owned copy of the latest snapshot, or ``None`` if not registered.
@@ -624,15 +639,55 @@ class MessageRouter:
         async with hub._lock:
             return sum(len(st.browsers) for st in hub.registry.all())
 
-    async def get_recent_events(self, worker_id: str, limit: int) -> list[dict[str, Any]]:
-        """Return owned copies of recent events (up to *limit*, clamped to 1-500)."""
+    async def redact_events_for_recipient(
+        self, worker_id: str, events: list[dict[str, Any]], recipient: Any
+    ) -> list[dict[str, Any]]:
+        """Return *events* as *recipient* may read them: by the output-redaction policy, and by whether they only watch.
+
+        The ring holds one copy for every reader, redacted by the server's own
+        rules only. The policy of the reader's role, which the live screen is
+        redacted by, is applied here. The rules are asked for once for all of
+        them; unchanged when no gate is configured or it yields no rules.
+        """
+        if only_watches(recipient):
+            events = [seen for seen in map(without_people, events) if seen is not None]
+        gate = self._hub._output_policy_gate
+        if gate is None:
+            return events
+        context = await self._hub.prepare_policy_context(recipient, worker_id, action="output")
+        redactor = await policy_redactor(gate, context)
+        if redactor is None:
+            return events
+        return [redact_event(event, redactor) for event in events]
+
+    async def event_view(self, worker_id: str, recipient: Any, pattern: str | None = None) -> EventView | None:
+        """How *recipient* may see events as they happen; ``None`` when that is as they are.
+
+        *pattern* is the reader's filter on the screen. It has to be given here,
+        and not to the bus, when a policy applies: matching the stored event
+        would tell the reader what its copy hides.
+        """
+        watching = only_watches(recipient)
+        gate = self._hub._output_policy_gate
+        if gate is None:
+            return EventView(None, pattern, only_watches=True) if watching else None
+        context = await self._hub.prepare_policy_context(recipient, worker_id, action="output")
+        return EventView((gate, context), pattern, only_watches=watching)
+
+    async def get_recent_events(self, worker_id: str, limit: int, recipient: Any = None) -> list[dict[str, Any]]:
+        """Return owned copies of recent events (up to *limit*, clamped to 1-500).
+
+        With a *recipient*, as its role's output policy lets it read them.
+        """
         hub = self._hub
         async with hub._lock:
             st = hub.registry.get(worker_id)
             if st is None:
                 return []
-            events = list(st.events)[-max(1, min(limit, 500)) :]
-        return deepcopy(events)
+            events = deepcopy(list(st.events)[-max(1, min(limit, 500)) :])
+        if recipient is None:
+            return events
+        return await self.redact_events_for_recipient(worker_id, events, recipient)
 
 
 __all__ = ["MessageRouter", "_redact_frame_fields", "_redact_value"]

@@ -38,9 +38,13 @@ used to run the coroutine under test.
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
+import pytest
 from fastapi import WebSocketDisconnect
 
 from provide.uterm.bridge.contracts import (
@@ -49,7 +53,10 @@ from provide.uterm.bridge.contracts import (
     MIN_PROTOCOL_VERSION,
     PREFERRED_PROTOCOL_VERSION,
 )
+from provide.uterm.server.authorization import AuthorizationService
 from provide.uterm.server.bridge.hub import BrowserRoleResolutionError
+from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus, InMemoryApprovalStore
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes import websockets_impl
 from provide.uterm.server.bridge.routes.websockets_impl import _ws_browser_term
 
@@ -69,13 +76,19 @@ class _FakeWebSocket:
 
     def __init__(self, *, has_state: bool = True, principal: Any = None) -> None:
         self.accepted = False
+        self.scope = {"extensions": {"websocket.http.response": {}}}
+        self.denials: list[tuple[int, Any]] = []
         self.close_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self.sent_texts: list[Any] = []
         if has_state:
             self.state = SimpleNamespace(uterm_principal=principal)
+        self.app = SimpleNamespace(state=SimpleNamespace())
 
     async def accept(self) -> None:
         self.accepted = True
+
+    async def send_denial_response(self, response: Any) -> None:
+        self.denials.append((response.status_code, json.loads(response.body)))
 
     async def close(self, *args: Any, **kwargs: Any) -> None:
         self.close_calls.append((args, kwargs))
@@ -105,13 +118,15 @@ class _FakeHub:
         self.touch_activity_calls: list[Any] = []
         self.hijack_state_msg_calls: list[tuple[Any, Any]] = []
         self.hijack_state_msg_result: Any = HIJACK_STATE_SENTINEL
-        self.request_snapshot_calls: list[Any] = []
+        self.screens_asked_for: list[Any] = []
         self.activate_broadcasts_calls: list[tuple[Any, Any]] = []
         self.ws_idle_timeout_s: float = 12.5
         self.max_ws_message_bytes = 10_000_000
         self.browser_rate_limit_per_sec = 100
         self.browser_control_rate_limit_per_sec = 100
         self.resume_store: Any = None
+        self.approval_store = InMemoryApprovalStore()
+        self._background_tasks: set[Any] = set()
         self.metric_calls: list[str] = []
         self.cleanup_browser_disconnect_calls: list[tuple[Any, Any, Any]] = []
         self.cleanup_browser_disconnect_result: dict[str, Any] = {
@@ -144,8 +159,8 @@ class _FakeHub:
         self.hijack_state_msg_calls.append((worker_id, websocket))
         return self.hijack_state_msg_result
 
-    async def request_snapshot(self, worker_id: Any) -> None:
-        self.request_snapshot_calls.append(worker_id)
+    async def request_screen_for(self, worker_id: Any, ws: Any) -> None:
+        self.screens_asked_for.append((worker_id, ws))
 
     async def activate_browser_broadcasts(self, worker_id: Any, websocket: Any) -> None:
         self.activate_broadcasts_calls.append((worker_id, websocket))
@@ -387,12 +402,12 @@ async def test_admin_test_mode_connect_sends_exact_hello_then_idle_timeout(monke
 
     assert hub.hijack_state_msg_calls == [(WORKER_ID, ws)]
     assert ws.sent_texts == [HELLO_RETURN_SENTINEL, HIJACK_STATE_SENTINEL]
-    assert hub.request_snapshot_calls == [WORKER_ID]
+    assert hub.screens_asked_for == [(WORKER_ID, ws)]
 
     assert periodic_cleanup_calls == [(hub, WORKER_ID, websockets_impl._BROWSER_HIJACK_CLEANUP_INTERVAL_S)]
 
     assert wait_for_timeouts == [hub.ws_idle_timeout_s]
-    assert fake_logger.info_calls == [(("ws_browser_idle_timeout worker_id=%s", WORKER_ID), {})]
+    assert fake_logger.info_calls == [(("ws_browser_idle_timeout",), {})]
 
 
 # ---------------------------------------------------------------------------
@@ -421,20 +436,15 @@ async def test_resolves_role_via_hub_with_exact_args(monkeypatch: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# BrowserRoleResolutionError -> close(code=1008, reason=...) -> return.
+# BrowserRoleResolutionError -> refuse_handshake(503, ...) -> return.
 # ---------------------------------------------------------------------------
 
 
-async def test_role_resolution_error_closes_with_exact_code_and_reason_then_returns(monkeypatch: Any) -> None:
-    """Kills mutmut_14 (``code=1008`` -> ``code=None``), mutmut_15
-    (``reason="browser role resolution failed"`` -> ``reason=None``),
-    mutmut_16 (the ``code`` kwarg dropped entirely), mutmut_17 (the
-    ``reason`` kwarg dropped entirely), mutmut_18 (``code=1008`` ->
-    ``code=1009``), and mutmut_19/20 (the reason text's content/case
-    mutated) — all caught via one exact-equality assertion on the recorded
-    ``close`` call's args/kwargs. Also asserts the function returns
-    immediately: ``register_browser`` (which runs after role resolution)
-    must never be reached.
+async def test_role_resolution_error_is_answered_with_exact_status_and_detail_then_returns(monkeypatch: Any) -> None:
+    """Kills every mutant of the ``refuse_handshake`` call's arguments, all
+    caught via one exact-equality assertion on the answer. Also asserts the
+    function returns immediately, before the upgrade: ``register_browser``
+    (which runs after role resolution) must never be reached.
     """
     monkeypatch.delenv("UTERM_TEST_MODE", raising=False)
     _patch_hello_and_frame(monkeypatch)
@@ -447,7 +457,8 @@ async def test_role_resolution_error_closes_with_exact_code_and_reason_then_retu
 
     await _run(hub, ws)
 
-    assert ws.close_calls == [((), {"code": 1008, "reason": "browser role resolution failed"})]
+    assert ws.denials == [(503, {"detail": "browser role resolution failed"})]
+    assert not ws.accepted
     assert hub.register_browser_calls == []
 
 
@@ -611,3 +622,25 @@ async def test_deckmux_principal_forced_none_in_test_mode_even_with_real_state(m
     assert len(dm_connect_calls) == 1
     _args, kwargs = dm_connect_calls[0]
     assert kwargs == {"principal": None}
+
+
+@pytest.mark.parametrize(("role", "shown"), [("admin", 1), ("operator", 0), ("viewer", 0)])
+async def test_only_an_admin_is_shown_the_command_that_waits(monkeypatch: Any, role: str, shown: int) -> None:
+    monkeypatch.delenv("UTERM_TEST_MODE", raising=False)
+    _patch_hello_and_frame(monkeypatch)
+    hub = _FakeHub()
+    hub.resolve_role_result = role
+    now = time.time()
+    assert hub.approval_store.add(
+        ApprovalRequest("r1", WORKER_ID, "bob", None, "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
+    )
+    ws = _FakeWebSocket(principal=Principal("alice", roles=frozenset({"admin"})))
+    ws.app = SimpleNamespace(
+        state=SimpleNamespace(
+            uterm_authz=AuthorizationService(),
+            uterm_registry=SimpleNamespace(get_definition=AsyncMock(return_value=None)),
+        )
+    )
+    await _run(hub, ws)
+    assert hub.activate_broadcasts_calls == [(WORKER_ID, ws)]
+    assert ["waits-here" in str(text) for text in ws.sent_texts].count(True) == shown

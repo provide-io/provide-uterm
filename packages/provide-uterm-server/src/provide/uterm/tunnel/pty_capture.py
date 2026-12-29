@@ -7,17 +7,22 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import fcntl
+import io
 import os
 import pty
 import signal
 import struct
+import subprocess  # nosec B404  # starts what the person who shares names
 import sys
 import termios
+import threading
 import tty
 import typing
 from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import partial
 from typing import cast
 
 
@@ -40,27 +45,77 @@ def _set_term_size(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, packed)
 
 
+_CTRL_C = b"\x03"
+
+_Outcome = typing.TypeVar("_Outcome")
+
+
+async def _in_own_thread(call: typing.Callable[[], _Outcome]) -> _Outcome:
+    """What *call* comes to, in a thread that nobody has to wait for.
+
+    A terminal is read until somebody types. The threads of the loop's executor
+    are waited for when the loop ends, which would put that off just as long.
+    """
+    outcome: concurrent.futures.Future[_Outcome] = concurrent.futures.Future()
+
+    def run() -> None:
+        # Whoever asked may have gone.
+        with suppress(concurrent.futures.InvalidStateError):
+            try:
+                result = call()
+            except Exception as exc:
+                outcome.set_exception(exc)
+            else:
+                outcome.set_result(result)
+
+    threading.Thread(target=run, name="uterm-terminal", daemon=True).start()
+    return await asyncio.wrap_future(outcome)
+
+
 @dataclass
 class SpawnedPty:
     """A spawned PTY child process."""
 
     master_fd: int
     child_pid: int
+    #: The child's end of the terminal, open here too until the child is gone.
+    slave: io.FileIO | None = field(default=None, repr=False)
     _closed: bool = field(default=False, repr=False)
 
     @property
     def closed(self) -> bool:
         return self._closed
 
+    def __post_init__(self) -> None:
+        # Nothing waits inside a call on it: macOS does not close a terminal
+        # before such a call is over, however long that takes.
+        os.set_blocking(self.master_fd, False)
+
     async def read(self, size: int = 4096) -> bytes:
         """Read up to *size* bytes from the PTY master."""
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, lambda: os.read(self.master_fd, size))
+        while True:
+            try:
+                return os.read(self.master_fd, size)
+            except BlockingIOError:
+                await self._until_ready(loop.add_reader, loop.remove_reader)
 
     async def write(self, data: bytes) -> None:
         """Write *data* to the PTY master."""
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, os.write, self.master_fd, data)
+        while data:
+            try:
+                data = data[os.write(self.master_fd, data) :]
+            except BlockingIOError:
+                await self._until_ready(loop.add_writer, loop.remove_writer)
+
+    async def _until_ready(self, watch: typing.Callable[..., None], forget: typing.Callable[[int], bool]) -> None:
+        ready = asyncio.Event()
+        watch(self.master_fd, ready.set)
+        try:
+            await ready.wait()
+        finally:
+            forget(self.master_fd)
 
     def resize(self, cols: int, rows: int) -> None:
         """Set the PTY window size. No-op if already closed."""
@@ -79,6 +134,8 @@ class SpawnedPty:
         self._closed = True
         with suppress(OSError):
             os.close(self.master_fd)
+        if self.slave is not None:
+            self.slave.close()
         with suppress(ChildProcessError):
             os.waitpid(self.child_pid, os.WNOHANG)
 
@@ -91,12 +148,28 @@ def spawn_pty(cmd: list[str] | None = None) -> SpawnedPty:
     if cmd is None:
         cmd = [os.environ.get("SHELL", "/bin/sh")]
 
-    child_pid, master_fd = pty.fork()
-    if child_pid == 0:  # pragma: no cover — runs in forked child
-        os.execvp(cmd[0], cmd)  # noqa: S606
-        sys.exit(1)
+    master_fd, slave_fd = pty.openpty()
+    slave = io.FileIO(slave_fd, "r+")
+    try:
+        child = subprocess.Popen(  # nosec B603  # the person who shares names it
+            cmd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=partial(os.login_tty, slave_fd)
+        )
+    except BaseException:
+        os.close(master_fd)
+        slave.close()
+        raise
+    threading.Thread(target=_let_go_after, args=(child, slave), name="uterm-pty", daemon=True).start()
+    return SpawnedPty(master_fd=master_fd, child_pid=child.pid, slave=slave)
 
-    return SpawnedPty(master_fd=master_fd, child_pid=child_pid)
+
+def _let_go_after(child: subprocess.Popen[bytes], slave: io.FileIO) -> None:
+    """Close *slave* once *child* is gone, which ends the reading of its output.
+
+    macOS drops the last output of a program 0.6 s after its end when nobody has
+    read it and nobody else has the terminal open.
+    """
+    child.wait()
+    slave.close()
 
 
 @dataclass
@@ -106,6 +179,7 @@ class TtyProxy:
     _fd: int | None = field(default=None, repr=False)
     _old_attrs: list[object] | None = field(default=None, repr=False)
     _active: bool = field(default=False, repr=False)
+    _ended: bool = field(default=False, repr=False)
 
     @property
     def active(self) -> bool:
@@ -123,18 +197,28 @@ class TtyProxy:
         return _get_term_size(fd)
 
     async def read(self, size: int = 4096) -> bytes:
-        """Read from stdin."""
+        """Read from stdin, up to Ctrl+C: that ends it, and nothing after it is read.
+
+        In raw mode it is a key like any other, which nobody else acts on.
+        """
+        if self._ended:
+            return b""
         fd = self._fd
         if fd is None:
             msg = "stdin is not active"
             raise OSError(msg)
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, lambda: os.read(fd, size))
+        typed, ctrl_c, _ = (await _in_own_thread(lambda: os.read(fd, size))).partition(_CTRL_C)
+        self._ended = bool(ctrl_c)
+        return typed
 
     async def write_local(self, data: bytes) -> None:
-        """Write to stdout."""
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, sys.stdout.buffer.write, data)
+        """Write to stdout, where it is seen at once."""
+
+        def show() -> None:
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+
+        await _in_own_thread(show)
 
     def term_size(self) -> tuple[int, int]:
         """Return current (cols, rows) of the local TTY."""

@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Worker registration: route-pattern matching, ``Default`` handler class.
 
 Defines the worker-id extractor used by the DO proxy path and the
@@ -7,9 +11,10 @@ validation phase detects as the registered HTTP handler.
 
 from __future__ import annotations
 
-import logging
 import re
 
+from provide.telemetry import get_logger
+from provide.uterm.cloudflare._session_ids import SESSION_ID, names_a_session
 from provide.uterm.cloudflare.entry.fallback_stubs import (
     CloudflareConfig,
     WorkerEntrypoint,
@@ -18,23 +23,23 @@ from provide.uterm.cloudflare.entry.fallback_stubs import (
 from provide.uterm.cloudflare.entry.handlers import _route_request
 from provide.uterm.cloudflare.entry.security import _apply_security_headers
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _NATIVE_DO_ROUTE_PATTERNS = (
-    re.compile(r"^/ws/browser/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/term$"),
-    re.compile(r"^/ws/worker/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/term$"),
-    re.compile(r"^/ws/raw/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/term$"),
-    re.compile(r"^/tunnel/(?P<worker_id>[a-zA-Z0-9_-]{1,64})$"),
-    re.compile(r"^/worker/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/hijack(?:/.*)?$"),
-    re.compile(r"^/worker/(?P<worker_id>[a-zA-Z0-9_-]{1,64})/(?:input_mode|disconnect_worker)$"),
+    re.compile(rf"^/ws/browser/(?P<worker_id>{SESSION_ID})/term$"),
+    re.compile(rf"^/ws/worker/(?P<worker_id>{SESSION_ID})/term$"),
+    re.compile(rf"^/ws/raw/(?P<worker_id>{SESSION_ID})/term$"),
+    re.compile(rf"^/tunnel/(?P<worker_id>{SESSION_ID})$"),
+    re.compile(rf"^/worker/(?P<worker_id>{SESSION_ID})/hijack(?:/.*)?$"),
+    re.compile(rf"^/worker/(?P<worker_id>{SESSION_ID})/(?:input_mode|disconnect_worker)$"),
 )
 
 
 def _extract_worker_id(path: str) -> str | None:
     """Return the worker-id captured by any DO-proxied route, or ``None``."""
     for pattern in _NATIVE_DO_ROUTE_PATTERNS:
-        match = pattern.match(path)
-        if match:
+        match = pattern.fullmatch(path)
+        if match and names_a_session(match.group("worker_id")):
             return str(match.group("worker_id"))
     return None
 
@@ -44,8 +49,8 @@ class Default(WorkerEntrypoint):  # type: ignore[misc]
 
     async def fetch(self, request: object) -> object:
         if not hasattr(self, "_config"):
-            if _import_error:  # pragma: no cover
-                logger.error("IMPORT_FALLBACK:\n%s", _import_error)  # pragma: no cover
+            if _import_error:
+                logger.error("worker_import_fallback", error_type=_import_error)
             self._config = CloudflareConfig.from_env(self.env)  # ty:ignore[missing-union-attribute]
         response = await _route_request(request, self.env, self._config)
         if getattr(response, "status", None) != 101:

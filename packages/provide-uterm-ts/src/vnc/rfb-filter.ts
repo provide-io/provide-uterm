@@ -19,8 +19,8 @@
 const SET_PIXEL_FORMAT = 0;
 const SET_ENCODINGS = 2;
 const FRAMEBUFFER_UPDATE_REQUEST = 3;
-const KEY_EVENT = 4;
-const POINTER_EVENT = 5;
+export const KEY_EVENT = 4;
+export const POINTER_EVENT = 5;
 const CLIENT_CUT_TEXT = 6;
 
 /** How much clipboard a viewer may paste at once. */
@@ -32,8 +32,8 @@ const SECURITY_NONE = 1;
 /** How many bytes each fixed-size message carries after its type byte. */
 const PIXEL_FORMAT_BYTES = 19;
 const UPDATE_REQUEST_BYTES = 9;
-const KEY_EVENT_BYTES = 7;
-const POINTER_EVENT_BYTES = 5;
+export const KEY_EVENT_BYTES = 7;
+export const POINTER_EVENT_BYTES = 5;
 const CUT_TEXT_HEADER_BYTES = 7;
 const ENCODINGS_HEADER_BYTES = 3;
 
@@ -54,13 +54,14 @@ export type CanInject = (sessionId: string, leaseId: string, principalId: string
 
 /** Where the client's bytes come from. */
 export interface ByteSource {
-  /** Up to `size` bytes, or fewer at the end of the stream. */
-  read(size: number): Uint8Array;
+  /** Exactly `size` bytes, or fewer at the end of the stream. */
+  read(size: number): Promise<Uint8Array>;
 }
 
 /** Where the filtered bytes go. */
 export interface ByteSink {
-  write(data: Uint8Array): void;
+  /** Resolves when more may be written. */
+  write(data: Uint8Array): Promise<void>;
 }
 
 /** Who is sending, and what to do about it. */
@@ -76,8 +77,8 @@ export interface RfbFilterOptions {
 }
 
 /** Read exactly `size` bytes, or fail. */
-function readExact(src: ByteSource, size: number): Uint8Array {
-  const buffer = src.read(size);
+async function readExact(src: ByteSource, size: number): Promise<Uint8Array> {
+  const buffer = await src.read(size);
   if (buffer.length < size) {
     throw new RfbShortReadError(`short read: want ${size}, got ${buffer.length}`);
   }
@@ -103,7 +104,7 @@ function joined(...parts: readonly Uint8Array[]): Uint8Array {
  * keystrokes from anybody, and failing closed is the only safe reading of
  * "nobody said who may send them".
  */
-function allowed(options: RfbFilterOptions): boolean {
+export function mayInject(options: RfbFilterOptions): boolean {
   return options.canInject?.(options.sessionId, options.leaseId, options.principalId, options.principalRole) ?? false;
 }
 
@@ -123,21 +124,21 @@ function allowed(options: RfbFilterOptions): boolean {
  *   implement.
  * @throws {RfbShortReadError} When the stream ends mid-message.
  */
-export function filterRfbClientInput(dst: ByteSink, src: ByteSource, options: RfbFilterOptions): void {
+export async function filterRfbClientInput(dst: ByteSink, src: ByteSource, options: RfbFilterOptions): Promise<void> {
   // The handshake passes through as it is: a version, a security type, and
   // the client's shared-desktop flag.
-  dst.write(readExact(src, 12));
+  await dst.write(await readExact(src, 12));
 
-  const security = readExact(src, 1);
+  const security = await readExact(src, 1);
   if (security[0] !== SECURITY_NONE) {
     throw new RfbProtocolError(`unsupported security type ${security[0]}`);
   }
-  dst.write(security);
-  dst.write(readExact(src, 1));
+  await dst.write(security);
+  await dst.write(await readExact(src, 1));
 
   let clientReadyFired = false;
   for (;;) {
-    const header = src.read(1);
+    const header = await src.read(1);
     if (header.length < 1) {
       // The client hung up between messages, which is how a session ends.
       return;
@@ -145,19 +146,19 @@ export function filterRfbClientInput(dst: ByteSink, src: ByteSource, options: Rf
 
     switch (header[0]) {
       case SET_PIXEL_FORMAT:
-        dst.write(joined(header, readExact(src, PIXEL_FORMAT_BYTES)));
+        await dst.write(joined(header, await readExact(src, PIXEL_FORMAT_BYTES)));
         break;
 
       case SET_ENCODINGS: {
-        const encodings = readExact(src, ENCODINGS_HEADER_BYTES);
+        const encodings = await readExact(src, ENCODINGS_HEADER_BYTES);
         const count = (encodings[1] as number) * 256 + (encodings[2] as number);
-        const body = count > 0 ? readExact(src, count * 4) : new Uint8Array(0);
-        dst.write(joined(header, encodings, body));
+        const body = count > 0 ? await readExact(src, count * 4) : new Uint8Array(0);
+        await dst.write(joined(header, encodings, body));
         break;
       }
 
       case FRAMEBUFFER_UPDATE_REQUEST:
-        dst.write(joined(header, readExact(src, UPDATE_REQUEST_BYTES)));
+        await dst.write(joined(header, await readExact(src, UPDATE_REQUEST_BYTES)));
         // Announced only once, and only after the request is upstream: the
         // client's pixel format and encodings precede it, so a driver that
         // starts injecting requests before this would have the server answer
@@ -170,23 +171,23 @@ export function filterRfbClientInput(dst: ByteSink, src: ByteSource, options: Rf
         break;
 
       case KEY_EVENT: {
-        const payload = readExact(src, KEY_EVENT_BYTES);
-        if (allowed(options)) {
-          dst.write(joined(header, payload));
+        const payload = await readExact(src, KEY_EVENT_BYTES);
+        if (mayInject(options)) {
+          await dst.write(joined(header, payload));
         }
         break;
       }
 
       case POINTER_EVENT: {
-        const payload = readExact(src, POINTER_EVENT_BYTES);
-        if (allowed(options)) {
-          dst.write(joined(header, payload));
+        const payload = await readExact(src, POINTER_EVENT_BYTES);
+        if (mayInject(options)) {
+          await dst.write(joined(header, payload));
         }
         break;
       }
 
       case CLIENT_CUT_TEXT: {
-        const cutHeader = readExact(src, CUT_TEXT_HEADER_BYTES);
+        const cutHeader = await readExact(src, CUT_TEXT_HEADER_BYTES);
         const declared =
           (cutHeader[3] as number) * 0x1000000 +
           (cutHeader[4] as number) * 0x10000 +
@@ -206,7 +207,7 @@ export function filterRfbClientInput(dst: ByteSink, src: ByteSource, options: Rf
           // the session's input ends here. That is the reference's behaviour.
           let remaining = length;
           while (remaining > 0) {
-            const chunk = src.read(Math.min(remaining, DRAIN_CHUNK));
+            const chunk = await src.read(Math.min(remaining, DRAIN_CHUNK));
             if (chunk.length === 0) {
               return;
             }
@@ -215,9 +216,9 @@ export function filterRfbClientInput(dst: ByteSink, src: ByteSource, options: Rf
           break;
         }
 
-        const payload = length > 0 ? readExact(src, length) : new Uint8Array(0);
-        if (allowed(options)) {
-          dst.write(joined(header, cutHeader, payload));
+        const payload = length > 0 ? await readExact(src, length) : new Uint8Array(0);
+        if (mayInject(options)) {
+          await dst.write(joined(header, cutHeader, payload));
         }
         break;
       }

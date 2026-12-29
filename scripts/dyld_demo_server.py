@@ -40,13 +40,13 @@ sys.path.insert(0, str(_REPO_ROOT / "packages/provide-uterm/src"))
 sys.path.insert(0, str(_REPO_ROOT / "packages/provide-uterm-platform/src"))
 
 import uvicorn  # noqa: E402
+from demo_login import dev_headers  # noqa: E402
 
 from provide.uterm.server import create_server_app, default_server_config  # noqa: E402
 from provide.uterm.server.models import ServerBindConfig  # noqa: E402
 
 _SERVER_PORT = 59099
 _SERVER_BASE = f"http://127.0.0.1:{_SERVER_PORT}"
-_DEV_TOKEN = "dev-token"  # noqa: S105
 _SESSION_ID = "dyld-demo"
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -77,7 +77,7 @@ def _api_post(path: str, body: dict) -> dict:
         url,
         data=data,
         method="POST",
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {_DEV_TOKEN}"},
+        headers={"Content-Type": "application/json", **dev_headers()},
     )
     with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
         return json.loads(resp.read())
@@ -108,7 +108,7 @@ def _find_injectable_binary() -> tuple[str, list[str], str]:
 
 def _start_server() -> uvicorn.Server:
     config = default_server_config()
-    config.auth.mode = "dev"  # type: ignore[assignment]
+    config.auth.mode = "dev_token"
     config.session_idle_timeout_s = 1800  # auto-sweep idle sessions after 30 min
     config.server = ServerBindConfig(
         host="127.0.0.1",
@@ -219,7 +219,7 @@ def main() -> None:
     print(f"\nStarting server on port {_SERVER_PORT}...")
     sys.stdout.flush()
     server = _start_server()
-    _wait_http(f"{_SERVER_BASE}/api/health", token=_DEV_TOKEN)
+    _wait_http(f"{_SERVER_BASE}/api/health")
     print(f"  ✓ ready at {_SERVER_BASE}")
     sys.stdout.flush()
 
@@ -377,4 +377,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     main()

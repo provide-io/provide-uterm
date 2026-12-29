@@ -7,6 +7,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,9 +16,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -71,6 +74,22 @@ type Worker interface {
 	RequestStep(ctx context.Context) error
 }
 
+// EndingWorker is a Worker whose session may end by itself: its program is done, or its
+// peer hung up. A session that did is not worth another connection.
+type EndingWorker interface {
+	Worker
+	// Ended is closed when the session has ended and its watchers were given all of its
+	// output; nil for a session that is not there.
+	Ended() <-chan struct{}
+}
+
+// ErrUpstreamEnded is why a bridge gave up whose worker's session ended by itself.
+var ErrUpstreamEnded = errors.New("the session's program or peer ended")
+
+// ErrReplaced is why a bridge gave up whose hub has another worker under its id. Coming
+// back would displace that one, and it this one, for ever.
+var ErrReplaced = errors.New("another worker took over this session")
+
 // MessageHandler is an app-specific control-message handler registered via
 // RegisterMessageHandler. It receives the full decoded control message.
 type MessageHandler func(ctx context.Context, msg map[string]any) error
@@ -98,8 +117,9 @@ type Config struct {
 	ResumeToken string
 	// Encoding selects how raw terminal bytes become the term-frame string:
 	// "cp437" (default — matches the Python worker_link, which decodes BBS
-	// output to Unicode box-drawing before framing) or "latin-1" (the
-	// byte-faithful shim).
+	// output to Unicode box-drawing before framing), "latin-1" (the
+	// byte-faithful shim) or "utf-8" (the session's watchers are given whole
+	// characters of it).
 	Encoding string
 	// DialTimeout bounds a single connection attempt (default 30s).
 	DialTimeout time.Duration
@@ -118,6 +138,16 @@ type Config struct {
 	// settleLoop): set when the session records its own screen as it
 	// changes (recording.screen_interval_s > 0). Off, no ticker runs.
 	RecordScreens bool
+	// ScreensOnRequest keeps a changed screen from being sent unasked (see
+	// screenChanged): for a session that only passes on what somebody else's
+	// terminal shows, as the reference's capture connector does.
+	ScreensOnRequest bool
+	// NextWait, when set, says how long to wait before each further attempt to connect,
+	// however well the last one went; nil waits as the bridge does by itself.
+	NextWait func() time.Duration
+	// GaveUp, when set, is called when the bridge has stopped by itself, which it does
+	// when another connection cannot help. It must not call Stop, which waits for it.
+	GaveUp func(why error)
 }
 
 // defaultReconnectBackoff mirrors the Python _RECONNECT_BACKOFF tuple.
@@ -130,7 +160,6 @@ type TermBridge struct {
 	worker            Worker
 	workerID          string
 	managerURL        string
-	inputMode         string
 	maxWSMessageBytes int
 	capabilities      map[string]any
 	encoding          string
@@ -140,21 +169,29 @@ type TermBridge struct {
 	logger            *slog.Logger
 	observer          Observer
 	recordScreens     bool
+	screensOnRequest  bool
+	gaveUp            func(why error)
 
+	nextWait func() time.Duration
 	// reconnectBackoff is the backoff schedule (overridable in tests).
 	reconnectBackoff []time.Duration
 	// settleTick is how often a recorded connection's settle loop offers the
 	// observer the screen (overridable in tests). See settleLoop.
 	settleTick time.Duration
+	// pushDelay is how long a changed screen waits for more changes before it
+	// is sent (overridable in tests). See screenChanged.
+	pushDelay time.Duration
 
 	sendQ chan queuedFrame
 
 	mu              sync.Mutex
+	inputMode       string // what the next worker_hello announces
 	running         bool
 	cancel          context.CancelFunc
 	done            chan struct{}
 	attachedSession Session
 	latestSnapshot  map[string]any
+	pushArmed       bool // a changed screen waits to be sent
 	resumeToken     string
 	customHandlers  map[string]MessageHandler
 	// endErr is what ended the current connection: the first error a send or
@@ -170,13 +207,22 @@ type queuedFrame struct {
 	isTerm  bool
 	data    string
 	control map[string]any
+	last    bool // nothing to send: the connection ends when all before it was sent
+}
+
+// SetInputMode has the worker_hello of the next connection announce mode: a
+// worker that reconnects must not put its session back in an earlier one.
+func (b *TermBridge) SetInputMode(mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inputMode = mode
 }
 
 // New builds a TermBridge from cfg.
 func New(cfg Config) *TermBridge {
 	logger := cfg.Logger
 	if logger == nil {
-		logger = ptel.GetLogger(context.Background(), "provide.uterm.bridge.worker_link")
+		logger = diagnostics.GetLogger(context.Background(), "provide.uterm.bridge.worker_link")
 	}
 	maxBytes := cfg.MaxWSMessageBytes
 	if maxBytes < 1024 {
@@ -194,7 +240,7 @@ func New(cfg Config) *TermBridge {
 	if encoding == "" {
 		encoding = "cp437"
 	}
-	var observer Observer = nopObserver{}
+	var observer Observer = NopObserver{}
 	if cfg.Observer != nil {
 		observer = cfg.Observer
 	}
@@ -209,11 +255,15 @@ func New(cfg Config) *TermBridge {
 		heartbeatInterval: cfg.HeartbeatInterval,
 		dialTimeout:       dialTimeout,
 		bearerToken:       cfg.BearerToken,
-		logger:            logger,
+		logger:            diagnostics.Protect(logger),
 		observer:          observer,
 		recordScreens:     cfg.RecordScreens && cfg.Observer != nil,
+		screensOnRequest:  cfg.ScreensOnRequest,
+		gaveUp:            cfg.GaveUp,
+		nextWait:          cfg.NextWait,
 		reconnectBackoff:  defaultReconnectBackoff,
 		settleTick:        defaultSettleTick,
+		pushDelay:         defaultPushDelay,
 		sendQ:             make(chan queuedFrame, 2000),
 		resumeToken:       cfg.ResumeToken,
 		customHandlers:    map[string]MessageHandler{},
@@ -223,12 +273,17 @@ func New(cfg Config) *TermBridge {
 // encodeTermBytes converts raw terminal bytes to the term-frame string using
 // the configured encoding. The Python worker_link decodes with
 // encoding="cp437" (errors="replace") by default, so downstream consumers see
-// Unicode box-drawing; "latin-1" keeps the byte-faithful shim.
+// Unicode box-drawing; "latin-1" keeps the byte-faithful shim, and "utf-8" is text
+// already.
 func (b *TermBridge) encodeTermBytes(raw []byte) string {
-	if b.encoding == "latin-1" {
+	switch b.encoding {
+	case "utf-8":
+		return screen.DecodeUTF8(raw)
+	case "latin-1":
 		return controlchannel.WSBytesToChannelStr(raw)
+	default:
+		return screen.DecodeCP437(raw)
 	}
-	return screen.DecodeCP437(raw)
 }
 
 // RegisterMessageHandler registers an app-specific control-message handler.
@@ -289,11 +344,23 @@ func (b *TermBridge) AttachSession() {
 		if len(raw) == 0 {
 			return
 		}
-		data := b.encodeTermBytes(raw)
-		if !b.enqueue(queuedFrame{isTerm: true, data: data}) {
-			b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
-		}
+		b.enqueueOutput(b.encodeTermBytes(raw))
+		b.screenChanged()
 	})
+}
+
+// enqueueOutput has what the terminal printed sent. The hub keeps so many characters of
+// one event and no more, and a client that comes back reads the events: what is longer
+// goes in pieces.
+func (b *TermBridge) enqueueOutput(data string) {
+	for data != "" {
+		piece := screen.FirstChars(data, defaults.MaxEventDataChars)
+		if !b.enqueue(queuedFrame{isTerm: true, data: piece}) {
+			b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
+			break
+		}
+		data = data[len(piece):]
+	}
 }
 
 // enqueue offers a frame to the send queue, dropping it (returning false) when
@@ -357,23 +424,38 @@ func (b *TermBridge) setRunning(v bool) {
 // run is the reconnect loop. Port of _run.
 func (b *TermBridge) run(ctx context.Context) {
 	wsURL := toWSURL(b.managerURL, "/ws/worker/"+b.workerID+"/term")
-	b.logger.Info("term_bridge_connecting", "worker_id", b.workerID, "url", wsURL)
+	b.logger.Info("term_bridge_connecting", "worker_id", b.workerID, "url", egress.DisplayURL(wsURL))
 
 	attempt := 0
 	for b.isRunning() {
-		status, permanentURL := b.dialAndServe(ctx, wsURL, &attempt)
+		status, permanentURL, err := b.dialAndServe(ctx, wsURL, &attempt)
 		// A cancelled context (Stop) ends the loop; the top-of-loop isRunning()
 		// re-check handles a stop signalled without cancellation.
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, ErrReplaced) {
+			b.logger.Warn("term_bridge_replaced", "worker_id", b.workerID)
+			b.giveUp(err)
+			return
+		}
 		if (status != 0 || permanentURL) && b.handlePermanentError(status, permanentURL) {
-			break
+			b.giveUp(err)
+			return
 		}
 		delay := b.reconnectBackoff[min(attempt, len(b.reconnectBackoff)-1)]
 		attempt++
+		if b.nextWait != nil {
+			delay = b.nextWait()
+		}
 		timer := time.NewTimer(delay)
 		select {
+		case <-b.upstreamEnded():
+			// The hub may be back soon, but there is nothing to show it.
+			timer.Stop()
+			b.logger.Info("term_bridge_upstream_ended", "worker_id", b.workerID)
+			b.giveUp(ErrUpstreamEnded)
+			return
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
@@ -382,12 +464,32 @@ func (b *TermBridge) run(ctx context.Context) {
 	}
 }
 
+// giveUp stops the bridge from within.
+func (b *TermBridge) giveUp(why error) {
+	b.setRunning(false)
+	if b.gaveUp != nil {
+		b.gaveUp(why)
+	}
+}
+
+// upstreamEnded is closed when the worker's session has ended by itself; nil for a
+// worker that does not say.
+func (b *TermBridge) upstreamEnded() <-chan struct{} {
+	if worker, says := b.worker.(EndingWorker); says {
+		return worker.Ended()
+	}
+	return nil
+}
+
 // dialAndServe dials once and, on success, serves the connection until it
-// closes. It returns the failed-handshake HTTP status (0 when none) and whether
-// the URL is permanently malformed, so run can decide on backoff vs. give-up.
-// On a successful dial it resets *attempt to 0.
-func (b *TermBridge) dialAndServe(ctx context.Context, wsURL string, attempt *int) (status int, permanentURL bool) {
+// closes. It returns the failed-handshake HTTP status (0 when none), whether
+// the URL is permanently malformed, so run can decide on backoff vs. give-up,
+// and what ended the attempt. On a successful dial it resets *attempt to 0.
+func (b *TermBridge) dialAndServe(
+	ctx context.Context, wsURL string, attempt *int,
+) (status int, permanentURL bool, err error) {
 	b.observer.AttemptStarted()
+	defer func() { b.observer.AttemptEnded(err) }()
 	dialCtx, cancel := context.WithTimeout(ctx, b.dialTimeout)
 	defer cancel()
 	conn, resp, err := websocket.Dial(dialCtx, wsURL, b.dialOptions())
@@ -396,34 +498,31 @@ func (b *TermBridge) dialAndServe(ctx context.Context, wsURL string, attempt *in
 			status = resp.StatusCode
 		}
 		permanentURL = isMalformedWSURL(wsURL)
-		b.logger.Warn("term_bridge_disconnected", "worker_id", b.workerID, "error", err.Error(), "attempt", *attempt)
+		b.logger.Warn("term_bridge_disconnected", "worker_id", b.workerID, "error", egress.ErrorText(err), "attempt", *attempt)
 		// A dial abandoned because the bridge is stopping is not a failure.
 		if ctx.Err() != nil {
 			err = nil
 		}
-		b.observer.AttemptEnded(err)
-		return status, permanentURL
+		return status, permanentURL, err
 	}
 	*attempt = 0
 	conn.SetReadLimit(int64(b.maxWSMessageBytes))
+	b.AttachSession()
+	b.enqueueHello() // before anything that the worker has to say
 	if err := b.observer.Connected(); err != nil {
 		_ = conn.CloseNow()
-		b.observer.AttemptEnded(err)
-		return 0, false
+		return 0, false, err
 	}
-	b.observer.AttemptEnded(b.serveConnection(ctx, conn))
-	return 0, false
+	return 0, false, b.serveConnection(ctx, conn)
 }
 
-// dialOptions carries the worker bearer token on the handshake, or nil when
-// none is configured (the coder/websocket default).
+// dialOptions carries the worker bearer token on the handshake, if one is configured.
 func (b *TermBridge) dialOptions() *websocket.DialOptions {
-	if b.bearerToken == "" {
-		return nil
+	opts := &websocket.DialOptions{HTTPClient: egress.NamedClient(nil)}
+	if b.bearerToken != "" {
+		opts.HTTPHeader = http.Header{"Authorization": []string{"Bearer " + b.bearerToken}}
 	}
-	return &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + b.bearerToken}},
-	}
+	return opts
 }
 
 // isMalformedWSURL reports whether wsURL cannot be a WebSocket URL and so a
@@ -453,20 +552,18 @@ func (b *TermBridge) handlePermanentError(status int, permanentURL bool) bool {
 	return false
 }
 
-// serveConnection runs one connection lifetime: emit the handshake, then run
+// serveConnection runs one connection lifetime: offer the resume token, then run
 // the send + recv (+ optional heartbeat) goroutines until any of them exits.
 // Port of _handle_connection. It returns what ended the connection — the
-// first read, write or stream error — or nil when the bridge is stopping, as
-// the reference's run loop records the exception that ended a session and
-// nothing for a cancellation.
+// first read, write or stream error — or nil when the bridge is stopping or the
+// worker's session ended by itself, as the reference's run loop records the
+// exception that ended a session and nothing for these.
 func (b *TermBridge) serveConnection(ctx context.Context, conn *websocket.Conn) error {
 	b.resetConnErr()
 	connCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer func() { _ = conn.CloseNow() }()
 
-	b.AttachSession()
-	b.enqueueHello()
 	if token := b.ResumeToken(); token != "" {
 		b.enqueue(queuedFrame{control: map[string]any{"type": "resume", "token": token}})
 	}
@@ -479,6 +576,10 @@ func (b *TermBridge) serveConnection(ctx context.Context, conn *websocket.Conn) 
 		wg.Add(1)
 		go func() { defer wg.Done(); b.heartbeatLoop(connCtx, cancel) }()
 	}
+	if ended := b.upstreamEnded(); ended != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); b.endLoop(connCtx, ended) }()
+	}
 	// A session that does not record its own screen as it changes runs no
 	// settle loop at all.
 	if b.recordScreens {
@@ -489,7 +590,10 @@ func (b *TermBridge) serveConnection(ctx context.Context, conn *websocket.Conn) 
 	if ctx.Err() != nil {
 		return nil
 	}
-	return b.connErr()
+	if err := b.connErr(); !errors.Is(err, ErrUpstreamEnded) {
+		return err
+	}
+	return nil
 }
 
 // resetConnErr clears the end error for a new connection.
@@ -501,10 +605,11 @@ func (b *TermBridge) resetConnErr() {
 
 // setConnErr records err as what ended the connection, unless something
 // already did: the loop that fails first names the end, and the other loop's
-// resulting cancellation does not overwrite it.
+// resulting cancellation does not overwrite it. Only that the worker was replaced
+// counts whenever it is read, since a write may have failed for it before.
 func (b *TermBridge) setConnErr(err error) {
 	b.mu.Lock()
-	if b.endErr == nil {
+	if b.endErr == nil || errors.Is(err, ErrReplaced) {
 		b.endErr = err
 	}
 	b.mu.Unlock()

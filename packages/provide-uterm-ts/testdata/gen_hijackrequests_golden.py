@@ -68,12 +68,12 @@ class RecordingTransport:
         self._status = status
         # `None` is a body somebody might mean, so "there is none" is said
         # separately rather than smuggled through the value.
-        self._body = None if no_json else (body if body is not None else {"ok": True})
+        self.body = None if no_json else (body if body is not None else {"ok": True})
         self._no_json = no_json
 
     async def request(self, method: str, path: str, **kwargs: Any) -> RecordingResponse:
         self.calls.append({"method": method, "path": path, "json": kwargs.get("json"), "params": kwargs.get("params")})
-        return RecordingResponse(self._status, self._body, no_json=self._no_json)
+        return RecordingResponse(self._status, self.body, no_json=self._no_json)
 
 
 def _client(transport: RecordingTransport) -> HijackClient:
@@ -95,6 +95,8 @@ async def _call(
         "answer": answer,
         "status": status,
         "no_json": no_json,
+        # What the server said, where that is not what the client hands on.
+        **({} if answer == transport.body or no_json else {"served": transport.body}),
     }
 
 
@@ -154,8 +156,26 @@ async def main_async() -> None:
             lambda c: c.update_previous_session("sess-1", owner="blackbetty:7", visibility="operator"),
         ),
         # Outcomes
+        await _call(
+            "keys that are held for approval",
+            lambda c: c.send("w1", "h1", keys="sudo id\n"),
+            status=202,
+            body={"ok": False, "status": "approval_required", "request_id": "r1", "expires_at": 1000.0},
+        ),
+        await _call(
+            "keys that are kept until the line is complete",
+            lambda c: c.send("w1", "h1", keys="su"),
+            status=202,
+            body={"ok": False, "status": "buffered"},
+        ),
         await _call("a refusal", lambda c: c.step("w1", "h1"), status=409, body={"error": "held by somebody else"}),
         await _call("a server fault", lambda c: c.step("w1", "h1"), status=500, body={"error": "broken"}),
+        await _call(
+            "a redirect",
+            lambda c: c.step("w1", "h1"),
+            status=307,
+            body={"moved": "http://elsewhere.example/step"},
+        ),
         await _call("an answer that is not json", lambda c: c.step("w1", "h1"), status=200, no_json=True),
         await _call("a created answer", lambda c: c.acquire("w1"), status=201, body={"hijack_id": "h1"}),
         await _call("an answer with no content", lambda c: c.release("w1", "h1"), status=204, body={"released": True}),

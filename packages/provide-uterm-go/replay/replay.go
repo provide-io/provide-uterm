@@ -9,14 +9,17 @@ package replay
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // RebuildRawStream concatenates all "read" event raw bytes from a JSONL log
@@ -32,7 +35,7 @@ func RebuildRawStream(logPath, outPath string) error {
 			continue
 		}
 		var record map[string]any
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
+		if err := boundedjson.Unmarshal([]byte(line), &record); err != nil {
 			return err
 		}
 		if record["event"] != "read" {
@@ -65,7 +68,7 @@ type ReplayOptions struct {
 	Output io.Writer
 	// Input supplies step-mode line reads; nil selects os.Stdin.
 	Input io.Reader
-	// Logger receives corrupt-line warnings; nil selects slog.Default().
+	// Logger receives corrupt-line warnings; nil selects the SDK logger.
 	Logger *slog.Logger
 	// Sleep is the inter-frame delay function; nil selects time.Sleep.
 	// Injectable for tests.
@@ -85,7 +88,7 @@ func ReplayLog(logPath string, opts ReplayOptions) error {
 		opts.Input = os.Stdin
 	}
 	if opts.Logger == nil {
-		opts.Logger = slog.Default()
+		opts.Logger = diagnostics.GetLogger(context.Background(), "provide.uterm.replay")
 	}
 	if opts.Sleep == nil {
 		opts.Sleep = time.Sleep
@@ -118,8 +121,8 @@ func ReplayLog(logPath string, opts ReplayOptions) error {
 			continue
 		}
 		var record map[string]any
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
-			opts.Logger.Warn("replay_log corrupt line skipped", "path", logPath, "line", lineno)
+		if err := boundedjson.Unmarshal([]byte(line), &record); err != nil {
+			diagnostics.Protect(opts.Logger).Warn("replay_log corrupt line skipped", "line", lineno)
 			continue
 		}
 		event, _ := record["event"].(string)

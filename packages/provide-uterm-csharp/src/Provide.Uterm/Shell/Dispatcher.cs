@@ -16,7 +16,6 @@ public sealed class CommandDispatcher
     private readonly ShellContext _ctx;
     private readonly HttpClient _client;
     private readonly Func<byte[], int, int, string, (IReadOnlyList<string> Frames, double Fps)>? _renderImage;
-    private readonly bool _ownsClient;
 
     public CommandDispatcher(
         ShellContext? ctx = null,
@@ -24,8 +23,7 @@ public sealed class CommandDispatcher
         Func<byte[], int, int, string, (IReadOnlyList<string> Frames, double Fps)>? renderImage = null)
     {
         _ctx = ctx ?? new ShellContext();
-        _ownsClient = client is null;
-        _client = client ?? new HttpClient();
+        _client = client ?? ShellHttp.Client;
         _renderImage = renderImage;
     }
 
@@ -47,7 +45,19 @@ public sealed class CommandDispatcher
 
         var cmd = parts[0].ToLowerInvariant();
         var arg = parts.Length > 1 ? StrUtil.PyStrip(parts[1]) : "";
+        try
+        {
+            return await RunAsync(cmd, arg, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // What a command throws must not reach the session, whose worker it would end.
+            return ShellResult.OfText(ShellOutput.ErrorMsg($"{cmd} failed: {ex.Message}") + ShellOutput.Prompt);
+        }
+    }
 
+    private async Task<ShellResult> RunAsync(string cmd, string arg, CancellationToken ct)
+    {
         switch (cmd)
         {
             case "exit":
@@ -71,9 +81,6 @@ public sealed class CommandDispatcher
             case "clear":
                 return ShellResult.OfText(ShellOutput.ClearScreen + ShellOutput.Prompt);
 
-            case "py":
-                return Commands.CmdPy(arg);
-
             case "sessions":
                 if (arg.StartsWith("kill ", StringComparison.Ordinal) || arg == "kill")
                 {
@@ -87,7 +94,7 @@ public sealed class CommandDispatcher
                 return await Commands.CmdKvAsync(_ctx, arg, ct).ConfigureAwait(false);
 
             case "fetch":
-                return await Commands.CmdFetchAsync(_client, arg, ct).ConfigureAwait(false);
+                return await WebCommands.CmdFetchAsync(_client, arg, ct).ConfigureAwait(false);
 
             case "storage":
                 return await Commands.CmdStorageAsync(_ctx, arg, ct).ConfigureAwait(false);
@@ -96,10 +103,10 @@ public sealed class CommandDispatcher
                 return CmdEnv();
 
             case "render":
-                return await Commands.CmdRenderAsync(_client, _renderImage, arg, ct).ConfigureAwait(false);
+                return await WebCommands.CmdRenderAsync(_client, _renderImage, arg, ct).ConfigureAwait(false);
 
             case "cast":
-                return await Commands.CmdCastAsync(_client, arg, ct).ConfigureAwait(false);
+                return await WebCommands.CmdCastAsync(_client, arg, ct).ConfigureAwait(false);
 
             default:
                 return ShellResult.OfText(

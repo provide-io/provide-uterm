@@ -14,14 +14,23 @@
  * The buffer is sparse. A cell that has never been written is absent, and
  * `display` renders it as a blank, which is what keeps a fresh screen cheap
  * and makes the golden corpus record only the cells that actually moved.
+ *
+ * Absence shows, as it does in the reference: a deleted line is only replaced
+ * by a row that is there, and erasing the display only restyles the cells that
+ * are. Reading a row creates it, the reference's buffer being a `defaultdict`.
  */
 
+import { pyRstrip } from "../pycompat/index.ts";
 import { type Char, defaultChar, isDefaultChar } from "./char.ts";
 import { CHARSET_CODES, type Charsets, initialCharsets, translate } from "./charsets.ts";
-import { nfc } from "./normalize.ts";
+import { clamp, joinMark, MAX_SAVEPOINTS, pushCapped } from "./limits.ts";
 import { applyRendition } from "./rendition.ts";
+import { rowText } from "./row-text.ts";
 import { TabStops } from "./tab-stops.ts";
 import { charWidth, isCombining } from "./width.ts";
+
+/** Each mode that shows the alternate screen. */
+const ALT_SCREEN_MODES: ReadonlySet<number> = new Set([47, 1047, 1049]);
 
 /** The cursor: a position, a visibility flag, and the pending attributes. */
 export interface Cursor {
@@ -53,11 +62,6 @@ function copyCursor(cursor: Cursor): Cursor {
   return { ...cursor, attrs: { ...cursor.attrs } };
 }
 
-/** Clamp `value` into `[low, high]`. */
-function clamp(value: number, low: number, high: number): number {
-  return Math.min(Math.max(value, low), high);
-}
-
 /** A bounded VT/ANSI screen. */
 export class Screen {
   cols: number;
@@ -82,6 +86,10 @@ export class Screen {
   #originMode = false;
   /** LNM: a line feed also returns the cursor to column zero. */
   #newLineMode = false;
+  /** The alternate-screen modes that are on. */
+  readonly #altModes = new Set<number>();
+  /** Handed each row of the main screen, as plain text, that scrolls off its top. */
+  scrolledOff: ((row: string) => void) | undefined;
   /**
    * Character sets. Only a stream with `decGraphics` on ever changes them, so
    * every other screen draws its text untranslated.
@@ -101,30 +109,9 @@ export class Screen {
     this.cursor = { x: 0, y: 0, hidden: false, attrs: defaultChar() };
   }
 
-  /**
-   * Each row rendered as text, with absent cells shown as blanks. The cell
-   * after a wide character is left out, whatever it holds, as the reference
-   * leaves it out; the empty second cell of a wide character whose first cell
-   * was overwritten is drawn as nothing.
-   */
+  /** Each row rendered as text: see {@link rowText}. */
   get display(): string[] {
-    const lines: string[] = [];
-    for (let y = 0; y < this.rows; y += 1) {
-      const row = this.#buffer.get(y);
-      let line = "";
-      let afterWide = false;
-      for (let x = 0; x < this.cols; x += 1) {
-        if (afterWide) {
-          afterWide = false;
-          continue;
-        }
-        const data = row?.get(x)?.data ?? " ";
-        afterWide = data !== "" && charWidth(data) === 2;
-        line += data;
-      }
-      lines.push(line);
-    }
-    return lines;
+    return Array.from({ length: this.rows }, (_, y) => rowText(this.#row(y), this.cols));
   }
 
   /** The scrolling region, as inclusive row indices: the whole screen if none. */
@@ -179,19 +166,24 @@ export class Screen {
     return this.#buffer.get(y)?.get(x);
   }
 
+  /** {@link peek}, but a read that leaves the row there, like `display`. */
+  read(y: number, x: number): Char | undefined {
+    return this.#row(y).get(x);
+  }
+
   /** Whether `char` is indistinguishable from a blank default cell. */
   isDefaultChar(char: Char): boolean {
     return isDefaultChar(char);
   }
 
-  /** Write `char` at `(y, x)`, creating the row lazily. */
-  #set(y: number, x: number, char: Char): void {
+  /** Row `y`, which is there from now on. */
+  #row(y: number): Map<number, Char> {
     let row = this.#buffer.get(y);
     if (row === undefined) {
       row = new Map<number, Char>();
       this.#buffer.set(y, row);
     }
-    row.set(x, char);
+    return row;
   }
 
   /** The current attributes as a fresh cell carrying `data`. */
@@ -232,6 +224,7 @@ export class Screen {
         this.cursor.x -= width;
       }
     }
+    const row = this.#row(this.cursor.y);
     if (width < 0 || (width === 0 && !isCombining(shown))) {
       return false;
     }
@@ -242,9 +235,9 @@ export class Screen {
     if (this.#insertMode) {
       this.insertCharacters(width);
     }
-    this.#set(this.cursor.y, this.cursor.x, this.#styled(shown));
+    row.set(this.cursor.x, this.#styled(shown));
     if (width === 2 && this.cursor.x + 1 < this.cols) {
-      this.#set(this.cursor.y, this.cursor.x + 1, this.#styled(""));
+      row.set(this.cursor.x + 1, this.#styled(""));
     }
     this.cursor.x = Math.min(this.cursor.x + width, this.cols);
     return true;
@@ -253,13 +246,14 @@ export class Screen {
   /**
    * Join a combining mark to the cell before the cursor, or at column zero to
    * the last cell of the row above. At the top left there is no such cell and
-   * the mark is dropped, though it still counts as drawn.
+   * the mark is dropped, though it still counts as drawn. So is one that would
+   * take the cell past its cap.
    */
   #combine(mark: string): void {
     const [y, x] = this.cursor.x > 0 ? [this.cursor.y, this.cursor.x - 1] : [this.cursor.y - 1, this.cols - 1];
     if (y >= 0) {
-      const last = this.peek(y, x) ?? defaultChar();
-      this.#set(y, x, { ...last, data: nfc(last.data + mark) });
+      const last = this.read(y, x) ?? defaultChar();
+      this.#row(y).set(x, { ...last, data: joinMark(last.data, mark) });
     }
   }
 
@@ -312,9 +306,16 @@ export class Screen {
    * Move down one row, scrolling the region when at its bottom margin.
    * Anywhere else this is a cursor down, so a cursor below the region is
    * moved up onto its bottom margin, as in the reference.
+   *
+   * A region that starts at the top row loses that row, and it is handed to
+   * {@link scrolledOff}: one lower down scrolls rows that are still there, and
+   * the alternate screen keeps no history in any terminal.
    */
   index(): void {
     if (this.cursor.y === this.#bottom) {
+      if (this.scrolledOff !== undefined && this.#top === 0 && this.#altModes.size === 0) {
+        this.scrolledOff(pyRstrip(rowText(this.#row(0), this.cols)));
+      }
       this.#scrollUp();
       return;
     }
@@ -455,12 +456,13 @@ export class Screen {
 
   /** DECSC: push the cursor, its pen, the character sets and two modes. */
   saveCursor(): void {
-    this.#savepoints.push({
+    const savepoint = {
       cursor: copyCursor(this.cursor),
       charsets: { ...this.#charsets },
       origin: this.#originMode,
       wrap: this.#autowrap,
-    });
+    };
+    pushCapped(this.#savepoints, savepoint, MAX_SAVEPOINTS);
   }
 
   /**
@@ -492,10 +494,9 @@ export class Screen {
 
   /** Shift the scrolling region up one row, blanking the bottom margin. */
   #scrollUp(): void {
-    const top = this.#top;
     const bottom = this.#bottom;
-    for (let y = top; y < bottom; y += 1) {
-      this.#moveRow(y + 1, y);
+    for (let y = this.#top; y < bottom; y += 1) {
+      this.#buffer.set(y, this.#row(y + 1));
     }
     this.#buffer.delete(bottom);
   }
@@ -503,21 +504,10 @@ export class Screen {
   /** Shift the scrolling region down one row, blanking the top margin. */
   #scrollDown(): void {
     const top = this.#top;
-    const bottom = this.#bottom;
-    for (let y = bottom; y > top; y -= 1) {
-      this.#moveRow(y - 1, y);
+    for (let y = this.#bottom; y > top; y -= 1) {
+      this.#buffer.set(y, this.#row(y - 1));
     }
     this.#buffer.delete(top);
-  }
-
-  /** Move row `from` onto row `to`, clearing `to` when `from` is absent. */
-  #moveRow(from: number, to: number): void {
-    const row = this.#buffer.get(from);
-    if (row === undefined) {
-      this.#buffer.delete(to);
-      return;
-    }
-    this.#buffer.set(to, row);
   }
 
   /**
@@ -546,8 +536,9 @@ export class Screen {
 
   /** Blank the cells in `[from, to)` of row `y`. */
   #blankRange(y: number, from: number, to: number): void {
+    const row = this.#row(y);
     for (let x = from; x < to; x += 1) {
-      this.#set(y, x, this.#styled(" "));
+      row.set(x, this.#styled(" "));
     }
   }
 
@@ -555,43 +546,43 @@ export class Screen {
    * Erase within the current line.
    *
    * `how` is 0 to the end of the line, 1 from its start to the cursor
-   * inclusive, and 2 the whole line.
+   * inclusive, and 2 the whole line. Any other erases nothing.
    */
   eraseInLine(how: number): void {
-    if (how === 1) {
-      this.#blankRange(this.cursor.y, 0, this.cursor.x + 1);
-      return;
+    if (how <= 2) {
+      this.#blankRange(this.cursor.y, how === 0 ? this.cursor.x : 0, how === 1 ? this.cursor.x + 1 : this.cols);
     }
-    if (how === 2) {
-      this.#blankRange(this.cursor.y, 0, this.cols);
-      return;
-    }
-    this.#blankRange(this.cursor.y, this.cursor.x, this.cols);
   }
 
   /**
    * Erase within the screen.
    *
    * `how` is 0 to the end of the screen, 1 from its start to the cursor, and
-   * 2 the whole screen.
+   * 2 or 3 the whole screen. Any other erases nothing. On the cursor's own
+   * row every erased cell takes the pen; on the others only the cells that
+   * were written do, and the rest stay in the default style.
    */
   eraseInDisplay(how: number): void {
-    if (how === 1) {
-      for (let y = 0; y < this.cursor.y; y += 1) {
-        this.#blankRange(y, 0, this.cols);
-      }
-      this.#blankRange(this.cursor.y, 0, this.cursor.x + 1);
+    if (how > 3) {
       return;
     }
-    if (how === 2) {
-      for (let y = 0; y < this.rows; y += 1) {
-        this.#blankRange(y, 0, this.cols);
+    const last = how === 1 ? this.cursor.y : this.rows;
+    for (let y = how === 0 ? this.cursor.y + 1 : 0; y < last; y += 1) {
+      const row = this.#row(y);
+      for (const x of row.keys()) {
+        row.set(x, this.#styled(" "));
       }
-      return;
     }
-    this.#blankRange(this.cursor.y, this.cursor.x, this.cols);
-    for (let y = this.cursor.y + 1; y < this.rows; y += 1) {
-      this.#blankRange(y, 0, this.cols);
+    if (how < 2) {
+      this.eraseInLine(how);
+    }
+  }
+
+  /** Fill every cell with an `E`, in the style it has (DECALN). */
+  alignmentDisplay(): void {
+    for (let i = 0; i < this.rows * this.cols; i += 1) {
+      const [y, x] = [Math.floor(i / this.cols), i % this.cols];
+      this.#row(y).set(x, { ...(this.peek(y, x) ?? defaultChar()), data: "E" });
     }
   }
 
@@ -605,70 +596,75 @@ export class Screen {
 
   /** Insert `count` blank rows at the cursor, within the scrolling region. */
   insertLines(count: number): void {
-    const top = this.#top;
     const bottom = this.#bottom;
-    if (this.cursor.y < top || this.cursor.y > bottom) {
+    if (this.cursor.y < this.#top || this.cursor.y > bottom) {
       return;
     }
     const span = Math.max(count, 1);
-    for (let i = 0; i < span; i += 1) {
-      for (let y = bottom; y > this.cursor.y; y -= 1) {
-        this.#moveRow(y - 1, y);
+    for (let y = bottom; y >= this.cursor.y; y -= 1) {
+      const row = this.#buffer.get(y);
+      if (row !== undefined && y + span <= bottom) {
+        this.#buffer.set(y + span, row);
       }
-      this.#buffer.delete(this.cursor.y);
+      this.#buffer.delete(y);
     }
     this.cursor.x = 0;
   }
 
-  /** Delete `count` rows at the cursor, within the scrolling region. */
+  /**
+   * Delete `count` rows at the cursor, within the scrolling region. A row
+   * whose replacement is not there keeps its text, as in the reference.
+   */
   deleteLines(count: number): void {
-    const top = this.#top;
     const bottom = this.#bottom;
-    if (this.cursor.y < top || this.cursor.y > bottom) {
+    if (this.cursor.y < this.#top || this.cursor.y > bottom) {
       return;
     }
     const span = Math.max(count, 1);
-    for (let i = 0; i < span; i += 1) {
-      for (let y = this.cursor.y; y < bottom; y += 1) {
-        this.#moveRow(y + 1, y);
+    for (let y = this.cursor.y; y <= bottom; y += 1) {
+      const source = this.#buffer.get(y + span);
+      if (y + span > bottom) {
+        this.#buffer.delete(y);
+      } else if (source !== undefined) {
+        this.#buffer.delete(y + span);
+        this.#buffer.set(y, source);
       }
-      this.#buffer.delete(bottom);
     }
     this.cursor.x = 0;
   }
 
-  /** Insert `count` blanks at the cursor, shifting the rest of the row right. */
+  /**
+   * Insert `count` blanks at the cursor, shifting the rest of the row right.
+   * The blanks have the default style and not the pen's. A cell pushed to one
+   * past the last column is kept there unseen, as the reference keeps it, and
+   * a deletion can bring it back.
+   */
   insertCharacters(count: number): void {
     const span = Math.max(count, 1);
-    const row = this.#buffer.get(this.cursor.y);
-    if (row !== undefined) {
-      for (let x = this.cols - 1; x >= this.cursor.x + span; x -= 1) {
-        const source = row.get(x - span);
-        if (source === undefined) {
-          row.delete(x);
-        } else {
-          row.set(x, source);
-        }
+    const row = this.#row(this.cursor.y);
+    for (let x = this.cols; x >= this.cursor.x; x -= 1) {
+      if (x + span <= this.cols) {
+        row.set(x + span, row.get(x) ?? defaultChar());
       }
+      row.delete(x);
     }
-    this.#blankRange(this.cursor.y, this.cursor.x, Math.min(this.cursor.x + span, this.cols));
   }
 
-  /** Delete `count` cells at the cursor, shifting the rest of the row left. */
+  /**
+   * Delete `count` cells at the cursor, shifting the rest of the row left. As
+   * with an insertion, the blanks this leaves have the default style.
+   */
   deleteCharacters(count: number): void {
     const span = Math.max(count, 1);
-    const row = this.#buffer.get(this.cursor.y);
-    if (row !== undefined) {
-      for (let x = this.cursor.x; x < this.cols; x += 1) {
-        const source = row.get(x + span);
-        if (source === undefined) {
-          row.delete(x);
-        } else {
-          row.set(x, source);
-        }
+    const row = this.#row(this.cursor.y);
+    for (let x = this.cursor.x; x < this.cols; x += 1) {
+      if (x + span <= this.cols) {
+        row.set(x, row.get(x + span) ?? defaultChar());
+        row.delete(x + span);
+      } else {
+        row.delete(x);
       }
     }
-    this.#blankRange(this.cursor.y, Math.max(this.cols - span, this.cursor.x), this.cols);
   }
 
   // ── Lifecycle ───────────────────────────────────────────────────────────
@@ -691,6 +687,7 @@ export class Screen {
     this.#autowrap = true;
     this.#originMode = false;
     this.#newLineMode = false;
+    this.#altModes.clear();
     this.cursor = { x: 0, y: 0, hidden: false, attrs: defaultChar() };
   }
 
@@ -699,7 +696,9 @@ export class Screen {
    *
    * Rows are taken from the bottom when shrinking, so the newest output
    * survives and the oldest scrolls away, and blank rows are added at the
-   * bottom when growing. Columns are clipped rather than reflowed.
+   * bottom when growing. Columns are clipped rather than reflowed. Shrinking
+   * is a DECSC, a deletion of the first rows and a DECRC, so it is subject to
+   * the scrolling region, as in the reference.
    *
    * The cursor is deliberately not clamped, matching the reference: a shrink
    * can leave it beyond the last row until the next absolute move. The tab
@@ -712,13 +711,10 @@ export class Screen {
       return;
     }
     if (rows < this.rows) {
-      const dropped = this.rows - rows;
-      for (let y = 0; y < rows; y += 1) {
-        this.#moveRow(y + dropped, y);
-      }
-      for (let y = rows; y < this.rows; y += 1) {
-        this.#buffer.delete(y);
-      }
+      this.saveCursor();
+      this.cursorPosition();
+      this.deleteLines(this.rows - rows);
+      this.restoreCursor();
     }
     if (cols < this.cols) {
       for (const row of this.#buffer.values()) {
@@ -764,6 +760,8 @@ export class Screen {
       this.#autowrap = on;
     } else if (mode === 25) {
       this.cursor.hidden = !on;
+    } else if (ALT_SCREEN_MODES.has(mode)) {
+      this.#altModes[on ? "add" : "delete"](mode);
     }
   }
 

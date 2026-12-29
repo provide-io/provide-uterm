@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 from provide.uterm.server.app import _validate_auth_config, _validate_security_config, create_server_app
+from provide.uterm.server.auth import LocalIdentityProvider
 from provide.uterm.server.models import AuthConfig, SecurityConfig, ServerBindConfig, ServerConfig
 from provide.uterm.server.security import SecurityHeadersMiddleware
 
@@ -468,3 +469,32 @@ class TestJwtAlgorithmConfusionGuard:
             )
         )
         _validate_auth_config(config)  # must not raise
+
+
+class TestBlankSecrets:
+    """Whitespace is no secret: anybody can guess it."""
+
+    @pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])
+    @pytest.mark.parametrize("blank", ["", " ", "\t\n", " " * 40])
+    def test_a_blank_signing_secret_is_a_missing_one(self, host: str, blank: str) -> None:
+        config = ServerConfig(
+            server=ServerBindConfig(host=host),
+            auth=AuthConfig(jwt_public_key_pem=blank, worker_bearer_token="uterm-test-worker-bearer-value-32-bytes"),
+        )
+        with pytest.raises(ValueError, match=r"configure auth\.jwt_public_key_pem or auth\.jwt_jwks_url"):
+            _validate_auth_config(config)
+
+    @pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])
+    @pytest.mark.parametrize("blank", ["", " ", "\t\n", " " * 40])
+    def test_a_blank_worker_token_is_a_missing_one(self, host: str, blank: str) -> None:
+        config = ServerConfig(
+            server=ServerBindConfig(host=host),
+            auth=AuthConfig(jwt_public_key_pem=_VALID_HMAC_SECRET, worker_bearer_token=blank),
+        )
+        with pytest.raises(ValueError, match=r"auth\.worker_bearer_token is required"):
+            _validate_auth_config(config)
+
+    def test_a_token_signed_with_blanks_is_refused(self) -> None:
+        auth = AuthConfig(jwt_public_key_pem=" " * 40)
+        with pytest.raises(ValueError, match="must be configured"):
+            LocalIdentityProvider(auth)._resolve_jwt_key("")

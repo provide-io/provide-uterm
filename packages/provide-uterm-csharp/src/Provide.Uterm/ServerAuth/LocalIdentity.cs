@@ -5,10 +5,11 @@
 
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
-using System.Text;
+using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Audit;
+using Provide.Uterm.Screen;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.ServerAuth;
@@ -18,23 +19,37 @@ namespace Provide.Uterm.ServerAuth;
 /// </summary>
 public sealed class LocalIdentityProvider : IAuthenticator
 {
-    private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", RegexOptions.Compiled);
+    private const string AdminSessionScopeClaim = "admin_session_scope";
+    private static readonly Regex AdminSessionScopePattern = new(@"^[A-Za-z0-9_-]{1,128}\z", RegexOptions.Compiled);
     private readonly AuthConfig _auth;
     private readonly ApiKeyStore? _apiKeys;
 
-    public LocalIdentityProvider(AuthConfig auth, ApiKeyStore? apiKeys = null)
+    /// <summary>The time a token is judged at (test hook).</summary>
+    internal Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
+
+    /// <summary>Where the keys of <c>auth.jwt_jwks_url</c> come from, or null without one.</summary>
+    internal JwksClient? Jwks { get; init; }
+
+    /// <summary>Hears of every token that was refused, and why.</summary>
+    public Action<string> OnFailure { get; init; } = _ => { };
+
+    /// <summary>Records who came in and who did not.</summary>
+    public AuditTrail Audit { get; init; } = new();
+
+    /// <param name="egressProxy">What the issuer's keys are fetched through, if anything.</param>
+    public LocalIdentityProvider(AuthConfig auth, ApiKeyStore? apiKeys = null, EgressProxy? egressProxy = null)
     {
         _auth = auth;
         _apiKeys = apiKeys;
+        Jwks = string.IsNullOrWhiteSpace(auth.JwtJwksUrl) ? null : new JwksClient(auth.JwtJwksUrl, egressProxy);
     }
 
-    public Task<Principal> AuthenticateAsync(AuthRequest request, CancellationToken cancellationToken = default)
+    public async Task<Principal> AuthenticateAsync(AuthRequest request, CancellationToken cancellationToken = default)
     {
-        _ = cancellationToken;
         var apiKeyPrincipal = PrincipalFromApiKey(request);
         if (apiKeyPrincipal is not null)
         {
-            return Task.FromResult(apiKeyPrincipal);
+            return apiKeyPrincipal;
         }
 
         var mode = _auth.Mode.Trim().ToLowerInvariant();
@@ -43,10 +58,15 @@ public sealed class LocalIdentityProvider : IAuthenticator
             if (_auth.TrustedProxyIps.Count > 0 &&
                 !_auth.TrustedProxyIps.Contains(request.SourceIp, StringComparer.Ordinal))
             {
-                return Task.FromResult(Principal.Anonymous());
+                OnFailure($"header_auth_rejected_untrusted_source source={request.SourceIp}");
+                Audit.Record("auth.failure", detail: new Dictionary<string, object?>
+                {
+                    ["method"] = "header", ["reason"] = "untrusted_source", ["source_ip"] = request.SourceIp,
+                });
+                return Principal.Anonymous();
             }
 
-            return Task.FromResult(PrincipalFromHeaderAuth(request));
+            return PrincipalFromHeaderAuth(request);
         }
 
         if (mode is "jwt" or "dev_token")
@@ -55,20 +75,28 @@ public sealed class LocalIdentityProvider : IAuthenticator
             var token = ExtractJwtToken(request);
             if (string.IsNullOrEmpty(token))
             {
-                return Task.FromResult(Principal.Anonymous());
+                return Principal.Anonymous();
             }
 
             try
             {
-                return Task.FromResult(PrincipalFromJwtToken(token));
+                var principal = await PrincipalFromJwtTokenAsync(token, cancellationToken).ConfigureAwait(false);
+                Audit.Record("auth.success", principal.SubjectId, tenantId: principal.TenantId);
+                return principal;
             }
-            catch
+            catch (Exception ex)
             {
-                return Task.FromResult(Principal.Anonymous());
+                // The type says enough of the token, whose own words are the caller's.
+                var error = ex.GetType() == typeof(SecurityTokenException) ? ex.Message : ex.GetType().Name;
+                OnFailure($"jwt_auth_failed error={error}");
+                Audit.Record("auth.failure", detail: new Dictionary<string, object?> { ["error"] = error });
+                return Principal.Anonymous();
             }
         }
 
-        throw new InvalidOperationException($"unknown auth mode: \"{mode}\"");
+        return mode is "api_key" or "webhook"
+            ? Principal.Anonymous() // an API key would have been found above
+            : throw new InvalidOperationException($"unknown auth mode: \"{mode}\"");
     }
 
     /// <summary>
@@ -107,13 +135,17 @@ public sealed class LocalIdentityProvider : IAuthenticator
 
     public Principal PrincipalFromHeaderAuth(AuthRequest req)
     {
-        var principal = FirstNonEmpty(
-            req.Header(_auth.PrincipalHeader),
-            req.Cookie(_auth.PrincipalCookie),
-            "anonymous");
-        var roleRaw = FirstNonEmpty(req.Header(_auth.RoleHeader), req.Cookie(_auth.RoleCookie), "");
-        var rawTenant = FirstNonEmpty(req.Header(_auth.TenantHeader), req.Cookie(_auth.TenantCookie));
-        var tenant = CanonicalTenantId(rawTenant);
+        // Any identity header, an empty one included, means the proxy has spoken
+        // for this caller. Cookies are the caller's own claim, so what the proxy
+        // left out stays absent.
+        string[] identityHeaders = [_auth.PrincipalHeader, _auth.RoleHeader, _auth.TenantHeader];
+        var proxied = identityHeaders.Any(req.Headers.ContainsKey);
+        string Claim(string header, string cookie) => FirstNonEmpty(req.Header(header), proxied ? "" : req.Cookie(cookie));
+
+        var principal = FirstNonEmpty(Claim(_auth.PrincipalHeader, _auth.PrincipalCookie), "anonymous");
+        var roleRaw = Claim(_auth.RoleHeader, _auth.RoleCookie);
+        var rawTenant = Claim(_auth.TenantHeader, _auth.TenantCookie);
+        var tenant = TenantIds.Canonical(rawTenant);
         if (!string.IsNullOrWhiteSpace(rawTenant) && tenant is null)
         {
             return Principal.Anonymous();
@@ -134,10 +166,9 @@ public sealed class LocalIdentityProvider : IAuthenticator
         var rawKey = req.Header("x-api-key").Trim();
         if (rawKey.Length == 0) return null;
         var record = _apiKeys.Validate(rawKey);
-        if (record is null) return null;
-        if (string.IsNullOrWhiteSpace(record.TenantId)) return null;
-        var tenant = CanonicalTenantId(record.TenantId);
-        if (tenant is null) return null;
+        if (record is null) return RefusedKey(null, null);
+        var tenant = string.IsNullOrWhiteSpace(record.TenantId) ? null : TenantIds.Canonical(record.TenantId);
+        if (tenant is null) return RefusedKey(record.KeyId, "missing_or_invalid_tenant");
 
         StringSet roles;
         StringSet scopes;
@@ -158,9 +189,11 @@ public sealed class LocalIdentityProvider : IAuthenticator
         }
         else
         {
-            return null;
+            return RefusedKey(record.KeyId, "unrecognized_or_empty_scope");
         }
 
+        Audit.Record(
+            "auth.success", record.KeyId, detail: new Dictionary<string, object?> { ["method"] = "api_key" }, tenantId: tenant);
         return new Principal
         {
             SubjectId = "apikey:" + record.KeyId,
@@ -171,16 +204,30 @@ public sealed class LocalIdentityProvider : IAuthenticator
         };
     }
 
-    public Principal PrincipalFromJwtToken(string token)
+    /// <summary>Say of a key that it was refused: one that nobody issued has neither an id nor a reason.</summary>
+    private Principal? RefusedKey(string? keyId, string? reason)
+    {
+        var detail = new Dictionary<string, object?> { ["method"] = "api_key" };
+        if (keyId is not null) (detail["key_id"], detail["reason"]) = (keyId, reason);
+        OnFailure($"api_key_auth_failed key_id={keyId ?? "unknown"} reason={reason ?? "unknown"}");
+        Audit.Record("auth.failure", detail: detail);
+        return null;
+    }
+
+    public async Task<Principal> PrincipalFromJwtTokenAsync(string token, CancellationToken cancellationToken = default)
     {
         var handler = new JwtSecurityTokenHandler();
-        var hasJwks = !string.IsNullOrWhiteSpace(_auth.JwtJwksUrl);
-        var hasPemOrSecret = !string.IsNullOrEmpty(_auth.JwtPublicKeyPem);
-        if (!hasJwks && !hasPemOrSecret)
+        if (Jwks is null && StartupAuth.IsBlank(_auth.JwtPublicKeyPem))
         {
             throw new SecurityTokenException("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
         }
 
+        // The issuer's published keys first (Cloudflare Access), else the public key or the shared secret.
+        var key = Jwks is null
+            ? JwtKeys.FromText(_auth.JwtPublicKeyPem!)
+            : await Jwks.KeyAsync(handler.ReadJwtToken(token).Header.Kid ?? "", cancellationToken).ConfigureAwait(false);
+        var now = UtcNow();
+        var skew = TimeSpan.FromSeconds(Math.Max(0, _auth.ClockSkewSeconds));
         var parameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -188,11 +235,9 @@ public sealed class LocalIdentityProvider : IAuthenticator
             ValidateAudience = true,
             ValidAudience = _auth.JwtAudience,
             ValidateIssuerSigningKey = true,
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(Math.Max(0, _auth.ClockSkewSeconds)),
+            LifetimeValidator = (from, until, _, _) => until is not null && until > now - skew && !(from > now + skew),
             ValidAlgorithms = _auth.JwtAlgorithms,
-            // JWKS first (production CF Access), else RSA public PEM, else HS* shared secret.
-            IssuerSigningKeyResolver = (_, _, kid, _) => ResolveSigningKeys(kid),
+            IssuerSigningKeyResolver = (_, _, _, _) => [key],
         };
 
         var principal = handler.ValidateToken(token, parameters, out var validatedToken);
@@ -213,7 +258,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
         {
             rawTenant = fromPayload.ToString();
         }
-        var tenant = CanonicalTenantId(rawTenant);
+        var tenant = TenantIds.Canonical(rawTenant);
         if (!string.IsNullOrWhiteSpace(rawTenant) && tenant is null)
         {
             throw new SecurityTokenException("invalid tenant_id claim");
@@ -240,17 +285,20 @@ public sealed class LocalIdentityProvider : IAuthenticator
         // iat travels with the principal so a share viewer's token can be judged
         // against a revocation cutoff (AuthorizationService.ShareViewerRevoked).
         var claims = new Dictionary<string, object?>();
-        if (validatedToken is JwtSecurityToken issued && issued.IssuedAt != DateTime.MinValue)
+        var issued = (JwtSecurityToken)validatedToken;
+        if (issued.IssuedAt != DateTime.MinValue)
         {
             // An iat in the future (beyond the skew) would make a share token
             // immune to every viewer-revocation cutoff; PyJWT refuses it, so does this.
-            if (issued.IssuedAt > DateTime.UtcNow + parameters.ClockSkew)
+            if (issued.IssuedAt > now + skew)
             {
                 throw new SecurityTokenException("iat claim is in the future");
             }
 
             claims["iat"] = (double)new DateTimeOffset(DateTime.SpecifyKind(issued.IssuedAt, DateTimeKind.Utc)).ToUnixTimeSeconds();
         }
+
+        claims["iss"] = issued.Issuer;
 
         return new Principal
         {
@@ -259,48 +307,40 @@ public sealed class LocalIdentityProvider : IAuthenticator
             Scopes = scopes,
             TenantId = tenant,
             Claims = claims,
+            AdminSessionScope = AdminSessionScope(issued),
+            SignedInUntil = SignInEnd(issued, skew),
         };
     }
 
-    /// <summary>
-    /// Resolve issuer signing keys: JWKS URL takes precedence, else PEM → RSA public key,
-    /// else non-PEM <see cref="AuthConfig.JwtPublicKeyPem"/> as HS* shared secret (DevIdp).
-    /// </summary>
-    private IEnumerable<SecurityKey> ResolveSigningKeys(string? kid)
+    /// <summary>When the token is taken no more, to the second. What is further off than a double counts seconds is never.</summary>
+    private static double SignInEnd(JwtSecurityToken token, TimeSpan skew)
     {
-        if (!string.IsNullOrWhiteSpace(_auth.JwtJwksUrl))
-        {
-            return new SecurityKey[] { Jwks.ResolveKey(_auth.JwtJwksUrl, kid) };
-        }
-
-        // PrincipalFromJwtToken refused a config with neither, so without a
-        // JWKS URL the PEM/secret is present.
-        var material = _auth.JwtPublicKeyPem!;
-
-        if (LooksLikePem(material))
-        {
-            return new SecurityKey[] { CreateRsaKeyFromPem(material) };
-        }
-
-        return new SecurityKey[] { new SymmetricSecurityKey(Encoding.UTF8.GetBytes(material)) };
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.RawPayload));
+        return Math.Min(Math.Truncate(payload.RootElement.GetProperty("exp").GetDouble()) + skew.TotalSeconds, NoEndInSight);
     }
 
-    private static bool LooksLikePem(string material) =>
-        material.Contains("-----BEGIN ", StringComparison.Ordinal);
+    private const double NoEndInSight = 1L << 53;
 
-    private static RsaSecurityKey CreateRsaKeyFromPem(string pem)
+    /// <summary>
+    /// The one session the token's admin role is confined to, or null for a token
+    /// without the claim. A claim that is present but unreadable refuses the
+    /// token: the issuer meant to confine it, so "unscoped" would be the widest
+    /// reading of a token that asked for the narrowest.
+    /// </summary>
+    private static string? AdminSessionScope(JwtSecurityToken token)
     {
-        var rsa = RSA.Create();
-        try
+        // Read from the payload as sent: the handler's claims have lost the JSON
+        // type, and with it the difference between null, 42 and "42".
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.RawPayload));
+        if (!payload.RootElement.TryGetProperty(AdminSessionScopeClaim, out var claim))
         {
-            rsa.ImportFromPem(pem);
-            return new RsaSecurityKey(rsa);
+            return null;
         }
-        catch (Exception ex)
-        {
-            rsa.Dispose();
-            throw new SecurityTokenException("failed to parse jwt_public_key_pem as RSA public key", ex);
-        }
+
+        var scope = claim.ValueKind == JsonValueKind.String ? PyText.PyStrip(claim.GetString()!) : "";
+        return AdminSessionScopePattern.IsMatch(scope)
+            ? scope
+            : throw new SecurityTokenException($"invalid {AdminSessionScopeClaim} claim");
     }
 
     /// <summary>
@@ -337,21 +377,5 @@ public sealed class LocalIdentityProvider : IAuthenticator
         }
 
         return "";
-    }
-
-    private static string? CanonicalTenantId(string? tenant)
-    {
-        var value = tenant?.Trim();
-        if (string.IsNullOrEmpty(value))
-        {
-            return null;
-        }
-
-        if (!TenantPattern.IsMatch(value))
-        {
-            return null;
-        }
-
-        return value;
     }
 }

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,6 +43,18 @@ def _validate_presence_dict(field: str, value: Any) -> None:
     encoded_len = len(json.dumps(value, default=str))
     if encoded_len > _MAX_PRESENCE_DICT_BYTES:
         raise ValueError(f"invalid presence {field}: too large ({encoded_len} > {_MAX_PRESENCE_DICT_BYTES} bytes)")
+
+
+def _refuse_non_finite(field: str, value: Any) -> None:
+    """Raise :class:`ValueError` if *value* holds a number JSON cannot carry.
+
+    ``1e400`` decodes to infinity, which encodes to a bare ``Infinity`` that no
+    viewer's decoder accepts, so it is refused before it is stored or repeated.
+    """
+    try:
+        json.dumps(value, allow_nan=False, default=str)
+    except ValueError as exc:
+        raise ValueError(f"invalid presence {field}: not a JSON number") from exc
 
 
 @dataclass
@@ -115,6 +128,10 @@ class PresenceStore:
                 raise ValueError(f"Unknown presence field: {k}")
             if k in _VALIDATED_PRESENCE_FIELDS:
                 _validate_presence_dict(k, v)
+            # ``to_dict`` lists it, for this user and in every sync after.
+            if k == "scroll_range" and not isinstance(v, Iterable):
+                raise ValueError(f"invalid presence {k}: must be a list")
+            _refuse_non_finite(k, v)
         for k, v in fields.items():
             setattr(p, k, v)
         p.last_activity_at = time.time()

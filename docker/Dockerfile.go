@@ -27,8 +27,8 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/provide-uterm-frontend/package.json packages/provide-uterm-frontend/package.json
 COPY packages/provide-uterm-app/package.json packages/provide-uterm-app/package.json
-# provide-uterm-app depends on the provide-uterm-ts workspace; --ignore-scripts
-# skips node-pty's node-gyp build. See Dockerfile.server for the rationale.
+# provide-uterm-app depends on the provide-uterm-ts workspace. No install
+# script has to run. See Dockerfile.server for the rationale.
 COPY packages/provide-uterm-ts/package.json packages/provide-uterm-ts/package.json
 RUN npm ci --ignore-scripts
 COPY scripts/ scripts/
@@ -50,7 +50,10 @@ COPY packages/provide-uterm-go/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/uterm ./cmd/uterm
 
 # ---- runtime ---------------------------------------------------------------
-FROM scratch
+# CA certificates, /tmp, time zones and a non-root user: no libc, no shell, no
+# package manager. Outbound TLS verifies against those certificates, and a
+# capturing PTY session keeps its socket under /tmp.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 COPY --from=build /out/uterm /uterm
 COPY --from=frontend-build \

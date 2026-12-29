@@ -5,7 +5,14 @@
 
 package hub
 
-import "context"
+import (
+	"context"
+	"math/big"
+	"unicode/utf8"
+)
+
+// maxCloseReason is what a close frame has room for after its code.
+const maxCloseReason = 123
 
 // keystrokeRingMax bounds the per-browser keystroke timing ring (Python
 // deque(maxlen=50)).
@@ -57,6 +64,38 @@ func (r *MessageRouter) ForgetBrowser(ws BrowserConn) {
 	delete(r.keystrokes, ws)
 }
 
+// StartBehavioralAudit judges every connection once an interval until the hub
+// shuts down. Port of run_behavioral_audit_loop.
+func (h *TermHub) StartBehavioralAudit() {
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() {
+		for {
+			if err := h.clock.Sleep(ctx, h.behavioralAuditIntervalS); err != nil {
+				ended <- err
+				return
+			}
+			if err := h.Router.AuditAllBrowsers(ctx); err != nil {
+				h.logger.Error("behavioral_audit_loop_error", "error", err)
+			}
+		}
+	}()
+	h.tasks.Add(cancel, ended)
+}
+
+// closeReason is as much of reason as a close frame holds. A longer one would
+// close with another code.
+func closeReason(reason string) string {
+	if len(reason) <= maxCloseReason {
+		return reason
+	}
+	end := maxCloseReason
+	for !utf8.RuneStart(reason[end]) {
+		end--
+	}
+	return reason[:end]
+}
+
 // AuditAllBrowsers iterates all active browsers and evaluates behavioral
 // heuristics against the configured gate, closing connections the gate denies.
 // Port of audit_all_browsers.
@@ -92,31 +131,33 @@ func (r *MessageRouter) AuditAllBrowsers(ctx context.Context) error {
 		}
 		if decision.Action == "deny" {
 			reason := "Behavioral anomaly"
-			if decision.Reason != nil {
+			if decision.Reason != nil && *decision.Reason != "" {
 				reason = *decision.Reason
 			}
 			hub.logger.Warn("behavioral_audit_denied", "worker_id", e.workerID, "reason", reason)
 			if closer, ok := e.ws.(BrowserCloser); ok {
-				_ = closer.Close(ctx, 1008, reason) //nolint:errcheck // best-effort close
+				_ = closer.Close(ctx, 1008, closeReason(reason)) //nolint:errcheck // best-effort close
 			}
 		}
 	}
 	return nil
 }
 
-// sampleVariance returns the sample variance (ddof=1) of xs, matching Python's
-// statistics.variance. Callers guarantee len(xs) >= 2.
-func sampleVariance(xs []float64) float64 {
-	n := float64(len(xs))
-	mean := 0.0
-	for _, x := range xs {
-		mean += x
+// sampleVariance is the variance of a sample of at least two values, reckoned in fractions
+// and rounded once, as Python's statistics.variance is: equal intervals vary by nothing.
+func sampleVariance(values []float64) float64 {
+	exact := make([]*big.Rat, len(values))
+	mean := new(big.Rat)
+	for i, value := range values {
+		exact[i] = new(big.Rat).SetFloat64(value)
+		mean.Add(mean, exact[i])
 	}
-	mean /= n
-	sum := 0.0
-	for _, x := range xs {
-		d := x - mean
-		sum += d * d
+	mean.Quo(mean, big.NewRat(int64(len(values)), 1))
+	sum := new(big.Rat)
+	for _, value := range exact {
+		distance := value.Sub(value, mean)
+		sum.Add(sum, distance.Mul(distance, distance))
 	}
-	return sum / (n - 1)
+	variance, _ := sum.Quo(sum, big.NewRat(int64(len(values))-1, 1)).Float64()
+	return variance
 }

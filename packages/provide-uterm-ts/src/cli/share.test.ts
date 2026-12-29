@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
+import { CHANNEL_DATA, encodeFrame } from "../tunnel/index.ts";
 import {
   type BridgeSource,
   bridgeLoop,
+  howLong,
   planShare,
   READ_SIZE,
   resolveDisplayName,
@@ -49,6 +51,7 @@ interface ShareGolden {
     reads: Array<string | null>;
     receives: Array<string | null>;
     is_attach: boolean;
+    lost: boolean;
     log: Array<Array<unknown>>;
   }>;
 }
@@ -239,230 +242,143 @@ describe("what sharing a session decides", () => {
 });
 
 describe("carrying bytes both ways", () => {
-  /** A terminal handing over a script of reads and recording what it is given. */
-  function sourceFor(log: Array<Array<unknown>>, reads: Array<string | null>): BridgeSource {
-    const pending = [...reads];
-    return {
-      read: async (size) => {
-        if (pending.length === 0) {
-          throw Object.assign(new Error("nothing left"), { name: "EOFError" });
-        }
-        const value = pending.shift() as string | null;
-        log.push(["read", size, value]);
-        if (value === null) {
-          throw Object.assign(new Error("the pty went away"), { code: "EIO" });
-        }
-        return new TextEncoder().encode(value);
-      },
-      write: async (data) => {
-        log.push(["write", new TextDecoder().decode(data)]);
-      },
-      writeLocal: async (data) => {
-        log.push(["write_local", new TextDecoder().decode(data)]);
-      },
-    };
+  /** What one side of a bridge has to say. Its end waits until the other has said all. */
+  class Script {
+    readonly #kind: string;
+    readonly #items: Array<string | null>;
+    readonly #log: Array<Array<unknown>>;
+    #spent: () => void = () => undefined;
+    readonly spent = new Promise<void>((resolve) => {
+      this.#spent = resolve;
+    });
+    other: Script = this;
+
+    constructor(kind: string, items: ReadonlyArray<string | null>, log: Array<Array<unknown>>) {
+      this.#kind = kind;
+      this.#items = [...items];
+      this.#log = log;
+    }
+
+    async next(...more: unknown[]): Promise<string> {
+      if (this.#items.length === 0 || this.#items[0] === "" || this.#items[0] === null) {
+        this.#spent();
+        await this.other.spent;
+      }
+      const value = this.#items.shift();
+      if (value === undefined) {
+        return await new Promise<never>(() => undefined);
+      }
+      this.#log.push([this.#kind, ...more, value]);
+      if (value === null) {
+        throw Object.assign(new Error("it went away"), { code: "EIO" });
+      }
+      return value;
+    }
   }
 
-  /**
-   * The events of one direction, in order.
-   *
-   * The two directions are compared separately because their *interleaving*
-   * is not a property of the bridge. In the reference none of the scripted
-   * coroutines ever suspends, so `gather` runs one direction to completion
-   * before starting the other; here every `await` yields a microtask, so they
-   * take turns. Both are correct, and neither is a contract. What is a
-   * contract is that each direction reads, frames and writes in order, and
-   * stops when its own side closes.
-   */
+  /** Both sides of a bridge, and what crosses it. */
+  function scripted(reads: ReadonlyArray<string | null>, receives: ReadonlyArray<string | null>) {
+    const log: Array<Array<unknown>> = [];
+    const terminal = new Script("read", reads, log);
+    const tunnel = new Script("recv", receives, log);
+    terminal.other = tunnel;
+    tunnel.other = terminal;
+    const source: BridgeSource = {
+      read: async (size) => new TextEncoder().encode(await terminal.next(size)),
+      write: async (data) => void log.push(["write", new TextDecoder().decode(data)]),
+      writeLocal: async (data) => void log.push(["write_local", new TextDecoder().decode(data)]),
+    };
+    const send = async (frame: Uint8Array) => void log.push(["send", Buffer.from(frame).toString("hex")]);
+    const receive = async () => Buffer.from(await tunnel.next(), "hex");
+    return { log, source, send, receive };
+  }
+
+  /** The events of one direction, in order. How the two take turns is no matter. */
   function direction(log: Array<Array<unknown>>, kinds: string[]): Array<Array<unknown>> {
     return log.filter(([kind]) => kinds.includes(kind as string));
   }
 
   it.each(golden.bridges)("$name", async (record) => {
-    const log: Array<Array<unknown>> = [];
-    const pending = [...record.receives];
-    await bridgeLoop(
-      sourceFor(log, record.reads),
-      async (frame) => {
-        log.push(["send", [...frame].map((byte) => byte.toString(16).padStart(2, "0")).join("")]);
-      },
-      async () => {
-        if (pending.length === 0) {
-          throw Object.assign(new Error("nothing left"), { name: "EOFError" });
-        }
-        const value = pending.shift() as string | null;
-        log.push(["recv", value]);
-        if (value === null) {
-          throw Object.assign(new Error("the socket went away"), { code: "EPIPE" });
-        }
-        return new TextEncoder().encode(value);
-      },
-      { isAttach: record.is_attach },
-    );
-    expect(direction(log, ["read", "send"])).toEqual(direction(record.log, ["read", "send"]));
-    expect(direction(log, ["recv", "write", "write_local"])).toEqual(
-      direction(record.log, ["recv", "write", "write_local"]),
-    );
-    expect(log.length).toBe(record.log.length);
+    const { log, source, send, receive } = scripted(record.reads, record.receives);
+    expect(await bridgeLoop(source, send, receive, { isAttach: record.is_attach })).toBe(record.lost);
+    for (const kinds of [
+      ["read", "send"],
+      ["recv", "write", "write_local"],
+    ]) {
+      expect(direction(log, kinds)).toEqual(direction(record.log, kinds));
+    }
   });
 
   it("asks for the same bite the reference asks for", () => {
     expect(READ_SIZE).toBe(4096);
   });
 
-  it("frames what it sends, rather than sending raw bytes", () => {
-    // The far end demultiplexes by channel; unframed bytes would be read as a
-    // channel and a flag.
-    const log: Array<Array<unknown>> = [];
-    return bridgeLoop(
-      sourceFor(log, ["hi", ""]),
-      async (frame) => {
-        expect([...frame.slice(0, 2)]).toEqual([1, 0]);
-        expect(new TextDecoder().decode(frame.slice(2))).toBe("hi");
-      },
-      async () => new Uint8Array(),
-    );
+  it("ends with the socket when nothing can be sent to it", async () => {
+    const { source, receive } = scripted(["a"], []);
+    const gone = async () => {
+      throw Object.assign(new Error("closed"), { code: "ECONNRESET" });
+    };
+    expect(await bridgeLoop(source, gone, receive)).toBe(true);
   });
 
-  it("writes to the caller's own terminal only when attached", async () => {
-    for (const isAttach of [true, false]) {
-      const log: Array<Array<unknown>> = [];
-      const pending: Array<string | null> = ["there", ""];
-      await bridgeLoop(
-        sourceFor(log, [""]),
-        async () => {},
-        async () => new TextEncoder().encode(pending.shift() ?? ""),
-        { isAttach },
-      );
-      expect(log.some(([kind]) => kind === (isAttach ? "write_local" : "write"))).toBe(true);
-      expect(log.some(([kind]) => kind === (isAttach ? "write" : "write_local"))).toBe(false);
-    }
+  it("goes on with the output of a program that takes nothing more", async () => {
+    const { log, source, send, receive } = scripted(["last words", ""], ["010061"]);
+    source.write = async () => {
+      throw Object.assign(new Error("closed"), { code: "EIO" });
+    };
+    expect(await bridgeLoop(source, send, receive)).toBe(false);
+    expect(direction(log, ["send"])).toEqual([["send", `0100${Buffer.from("last words").toString("hex")}`]]);
   });
 
-  it("ends when a side hangs up rather than raising", async () => {
-    // A closed pty or socket is how a share ends, not a fault to report.
-    const log: Array<Array<unknown>> = [];
-    await expect(
-      bridgeLoop(
-        sourceFor(log, [null]),
-        async () => {},
-        async () => new Uint8Array(),
-      ),
-    ).resolves.toBeUndefined();
+  it("types nothing once it is over", async () => {
+    const { log, source, send } = scripted([""], []);
+    let deliver: (message: Uint8Array) => void = () => undefined;
+    const messages = [new Promise<Uint8Array>((resolve) => (deliver = resolve)), Promise.resolve(new Uint8Array())];
+    source.read = async () => new Uint8Array();
+    expect(await bridgeLoop(source, send, () => messages.shift() as Promise<Uint8Array>)).toBe(false);
+    deliver(encodeFrame(CHANNEL_DATA, Buffer.from("late")));
+    await vi.waitFor(() => expect(messages).toEqual([]));
+    expect(log).toEqual([]);
   });
 
-  it("lets a real fault through rather than ending quietly", async () => {
-    // A share that stopped for a programming error should say so, not look
-    // like a peer that hung up.
-    const source = sourceFor([], []);
-    await expect(
-      bridgeLoop(
-        {
-          ...source,
-          read: async () => {
-            throw new TypeError("a bug in the caller");
-          },
-        },
-        async () => {},
-        async () => new Uint8Array(),
-      ),
-    ).rejects.toThrow(TypeError);
+  const faults: Array<[string, unknown]> = [
+    ["a bug", new TypeError("a bug in the caller")],
+    ["a thrown non-error", "not an error"],
+    // The reference catches exceptions, not shapes.
+    ["something that merely carries a code", { code: "EIO", message: "not an error" }],
+  ];
+  it.each(faults)("lets %s through, from either side, rather than ending quietly", async (_name, fault) => {
+    const failing = async () => {
+      throw fault;
+    };
+    const { source, send, receive } = scripted([], []);
+    await expect(bridgeLoop({ ...source, read: failing }, send, receive)).rejects.toBe(fault);
+    await expect(bridgeLoop(source, send, failing)).rejects.toBe(fault);
+  });
+});
+
+describe("until when the links are good", () => {
+  const LINE = "  Whoever opens a link may stay until ";
+
+  it.each([
+    [1_800_000_000.5, "America/New_York", "2027-01-15 03:00 EST."],
+    [1_815_000_000, "America/New_York", "2027-07-07 18:40 EDT."],
+    [1_800_057_600, "UTC", "2027-01-16 00:00 UTC."],
+    [0, "UTC", "1970-01-01 00:00 UTC."],
+    [253_402_300_799, "UTC", "9999-12-31 23:59 UTC."],
+  ])("is told for whoever reads it: %d in %s", (expires_at, zone, told) => {
+    expect(howLong({ expires_at }, zone)).toEqual([LINE + told]);
   });
 
-  it("lets a fault on the receiving side through as well", async () => {
-    // Both directions treat a hang-up alike, and a bug alike.
-    const source = sourceFor([], [""]);
-    await expect(
-      bridgeLoop(
-        source,
-        async () => {},
-        async () => {
-          throw new TypeError("a bug on the socket side");
-        },
-      ),
-    ).rejects.toThrow(TypeError);
+  it("is told by the clock of this machine unless a zone is named", () => {
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    expect(howLong({ expires_at: 1_800_000_000 })).toEqual(howLong({ expires_at: 1_800_000_000 }, timeZone));
   });
 
-  it("does not mistake a thrown non-error for a hang-up", async () => {
-    // This runtime can throw anything at all; only a socket or a pty going
-    // away ends a share quietly.
-    const source = sourceFor([], []);
-    await expect(
-      bridgeLoop(
-        {
-          ...source,
-          read: async () => {
-            throw "not an error";
-          },
-        },
-        async () => {},
-        async () => new Uint8Array(),
-      ),
-    ).rejects.toBe("not an error");
-  });
-
-  it("carries both ways at once, not one after the other", async () => {
-    // Running the directions in sequence would leave input from the far end
-    // waiting until the terminal fell silent — which on a live session is
-    // never.
-    const log: Array<Array<unknown>> = [];
-    const outgoing = ["a", "b", "c", ""];
-    const incoming = ["x", ""];
-    await bridgeLoop(
-      sourceFor(log, outgoing),
-      async () => {},
-      async () => new TextEncoder().encode(incoming.shift() ?? ""),
-      {},
-    );
-    const lastRead = log.findLastIndex(([kind]) => kind === "read");
-    const firstWrite = log.findIndex(([kind]) => kind === "write");
-    expect(firstWrite).toBeGreaterThanOrEqual(0);
-    expect(firstWrite).toBeLessThan(lastRead);
-  });
-
-  it("ends quietly when a side simply stops answering", async () => {
-    // Exhausting the script raises end-of-file, which is a share ending
-    // rather than a fault — and is not a coded system error, so it has to be
-    // recognised by name.
-    const log: Array<Array<unknown>> = [];
-    await expect(
-      bridgeLoop(
-        sourceFor(log, []),
-        async () => {},
-        async () => new Uint8Array(),
-      ),
-    ).resolves.toBeUndefined();
-  });
-
-  it("does not take anything merely carrying a code for a hang-up", async () => {
-    // The reference catches exceptions, not shapes. A plain object with a
-    // `code` is something a caller threw, and swallowing it would end the
-    // share silently on a bug.
-    const source = sourceFor([], []);
-    await expect(
-      bridgeLoop(
-        {
-          ...source,
-          read: async () => {
-            throw { code: "EIO", message: "not an error" };
-          },
-        },
-        async () => {},
-        async () => new Uint8Array(),
-      ),
-    ).rejects.toEqual({ code: "EIO", message: "not an error" });
-  });
-
-  it("keeps carrying input after the terminal has stopped producing", async () => {
-    // Both directions run at once: a quiet terminal must not strand data
-    // still arriving from the far end.
-    const log: Array<Array<unknown>> = [];
-    const pending: Array<string | null> = ["a", "b", ""];
-    await bridgeLoop(
-      sourceFor(log, [""]),
-      async () => {},
-      async () => new TextEncoder().encode(pending.shift() ?? ""),
-    );
-    expect(log.filter(([kind]) => kind === "write").map(([, value]) => value)).toEqual(["a", "b"]);
-  });
+  it.each([undefined, null, "soon", true, Number.NaN, Number.POSITIVE_INFINITY, 1e300, -1, 253_402_300_800])(
+    "is not told when it is no time: %s",
+    (expires_at) => {
+      expect(howLong({ expires_at })).toEqual([]);
+    },
+  );
 });

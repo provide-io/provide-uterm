@@ -20,14 +20,12 @@ public sealed partial class ResumeLifecycleIntegrationTests
 {
     private static async Task<Dictionary<string, object?>> DrainHandshakeAsync(ClientWebSocket socket)
     {
-        Dictionary<string, object?>? hello = null;
-        for (var i = 0; i < 3; i++)
-        {
-            var frame = await ReceiveFrameAsync(socket);
-            if (Type(frame) == "hello") hello = frame;
-        }
-
-        return hello ?? throw new Xunit.Sdk.XunitException("handshake did not contain hello");
+        var hello = await ReceiveFrameAsync(socket);
+        Assert.Equal("hello", Type(hello));
+        Assert.Equal("hijack_state", Type(await ReceiveFrameAsync(socket)));
+        if (hello.GetValueOrDefault("presence_enabled") is true)
+            Assert.Equal("presence_sync", Type(await ReceiveFrameAsync(socket)));
+        return hello;
     }
 
     private static async Task SendControlAsync(ClientWebSocket socket, string type, string? token = null)
@@ -118,6 +116,14 @@ public sealed partial class ResumeLifecycleIntegrationTests
         return ((ResumeTokenStore)field.GetValue(server)!).Count;
     }
 
+    /// <summary>The hello that answers the token, or null when the server says nothing to it.</summary>
+    private static async Task<Dictionary<string, object?>?> ResumeAsync(ClientWebSocket socket, string token)
+    {
+        await SendControlAsync(socket, "resume", token);
+        await SendControlAsync(socket, "ping");
+        return (await ReceiveThroughAsync(socket, frame => Type(frame) == "pong")).SingleOrDefault(frame => Type(frame) == "hello");
+    }
+
     private static async Task<ClientWebSocket> ConnectAsync(Fixture fixture)
     {
         var socket = new ClientWebSocket();
@@ -129,10 +135,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
     private static async Task<Fixture> BootAsync(
         Action<bool, string?>? onHijackChanged = null)
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";

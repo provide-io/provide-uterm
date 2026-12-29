@@ -40,10 +40,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
+
+from fastapi import FastAPI
 
 from provide.uterm.manager import auth as manager_auth
+from provide.uterm.manager.config import ManagerConfig
 
 OUT = Path(__file__).resolve().parent / "manager_auth_golden.json"
 
@@ -98,6 +103,7 @@ def _authorized_cases() -> list[dict[str, Any]]:
         ("no token at all", ""),
         ("a token that is nearly the operator's", OPERATOR_TOKEN + " "),
         ("the operator token in capitals", OPERATOR_TOKEN.upper()),
+        ("a token that is not ASCII", "r\u00e9sum\u00e9"),
     ]
     targets: list[tuple[str, str, str]] = [
         ("its own status route", "POST", "/agent/agent-1/status"),
@@ -320,6 +326,45 @@ REQUESTS: list[dict[str, Any]] = [
 ]
 
 
+# (name, the address, the operator's token, UTERM_MANAGER_ALLOW_UNAUTHENTICATED)
+STARTS: list[tuple[str, str, str | None, str | None]] = [
+    ("this machine", "127.0.0.1", None, None),
+    ("this machine by name", "localhost", None, None),
+    ("this machine by name in capitals", " LOCALHOST ", None, None),
+    ("this machine over IPv6", "::1", None, None),
+    ("another address of this machine", "127.0.0.2", None, None),
+    ("every address", "0.0.0.0", None, None),
+    ("every address over IPv6", "::", None, None),
+    ("no address", "", None, None),
+    ("an address of the network", "192.0.2.1", None, None),
+    ("a name of the network", "manager.example", None, None),
+    ("a name that begins like this machine", "localhost.example", None, None),
+    ("every address, with a token", "0.0.0.0", OPERATOR_TOKEN, None),
+    ("every address, with a token of spaces", "0.0.0.0", "  ", None),
+    ("this machine, with a token", "127.0.0.1", OPERATOR_TOKEN, None),
+    ("every address, opted out", "0.0.0.0", None, "1"),
+    ("every address, opted out in words", "0.0.0.0", None, " YES "),
+    ("every address, opted out with true", "0.0.0.0", None, "true"),
+    ("every address, not opted out", "0.0.0.0", None, "0"),
+    ("every address, opted out with a word that is none", "0.0.0.0", None, "on"),
+    ("every address, a token and opted out", "0.0.0.0", OPERATOR_TOKEN, "1"),
+]
+
+
+def _start(host: str, token: str | None, opt_out: str | None) -> str:
+    """How a manager starts: `authenticated`, `open` to everybody, or `refused`."""
+    given = {"UTERM_MANAGER_API_TOKEN": token, "UTERM_MANAGER_ALLOW_UNAUTHENTICATED": opt_out}
+    with patch.dict(os.environ, {name: value for name, value in given.items() if value is not None}):
+        for name in [name for name, value in given.items() if value is None]:
+            os.environ.pop(name, None)
+        app = FastAPI()
+        try:
+            manager_auth.setup_auth(app, config=ManagerConfig(host=host))
+        except RuntimeError:
+            return "refused"
+    return "authenticated" if app.user_middleware else "open"
+
+
 async def main_async() -> None:
     corpus = {
         "secret": SECRET,
@@ -342,6 +387,17 @@ async def main_async() -> None:
                 "agent_id": manager_auth._extract_self_report_agent_id(path, method),
             }
             for name, method, path in ROUTES
+        ],
+        # Whatever the address is given by: the configuration, or the call that starts it.
+        "starts": [
+            {
+                "name": name,
+                "host": host,
+                "token": token,
+                "allow_unauthenticated": opt_out,
+                "start": _start(host, token, opt_out),
+            }
+            for name, host, token, opt_out in STARTS
         ],
         "authorized": _authorized_cases(),
         "no_fleet_token": _no_fleet_token_cases(),

@@ -1,0 +1,504 @@
+{
+  "hosts": {
+    "web.example": [
+      "93.184.215.14"
+    ],
+    "both.example": [
+      "93.184.215.14",
+      "10.0.0.5"
+    ],
+    "inside.example": [
+      "192.168.1.10"
+    ],
+    "local.example": [
+      "127.0.0.1"
+    ],
+    "cloud.example": [
+      "169.254.169.254"
+    ],
+    "carrier.example": [
+      "100.64.0.1"
+    ],
+    "six.example": [
+      "2606:2800:220:1::1"
+    ],
+    "hidden.example": [
+      "64:ff9b::a9fe:a9fe"
+    ],
+    "proxy.example": [
+      "203.0.113.9"
+    ]
+  },
+  "pages": {
+    "http://web.example/": {
+      "status": 200,
+      "body": "there",
+      "location": null
+    },
+    "http://web.example:8080/x?y=1": {
+      "status": 200,
+      "body": "with a port",
+      "location": null
+    },
+    "http://six.example/": {
+      "status": 200,
+      "body": "six",
+      "location": null
+    },
+    "http://93.184.215.14/": {
+      "status": 200,
+      "body": "by address",
+      "location": null
+    },
+    "http://web.example/away": {
+      "status": 302,
+      "body": "",
+      "location": "http://six.example/"
+    },
+    "http://web.example/in": {
+      "status": 302,
+      "body": "",
+      "location": "http://inside.example/"
+    },
+    "http://web.example/meta": {
+      "status": 307,
+      "body": "",
+      "location": "http://169.254.169.254/latest/meta-data/"
+    },
+    "http://web.example/file": {
+      "status": 301,
+      "body": "",
+      "location": "file:///etc/passwd"
+    },
+    "http://web.example/cast": {
+      "status": 200,
+      "body": "{\"version\": 2, \"width\": 2, \"height\": 1}\n[0.0, \"o\", \"hi\"]\n",
+      "location": null
+    },
+    "http://inside.example/": {
+      "status": 200,
+      "body": "secret",
+      "location": null
+    },
+    "http://127.0.0.1/": {
+      "status": 200,
+      "body": "secret",
+      "location": null
+    },
+    "http://169.254.169.254/latest/meta-data/": {
+      "status": 200,
+      "body": "secret",
+      "location": null
+    }
+  },
+  "rows": [
+    {
+      "name": "the default, inside",
+      "block": null,
+      "proxy": null,
+      "line": "fetch http://127.0.0.1/",
+      "dialled": null,
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nsecret\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "off, inside",
+      "block": false,
+      "proxy": null,
+      "line": "fetch http://inside.example/",
+      "dialled": null,
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nsecret\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "off, cloud metadata",
+      "block": false,
+      "proxy": null,
+      "line": "fetch http://169.254.169.254/latest/meta-data/",
+      "dialled": null,
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nsecret\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "off, a redirect inside",
+      "block": false,
+      "proxy": null,
+      "line": "fetch http://web.example/in",
+      "dialled": null,
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nsecret\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "off, with a proxy",
+      "block": false,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://127.0.0.1/",
+      "dialled": null,
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nsecret\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a page",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://web.example/",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://web.example/"
+        }
+      ],
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a page with a port and a query",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://web.example:8080/x?y=1",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://web.example:8080/x?y=1"
+        }
+      ],
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nwith a port\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a page at an address",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://93.184.215.14/",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://93.184.215.14/"
+        }
+      ],
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nby address\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a page over IPv6",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://six.example/",
+      "dialled": [
+        {
+          "address": "2606:2800:220:1::1",
+          "url": "http://six.example/"
+        }
+      ],
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nsix\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a redirect to another host",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://web.example/away",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://web.example/away"
+        },
+        {
+          "address": "2606:2800:220:1::1",
+          "url": "http://six.example/"
+        }
+      ],
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nsix\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a redirect inside",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://web.example/in",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://web.example/in"
+        }
+      ],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a redirect to cloud metadata, body and all",
+      "block": true,
+      "proxy": null,
+      "line": "fetch -X POST http://web.example/meta text",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://web.example/meta"
+        }
+      ],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a redirect to a file",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://web.example/file",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://web.example/file"
+        }
+      ],
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a recording",
+      "block": true,
+      "proxy": null,
+      "line": "cast --fps 10 http://web.example/cast",
+      "dialled": [
+        {
+          "address": "93.184.215.14",
+          "url": "http://web.example/cast"
+        }
+      ],
+      "output": "\u001b[2J\u001b[Hhi\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a recording inside",
+      "block": true,
+      "proxy": null,
+      "line": "cast http://inside.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a picture inside",
+      "block": true,
+      "proxy": null,
+      "line": "render http://inside.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://127.0.0.1/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://127.0.0.1/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://127.0.0.1:27780/api/health",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://127.0.0.1:27780/api/health",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://[::1]/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://[::1]/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://localhost/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://localhost/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://10.0.0.5/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://10.0.0.5/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://172.16.0.1/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://172.16.0.1/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://192.168.1.10/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://192.168.1.10/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://169.254.0.1/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://169.254.0.1/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://169.254.169.254/latest/meta-data/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://169.254.169.254/latest/meta-data/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://100.64.0.1/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://100.64.0.1/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://[fd00:ec2::254]/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://[fd00:ec2::254]/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://[::ffff:127.0.0.1]/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://[::ffff:127.0.0.1]/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://0.0.0.0/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://0.0.0.0/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://inside.example/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://inside.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://local.example/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://local.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://cloud.example/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://cloud.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://carrier.example/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://carrier.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://both.example/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://both.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://hidden.example/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://hidden.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "refused: http://nowhere.example/",
+      "block": true,
+      "proxy": null,
+      "line": "fetch http://nowhere.example/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a name by the proxy",
+      "block": true,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://web.example/",
+      "dialled": [
+        {
+          "proxy": "203.0.113.9",
+          "url": "http://web.example/"
+        }
+      ],
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a name that only the proxy finds",
+      "block": true,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://nowhere.example/",
+      "dialled": [
+        {
+          "proxy": "203.0.113.9",
+          "url": "http://nowhere.example/"
+        }
+      ],
+      "output": "\u001b[33mHTTP 404\u001b[0m\r\nnothing here\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "a redirect to an address inside, by the proxy",
+      "block": true,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://web.example/meta",
+      "dialled": [
+        {
+          "proxy": "203.0.113.9",
+          "url": "http://web.example/meta"
+        }
+      ],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "an address inside, by the proxy",
+      "block": true,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://10.0.0.5/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "this machine, by the proxy",
+      "block": true,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://localhost/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "cloud metadata by its name, by the proxy",
+      "block": true,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://metadata.google.internal/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    },
+    {
+      "name": "an address in another spelling, by the proxy",
+      "block": true,
+      "proxy": "http://proxy.example:3128",
+      "line": "fetch http://0x7f.1/",
+      "dialled": [],
+      "output": "\u001b[31merror:\u001b[0m the address is internal or cannot be found (security.ushell_block_private_addresses)\r\n\u001b[32m❯\u001b[0m "
+    }
+  ]
+}

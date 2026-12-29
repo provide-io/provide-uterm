@@ -14,12 +14,13 @@ Usage::
     # Register onto an app the caller already owns, e.g. an
     # mcp.server.mcpserver.MCPServer.
     register_manager_tools(app, manager=my_manager)
-    register_manager_tools(app, base_url="http://localhost:2272")
+    register_manager_tools(app, base_url="http://localhost:2272", token=operator_token)
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import quote
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
     from provide.uterm.manager.core import AgentManager
 
 TOOL_COUNT = 15
+
+_REQUEST_TIMEOUT_S = 20.0
 
 
 class _ToolRegistrar(Protocol):
@@ -42,19 +45,30 @@ class _ToolRegistrar(Protocol):
     def tool(self) -> Callable[[Callable[..., Any]], Callable[..., Any]]: ...
 
 
-async def _http_request(base_url: str, method: str, path: str, **kwargs: Any) -> tuple[bool, dict[str, Any]]:
-    """Call the manager REST API and normalize the response."""
-    import httpx2
+def _agent_path(agent_id: str, action: str = "") -> str:
+    """The path of an agent. Its id is one part of it, whatever is in it."""
+    return f"/agent/{quote(agent_id, safe='')}{action}"
 
+
+async def _http_request(
+    base_url: str, method: str, path: str, *, token: str | None = None, **kwargs: Any
+) -> tuple[bool, dict[str, Any]]:
+    """Call the manager REST API and normalize the response."""
+    from provide.uterm.server import _http
+
+    if token:
+        kwargs["headers"] = {"Authorization": f"Bearer {token}"}
     try:
-        async with httpx2.AsyncClient(timeout=20) as client:
-            response = await client.request(method, f"{base_url}{path}", **kwargs)
+        response = await _http.send_checked(method, f"{base_url}{path}", timeout=_REQUEST_TIMEOUT_S, **kwargs)
+        if 300 <= response.status_code < 400:
+            # Not followed, and not where it leads: that is not the manager's to choose.
+            return False, {"error": f"redirect refused: HTTP {response.status_code}"}
         data = response.json()
-        if response.status_code >= 400:
+        if not response.ok:
             return False, data if isinstance(data, dict) else {"error": str(data)}
         return True, data if isinstance(data, dict) else {"value": data}
     except Exception as exc:
-        return False, {"error": str(exc)}
+        return False, {"error": _http.error_text(exc)}
 
 
 def register_manager_tools(
@@ -62,6 +76,7 @@ def register_manager_tools(
     *,
     manager: AgentManager | None = None,
     base_url: str | None = None,
+    token: str | None = None,
     on_first_http: Callable[[], Awaitable[None]] | None = None,
     agent_telemetry_fields: frozenset[str] | None = None,
 ) -> int:
@@ -78,6 +93,7 @@ def register_manager_tools(
         manager: AgentManager instance for direct in-process calls.
         base_url: HTTP base URL (e.g. ``"http://localhost:2272"``) for
             out-of-process calls.  Ignored when *manager* is provided.
+        token: The operator token of the manager at *base_url*, if it has one.
         on_first_http: Async callback invoked once before the first HTTP
             request.  Useful for auto-starting the manager process.
         agent_telemetry_fields: Set of per-agent field names to strip from
@@ -101,7 +117,7 @@ def register_manager_tools(
         if not _http_initialized and on_first_http is not None:
             _http_initialized = True
             await on_first_http()
-        return await _http_request(base_url, method, path, **kw)
+        return await _http_request(base_url, method, path, token=token, **kw)
 
     # ------------------------------------------------------------------
     # Swarm-level tools
@@ -142,11 +158,14 @@ def register_manager_tools(
             # Local mode: enforce the spawn sandbox against the live config dir.
             # In HTTP mode the server owns the sandbox (it knows its own config
             # dir) and validates on receipt, so we do not pre-validate here.
-            for path in config_paths:
-                try:
-                    _validate_config_path(path, config_dir_env=manager.config.spawn_config_dir)
-                except ValueError as e:
-                    return {"error": str(e)}
+            try:
+                manager.refuse_oversized_batch(len(config_paths))
+                config_paths = [
+                    str(_validate_config_path(path, config_dir_env=manager.config.spawn_config_dir))
+                    for path in config_paths
+                ]
+            except ValueError as e:
+                return {"error": str(e)}
             total = len(config_paths)
             await manager.start_spawn_swarm(
                 config_paths,
@@ -156,8 +175,7 @@ def register_manager_tools(
                 name_style=name_style,
                 name_base=name_base,
             )
-            manager.desired_agents = total
-            manager.agent_process_manager.sync_next_agent_index()
+            manager.set_desired(total)
             groups = (total + group_size - 1) // group_size
             return {
                 "status": "spawning",
@@ -225,7 +243,10 @@ def register_manager_tools(
     async def swarm_set_desired(count: int) -> dict[str, Any]:
         """Set the desired agent count for auto-scaling enforcement."""
         if manager is not None:
-            manager.desired_agents = count
+            try:
+                manager.set_desired(count)
+            except ValueError as e:
+                return {"error": str(e)}
             await manager.broadcast_status()
             return {"desired_agents": count}
         ok, data = await _http("POST", "/swarm/desired", json={"count": count})
@@ -257,7 +278,7 @@ def register_manager_tools(
             if agent is None:
                 return {"error": f"Agent {agent_id} not found"}
             return agent.model_dump()
-        ok, data = await _http("GET", f"/agent/{agent_id}/status")
+        ok, data = await _http("GET", _agent_path(agent_id, "/status"))
         return data if ok else {"error": data.get("error", f"Agent {agent_id} not found")}
 
     @app.tool()
@@ -275,7 +296,7 @@ def register_manager_tools(
                 manager.desired_agents = max(0, manager.desired_agents - 1)
             await manager.broadcast_status()
             return {"agent_id": agent_id, "action": "kill", "state": agent.state}
-        ok, data = await _http("DELETE", f"/agent/{agent_id}")
+        ok, data = await _http("DELETE", _agent_path(agent_id))
         return data if ok else {"error": data.get("error", f"Failed to kill {agent_id}")}
 
     @app.tool()
@@ -288,7 +309,7 @@ def register_manager_tools(
             agent.paused = True
             await manager.broadcast_status()
             return {"agent_id": agent_id, "action": "pause", "paused": True}
-        ok, data = await _http("POST", f"/agent/{agent_id}/pause")
+        ok, data = await _http("POST", _agent_path(agent_id, "/pause"))
         return data if ok else {"error": data.get("error", f"Failed to pause {agent_id}")}
 
     @app.tool()
@@ -301,7 +322,7 @@ def register_manager_tools(
             agent.paused = False
             await manager.broadcast_status()
             return {"agent_id": agent_id, "action": "resume", "paused": False}
-        ok, data = await _http("POST", f"/agent/{agent_id}/resume")
+        ok, data = await _http("POST", _agent_path(agent_id, "/resume"))
         return data if ok else {"error": data.get("error", f"Failed to resume {agent_id}")}
 
     @app.tool()
@@ -316,7 +337,7 @@ def register_manager_tools(
             queued = _queue_manager_command(agent, "restart", {})
             await manager.broadcast_status()
             return {"agent_id": agent_id, "action": "restart", "queued": True, "command": queued}
-        ok, data = await _http("POST", f"/agent/{agent_id}/restart")
+        ok, data = await _http("POST", _agent_path(agent_id, "/restart"))
         return data if ok else {"error": data.get("error", f"Failed to restart {agent_id}")}
 
     @app.tool()
@@ -340,7 +361,7 @@ def register_manager_tools(
                     }
                 )
             return {"agent_id": agent_id, "state": agent.state, "events": events}
-        ok, data = await _http("GET", f"/agent/{agent_id}/events")
+        ok, data = await _http("GET", _agent_path(agent_id, "/events"))
         return data if ok else {"error": data.get("error", f"Failed to get events for {agent_id}")}
 
     return TOOL_COUNT

@@ -60,6 +60,31 @@ public sealed class FramebufferTracker
         }
     }
 
+    /// <summary>
+    /// Copy what is on screen at one place to another. The two may overlap; a
+    /// rectangle that leaves the screen on either side is refused and draws nothing.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The source or the destination leaves the screen.</exception>
+    public void CopyRect(ushort srcX, ushort srcY, ushort x, ushort y, ushort w, ushort h)
+    {
+        lock (_lock)
+        {
+            if (Math.Max(srcX, x) + w > _img.Width || Math.Max(srcY, y) + h > _img.Height)
+            {
+                throw new InvalidOperationException($"RFB copy out of bounds: {srcX},{srcY} to {x},{y} {w}x{h}");
+            }
+
+            for (var i = 0; i < h; i++)
+            {
+                // Downwards from the last row, so no row is overwritten before it is read.
+                var row = y > srcY ? h - 1 - i : i;
+                var src = (((srcY + row) * _img.Width) + srcX) * 4;
+                var dst = (((y + row) * _img.Width) + x) * 4;
+                _img.Pixels.AsSpan(src, w * 4).CopyTo(_img.Pixels.AsSpan(dst));
+            }
+        }
+    }
+
     public RgbaImage GetImage()
     {
         lock (_lock)

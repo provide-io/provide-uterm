@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from provide.uterm.defaults import TerminalDefaults
 
 from provide.uterm.manager.app import create_manager_app
 from provide.uterm.manager.config import ManagerConfig
@@ -111,6 +112,7 @@ class TestCoreSavePeriodically:
         mgr = AgentManager(config)
         pm_mock = MagicMock()
         pm_mock.monitor_processes = AsyncMock()
+        pm_mock.close = AsyncMock()
         mgr.agent_process_manager = pm_mock
         mgr.timeseries_manager.loop = AsyncMock()
         mgr.agents["agent_000"] = AgentStatusBase(agent_id="agent_000", state="running")
@@ -131,8 +133,9 @@ class TestCoreSavePeriodically:
         mock_server = AsyncMock()
         mock_server.serve = serve_until_saved
 
-        with patch("uvicorn.Config", return_value=MagicMock()), patch("uvicorn.Server", return_value=mock_server):
+        with patch("uvicorn.Config") as config, patch("uvicorn.Server", return_value=mock_server):
             await mgr.run()
+        assert config.call_args.kwargs["timeout_graceful_shutdown"] == TerminalDefaults.SHUTDOWN_LIMIT_S
 
         # State file should have been written
         import json
@@ -390,7 +393,9 @@ class TestClearWithRunningProcesses:
         proc.poll.return_value = None
         manager.processes["agent_000"] = proc
         manager.agents["agent_000"] = AgentStatusBase(agent_id="agent_000", state="running")
-        resp = client.post("/swarm/clear")
+        with patch.object(manager.agent_process_manager, "_stop_process_tree", new_callable=AsyncMock) as stop:
+            resp = client.post("/swarm/clear")
+        stop.assert_awaited_once_with(agent_id="agent_000", process=proc, timeout_s=ANY)
         assert resp.status_code == 200
         assert len(manager.agents) == 0
 

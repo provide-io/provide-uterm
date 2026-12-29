@@ -13,17 +13,20 @@ from __future__ import annotations
 import contextlib
 import inspect
 import json
-import logging
 import secrets
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
+from provide.uterm.cloudflare.api.tunnel_routes import encode_for_agent
+
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
+from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 _ATTACHMENT_PREFIX = "uterm-v2:"
 
 
@@ -31,6 +34,7 @@ class _WsHelperMixin:
     """Mixin providing WebSocket helper methods for SessionRuntime."""
 
     if TYPE_CHECKING:
+        turns: Any
         worker_ws: CFWebSocket | None
         worker_id: str
         browser_sockets: dict[str, CFWebSocket]
@@ -42,6 +46,8 @@ class _WsHelperMixin:
         meta: dict[str, Any]
 
         def _restore_state(self) -> None: ...
+        def recall_sockets(self) -> None: ...
+        def _all_live_sockets(self) -> list[Any]: ...
 
     def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]:
         """Decode the durable v2 attachment, returning an empty dict for legacy sockets."""
@@ -50,11 +56,11 @@ class _WsHelperMixin:
             if hasattr(attachment, "to_py"):
                 attachment = attachment.to_py()
             if isinstance(attachment, str) and attachment.startswith(_ATTACHMENT_PREFIX):
-                value = json.loads(attachment.removeprefix(_ATTACHMENT_PREFIX))
+                value = loads(attachment.removeprefix(_ATTACHMENT_PREFIX))
                 if isinstance(value, dict):
                     return {str(key): str(item) for key, item in value.items() if item is not None}
         except Exception as exc:
-            logger.debug("failed to decode socket attachment: %s", exc)
+            logger.debug("failed to decode socket attachment: %s", type(exc).__name__)
         return {}
 
     def _serialize_socket_attachment(
@@ -67,8 +73,11 @@ class _WsHelperMixin:
         resume_token: str | None = None,
         worker_generation: str | None = None,
         hijack_id: str | None = None,
+        is_tunnel: bool = False,
+        only_watches: bool = False,
+        visitor: str | None = None,
     ) -> None:
-        value = {
+        value: dict[str, str | None] = {
             "role": role,
             "browser_role": browser_role,
             "worker_id": self.worker_id,
@@ -76,8 +85,19 @@ class _WsHelperMixin:
             "resume_token": resume_token,
             "worker_generation": worker_generation,
             "hijack_id": hijack_id,
+            "transport": "tunnel" if is_tunnel else None,
+            "only_watches": "yes" if only_watches else None,
         }
+        if visitor is not None:
+            value["visitor"] = visitor
         ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(value, separators=(",", ":"), sort_keys=True))
+
+    def _attach_note(self, ws: CFWebSocket, name: str, value: str | None) -> None:
+        """Put *value* down on a socket beside all that is there, or take it away with ``None``."""
+        noted = {key: item for key, item in self._attachment_data(ws).items() if key != name}
+        if value is not None:
+            noted[name] = value
+        ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(noted, separators=(",", ":"), sort_keys=True))
 
     def _set_browser_ownership_attachment(
         self,
@@ -98,6 +118,8 @@ class _WsHelperMixin:
                 or data.get("resume_token")
                 or self.browser_resume_tokens.get(self.ws_key(ws)),
                 hijack_id=hijack_id,
+                only_watches=self._only_watches(ws),
+                visitor=data.get("visitor"),
             )
 
     def _socket_worker_generation(self, ws: CFWebSocket) -> str | None:
@@ -107,20 +129,35 @@ class _WsHelperMixin:
         fallback = getattr(ws, "_ut_worker_generation", None)
         return fallback if isinstance(fallback, str) and fallback else None
 
+    def _is_tunnel(self, ws: CFWebSocket) -> bool:
+        """Whether the agent of a tunnel is at the other end, which reads tunnel frames only."""
+        return self._attachment_data(ws).get("transport") == "tunnel" or getattr(ws, "_ut_is_tunnel", None) is True
+
+    def _only_watches(self, ws: CFWebSocket) -> bool:
+        """Whether a browser watches a public session that is of another tenant than its person."""
+        return self._attachment_data(ws).get("only_watches") == "yes" or getattr(ws, "_ut_only_watches", None) is True
+
+    def _meets_people(self, ws: CFWebSocket) -> bool:
+        """Whether a browser is told of the other people in the session, and they of it."""
+        return bool(self.meta.get("presence")) and not self._only_watches(ws)
+
     def _restore_browser_identity(self, ws: CFWebSocket) -> None:
         """Rebuild browser token and ownership maps from durable attachment state."""
         data = self._attachment_data(ws)
         ws_id = self.ws_key(ws)
         self.browser_sockets[ws_id] = ws
+        # Nobody but this object writes an attachment. That the token has run out
+        # in the meantime takes nothing from a browser that never left.
         token = data.get("resume_token")
-        if not token:
-            return
-        record = self.store.get_resume_token(token)
-        if record is None or record.get("worker_id") != self.worker_id:
-            return
-        self.browser_resume_tokens[ws_id] = token
+        if token:
+            self.browser_resume_tokens[ws_id] = token
+        # Both have to agree: the lease may since have gone to somebody else.
         active = self.hijack.session
-        if active is not None and active.owner == f"browser:{token}" and data.get("hijack_id") == active.hijack_id:
+        if (
+            active is not None
+            and active.hijack_id == data.get("hijack_id")
+            and active.owner == f"browser:{token or ws_id}"
+        ):
             self.browser_hijack_owner[ws_id] = active.hijack_id
 
     def ws_key(self, ws: CFWebSocket) -> str:
@@ -198,7 +235,7 @@ class _WsHelperMixin:
                 if len(parts) >= 2 and parts[1] in {"admin", "operator", "viewer"}:
                     return parts[1]
         except Exception as exc:
-            logger.debug("failed to deserialize browser role attachment: %s", exc)
+            logger.debug("failed to deserialize browser role attachment: %s", type(exc).__name__)
         # Instance-attribute fallback (set in fetch() when serializeAttachment raises).
         # This attribute is NOT preserved across hibernation, so it will be absent
         # on hibernation-resume paths.
@@ -230,7 +267,7 @@ class _WsHelperMixin:
                 if len(parts) >= 3 and parts[2]:
                     return parts[2]
         except Exception as exc:
-            logger.debug("failed to deserialize worker_id from attachment: %s", exc)
+            logger.debug("failed to deserialize worker_id from attachment: %s", type(exc).__name__)
         worker_id: str = self.worker_id
         return worker_id
 
@@ -240,9 +277,8 @@ class _WsHelperMixin:
         if self.worker_id != "default" or attached_worker_id == "default":
             return
         self.worker_id = attached_worker_id
-        if self.meta.get("display_name") == "default":
-            self.meta["display_name"] = attached_worker_id
         self._restore_state()
+        self.recall_sockets()
 
     def _register_socket(self, ws: CFWebSocket, role: str) -> None:
         ws_id = self.ws_key(ws)
@@ -267,59 +303,50 @@ class _WsHelperMixin:
 
     async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None:
         frame_type = str(payload.get("type") or "")
+        if self._is_tunnel(ws):
+            frame = encode_for_agent(payload)
+            if frame is not None:
+                from pyodide.ffi import to_js
+
+                # A socket would take the bytes of Python for text.
+                await self._send_raw(ws, to_js(frame))
+            return
         if frame_type in {"input", "term"}:
             await self._send_text(ws, encode_terminal_data(str(payload.get("data", ""))))
             return
         await self._send_text(ws, encode_control_frame(payload))
 
     async def _send_text(self, ws: CFWebSocket, payload: str) -> None:
+        await self._send_raw(ws, payload)
+
+    async def _send_raw(self, ws: CFWebSocket, payload: Any) -> None:
         result = ws.send(payload)
         if inspect.isawaitable(result):
             await result
 
-    async def _maybe_send_presence_sync(self, ws: CFWebSocket, *, exclude_self: bool = False) -> None:
-        """Send a ``presence_sync`` frame if the session has presence enabled.
-
-        Called after the hello message on browser connect.  ``exclude_self``
-        should be ``True`` in ``webSocketOpen`` (the socket is already
-        registered, so we exclude it from the peer list) and ``False`` in
-        ``fetch()`` (the socket is not yet in the registry).
-        """
-        if not self.meta.get("presence"):
+    async def _maybe_send_presence_sync(self, ws: CFWebSocket) -> None:
+        """Tell an arriving browser who else is there, if the session has presence enabled."""
+        if not self._meets_people(ws):
             return
-        exclude_ws: CFWebSocket | None = ws if exclude_self else None
-        connected_ids = self._get_presence_browser_ids(exclude_ws=exclude_ws)
+        connected_ids = self._get_presence_browser_ids(exclude_ws=ws)
         await self.send_ws(
             ws,
             {
                 "type": "presence_sync",
+                "your_id": self.ws_key(ws),
                 "users": [{"user_id": uid} for uid in connected_ids],
-                "config": {
-                    "auto_transfer_idle_s": self.config.deckmux_auto_transfer_idle_s,  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
-                    "keystroke_queue": self.config.deckmux_keystroke_queue,  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
-                },
+                "config": self.turns.settings(),
+                **({"owner_id": self.turns.owner} if self.turns.owner else {}),
                 "ts": time.time(),
             },
         )
 
-    def _get_presence_browser_ids(self, *, exclude_ws: CFWebSocket | None) -> list[str]:
-        """Return ws_key IDs for all currently connected browser sockets.
-
-        Used to build ``presence_sync`` payloads on connect.  When
-        ``exclude_ws`` is provided (e.g. the just-connected socket in
-        ``webSocketOpen``), that socket is omitted from the list so the
-        joining browser only sees already-connected peers.
-        """
-        exclude_key = self.ws_key(exclude_ws) if exclude_ws is not None else None
-        try:
-            all_ws = list(self.ctx.getWebSockets())  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
-        except Exception:
-            all_ws = []
-        if not all_ws:
-            all_ws = list(self.browser_sockets.values())
+    def _get_presence_browser_ids(self, *, exclude_ws: CFWebSocket) -> list[str]:
+        """Return ws_key IDs of every other browser that is connected and to be told of."""
+        exclude_key = self.ws_key(exclude_ws)
         ids: list[str] = []
-        for candidate in all_ws:
-            if self._socket_role(candidate) != "browser":
+        for candidate in self._all_live_sockets():
+            if self._socket_role(candidate) != "browser" or self._only_watches(candidate):
                 continue
             key = self.ws_key(candidate)
             if key == exclude_key:

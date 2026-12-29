@@ -134,6 +134,25 @@
       "paused": false
     }
   ],
+  "idle_s": 100.0,
+  "let_go": {
+    "after_more": {
+      "is_congested": false,
+      "recovered": []
+    },
+    "on_the_boundary": {
+      "decision": "pause",
+      "is_congested": true
+    },
+    "past_it": {
+      "decision": "resume",
+      "is_congested": false
+    },
+    "recovered": [
+      "a"
+    ],
+    "speaks_again": true
+  },
   "low_water": 200,
   "monotonic_acks": {
     "after_first": 100,
@@ -143,9 +162,371 @@
   "no_ackers": {
     "all_active_congested": false,
     "decision": null,
-    "is_congested": true,
+    "is_congested": false,
     "max_inflight": 0
   },
+  "no_room": [
+    {
+      "name": "on the limit, and one past it",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 1,
+          "bytes": 2500,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 1,
+          "bytes": 1,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        }
+      ]
+    },
+    {
+      "name": "caught up to the low mark, and below it",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 1,
+          "bytes": 2501,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 2,
+          "bytes": 2301,
+          "do": "ack",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 3,
+          "bytes": 2302,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": true
+        },
+        {
+          "at": 3,
+          "bytes": 0,
+          "do": "look",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        }
+      ]
+    },
+    {
+      "name": "no fresh screen for falling silent, but for reading again",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 1,
+          "bytes": 2501,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 11.0,
+          "bytes": 0,
+          "do": "decide",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 12.0,
+          "bytes": 2501,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": true
+        }
+      ]
+    },
+    {
+      "name": "silent before there was no room, and then sent too much",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 1,
+          "bytes": 1001,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 11.0,
+          "bytes": 0,
+          "do": "decide",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": true
+        },
+        {
+          "at": 11.0,
+          "bytes": 1499,
+          "do": "sent",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 11.0,
+          "bytes": 1,
+          "do": "sent",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        }
+      ]
+    },
+    {
+      "name": "lost by what it may not miss",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 1,
+          "bytes": 4000,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 1,
+          "bytes": 1,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": true,
+          "misses": true,
+          "recovered": false
+        }
+      ]
+    },
+    {
+      "name": "lost after so long, from when it began to miss output",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 5,
+          "bytes": 2501,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 6,
+          "bytes": 0,
+          "do": "look",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 105.0,
+          "bytes": 0,
+          "do": "look",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 106.0,
+          "bytes": 0,
+          "do": "look",
+          "is_congested": true,
+          "is_lost": true,
+          "misses": true,
+          "recovered": false
+        }
+      ]
+    },
+    {
+      "name": "one that reads a little now and then",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 5,
+          "bytes": 2501,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 100.0,
+          "bytes": 50,
+          "do": "ack",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 106.0,
+          "bytes": 90,
+          "do": "ack",
+          "is_congested": true,
+          "is_lost": true,
+          "misses": true,
+          "recovered": false
+        }
+      ]
+    },
+    {
+      "name": "one that left and came back",
+      "steps": [
+        {
+          "at": 0,
+          "bytes": 0,
+          "do": "ack",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 5,
+          "bytes": 2501,
+          "do": "sent",
+          "is_congested": true,
+          "is_lost": false,
+          "misses": true,
+          "recovered": false
+        },
+        {
+          "at": 6,
+          "bytes": 0,
+          "do": "forget",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 106.0,
+          "bytes": 0,
+          "do": "look",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        }
+      ]
+    },
+    {
+      "name": "one that never said what it has read",
+      "steps": [
+        {
+          "at": 1,
+          "bytes": 100000,
+          "do": "sent",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        },
+        {
+          "at": 201.0,
+          "bytes": 0,
+          "do": "look",
+          "is_congested": false,
+          "is_lost": false,
+          "misses": false,
+          "recovered": false
+        }
+      ]
+    }
+  ],
   "pause": "pause",
   "recovered": {
     "after": [
@@ -155,13 +536,18 @@
     "before": []
   },
   "resume": "resume",
+  "room": 1500,
   "silent_client": {
     "all_active_congested": false,
     "decision": null,
-    "inside_the_window": true,
+    "inside_the_window": false,
     "just_past_the_boundary": false,
     "max_inflight_ignores_it": 0,
-    "on_the_boundary": true,
+    "on_the_boundary": false,
     "still_congested": true
+  },
+  "wake": {
+    "in_flight": 0,
+    "then_congested": true
   }
 }

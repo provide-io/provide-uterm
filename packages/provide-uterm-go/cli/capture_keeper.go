@@ -10,12 +10,11 @@ import (
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
-
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 )
 
@@ -271,7 +270,7 @@ func (r *SessionRegistryImpl) RestoreCaptureSessions(ctx context.Context, socket
 	if !store.Persist() {
 		return
 	}
-	logger := ptel.GetLogger(ctx, "provide.uterm.server.capture_state")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.server.capture_state")
 	for _, rec := range store.LoadLive() {
 		id := rec.SessionID()
 		socket, _ := rec.Definition.ConnectorConfig["socket_path"].(string)
@@ -290,8 +289,8 @@ func (r *SessionRegistryImpl) RestoreCaptureSessions(ctx context.Context, socket
 }
 
 // adoptRestored inserts a restored record's session; false when one exists
-// under its id already, or the id is being torn down, which keeps the record
-// where it is for the next start.
+// under its id already, the id is being torn down, or there is no room for
+// another session, which keeps the record where it is for the next start.
 func (r *SessionRegistryImpl) adoptRestored(rec *capturestate.Record) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -300,6 +299,10 @@ func (r *SessionRegistryImpl) adoptRestored(rec *capturestate.Record) bool {
 		return false
 	}
 	if _, held := r.retiring[id]; held {
+		return false
+	}
+	if r.fullLocked() != nil {
+		registryLogger(context.Background()).Warn("capture_state_restore_skipped", "session_id", id, "reason", "session_limit")
 		return false
 	}
 	r.capture.Adopt(rec)

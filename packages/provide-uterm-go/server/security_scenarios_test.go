@@ -22,6 +22,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 type semanticActor struct {
@@ -67,7 +68,7 @@ type semanticInput struct {
 	OmitAuthorizers  bool     `json:"omit_authorizers"`
 	MutationMember   string   `json:"mutation_member"`
 	ConcurrentGrants []string `json:"concurrent_grants"`
-	MaxResponseMS    int      `json:"max_response_ms"`
+	MaxResponseMS    *int     `json:"max_response_ms"`
 }
 
 type semanticClaim struct {
@@ -98,10 +99,6 @@ type semanticObservation struct {
 	ObserverNotifications []string          `json:"observer_notifications"`
 	FailedMembers         []string          `json:"failed_members"`
 	Output                map[string]string `json:"output"`
-	routeMemberStored     bool
-	routeGroupStored      bool
-	routeWorkerConnected  bool
-	routeObserverAttached bool
 }
 
 func semanticError(value string) *string { return &value }
@@ -130,9 +127,9 @@ func newSemanticHub(input semanticInput) *semanticHub {
 	for _, workerID := range input.Workers.AcceptedMembers {
 		accepted[workerID] = true
 	}
-	budgetMS := input.MaxResponseMS
-	if budgetMS <= 0 {
-		budgetMS = defaultMaxResponseMS
+	budgetMS := defaultMaxResponseMS
+	if input.MaxResponseMS != nil {
+		budgetMS = *input.MaxResponseMS
 	}
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	if input.Workers.Continuous {
@@ -183,95 +180,101 @@ func (h *semanticHub) Broadcast(_ context.Context, workerID string, message map[
 	return nil
 }
 
-func (h *semanticHub) EventBus() *hub.EventBus { return h.bus }
-
-type semanticRouteRecorder struct {
-	mu   sync.Mutex
-	sent []string
+func (*semanticHub) AppendEventData(context.Context, string, string, map[string]any) (map[string]any, error) {
+	return nil, nil
 }
 
-func (r *semanticRouteRecorder) SendText(_ context.Context, payload string) error {
+func (*semanticHub) RedactTextForPrincipal(_ context.Context, _, text string, _ *hub.Principal) (string, error) {
+	return text, nil
+}
+
+func (*semanticHub) AnnounceFanoutHold(context.Context, *hub.ApprovalRequest) {}
+
+func (*semanticHub) AnnounceFanoutOutcome(context.Context, *hub.ApprovalRequest, string, string) {}
+
+func (h *semanticHub) SessionTenant(string) *string { return nil }
+
+func (h *semanticHub) EventBus() *hub.EventBus { return h.bus }
+
+// semanticRouteSocket is a worker or an observer of the served scenarios. It says
+// output once something is typed into it.
+type semanticRouteSocket struct {
+	mu     sync.Mutex
+	sent   int
+	output func()
+}
+
+func (r *semanticRouteSocket) SendText(context.Context, string) error {
 	r.mu.Lock()
-	r.sent = append(r.sent, payload)
+	r.sent++
 	r.mu.Unlock()
+	if r.output != nil {
+		r.output()
+	}
 	return nil
 }
 
-func (r *semanticRouteRecorder) count() int {
+func (r *semanticRouteSocket) heard() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.sent)
+	return r.sent > 0
 }
 
-type semanticRouteTracking struct {
-	workers          map[string]*semanticRouteRecorder
-	observers        map[string]*semanticRouteRecorder
-	memberStored     bool
-	workerConnected  bool
-	observerAttached bool
-}
-
-func trackSemanticRouteFanout(t *testing.T, ts *testServer, input semanticInput) *semanticRouteTracking {
+// executeSemanticGovernedSend sends to a connected group on a server that asks a
+// live policy webhook, over REST, and approves what that holds.
+func executeSemanticGovernedSend(t *testing.T, s semanticScenario) semanticObservation {
 	t.Helper()
-	tracking := &semanticRouteTracking{
-		workers:          map[string]*semanticRouteRecorder{},
-		observers:        map[string]*semanticRouteRecorder{},
-		memberStored:     len(input.Group.Members) > 0,
-		workerConnected:  len(input.Workers.AcceptedMembers) > 0,
-		observerAttached: len(input.Group.Members) > 0,
-	}
-	accepted := map[string]bool{}
-	for _, workerID := range input.Workers.AcceptedMembers {
-		accepted[workerID] = true
-	}
-	for _, workerID := range input.Group.Members {
-		ts.reg.add(workerID, input.Group.Creator, "public")
-		if _, ok := ts.reg.GetDefinition(context.Background(), workerID); !ok {
-			tracking.memberStored = false
+	ctx, input := context.Background(), s.Input
+	endpoint := newPolicyEndpoint(t, `{"action":"`+strings.TrimSuffix(input.Policy.Action, "_release")+`"}`)
+	ts := newTestServer(t, governedBy(endpoint, nil))
+	workers, observers := map[string]*semanticRouteSocket{}, map[string]*semanticRouteSocket{}
+	for _, id := range input.Group.Members {
+		ts.reg.add(id, input.Group.Creator, "public")
+		workers[id], observers[id] = &semanticRouteSocket{}, &semanticRouteSocket{}
+		if text, speaks := input.Workers.ImmediateOutput[id]; speaks {
+			workers[id].output = func() { _, _ = ts.hub.AppendEventData(ctx, id, "term", map[string]any{"data": text}) }
 		}
-		if accepted[workerID] {
-			worker := &semanticRouteRecorder{}
-			if _, err := ts.hub.RegisterWorker(context.Background(), workerID, worker); err != nil {
-				t.Fatalf("register semantic route worker %s: %v", workerID, err)
+		if _, err := ts.hub.RegisterWorker(ctx, id, workers[id]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ts.hub.RegisterBrowser(ctx, id, observers[id], "admin", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"name": "fixture-group", "worker_ids": input.Group.Members})
+	created := ts.do("POST", "/api/fanout/groups", string(body), semanticHeaders(input.Actor))
+	groupID, _ := decode(t, created.Body.Bytes())["group_id"].(string)
+	body, _ = json.Marshal(map[string]any{"data": input.Command, "quiesce_ms": 1})
+	sent := ts.do("POST", "/api/fanout/groups/"+groupID+"/send", string(body), semanticHeaders(input.Actor))
+	if len(endpoint.signedRequests()) != 1 {
+		t.Fatalf("the policy was asked %q", endpoint.signedRequests())
+	}
+	answer := decode(t, sent.Body.Bytes())
+	observation := emptySemanticObservation(s, sent.Code, nil)
+	if answer["error"] != nil {
+		observation.Error = semanticError("policy_denied")
+	}
+	if id, held := answer["approval_id"].(string); held {
+		observation.ApprovalID, observation.ApprovalRequired = semanticError("approval"), answer["approval_required"] == true
+		for member, worker := range workers {
+			if worker.heard() || observers[member].heard() {
+				t.Fatalf("%s heard of a held command", member)
 			}
-			tracking.workers[workerID] = worker
-			state := ts.hub.Registry.Get(workerID)
-			if state == nil || state.WorkerWS != worker {
-				tracking.workerConnected = false
-			}
 		}
-		observer := &semanticRouteRecorder{}
-		if _, err := ts.hub.RegisterBrowser(context.Background(), workerID, observer, "admin", false); err != nil {
-			t.Fatalf("register semantic route observer %s: %v", workerID, err)
+		released := ts.srv.fanout.Resolve(ctx, ts.hub.Approvals.Get(id), true)
+		if !released.Delivered {
+			t.Fatalf("released: %+v", released)
 		}
-		tracking.observers[workerID] = observer
-		state := ts.hub.Registry.Get(workerID)
-		if state == nil {
-			tracking.observerAttached = false
-		} else if _, ok := state.Browsers[observer]; !ok {
-			tracking.observerAttached = false
+		for _, row := range released.Result.Results {
+			observation.Output[row.WorkerID] = *row.OutputDelta
 		}
 	}
-	return tracking
-}
-
-func observeSemanticRoute(
-	s semanticScenario, recorderCode int, recorderBody string, tracking *semanticRouteTracking, groupStored bool,
-) semanticObservation {
-	observation := emptySemanticObservation(s, recorderCode, canonicalGoRouteError(recorderCode, recorderBody))
-	if tracking == nil {
-		return observation
-	}
-	observation.routeMemberStored = tracking.memberStored
-	observation.routeGroupStored = groupStored
-	observation.routeWorkerConnected = tracking.workerConnected
-	observation.routeObserverAttached = tracking.observerAttached
-	for _, workerID := range s.Input.Group.Members {
-		if worker := tracking.workers[workerID]; worker != nil && worker.count() > 0 {
-			observation.DeliveredWorkers = append(observation.DeliveredWorkers, workerID)
+	for _, id := range input.Group.Members {
+		if workers[id].heard() {
+			observation.DeliveredWorkers = append(observation.DeliveredWorkers, id)
 		}
-		if observer := tracking.observers[workerID]; observer != nil && observer.count() > 0 {
-			observation.ObserverNotifications = append(observation.ObserverNotifications, workerID)
+		if observers[id].heard() {
+			observation.ObserverNotifications = append(observation.ObserverNotifications, id)
 		}
 	}
 	return observation
@@ -387,6 +390,15 @@ func semanticPrincipal(actor semanticActor) *serverauth.Principal {
 // not when the budget runs out.
 const defaultMaxResponseMS = 5000
 
+// inNoTenant are the identities of people who have no tenant.
+func inNoTenant(names []string) []string {
+	people := make([]string, 0, len(names))
+	for _, name := range names {
+		people = append(people, "/"+name)
+	}
+	return people
+}
+
 func buildSemanticController(t *testing.T, input semanticInput) (*fanout.Controller, *semanticHub) {
 	t.Helper()
 	readable := semanticControllerReadableSet(input)
@@ -398,10 +410,10 @@ func buildSemanticController(t *testing.T, input semanticInput) (*fanout.Control
 	controller := fanout.NewController(h, config)
 	group := &fanout.Group{
 		GroupID: input.Group.ID, Name: "fixture-group", WorkerIDs: append([]string(nil), input.Group.Members...),
-		CreatedBy: input.Group.Creator, Grants: append([]string(nil), input.Group.Grants...), Mode: "parallel",
+		CreatedBy: "/" + input.Group.Creator, Grants: inNoTenant(input.Group.Grants), Mode: "parallel",
 		QuiesceMS: 1, MaxResponseMS: defaultMaxResponseMS, DivergenceThreshold: 0.8,
 	}
-	if _, err := controller.CreateGroup(group, input.Group.Creator); err != nil {
+	if _, err := controller.CreateGroup(group, "/"+input.Group.Creator); err != nil {
 		t.Fatal(err)
 	}
 	return controller, h
@@ -455,9 +467,6 @@ func canonicalGoRouteError(code int, body string) *string {
 	if strings.Contains(body, "authorization") {
 		return semanticError("authorization_unavailable")
 	}
-	if code == 501 {
-		return semanticError("unsupported_fail_closed")
-	}
 	return semanticError("request_failed")
 }
 
@@ -489,12 +498,11 @@ func executeSemanticRouteCreate(t *testing.T, ts *testServer, s semanticScenario
 func executeSemanticRoute(t *testing.T, s semanticScenario) semanticObservation {
 	t.Helper()
 	input := s.Input
+	if input.Policy.Action != "allow" {
+		return executeSemanticGovernedSend(t, s)
+	}
 	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
 		cfg.FanoutAllowUnknownMembers = input.Group.AllowUnknownMembers
-		if input.Policy.Action != "allow" {
-			url := "https://policy.example.test/fanout"
-			cfg.Governance.PolicyWebhookURL = &url
-		}
 		// Create scenarios pin the routes' member-admission rule, so the
 		// server needs an authorizer that can refuse a *registered* member.
 		// Send scenarios keep the default RBAC provider so their pre-created
@@ -505,10 +513,6 @@ func executeSemanticRoute(t *testing.T, s semanticScenario) semanticObservation 
 			)
 		}
 	})
-	var tracking *semanticRouteTracking
-	if input.Operation == "send" && input.Policy.Action != "allow" {
-		tracking = trackSemanticRouteFanout(t, ts, input)
-	}
 	if input.Operation == "create" {
 		return executeSemanticRouteCreate(t, ts, s)
 	}
@@ -523,53 +527,9 @@ func executeSemanticRoute(t *testing.T, s semanticScenario) semanticObservation 
 			input.Group.ID = response["group_id"].(string)
 		}
 	}
-	groupStored := ts.srv.fanout.GetGroup(input.Group.ID, input.Group.Creator) != nil
 	body, _ := json.Marshal(map[string]any{"data": input.Command})
 	recorder := ts.do("POST", "/api/fanout/groups/"+input.Group.ID+"/send", string(body), semanticHeaders(input.Actor))
-	return observeSemanticRoute(s, recorder.Code, recorder.Body.String(), tracking, groupStored)
-}
-
-func TestSemanticConfiguredGovernanceRouteUsesLiveFanoutState(t *testing.T) {
-	scenario := semanticScenario{
-		ID: "configured-governance-live-state",
-		Input: semanticInput{
-			Operation: "send",
-			Actor: semanticActor{
-				Subject:       "admin",
-				Authenticated: true,
-				Roles:         []string{"admin"},
-			},
-			Group: semanticGroup{
-				ID:      "g1",
-				Creator: "admin",
-				Members: []string{"w1"},
-			},
-			Command: "rm -rf /",
-		},
-		Backends: map[string]semanticClaim{
-			"go": {Status: "unsupported_fail_closed"},
-		},
-	}
-	scenario.Input.Policy.Action = "deny"
-	scenario.Input.Workers.AcceptedMembers = []string{"w1"}
-
-	observation := executeSemanticRoute(t, scenario)
-
-	if !observation.routeMemberStored || !observation.routeGroupStored ||
-		!observation.routeWorkerConnected || !observation.routeObserverAttached {
-		t.Fatalf("route evidence = member stored:%t group stored:%t worker connected:%t observer attached:%t",
-			observation.routeMemberStored, observation.routeGroupStored,
-			observation.routeWorkerConnected, observation.routeObserverAttached)
-	}
-	if observation.StatusCode != 501 {
-		t.Fatalf("status = %d, want 501", observation.StatusCode)
-	}
-	if len(observation.DeliveredWorkers) != 0 {
-		t.Fatalf("delivered workers = %v, want none", observation.DeliveredWorkers)
-	}
-	if len(observation.ObserverNotifications) != 0 {
-		t.Fatalf("observer notifications = %v, want none", observation.ObserverNotifications)
-	}
+	return emptySemanticObservation(s, recorder.Code, canonicalGoRouteError(recorder.Code, recorder.Body.String()))
 }
 
 func executeSemanticStore(t *testing.T, s semanticScenario) semanticObservation {
@@ -616,7 +576,7 @@ func executeSemanticScenario(t *testing.T, s semanticScenario) semanticObservati
 	}
 	controller, semanticHub := buildSemanticController(t, s.Input)
 	result, err := controller.Send(
-		context.Background(), s.Input.Group.ID, s.Input.Command, semanticPrincipal(s.Input.Actor), 0, s.Input.MaxResponseMS,
+		context.Background(), s.Input.Group.ID, s.Input.Command, semanticPrincipal(s.Input.Actor), nil, s.Input.MaxResponseMS,
 	)
 	if err != nil {
 		observation := emptySemanticObservation(s, 403, semanticError("authorization_unavailable"))
@@ -645,7 +605,7 @@ func expectedSemanticScenario(s semanticScenario) map[string]any {
 func TestFanoutSecurityScenarios(t *testing.T) {
 	contractPath := os.Getenv("FANOUT_SECURITY_SCENARIO_CONTRACT")
 	if contractPath == "" {
-		contractPath = filepath.Join("..", "..", "..", "spec", "fanout_security_scenarios.json")
+		contractPath = filepath.Join(sharedcorpus.RepoRoot(t), "spec", "fanout_security_scenarios.json")
 	}
 	content, err := os.ReadFile(contractPath)
 	if err != nil {

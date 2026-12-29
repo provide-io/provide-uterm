@@ -72,67 +72,9 @@ class TestStopProcessTreeKills:
     patching targets ``process_impl_spawn``.
     """
 
-    # --- guard: resolved_pid <= 0 ------------------------------------------
-    async def test_zero_pid_returns_without_signalling(self, pm):
-        """mutmut_6: `<= 0` -> `< 0` would let pid==0 fall through and signal."""
-        with patch.object(pm, "_signal_posix_process_group") as sig:
-            await pm._stop_process_tree(agent_id="a", process=None, pid=0)
-        sig.assert_not_called()
-
-    async def test_pid_one_is_signalled(self, pm):
-        """mutmut_7: `<= 0` -> `<= 1` would early-return for pid==1."""
-        import provide.uterm.manager.process_impl_spawn as pi
-
-        with (
-            patch.object(pi.os, "name", "posix"),
-            patch.object(pm, "_signal_posix_process_group") as sig,
-        ):
-            await pm._stop_process_tree(agent_id="a", process=None, pid=1)
-        sig.assert_called_once_with(1, pi.signal.SIGKILL)
-
-    # --- process is None branch: posix force-kill --------------------------
-    async def test_none_branch_posix_sigkill_args(self, pm):
-        """mutmut_22/24: SIGKILL arg dropped/None in process=None branch."""
-        import provide.uterm.manager.process_impl_spawn as pi
-
-        with (
-            patch.object(pi.os, "name", "posix"),
-            patch.object(pm, "_signal_posix_process_group") as sig,
-        ):
-            await pm._stop_process_tree(agent_id="a", process=None, pid=555)
-        sig.assert_called_once_with(555, pi.signal.SIGKILL)
-
-    async def test_none_branch_posix_suppress_oserror_only_propagates_runtime(self, pm):
-        """mutmut_18: suppress(OSError, ProcessLookupError) -> (OSError, None).
-
-        Raising RuntimeError: original propagates RuntimeError; the (OSError, None)
-        mutant raises TypeError from isinstance instead.
-        """
-        import provide.uterm.manager.process_impl_spawn as pi
-
-        with (
-            patch.object(pi.os, "name", "posix"),
-            patch.object(pm, "_signal_posix_process_group", side_effect=RuntimeError("boom")),
-        ):
-            with pytest.raises(RuntimeError):
-                await pm._stop_process_tree(agent_id="a", process=None, pid=7)
-
-    async def test_none_branch_warning_logged(self, pm):
-        """mutmut_25/26/28/29/30: logger.warning('agent_force_killed', agent_id=...)."""
-        import provide.uterm.manager.process_impl_spawn as pi
-
-        log = MagicMock()
-        with (
-            patch.object(pi.os, "name", "posix"),
-            patch.object(pm, "_signal_posix_process_group"),
-            patch.object(pi, "logger", log),
-        ):
-            await pm._stop_process_tree(agent_id="zz", process=None, pid=33)
-        log.warning.assert_called_once_with("agent_force_killed", agent_id="zz")
-
     # --- process present: posix SIGTERM path -------------------------------
     async def test_proc_posix_sigterm_args(self, pm):
-        """mutmut_43/44: SIGTERM call uses (resolved_pid, signal.SIGTERM)."""
+        """mutmut_43/44: SIGTERM call uses (process.pid, signal.SIGTERM)."""
         import provide.uterm.manager.process_impl_spawn as pi
 
         proc = make_mock_proc(pid=888)
@@ -206,7 +148,7 @@ class TestStopProcessTreeKills:
 
     # --- process present: Windows (nt) taskkill path -----------------------
     async def test_proc_nt_taskkill_args(self, pm):
-        """mutmut_38: proc-nt _taskkill_process_tree(resolved_pid) -> (None)."""
+        """mutmut_38: proc-nt _taskkill_process_tree(process.pid) -> (None)."""
         import provide.uterm.manager.process_impl_spawn as pi
 
         proc = make_mock_proc(pid=987)

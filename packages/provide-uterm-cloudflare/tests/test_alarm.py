@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.bridge.hijack import HijackSession
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
@@ -20,14 +21,13 @@ def _make_runtime() -> SessionRuntime:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=alarm_calls.append,
         ),
-        id=SimpleNamespace(name=lambda: "test-worker"),
+        id=SimpleNamespace(name="test-worker"),
     )
     runtime = SessionRuntime(
         ctx,
         {
             "AUTH_MODE": "jwt",
-            "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+            "JWT_JWKS_URL": JWKS_URL,
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
         },
     )

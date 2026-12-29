@@ -1,56 +1,48 @@
 # uterm documentation
 
-[How a session works](../README.md#how-a-session-works) · [Start locally](../README.md#quick-start) · [Watch a demo](../demo/README.md) · [Troubleshoot a server](operations/runbook.md)
-
-These guides describe the code on this branch. For an installed version, select its
-release tag on GitHub. For the five hosted servers, see the
-[development comparison](https://github.com/provide-io/provide-uterm/blob/14ed884e2117815255e49b303b88b991c61ce1e5/docs/protocol-matrix.md).
-
-## Choose a task
-
-| I want to… | Start here | Next step |
-| --- | --- | --- |
-| Connect a shell or remote host | [Terminal transports](../README.md#terminal-transports) | [Docker examples](../docker/README.md) |
-| Share a terminal | [Roles and keyboard control](../README.md#session-control-bridge) | [Collaborative presence](../README.md#collaborative-presence-deckmux) |
-| Open a remote desktop | [VNC connection and input diagrams](../README.md#remote-desktops-over-vnc) | [Desktop lab](../docker/vnc-lab/README.md) · [Recorded examples](../demo/vnc-lab/README.md) |
-| Diagnose a missing Replay screen | [Screen history](operations/recording-data-handling.md#screen-history) | [Recording store contract](operations/recording-store-parity.md) |
-| Forward a port or inspect traffic | [CLI commands](../README.md#cli-tools) | [HTTP inspection](inspect.md) |
-| Automate a session | [Python client](../packages/provide-uterm-client/README.md) | [MCP demo](../demo/mcp/README.md) |
-| Embed a terminal | [FastAPI mount](../README.md#embed-a-terminal-in-fastapi) | [Browser components](../packages/provide-uterm-frontend/README.md) |
+[How a session works](../README.md#how-a-session-works) · [Start locally](../README.md#quick-start) · [Compare languages](protocol-matrix.md) · [Watch a demo](../demo/README.md) · [Troubleshoot a server](operations/runbook.md)
 
 ## Choose a runtime
 
-Check the [protocol matrix](protocol-matrix.md) and [access and VNC support](security-language-parity.md)
-before choosing a backend. [Parity labels](parity-labels.md) explain the support levels.
+The [feature comparison](protocol-matrix.md) covers the five hosted servers,
+their client libraries and the separate edge Workers. For installation and
+code examples, open the package for your language.
 
-- [Python core](../packages/provide-uterm/README.md), [Go](../packages/provide-uterm-go/README.md), [C#](../packages/provide-uterm-csharp/README.md) and [TypeScript](../packages/provide-uterm-ts/README.md)
-- [Cloudflare deployment](../packages/provide-uterm-cloudflare/README.md), [edge differences](cloudflare-divergence-matrix.md), [access controls](cloudflare-security.md) and [resume after hibernation](operations/cf-hibernate-resume-ux.md)
+[Rust](../packages/provide-uterm-rust/README.md) · [Python](../packages/provide-uterm/README.md) · [Go](../packages/provide-uterm-go/README.md) · [C#](../packages/provide-uterm-csharp/README.md) · [TypeScript](../packages/provide-uterm-ts/README.md)
+
+## Build an integration
+
+| I want to… | Start here | Details |
+|---|---|---|
+| Connect a shell or remote host | [Terminal transports](../README.md#terminal-transports) | [Docker examples](../docker/README.md) |
+| Open a remote desktop | [VNC connection and input diagrams](../README.md#remote-desktops-over-vnc) | [Desktop lab](../docker/vnc-lab/README.md) · [Recorded examples](../demo/vnc-lab/README.md) |
+| Diagnose a missing Replay screen | [Screen history](operations/recording-data-handling.md#screen-history) | [Recording store contract](operations/recording-store-parity.md) |
+| Embed a terminal | [FastAPI](../README.md#embed-a-terminal-in-fastapi) | [Browser components](../packages/provide-uterm-frontend/README.md) |
+| Connect a client | [Client library](../packages/provide-uterm-client/README.md) | [Handshake and resume](protocol/sessions.md#client-behavior-contract) |
+| Share control | [Presence and turns](protocol/sessions.md#deckmux-collaborative-presence) | [Leases](protocol/sessions.md#hijack-control) · [Group sends](protocol/sessions.md#multi-session-fan-out) |
+| Connect over SSH | [Gateway login](protocol/sessions.md#logging-in-through-an-ssh-gateway) | [Encoding](protocol/sessions.md#hosted-ssh-terminal-encoding) · [Login capture](protocol/capture.md) |
+| Inspect HTTP traffic | [Inspection guide](inspect.md) | [Tunnel frames](protocol/tunnels.md) · [Message limits](protocol/tunnels.md#input-limits-and-failure-behavior) |
+| Automate terminal work | [CLI commands](../README.md#cli-tools) | [MCP tools](protocol/sessions.md#mcp-tools) · [Agent management](../README.md#agent-management) |
 
 ## Operate a deployment
 
-[Operations guides](operations/README.md) cover deployment, incidents and recovery.
+The [operations index](operations/README.md) links to setup and incident response guides.
 
-- **Plan for restarts.** Check [FastAPI durability](decisions/ard-fastapi-durability-posture.md) before adding workers or replicas.
-- **Monitor and respond.** Start with [service objectives](operations/slo.md), [the on-call runbook](operations/runbook.md) and [telemetry hooks](EXTENSIBILITY.md).
-- **Manage recordings.** Review [sensitive data and retention](operations/recording-data-handling.md) and [audit log verification](worm-audit.md).
-- **Report a security issue.** Follow the [disclosure policy](../SECURITY.md).
-- **Prepare a release.** Follow the [release checklist](release-governance.md) and check the [changelog](../CHANGELOG.md).
+- **Access and policy** — [Security guide](security-considerations.md), [language differences](security-language-parity.md) and [program API keys](operations/runbook.md#logging-a-program-in-api-keys).
+- **Observability** — [Health and telemetry](protocol/operations.md), [service objectives](operations/slo.md) and [incident response](operations/runbook.md).
+- **Recording** — [Data handling](operations/recording-data-handling.md), [storage options](operations/recording-store-parity.md) and [audit integrity](worm-audit.md).
+- **Edge Workers** — [Python and TypeScript differences](cloudflare-divergence-matrix.md), [security](cloudflare-security.md) and [hibernation](operations/cf-hibernate-resume-ux.md).
+- **Restarts** — [FastAPI durability](decisions/ard-fastapi-durability-posture.md) and [Worker backpressure](decisions/ard-cloudflare-backpressure.md).
 
-## Build and test
+## Develop and verify
 
-- [Architecture](ARCHITECTURE.md), [component diagrams](diagrams/) and [image assets](images/README.md)
-- [Test setup](TESTING.md), [live conformance](../conformance/live/README.md), [fuzz testing](../conformance/fuzz/README.md) and [benchmarks](benchmarks/README.md)
-- [Live test protocol](../conformance/live/PROTOCOL.md), [egress guard](../conformance/EGRESS_GUARD.md) and [mutation testing](../MUTATION_PATTERNS.md)
+- [Architecture](ARCHITECTURE.md) · [Diagrams](diagrams/) · [Extensions](EXTENSIBILITY.md)
+- [Testing guide](TESTING.md) · [Live interoperability](../conformance/live/README.md) · [Fuzz testing](../conformance/fuzz/README.md) · [Benchmarks](benchmarks/README.md) · [Parity terminology](parity-labels.md)
+- [Release governance](release-governance.md) · [Changelog](../CHANGELOG.md) · [Security reporting](../SECURITY.md)
 
-For repository contributions, see the [pull request checklist](../.github/pull_request_template.md), [agent instructions](../AGENTS.md) and [development commands](../CLAUDE.md).
+## Design history
 
-## Design records and history
-
-Use the matrix and operations guides above to check shipped behavior. These documents
-explain decisions, proposals or earlier versions.
-
-- [Architecture decisions](decisions/) explain the tradeoffs behind server behavior and link to verification.
-- [Feature designs](design/) separate implemented behavior from proposed APIs for approvals, fan-out and recording.
-- **Proposals and plans** include the [feature roadmap](roadmap/feature-roadmap.md), [TypeScript roadmap](roadmap/typescript-port-roadmap.md), [design proposals](roadmap/README.md) and [implementation plans](engineering/implementation-plans.md).
-- **Engineering notes** include [process lifecycle](operations/process-tree-hijack-typing-note.md), [a TradeWars deployment design](operations/tradewars-xterm-wss-architecture.md), [deferred coverage](engineering/coverage-deferred.md), [file sizes](engineering/max-loc-debt.md) and [mutation triage](engineering/mutmut-survivors-triage.md).
-- **Historical material** includes the [v0.4.0 review](security-considerations.md) and [the July 2026 code review](reports/2026-07-31-uterm-comprehensive-code-review.md).
+- **Decisions** cover [SSH login](decisions/ard-ssh-gateway-login.md), [startup](decisions/ard-startup-broadcast-window.md), [connection refusal](decisions/ard-websocket-auth-refusal.md) and [conformance testing](decisions/ard-cross-backend-conformance-testing.md).
+- **Design proposals** describe [recording](design/ard-session-audit-compliance-recording.md), [approval workflows](design/ard-command-approval-workflows.md) and [fan-out](design/ard-multi-session-fanout.md).
+- **Engineering notes** track [file sizes](engineering/max-loc-debt.md), [coverage](engineering/coverage-deferred.md) and [mutation tests](engineering/mutmut-survivors-triage.md).
+- **Planning and history** include the [roadmaps](roadmap/) and [reports](reports/). Check the [comparison](protocol-matrix.md) for implemented features.

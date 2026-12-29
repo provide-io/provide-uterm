@@ -32,7 +32,7 @@ port's `MIN`/`MAX`/`PREFERRED_PROTOCOL_VERSION` declaration.
 - [ ] **Frame schemas regenerated.** `uv run python scripts/codegen_frames.py`,
       then commit `schemas.py`, `frames.schema.json`, and `frames.ts` together.
 - [ ] **Corpora regenerated where the change is observable**, and the twinned
-      copies of `signature_corpus.json` (Go and C# test trees) stay identical.
+      copies of `builder_golden.json` (Go and C# test trees) stay identical.
 - [ ] **Behaviour contracts updated.** New capability cells in
       `spec/session_lifecycle_security_scenarios.json` or
       `spec/fanout_security_scenarios.json` carry an executable adapter in every
@@ -41,6 +41,6 @@ port's `MIN`/`MAX`/`PREFERRED_PROTOCOL_VERSION` declaration.
 - [ ] **Cloudflare divergence recorded.** If the change lands differently on the
       edge runtime, `docs/cloudflare-divergence-matrix.md` gains or updates a
       row, with a test pinning the edge behaviour.
-- [ ] **No new parity claim without evidence.** TypeScript remains a partial
-      backend; do not mark a TS cell `served` without a mounted server surface.
+- [ ] **No new parity claim without evidence.** No cell is marked `served`
+      without a mounted server surface and a live test that drives it.
       See `docs/parity-labels.md` for what each label means.

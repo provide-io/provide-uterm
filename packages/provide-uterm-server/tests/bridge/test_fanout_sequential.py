@@ -19,6 +19,8 @@ from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import EventBus, TermHub
 from provide.uterm.server.bridge.identity import Principal
 
+_ADMIN = Principal(subject_id="admin", roles=frozenset({"admin"}))
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -39,7 +41,7 @@ def _make_group(worker_ids: list[str], **kwargs: object) -> FanOutGroup:
         group_id="g1",
         name="test-group",
         worker_ids=worker_ids,
-        created_by="admin",
+        created_by="/admin",
         created_at=time.time(),
         mode="sequential",
         quiesce_ms=300,
@@ -58,7 +60,7 @@ async def test_sequential_iterates_in_order() -> None:
     hub = await _make_hub_with_workers("w1", "w2", "w3")
     ctrl = FanOutController(hub)
     group = _make_group(["w1", "w2", "w3"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     order: list[str] = []
 
@@ -78,7 +80,7 @@ async def test_sequential_iterates_in_order() -> None:
 
     hub.send_worker = _tracking_send  # type: ignore[assignment]
 
-    result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+    result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
     for t in _bg_tasks:
         await t
 
@@ -101,7 +103,7 @@ async def test_sequential_captures_output_emitted_inside_send() -> None:
 
     hub.send_worker = _send_with_immediate_output  # type: ignore[assignment]
 
-    result = await ctrl._send_sequential(group, "id\n", 10, 100, principal="admin")
+    result = await ctrl._send_sequential(group, "id\n", 10, 100, principal=_ADMIN)
 
     assert [item.output_delta for item in result.results] == ["immediate-w1", "immediate-w2"]
 
@@ -119,7 +121,7 @@ async def test_sequential_rejected_send_closes_capture_once(monkeypatch: pytest.
             return handle
 
     monkeypatch.setattr("provide.uterm.server.bridge.fanout._controller.OutputCollector", Collector)
-    result = await FanOutController(hub)._send_sequential(_make_group(["w1"]), "id\n", 10, 100, principal="admin")
+    result = await FanOutController(hub)._send_sequential(_make_group(["w1"]), "id\n", 10, 100, principal=_ADMIN)
 
     assert result.failed_sessions == ["w1"]
     handle.collect.assert_not_awaited()
@@ -136,7 +138,7 @@ async def test_public_send_dispatches_sequential_group() -> None:
         can_read_session=AsyncMock(return_value=True),
     )
     group = _make_group(["w1"])
-    await controller.create_group(group, principal="admin")
+    await controller.create_group(group, principal="/admin")
 
     result = await controller.send(
         group.group_id,
@@ -166,7 +168,7 @@ async def test_sequential_isolates_capture_open_and_send_exceptions(
 
     monkeypatch.setattr("provide.uterm.server.bridge.fanout._controller.OutputCollector", Collector)
 
-    result = await FanOutController(hub)._send_sequential(_make_group(["w1", "w2"]), "id\n", 10, 100, principal="admin")
+    result = await FanOutController(hub)._send_sequential(_make_group(["w1", "w2"]), "id\n", 10, 100, principal=_ADMIN)
 
     assert result.failed_sessions == ["w1", "w2"]
     assert [call.args[0] for call in hub.send_worker.await_args_list] == ["w2"]
@@ -188,7 +190,7 @@ async def test_sequential_stop_on_first_error() -> None:
         stop_on_first_error=True,
         error_pattern=r"ERROR:",
     )
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     _orig_send = hub.send_worker
     _bg_tasks: list[asyncio.Task[None]] = []
@@ -207,7 +209,7 @@ async def test_sequential_stop_on_first_error() -> None:
 
     hub.send_worker = _send_with_output  # type: ignore[assignment]
 
-    result = await ctrl._send_sequential(group, "deploy\n", 300, 5_000, principal="admin")
+    result = await ctrl._send_sequential(group, "deploy\n", 300, 5_000, principal=_ADMIN)
     for t in _bg_tasks:
         await t
 

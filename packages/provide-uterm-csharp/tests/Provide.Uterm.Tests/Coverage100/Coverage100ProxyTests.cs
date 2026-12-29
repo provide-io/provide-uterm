@@ -90,7 +90,7 @@ public sealed class Coverage100ProxyTests
     private static async Task BridgeAsync(ScriptedWebSocket ws, FakeTransport tr)
     {
         var saved = ProxyCommand.TransportFactory;
-        ProxyCommand.TransportFactory = _ => (tr, new ConnectOptions());
+        ProxyCommand.TransportFactory = () => tr;
         try
         {
             await ProxyCommand.BridgeAsync(ws, Opts, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
@@ -102,47 +102,16 @@ public sealed class Coverage100ProxyTests
     }
 
     [Fact]
-    public async Task Transport_selection_follows_the_transport_option()
-    {
-        var (ws, wsOpts) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "WSS", Host = "h", BbsPort = 9 });
-        Assert.IsType<WebSocketTransport>(ws);
-        Assert.Equal("wss://h:9", wsOpts.Ws!.Url);
-        Assert.False(wsOpts.Ws.SendBinary);
-        await ((IAsyncDisposable)ws).DisposeAsync();
-
-        var (ws2, ws2Opts) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "ws", UpstreamWsUrl = "ws://up/x" });
-        Assert.Equal("ws://up/x", ws2Opts.Ws!.Url);
-        await ((IAsyncDisposable)ws2).DisposeAsync();
-
-        var known = new List<string> { "/k" };
-        var (ssh, sshOpts) = ProxyCommand.CreateTransport(new ProxyCommand.Options
-        {
-            Transport = "ssh", SshUser = "u", SshPassword = "p", KnownHostsFiles = known, InsecureSkipHostKeyVerify = true,
-        });
-        Assert.IsType<SshTransport>(ssh);
-        Assert.Equal(("u", "p", true), (sshOpts.Ssh!.User, sshOpts.Ssh.Password, sshOpts.Ssh.InsecureSkipHostKeyVerify));
-        Assert.Equal(known, sshOpts.Ssh.KnownHostsFiles);
-        Assert.NotSame(known, sshOpts.Ssh.KnownHostsFiles); // copied, not aliased
-        ((IDisposable)ssh).Dispose();
-
-        var (telnet, telnetOpts) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "anything-else" });
-        Assert.IsType<TelnetTransport>(telnet);
-        Assert.Equal("", telnetOpts.Ws.Url);
-        Assert.Equal("", telnetOpts.Ssh.User);
-        await ((IAsyncDisposable)telnet).DisposeAsync();
-    }
-
-    [Fact]
     public async Task Run_ends_quietly_whether_cancelled_before_or_after_start()
     {
         using (var pre = new CancellationTokenSource())
         {
             pre.Cancel();
-            await ProxyCommand.RunAsync(new ProxyCommand.Options { Bind = "127.0.0.1", Port = C100Server.FreePort() }, pre.Token)
+            await ProxyCommand.RunAsync(new ProxyCommand.Options { Bind = "127.0.0.1", Port = FreePort() }, pre.Token)
                 .WaitAsync(TimeSpan.FromSeconds(10));
         }
 
-        var port = C100Server.FreePort();
+        var port = FreePort();
         using var cts = new CancellationTokenSource();
         var run = ProxyCommand.RunAsync(new ProxyCommand.Options { Bind = "127.0.0.1", Port = port }, cts.Token);
         using var http = new HttpClient();
@@ -214,6 +183,20 @@ public sealed class Coverage100ProxyTests
         await BridgeAsync(ws, tr);
         Assert.Equal(1, tr.Disconnects);
         Assert.True(tr.Disposed);
+    }
+
+    [Fact]
+    public async Task What_the_upstream_said_last_is_shown_when_a_send_finds_it_gone()
+    {
+        var ws = new ScriptedWebSocket();
+        var tr = new FakeTransport { SendError = new IOException("upstream gone") };
+        ws.EnqueueText("x");
+        var bridge = BridgeAsync(ws, tr);
+        await Task.Delay(100);
+        tr.Inbound.Writer.TryWrite("last words"u8.ToArray());
+        tr.Inbound.Writer.Complete();
+        await bridge;
+        Assert.Equal("last words", Encoding.UTF8.GetString(Assert.Single(ws.Sent).Data));
     }
 
     [Fact]

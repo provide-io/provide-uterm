@@ -37,13 +37,12 @@ sys.path.insert(0, str(_REPO_ROOT / "packages/provide-uterm/src"))
 sys.path.insert(0, str(_REPO_ROOT / "packages/provide-uterm-platform/src"))
 
 import uvicorn  # noqa: E402
+from demo_login import browser_hint, dev_token, start_edge_worker  # noqa: E402
 
 from provide.uterm.server import create_server_app, default_server_config  # noqa: E402
 from provide.uterm.server.models import ServerBindConfig  # noqa: E402
 
 _PYWRANGLER_PORT = 8992
-_PYWRANGLER_BASE = f"http://127.0.0.1:{_PYWRANGLER_PORT}"
-_DEV_TOKEN = "dev-token"  # noqa: S105
 _SESSION_ID = "capture-demo"
 _SERVER_PORT = 59099  # fixed so public_base_url is derived correctly at construction time
 
@@ -85,7 +84,7 @@ def _api_post(base: str, path: str, body: dict, token: str) -> dict:
 def _start_server() -> tuple[uvicorn.Server, str]:
     base_url = f"http://127.0.0.1:{_SERVER_PORT}"
     config = default_server_config()
-    config.auth.mode = "dev"  # type: ignore[assignment]
+    config.auth.mode = "dev_token"
     config.session_idle_timeout_s = 1800  # auto-sweep idle sessions after 30 min
     config.server = ServerBindConfig(
         host="127.0.0.1",
@@ -179,35 +178,18 @@ def main() -> None:
     sys.stdout.flush()
 
     # Start pywrangler dev (CF DO)
-    cf_dir = _REPO_ROOT / "packages" / "provide-uterm-cloudflare"
     print(f"\nStarting CF DO (pywrangler dev) on port {_PYWRANGLER_PORT}...")
     sys.stdout.flush()
-    pywrangler_proc = subprocess.Popen(
-        [
-            "uv",
-            "run",
-            "pywrangler",
-            "dev",
-            "--port",
-            str(_PYWRANGLER_PORT),
-            "--ip",
-            "127.0.0.1",
-            "--var",
-            "ENVIRONMENT:development",
-        ],
-        cwd=str(cf_dir),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    _wait_http(f"{_PYWRANGLER_BASE}/api/health", token=_DEV_TOKEN)
-    print(f"  ✓ CF DO ready at {_PYWRANGLER_BASE}")
+    edge = start_edge_worker(_PYWRANGLER_PORT)
+    _wait_http(f"{edge.base_url}/api/health", timeout=120.0)
+    print(f"  ✓ CF DO ready at {edge.base_url}")
     sys.stdout.flush()
 
     # Start FastAPI server
     print(f"\nStarting FastAPI server on port {_SERVER_PORT}...")
     sys.stdout.flush()
     _server, base_url = _start_server()
-    _wait_http(f"{base_url}/api/health", token=_DEV_TOKEN)
+    _wait_http(f"{base_url}/api/health")
     print(f"  ✓ FastAPI ready at {base_url}")
     sys.stdout.flush()
 
@@ -232,7 +214,7 @@ def main() -> None:
             "tags": ["demo", "capture", "pty"],
             "visibility": "operator",
         },
-        _DEV_TOKEN,
+        dev_token(),
     )
     print(f"  ✓ session '{_SESSION_ID}' created (connector_type=pty_capture)")
     sys.stdout.flush()
@@ -284,8 +266,9 @@ def main() -> None:
     print()
     print("=" * 56)
     print(f"  Operator URL:  {operator_url}")
-    print(f"  CF DO base:    {_PYWRANGLER_BASE}")
+    print(f"  CF DO base:    {edge.base_url}")
     print()
+    print(f"  {browser_hint()}")
     print("  Open the URL in a browser — the terminal is fully")
     print("  interactive: type commands and see real shell output.")
     print("  Ctrl-C to stop.")
@@ -340,14 +323,13 @@ def main() -> None:
         with contextlib.suppress(OSError):
             os.close(master_fd)
         _server.should_exit = True
-        pywrangler_proc.terminate()
-        try:
-            pywrangler_proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pywrangler_proc.kill()
+        edge.stop()
         td_obj.cleanup()
         print("Done.")
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     main()

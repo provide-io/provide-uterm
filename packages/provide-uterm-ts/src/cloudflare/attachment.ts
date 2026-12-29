@@ -14,10 +14,16 @@
  * connection. It carries who they are and what they may do, so reading it is
  * an authorisation decision made without any of the context that produced it.
  *
+ * What is written is JSON after {@link ATTACHMENT_PREFIX}. A connection opened
+ * by an older deployment still carries `type:role:session`, so that is read
+ * too: a deployment is replaced with its connections open.
+ *
  * The reference keeps these on a mixin because its runtime needs them bound
  * to the object; they are functions here, because nothing about them depends
  * on the session.
  */
+
+import { pyJsonDumps, pyStr } from "../pycompat/index.ts";
 
 /** What kind of connection this is. */
 export type SocketKind = "browser" | "worker" | "raw";
@@ -28,6 +34,46 @@ export type BrowserRole = "admin" | "operator" | "viewer";
 /** A connection that can be asked what was attached to it. */
 export interface AttachedSocket {
   deserializeAttachment(): unknown;
+}
+
+/** What an attachment that is JSON begins with. */
+export const ATTACHMENT_PREFIX = "uterm-v2:";
+
+/** What the attachment of a tunnel's agent says that it speaks. */
+const TUNNEL = "tunnel";
+
+/** What the attachment of a browser says that is there to watch only. */
+const ONLY_WATCHES = "yes";
+
+/** Whether this is a browser that is there to watch only. */
+export function isOutsider(socket: AttachedSocket): boolean {
+  return attachmentFields(socket).only_watches === ONLY_WATCHES;
+}
+
+/** Whether this is the agent of a tunnel. */
+export function isTunnel(socket: AttachedSocket | undefined): boolean {
+  return socket !== undefined && attachmentFields(socket).transport === TUNNEL;
+}
+
+/** Everything about a connection that has to outlive the runtime's memory. */
+export interface SocketIdentity {
+  kind: SocketKind;
+  role: BrowserRole;
+  workerId: string;
+  /** What this connection is called for as long as it is open. */
+  socketId: string;
+  /** What this browser may come back with. */
+  resumeToken?: string | undefined;
+  /** Which of a session's workers this is. Only the last one is listened to. */
+  workerGeneration?: string | undefined;
+  /** The hijack this browser holds. */
+  hijackId?: string | undefined;
+  /** Whether this worker is the agent of a tunnel, which speaks in bytes. */
+  tunnel?: boolean;
+  /** Whether this browser is there to watch only, and neither meets the people in the session nor learns of them. */
+  outsider?: boolean;
+  /** Who opened this, as the next runtime has to know them to judge them again. */
+  visitor?: string | undefined;
 }
 
 /** The three kinds of connection. */
@@ -72,6 +118,43 @@ function read(socket: AttachedSocket): unknown {
   }
 }
 
+/**
+ * What a connection says about itself, by the name each thing is stored under.
+ *
+ * Empty for the older format and for anything unreadable, so that nothing is
+ * taken from an attachment that was not written as one. A null is absent.
+ */
+export function attachmentFields(socket: AttachedSocket): Readonly<Record<string, string>> {
+  return jsonFields(read(socket)) ?? {};
+}
+
+/** The fields of a JSON attachment, or nothing when it is not one. */
+function jsonFields(attachment: unknown): Record<string, string> | undefined {
+  if (typeof attachment !== "string" || !attachment.startsWith(ATTACHMENT_PREFIX)) {
+    return undefined;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(attachment.slice(ATTACHMENT_PREFIX.length));
+  } catch {
+    return {};
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, item]) => item !== null)
+      .map(([key, item]) => [key, pyStr(item)]),
+  );
+}
+
+/** One field, from whichever of the two formats the attachment is in. */
+function field(attachment: string, name: string, position: number): string | undefined {
+  const json = jsonFields(attachment);
+  return json === undefined ? fields(attachment)[position] : json[name];
+}
+
 /** A role named by an attachment that is not a string. */
 function namedRole(attachment: unknown): string | undefined {
   if (typeof attachment !== "object" || attachment === null) {
@@ -95,8 +178,8 @@ function namedRole(attachment: unknown): string | undefined {
 export function socketKind(socket: AttachedSocket): SocketKind {
   const attachment = read(socket);
   if (typeof attachment === "string") {
-    const kind = fields(attachment)[0] as string;
-    if (SOCKET_KINDS.has(kind)) {
+    const kind = field(attachment, "role", 0);
+    if (kind !== undefined && SOCKET_KINDS.has(kind)) {
       return kind as SocketKind;
     }
   }
@@ -129,7 +212,7 @@ export interface BrowserRoleOptions {
 export function browserRole(socket: AttachedSocket, options: BrowserRoleOptions): BrowserRole {
   const attachment = read(socket);
   if (typeof attachment === "string") {
-    const role = fields(attachment)[1];
+    const role = field(attachment, "browser_role", 1);
     if (role !== undefined && BROWSER_ROLES.has(role)) {
       return role as BrowserRole;
     }
@@ -146,7 +229,7 @@ export function browserRole(socket: AttachedSocket, options: BrowserRoleOptions)
 export function socketWorkerId(socket: AttachedSocket, fallback: string): string {
   const attachment = read(socket);
   if (typeof attachment === "string") {
-    const workerId = fields(attachment)[2];
+    const workerId = field(attachment, "worker_id", 2);
     if (workerId !== undefined && workerId !== "") {
       return workerId;
     }
@@ -155,6 +238,27 @@ export function socketWorkerId(socket: AttachedSocket, fallback: string): string
 }
 
 /** Build the attachment for a connection, so it survives hibernation. */
-export function encodeAttachment(kind: SocketKind, role: BrowserRole, workerId: string): string {
-  return `${kind}:${role}:${workerId}`;
+export function encodeAttachment(identity: SocketIdentity): string {
+  const value = {
+    role: identity.kind,
+    browser_role: identity.role,
+    worker_id: identity.workerId,
+    socket_id: identity.socketId,
+    resume_token: identity.resumeToken ?? null,
+    worker_generation: identity.workerGeneration ?? null,
+    hijack_id: identity.hijackId ?? null,
+    transport: identity.tunnel ? TUNNEL : null,
+    only_watches: identity.outsider ? ONLY_WATCHES : null,
+    ...(identity.visitor !== undefined && { visitor: identity.visitor }),
+  };
+  return ATTACHMENT_PREFIX + pyJsonDumps(value);
+}
+
+/** Have the attachment of a connection say one thing more or otherwise, or not any more. */
+export function attachNote(
+  socket: AttachedSocket & { serializeAttachment(attachment: unknown): void },
+  name: string,
+  value: string | null,
+): void {
+  socket.serializeAttachment(ATTACHMENT_PREFIX + pyJsonDumps({ ...attachmentFields(socket), [name]: value }));
 }

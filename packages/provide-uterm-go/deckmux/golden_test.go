@@ -9,14 +9,14 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
 // testdata/python_golden.json holds wire payloads produced by the real Python
 // DeckMux. Regenerate from the repo root with:
 //
-//	uv run python <scratch>/gen_deckmux_golden.py > \
-//	  packages/provide-uterm-go/deckmux/testdata/python_golden.json
+//	uv run python packages/provide-uterm-go/deckmux/testdata/gen_python_golden.py
 //
 // Comparison is semantic: both sides are parsed to Go values and compared as
 // maps/slices, so JSON key order is irrelevant.
@@ -45,6 +45,17 @@ func goldenCase(t *testing.T, name string, v any) {
 	}
 	if err := json.Unmarshal(raw, v); err != nil {
 		t.Fatalf("unmarshal golden %q: %v", name, err)
+	}
+}
+
+// decodeUseNumber parses raw keeping number literals, as controlchannel.Decoder
+// does for every frame off the wire.
+func decodeUseNumber(t *testing.T, raw string, v any) {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(v); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
 	}
 }
 
@@ -112,4 +123,11 @@ func TestGoldenSyncPayload(t *testing.T) {
 	store.Add("sre:bob", "Bob", "#3498db", "viewer", "BO")
 	jsonEqual(t, "sync_payload", store.GetSyncPayload(
 		map[string]any{"auto_transfer_idle_s": 30, "keystroke_queue": "display"}))
+}
+
+func jsonEqualValue(t *testing.T, label string, got, want any) {
+	t.Helper()
+	if gj, wj := mustJSON(t, got), mustJSON(t, want); gj != wj {
+		t.Errorf("%s mismatch:\n  got:  %s\n  want: %s", label, gj, wj)
+	}
 }

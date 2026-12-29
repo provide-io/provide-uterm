@@ -12,10 +12,10 @@
  *
  * * **Nothing is stored before everything is validated**, so a
  *   half-configured connector never exists.
- * * **Two pauses that must not interfere.** A hijack pause stops output and
- *   input; backpressure stops only reading, and says nothing while it does —
- *   a snapshot during congestion is traffic added to the congestion it is
- *   relieving.
+ * * **A hijack stops nothing here.** The hub lets only its holder type then,
+ *   who types to this program and reads what it answers. Backpressure stops
+ *   reading, and says nothing while it does — a snapshot during congestion is
+ *   traffic added to the congestion it is relieving.
  * * **The buffer is capped from the end**, so a session that has scrolled for
  *   a week costs the same and still shows the newest output.
  * * **Decoding is incremental.** A read can split a multibyte character;
@@ -28,6 +28,7 @@
 
 import { createHash } from "node:crypto";
 import { pyRepr } from "../pycompat/str.ts";
+import type { ResolvedUser, UidMap } from "./uid-map.ts";
 import { validateCommand, validateEnv, validateUsername } from "./validate.ts";
 
 /** The input modes a session can be in. */
@@ -99,16 +100,14 @@ export class PtyConnector {
   readonly rows: number;
   readonly inject: boolean;
 
+  private readonly username: string;
+  private readonly runAs: Pick<PtyConfig, "run_as" | "run_as_uid" | "run_as_gid">;
   private mode: string;
   private backend: PtyBackend | undefined;
   private connected = false;
+  /** Whether somebody holds the hijack, for {@link getAnalysis} to say. */
   private paused = false;
-  /**
-   * Backpressure, deliberately separate from {@link paused}.
-   *
-   * The hub signalling congestion must not clear a hijack, and a hijack must
-   * not clear congestion; one flag for both would let either do it.
-   */
+  /** Backpressure, which a hijack neither sets nor clears. */
   private flowPaused = false;
   private buffer = "";
   /**
@@ -152,6 +151,30 @@ export class PtyConnector {
     // written by hand or read from TOML saying 1 or "yes" turns it on.
     this.inject = Boolean(config.inject);
     this.mode = String(config.input_mode ?? "open");
+    this.username = String(config.username ?? "");
+    this.runAs = { run_as: config.run_as, run_as_uid: config.run_as_uid, run_as_gid: config.run_as_gid };
+  }
+
+  /**
+   * The account the child has to drop to before it runs anything, or nothing
+   * when it runs as the server's own user.
+   *
+   * Nothing is the answer for a config that names nobody, and never the
+   * reading of a falsy value: `run_as: 0` is root.
+   *
+   * @throws {UidMapError} When the config names an account a session may not
+   *   run as, or none that exists.
+   */
+  childUser(uidMap: UidMap): ResolvedUser | undefined {
+    const { run_as, run_as_uid, run_as_gid } = this.runAs;
+    if (this.username === "" && (run_as ?? run_as_uid ?? undefined) === undefined) {
+      return undefined;
+    }
+    return uidMap.resolve(this.username, {
+      runAs: run_as as string | number | null | undefined,
+      runAsUid: run_as_uid as number | null | undefined,
+      runAsGid: run_as_gid as number | null | undefined,
+    });
   }
 
   /** Attach a terminal that has been started. */
@@ -172,12 +195,17 @@ export class PtyConnector {
 
   /** Take whatever the child has produced. */
   async pollMessages(): Promise<ConnectorMessage[]> {
-    if (!this.isConnected() || this.paused || this.flowPaused) {
+    if (!this.isConnected() || this.flowPaused) {
       return [];
     }
+    return this.takeOutput() ? [this.snapshot()] : [];
+  }
+
+  /** Put what the child has printed on the screen, and say whether that was anything. */
+  private takeOutput(): boolean {
     const data = this.readFromBackend();
     if (data.length === 0) {
-      return [];
+      return false;
     }
     this.buffer += this.decodeIncrementally(data);
     // `>` rather than `>=`, which cannot differ: slicing the last BUFFER_CAP
@@ -186,17 +214,19 @@ export class PtyConnector {
       // From the end: the newest output is the output somebody is looking at.
       this.buffer = this.buffer.slice(-BUFFER_CAP);
     }
-    return [this.snapshot()];
+    return true;
   }
 
   /** Send what somebody typed to the child. */
   async handleInput(data: string): Promise<ConnectorMessage[]> {
-    if (this.isConnected() && !this.paused) {
+    if (this.isConnected() && data !== "") {
       try {
         (this.backend as PtyBackend).write(new TextEncoder().encode(data));
       } catch {
         // The terminal fails the instant the child exits. Treated as the child
         // going away rather than raised into the run loop as an unclean error.
+        // Nobody polls after that, so what it said last is taken now.
+        while (this.takeOutput());
         this.connected = false;
       }
     }
@@ -304,7 +334,7 @@ export class PtyConnector {
   }
 
   /** The frame describing the session. */
-  private snapshot(): ConnectorMessage {
+  protected snapshot(): ConnectorMessage {
     const screen = this.buffer;
     return {
       type: "snapshot",
@@ -316,7 +346,7 @@ export class PtyConnector {
       screen_hash: createHash("md5").update(screen, "utf8").digest("hex"),
       cursor_at_end: true,
       has_trailing_space: false,
-      prompt_detected: false,
+      prompt_detected: null,
     };
   }
 

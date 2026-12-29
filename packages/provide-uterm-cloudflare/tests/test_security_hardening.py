@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from cf_reader_double import Comer
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
@@ -85,7 +87,7 @@ async def test_decode_jwt_rejects_future_nbf_outside_skew() -> None:
         )
 
 
-class _Runtime:
+class _Runtime(Comer):
     def __init__(self) -> None:
         self.worker_id = "w1"
         self.meta: dict = {
@@ -116,8 +118,11 @@ class _Runtime:
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return self._subject
+
+    async def end_expired_lease(self) -> bool:
+        return False
 
     def persist_lease(self, session: object) -> None:
         if session is not None:
@@ -203,7 +208,7 @@ def _make_runtime_with_token(token: str | None = None, mode: str = "dev"):
             sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: "test-worker"),
+        id=SimpleNamespace(name="test-worker"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -212,8 +217,7 @@ def _make_runtime_with_token(token: str | None = None, mode: str = "dev"):
     # branches (reachable only via direct config construction).
     env_kwargs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": token if token is not None else "test-worker-token-padded-to-32xyz",
     }
     rt = SessionRuntime(ctx, SimpleNamespace(**env_kwargs))
@@ -238,8 +242,7 @@ _VALID_BEARER = "uterm-cf-worker-bearer-32-byte-min!"  # 35 chars, no placeholde
 def _bearer_env(token: str) -> dict[str, str]:
     return {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "uterm-cf-hs256-shared-secret-32b!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": token,
     }
 
@@ -265,23 +268,6 @@ class TestWorkerBearerTokenFloor:
     def test_valid_high_entropy_token_accepted(self) -> None:
         cfg = CloudflareConfig.from_env(_bearer_env(_VALID_BEARER))
         assert cfg.worker_bearer_token == _VALID_BEARER
-
-    def test_helper_rejects_short(self) -> None:
-        from provide.uterm.cloudflare.config import _reject_weak_bearer_token
-
-        with pytest.raises(ValueError, match="32"):
-            _reject_weak_bearer_token("short")
-
-    def test_helper_rejects_placeholder(self) -> None:
-        from provide.uterm.cloudflare.config import _reject_weak_bearer_token
-
-        with pytest.raises(ValueError, match="placeholder"):
-            _reject_weak_bearer_token("replace-me-with-a-real-runtime-tok")
-
-    def test_helper_accepts_valid(self) -> None:
-        from provide.uterm.cloudflare.config import _reject_weak_bearer_token
-
-        _reject_weak_bearer_token(_VALID_BEARER)  # must not raise
 
 
 def test_config_rejects_dev_mode_in_all_environments() -> None:
@@ -345,8 +331,7 @@ def test_jwt_mode_requires_worker_bearer_token() -> None:
         CloudflareConfig.from_env(
             {
                 "AUTH_MODE": "jwt",
-                "JWT_ALGORITHMS": "HS256",
-                "JWT_PUBLIC_KEY_PEM": "test-key",
+                "JWT_JWKS_URL": JWKS_URL,
             }
         )
 
@@ -356,8 +341,7 @@ def test_jwt_mode_accepts_worker_bearer_token() -> None:
     cfg = CloudflareConfig.from_env(
         {
             "AUTH_MODE": "jwt",
-            "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "test-key",
+            "JWT_JWKS_URL": JWKS_URL,
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
         }
     )

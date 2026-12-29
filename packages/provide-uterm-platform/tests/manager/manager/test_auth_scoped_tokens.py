@@ -13,6 +13,7 @@ by path + method.
 from __future__ import annotations
 
 import os
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -253,3 +254,18 @@ class TestSetupAuthWorkerToken:
             setup_auth(app, env_var="UTERM_MANAGER_API_TOKEN", config=config)
         call = app.add_middleware.call_args
         assert call.kwargs["worker_token"] == "wk-tok"
+
+
+@pytest.mark.parametrize("path", ["/spawn", "/agent/a1/status"])
+@pytest.mark.parametrize("header", [b"Bearer r\xc3\xa9sum\xc3\xa9", b"Bearer \xff"])
+async def test_a_token_that_is_not_ascii_is_a_wrong_token(path: str, header: bytes) -> None:
+    """compare_digest raises on such text, which was a 500 to anybody who asked."""
+    middleware = TokenAuthMiddleware(None, "operator", worker_token="fleet", worker_secret="secret")
+    scope = {"type": "http", "method": "POST", "path": path, "headers": [(b"authorization", header)]}
+    sent: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    await middleware(scope, None, send)
+    assert sent[0]["status"] == 401

@@ -36,7 +36,6 @@ public class FrameRoundTripTests
             FrameBuilders.MakeAnalysisFrame("fmt", new Dictionary<string, object?> { ["a"] = 1L }, 7.5),
             FrameBuilders.MakeHijackStateFrame(true, "op", 10.0, "hijack"),
             FrameBuilders.MakeHelloFrame(),
-            FrameBuilders.NewIdentityFrame("alice"),
             FrameBuilders.CoerceWorkerStatusFrame(new Dictionary<string, object?>
             {
                 ["cpu"] = 1.5,

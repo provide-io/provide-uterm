@@ -312,12 +312,10 @@ class TestProcessMonitorLoop:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-        mock_stop.assert_awaited_once_with(
-            agent_id="agent_000", process=proc, pid=None, timeout_s=process_module._STOP_TIMEOUT_S
-        )
+        mock_stop.assert_awaited_once_with(agent_id="agent_000", process=proc, timeout_s=process_module._STOP_TIMEOUT_S)
 
     @pytest.mark.asyncio
-    async def test_monitor_bust_respawn_by_pid(self, setup):
+    async def test_monitor_bust_respawn_ignores_the_reported_pid(self, setup):
         pm, manager = setup
         manager.bust_respawn = True
 
@@ -341,7 +339,6 @@ class TestProcessMonitorLoop:
             mock_stop.assert_awaited_once_with(
                 agent_id="agent_000",
                 process=None,
-                pid=99999,
                 timeout_s=process_module._STOP_TIMEOUT_S,
             )
 

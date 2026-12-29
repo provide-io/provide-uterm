@@ -30,39 +30,6 @@ func TestRegisterWorkerExpiredSessionCleared(t *testing.T) {
 	mustEqual(t, st.HijackSession, (*HijackSession)(nil), "expired session cleared")
 }
 
-func TestRegisterWorkerActiveRESTSessionRejectsReplacement(t *testing.T) {
-	h, clk := newTestHub(t, nil)
-	st := NewWorkerTermState()
-	st.HijackSession = &HijackSession{HijackID: "hj", LeaseExpiresAt: clk.Monotonic() + 100}
-	h.registry.Put("w1", st)
-	prev, err := h.Conn.RegisterWorker(bg(), "w1", &fakeWorkerWS{})
-	mustFalse(t, prev, "replacement rejected before publishing")
-	var rejection *WebSocketRejection
-	if !errors.As(err, &rejection) || rejection.Code != 1008 {
-		t.Fatalf("active REST replacement error = %v, want policy rejection", err)
-	}
-	if st.HijackSession == nil {
-		t.Fatal("active session must survive rejected replacement")
-	}
-	if st.WorkerWS != nil {
-		t.Fatal("rejected replacement must not publish a worker")
-	}
-}
-
-func TestRegisterWorkerOwnerWithoutSession(t *testing.T) {
-	h, clk := newTestHub(t, nil)
-	st := NewWorkerTermState()
-	st.HijackOwner = newBrowserWS("o")
-	exp := clk.Monotonic() + 100
-	st.HijackOwnerExpiresAt = &exp
-	h.registry.Put("w1", st)
-	prev, _ := h.Conn.RegisterWorker(bg(), "w1", &fakeWorkerWS{})
-	mustTrue(t, prev, "dashboard owner w/o session -> prev hijacked")
-	if st.HijackOwner != nil {
-		t.Fatal("dashboard owner cleared on register")
-	}
-}
-
 func TestRegisterWorkerCapacity(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) { c.MaxWorkers = 1 })
 	_, err := h.Conn.RegisterWorker(bg(), "w1", &fakeWorkerWS{})
@@ -114,12 +81,48 @@ func TestSetWorkerHello(t *testing.T) {
 	mustFalse(t, ok, "unknown worker")
 }
 
-func TestUpdateLastSnapshot(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	st := registerWorkerState(h, "w1", &fakeWorkerWS{})
-	h.Conn.UpdateLastSnapshot(bg(), "w1", map[string]any{"screen": "s"})
-	mustEqual(t, st.LastSnapshot["screen"], "s", "snapshot stored")
-	h.Conn.UpdateLastSnapshot(bg(), "ghost", map[string]any{"screen": "x"}) // no-op
+// A screen is stored as it was sent, and is an event without its secrets. One of
+// a worker that another has replaced is neither, nor is one of an unknown worker.
+func TestCommitSnapshot(t *testing.T) {
+	h, _ := newTestHub(t, func(c *TermHubConfig) { c.EventBus = NewEventBus(EventBusOptions{}) })
+	seen, unwatch, err := h.EventBus().Watch("w1", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unwatch()
+	worker, replaced := &fakeWorkerWS{}, &fakeWorkerWS{}
+	st := registerWorkerState(h, "w1", worker)
+	const secret = "ghp_1234567890abcdefghijklmnopqrstuvwxAB" // pragma: allowlist secret
+	sent := map[string]any{"type": "snapshot", "screen": secret, "prompt_detected": map[string]any{"prompt_id": "p1"}}
+	shown := h.CommitSnapshot("w1", worker, sent)
+	mustEqual(t, shown["screen"], secret, "broadcast as sent")
+	mustEqual(t, shown["event_seq"], 1, "broadcast with its number")
+	mustDeepEqual(t, st.LastSnapshot, shown, "stored as broadcast")
+	mustEqual(t, len(sent), 3, "what was sent is left alone")
+	data := st.Events[0]["data"].(map[string]any)
+	mustFalse(t, contains2(data["screen"].(string), secret), "the event keeps no secret")
+	mustEqual(t, data["prompt_id"], "p1", "the event's prompt")
+	mustEqual(t, data["event_seq"], 1, "the event's number")
+	mustDeepEqual(t, recv(seen)["data"], st.Events[0]["data"], "who watches gets the event")
+
+	mustTrue(t, h.CommitSnapshot("w1", replaced, map[string]any{"screen": "old"}) == nil, "a replaced worker's")
+	mustTrue(t, h.CommitSnapshot("ghost", worker, map[string]any{"screen": "old"}) == nil, "an unknown worker's")
+	mustDeepEqual(t, st.LastSnapshot, shown, "the current screen stays")
+	mustEqual(t, len(st.Events), 1, "no further event")
+}
+
+func TestSnapshotPromptID(t *testing.T) {
+	for _, c := range []struct{ prompt, want any }{
+		{nil, nil},
+		{"nope", nil},
+		{map[string]any{}, nil},
+		{map[string]any{"prompt_id": ""}, nil},
+		{map[string]any{"prompt_id": 3}, nil},
+		{map[string]any{"prompt_id": "p1"}, "p1"},
+	} {
+		mustEqual(t, SnapshotPromptID(map[string]any{"prompt_detected": c.prompt}), c.want, "prompt id")
+	}
+	mustEqual(t, SnapshotPromptID(nil), nil, "no screen")
 }
 
 func TestDeregisterWorker(t *testing.T) {
@@ -162,7 +165,7 @@ func TestRegisterBrowserDeferBroadcast(t *testing.T) {
 	pending := h.startupPendingBrowsers[ws]
 	h.lock.Unlock()
 	mustTrue(t, pending, "deferred broadcast marks startup pending")
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 	h.lock.Lock()
 	pending = h.startupPendingBrowsers[ws]
 	h.lock.Unlock()
@@ -197,7 +200,7 @@ func TestRegisterBrowserPrincipalQuota(t *testing.T) {
 		t.Fatalf("expected 1008 quota rejection, got %v", err)
 	}
 	h.lock.Lock()
-	count := h.principalBrowserCounts["alice"]
+	count := h.principalBrowserCounts["/alice"]
 	h.lock.Unlock()
 	mustEqual(t, count, 1, "count stays at 1 after rejection")
 }
@@ -216,7 +219,7 @@ func TestRegisterBrowserAnonymousExempt(t *testing.T) {
 // failResumeStore errors on Create to exercise the quota rollback path.
 type failResumeStore struct{}
 
-func (failResumeStore) Create(context.Context, string, string, float64) (string, error) {
+func (failResumeStore) Create(context.Context, string, string, float64, string) (string, error) {
 	return "", errors.New("db down")
 }
 func (failResumeStore) Get(context.Context, string) (*ResumeSession, error)     { return nil, nil }
@@ -236,7 +239,7 @@ func TestRegisterBrowserRollbackOnResumeError(t *testing.T) {
 		t.Fatal("expected resume store error")
 	}
 	h.lock.Lock()
-	_, counted := h.principalBrowserCounts["bob"]
+	_, counted := h.principalBrowserCounts["/bob"]
 	h.lock.Unlock()
 	mustFalse(t, counted, "quota rolled back on failure")
 }

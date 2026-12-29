@@ -63,8 +63,8 @@ func TestRequestObjectNonMapDefensive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := data["raw"]; !ok {
-		t.Fatalf("non-object body should be wrapped under raw: %v", data)
+	if _, ok := data["data"]; !ok {
+		t.Fatalf("a body that is no object is its data: %v", data)
 	}
 }
 
@@ -103,8 +103,9 @@ func TestReadBodyError(t *testing.T) {
 		_ = buf.Flush()
 		_ = conn.Close()
 	})
-	// Disable keep-alive retries so the read error surfaces directly.
-	c := fs.client(WithHTTPClient(&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}))
+	// Keep the test server's in-memory dialer and disable keep-alive retries.
+	fs.srv.Client().Transport.(*http.Transport).DisableKeepAlives = true
+	c := fs.client()
 	_, err := c.Health(ctx())
 	apiErr, ok := err.(*APIError)
 	if !ok || !apiErr.Transport {
@@ -135,7 +136,7 @@ func TestRecvFrameDecoderError(t *testing.T) {
 // surface as a transport error, not a panic or a nil body.
 func TestNewRequestErrorIsTransport(t *testing.T) {
 	c := NewHijackClient("http://test")
-	_, err := c.doRequest(ctx(), "BAD METHOD", "/api/x", nil, nil, 0)
+	_, _, err := c.doRequest(ctx(), "BAD METHOD", "/api/x", nil, nil, 0)
 	apiErr, ok := err.(*APIError)
 	if !ok || !apiErr.Transport {
 		t.Fatalf("expected transport error for an invalid method, got %v", err)

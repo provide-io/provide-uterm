@@ -18,6 +18,9 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_js_values import JsNull
+from cf_session_doubles import stream_of
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api._tunnel_api import (
     handle_share_route,
     handle_tunnels,
@@ -67,9 +70,9 @@ def _mock_env(kv_data: dict[str, str] | None = None) -> MagicMock:
     kv = MagicMock()
     kv.put = AsyncMock()
     if kv_data is not None:
-        kv.get = AsyncMock(side_effect=lambda key: kv_data.get(key))
+        kv.get = AsyncMock(side_effect=lambda key: kv_data.get(key, JsNull()))
     else:
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
     env.SESSION_REGISTRY = kv
     return env
 
@@ -182,7 +185,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal"})
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal"}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -204,7 +207,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": 7200})
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal", "ttl_s": 7200}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -222,7 +225,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": 5})
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal", "ttl_s": 5}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -240,7 +243,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": 999999})
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal", "ttl_s": 999999}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -250,6 +253,19 @@ class TestHandleTunnelsTTL:
 
         stored = json.loads(env.SESSION_REGISTRY.put.call_args[0][1])
         assert before + 86400 <= stored["expires_at"] <= after + 86400
+
+    @pytest.mark.parametrize("ttl", ['"soon"', "[]", "true", "1e999"])
+    async def test_unreadable_ttl_is_refused(self, ttl: str) -> None:
+        """A TTL that is not a number is the caller's error, not a 500."""
+        env = _mock_env()
+        req = MagicMock(method="POST", url="https://example.com/api/tunnels")
+        req.body = stream_of(f'{{"tunnel_type": "terminal", "ttl_s": {ttl}}}')
+
+        response = await handle_tunnels(req, env)
+
+        assert response.status == 422
+        assert json.loads(response.body) == {"error": "ttl_s must be a whole number"}
+        env.SESSION_REGISTRY.put.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +280,7 @@ def _make_ctx(worker_id: str = "tunnel-test") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -273,8 +289,7 @@ def _make_env(mode: str = "jwt", **extra: Any) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     base: dict[str, Any] = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     base.update(extra)
@@ -349,7 +364,7 @@ class TestEnsureMetaTunnelToken:
         rt = SessionRuntime(ctx, env)
         rt.worker_id = "tunnel-tok-test"
 
-        await rt._ensure_meta()
+        await rt._ensure_entry()
         # The DO holds a digest, not the plain token; verify via the helper.
         from provide.uterm.tunnel.token_hash import verify_token
 
@@ -379,7 +394,7 @@ class TestEnsureMetaTunnelToken:
         rt = SessionRuntime(ctx, env)
         rt.worker_id = "tunnel-no-tok"
 
-        await rt._ensure_meta()
+        await rt._ensure_entry()
         assert rt._tunnel_worker_token_hash is None
 
 
@@ -468,3 +483,29 @@ class TestCookieAuth:
         result = await resolve_share_context(req, env, "tunnel-abc123")
         assert result is not None
         assert result[1] == "operator"
+
+
+class TestHandleTunnelsBody:
+    @staticmethod
+    async def _create(body: Any) -> tuple[Any, Any]:
+        env = _mock_env()
+        req = MagicMock(method="POST", url="https://example.com/api/tunnels", headers={})
+        req.body = stream_of(json.dumps(body))
+        return await handle_tunnels(req, env), env.SESSION_REGISTRY.put
+
+    @pytest.mark.parametrize("body", [[], None, "x", 5])
+    async def test_a_body_that_is_not_an_object_is_refused(self, body: Any) -> None:
+        resp, put = await self._create(body)
+        assert (resp.status, json.loads(resp.body)) == (422, {"error": "request body must be a JSON object"})
+        put.assert_not_called()
+
+    @pytest.mark.parametrize("tags", [None, "ops", 5, {"ops": 1}, ["ops", 1]])
+    async def test_tags_that_are_not_a_list_of_strings_are_refused(self, tags: Any) -> None:
+        resp, put = await self._create({"tags": tags})
+        assert (resp.status, json.loads(resp.body)) == (422, {"error": "tags must be a list of strings"})
+        put.assert_not_called()
+
+    async def test_tags_are_stored(self) -> None:
+        resp, put = await self._create({"tags": ["ops"]})
+        assert resp.status == 200
+        assert json.loads(put.call_args[0][1])["tags"] == ["ops"]

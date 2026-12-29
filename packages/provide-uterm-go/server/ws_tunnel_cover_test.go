@@ -119,49 +119,6 @@ func TestTunnelRecvLoopSkipsUndecodableFrames(t *testing.T) {
 	}
 }
 
-// TestTunnelWSRejectedWhileRestLeaseHeld proves the tunnel registration refuses a
-// worker whose REST hijack lease is live, instead of silently stealing it.
-func TestTunnelWSRejectedWhileRestLeaseHeld(t *testing.T) {
-	h := newTunnelHarness(t)
-	hijackID := acquireHijack(t, h.ts, "tun-leased")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	conn := h.dial(t, ctx, "tun-leased")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-
-	// The server accepts then closes with a policy violation so the code lands.
-	_, _, err := conn.Read(ctx)
-	if err == nil {
-		t.Fatal("expected the tunnel socket to be closed")
-	}
-	if got := websocket.CloseStatus(err); got != websocket.StatusPolicyViolation {
-		t.Fatalf("close status = %v, want %v", got, websocket.StatusPolicyViolation)
-	}
-	// The lease is untouched.
-	if !h.ts.hub.CheckHijackValid("tun-leased", hijackID) {
-		t.Fatal("the REST lease was disturbed by the rejected tunnel")
-	}
-}
-
-// TestTunnelWSClearsPriorDashboardHijack covers the reconnect path where the
-// worker was hijacked before it dropped: registering the new tunnel socket must
-// clear the stale dashboard lease and announce it.
-func TestTunnelWSClearsPriorDashboardHijack(t *testing.T) {
-	h := newTunnelHarness(t)
-	h.ts.reg.add("tun-prev", "admin1", "public")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	h.ts.setupWorker(t, "tun-prev")
-	if ok, reason := h.ts.hub.TryAcquireWsHijack(ctx, "tun-prev", newFakeBrowserConn()); !ok {
-		t.Fatalf("seed dashboard hijack: %s", reason)
-	}
-
-	conn := h.dial(t, ctx, "tun-prev")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-	waitUntil(t, 5*time.Second, func() bool { return !h.ts.hub.CheckStillHijacked("tun-prev") })
-}
-
 // TestTunnelWSReleasesHijackOnDisconnect covers the mirror case: a worker that is
 // hijacked when its tunnel socket drops must have the lease released and the new
 // state broadcast.
@@ -211,5 +168,32 @@ func TestTunnelRecvLoopStopsWhenSupersededByAnotherWorker(t *testing.T) {
 	}
 	if sawTermEvent(h.ts, "tun-stale", "STALE") {
 		t.Fatal("a superseded tunnel socket still injected terminal output")
+	}
+}
+
+func TestShareScreenFromTerminalChannel(t *testing.T) {
+	h := newTunnelHarness(t)
+	const id = "late-view"
+	h.ts.reg.add(id, "admin1", "public")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn := h.dial(t, ctx, id)
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+	send := func(ch byte, text string) {
+		if err := conn.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(ch, []byte(text), tunnelclient.FlagData)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(tunnelclient.ChannelData, "hi \xc3")
+	send(tunnelclient.ChannelTCP, "TCP")
+	send(tunnelclient.ChannelData, "\xa9!")
+	waitUntil(t, 5*time.Second, func() bool { return sawTermEvent(h.ts, id, "é!") })
+	start, err := h.ts.hub.RegisterBrowser(ctx, id, newFakeBrowserConn(), "viewer", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, _ := start["initial_snapshot"].(map[string]any)
+	if frame["type"] != "snapshot" || frame["screen"] != "hi é!" {
+		t.Fatal("missing terminal output or retained a different channel")
 	}
 }

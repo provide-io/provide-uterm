@@ -19,7 +19,9 @@ from cf_fencing_helpers import (
     _runtime,
 )
 from provide.uterm.cloudflare.contracts import frame_json
-from provide.uterm.cloudflare.do.ushell import _recording_available
+from provide.uterm.cloudflare.do.ushell import SessionShell
+
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 
 
 async def test_worker_replacement_reapplies_active_pause_and_displaces_old_generation() -> None:
@@ -39,7 +41,7 @@ async def test_worker_replacement_reapplies_active_pause_and_displaces_old_gener
     assert runtime.worker_ws is new_worker
     assert runtime._worker_generation != old_generation
     assert _control(new_worker.sent[0])["action"] == "pause"
-    assert old_worker.closed == (1012, "worker replaced")
+    assert old_worker.closed == (WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
     row = runtime.store.load_session(runtime.worker_id)
     assert row is not None and row["worker_generation"] == runtime._worker_generation
 
@@ -58,8 +60,21 @@ async def test_displaced_worker_frames_are_rejected() -> None:
     await runtime.webSocketMessage(old_worker, frame_json("term", data="stale-output"))
 
     assert browser.sent == []
-    assert old_worker.closed == (1008, "stale worker generation")
+    # The code tells it not to come back: the two would displace each other for ever.
+    assert old_worker.closed == (4409, "another connection of this worker took over")
     assert runtime.worker_ws is new_worker
+
+
+async def test_a_worker_that_nobody_replaced_may_come_back() -> None:
+    runtime = _runtime()
+    worker = _BlockingWorkerWs()
+    worker.release.set()
+    assert await runtime.register_worker_socket(worker)
+    assert await runtime.unregister_worker_socket(worker)
+
+    await runtime.webSocketMessage(worker, frame_json("term", data="late"))
+
+    assert worker.closed == (1008, "stale worker generation")
 
 
 async def test_current_worker_generation_accepts_a_rebound_edge_proxy() -> None:
@@ -94,7 +109,7 @@ async def test_same_generation_rebound_proxy_close_clears_worker_and_kv(
     async def record_kv(_env: object, _worker_id: str, **values: object) -> None:
         kv_updates.append(values)
 
-    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", record_kv)
+    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", record_kv)
     runtime.lifecycle_state = "running"
 
     await runtime.webSocketClose(original_proxy, 1000, "same edge socket closed")
@@ -124,7 +139,7 @@ async def test_stale_worker_close_does_not_publish_offline(monkeypatch: pytest.M
         kv_updates.append(values)
 
     runtime.broadcast_worker_frame = record_broadcast  # type: ignore[method-assign]
-    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", record_kv)
+    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", record_kv)
     runtime.lifecycle_state = "running"
 
     await runtime.webSocketClose(old_worker, 1000, "stale close")
@@ -145,25 +160,8 @@ def test_new_persistence_reads_fail_closed() -> None:
     assert runtime.store.load_tunnel_invite_state("broken") is None
 
 
-def test_recording_availability_fails_closed_on_store_error() -> None:
-    store = SimpleNamespace(current_event_seq=lambda _worker_id: (_ for _ in ()).throw(RuntimeError("boom")))
-    assert _recording_available(SimpleNamespace(store=store, worker_id="worker")) is False
-
-
-def test_attachment_restore_rejects_non_mapping_and_foreign_resume_token() -> None:
-    runtime = _runtime()
-    assert runtime._attachment_data(_AttachmentWs('uterm-v2:["not", "a", "mapping"]')) == {}
-
-    ws = _AttachmentWs("")
-    runtime._serialize_socket_attachment(
-        ws,
-        role="browser",
-        browser_role="admin",
-        socket_id="foreign-browser",
-        resume_token="foreign-token",
-    )
-    runtime._restore_browser_identity(ws)
-    assert "foreign-browser" not in runtime.browser_resume_tokens
+def test_attachment_that_is_no_mapping_says_nothing() -> None:
+    assert _runtime()._attachment_data(_AttachmentWs('uterm-v2:["not", "a", "mapping"]')) == {}
 
 
 def test_worker_restore_preserves_explicit_display_name() -> None:
@@ -177,7 +175,7 @@ def test_worker_restore_preserves_explicit_display_name() -> None:
         worker_generation="restored-generation",
     )
     runtime.worker_id = "default"
-    runtime.meta["display_name"] = "explicit"
+    runtime.meta |= {"display_name": "explicit", "visibility": "private"}
     runtime._restore_worker_id_from_socket(ws)
     assert runtime.worker_id == "fence-worker"
     assert runtime.meta["display_name"] == "explicit"
@@ -223,7 +221,7 @@ async def test_ushell_control_and_input_fail_closed() -> None:
         async def handle_input(self, _data: str) -> list[dict[str, object]]:
             raise RuntimeError("input failed")
 
-    runtime._ushell = FailingUshell()
+    runtime._ushell = SessionShell(runtime, FailingUshell())
     assert not await runtime.push_worker_control("pause", owner="owner", lease_s=1)
     assert not await runtime.push_worker_input("data")
 
@@ -251,8 +249,8 @@ async def test_lifecycle_rejects_worker_activation_and_removes_unknown_sockets(
     async def reject(_ws: object) -> bool:
         return False
 
-    monkeypatch.setattr(runtime, "activate_worker_socket", reject)
-    await runtime.webSocketOpen(worker)
+    monkeypatch.setattr(runtime, "register_worker_socket", reject)
+    assert not await runtime.join(worker, "worker", "admin")
     assert runtime.lifecycle_state == "stopped"
 
     unknown = _AttachmentWs("")
@@ -281,6 +279,17 @@ async def test_lifecycle_rejects_worker_activation_and_removes_unknown_sockets(
     socket_id = seed_unknown_socket()
     await runtime.webSocketError(unknown, RuntimeError("failed"))
     assert_unknown_socket_removed(socket_id)
+
+
+@pytest.mark.parametrize("token", ["another", "r\u00e9sum\u00e9"])
+async def test_a_worker_with_a_wrong_token_is_refused(token: str) -> None:
+    runtime = _runtime()
+    request = SimpleNamespace(
+        url=f"https://example.invalid/ws/worker/{runtime.worker_id}/term",
+        method="GET",
+        headers={"Upgrade": "websocket", "Authorization": f"Bearer {token}"},
+    )
+    assert (await runtime._fetch_impl(request)).status == 403
 
 
 async def test_worker_upgrade_rejects_failed_registration(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -40,14 +40,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class HostedConfigSecurityDefaultsTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     private static string WriteToml(string body)
     {
@@ -84,7 +76,13 @@ public sealed class HostedConfigSecurityDefaultsTests
         cfg.Server.Host = bindHost;
         cfg.Server.Port = port;
         cfg.Server.PublicBaseUrl = $"http://127.0.0.1:{port}";
-        cfg.Auth.Mode = "dev_token";
+        // dev_token itself is for a loopback bind; what it sets up is a jwt server.
+        var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options
+        {
+            TokenPath = Path.Combine(Path.GetTempPath(), "hs-" + Guid.NewGuid().ToString("N")),
+            Subject = "admin",
+            Roles = new[] { "admin" },
+        });
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
@@ -97,12 +95,6 @@ public sealed class HostedConfigSecurityDefaultsTests
         var (server, _) = ServerFactory.CreateFromConfig(cfg, "hosted-security");
         server.Build(new[] { $"http://127.0.0.1:{port}" });
         await server.StartAsync();
-        var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options
-        {
-            TokenPath = Path.Combine(Path.GetTempPath(), "hs-" + Guid.NewGuid().ToString("N")),
-            Subject = "admin",
-            Roles = new[] { "admin" },
-        });
 
         var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);

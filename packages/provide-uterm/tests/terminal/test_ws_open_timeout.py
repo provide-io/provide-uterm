@@ -76,30 +76,6 @@ def test_ordinary_client_keeps_ten_second_default(entry):
     assert inspect.signature(entry).parameters["open_timeout"].default == 10.0
 
 
-@pytest.mark.parametrize("entry", [connect_ws, WebSocketSession])
-def test_redirect_refusal_is_optional_and_preserves_ordinary_clients(entry):
-    assert "follow_redirects" in inspect.signature(entry).parameters
-    assert inspect.signature(entry).parameters["follow_redirects"].default is True
-
-
-async def test_session_threads_redirect_refusal_without_starting_reader():
-    assert "follow_redirects" in inspect.signature(WebSocketSession).parameters
-    session = WebSocketSession("wss://offline.invalid/ws", follow_redirects=False)
-    transport = SimpleNamespace(connect=AsyncMock())
-    session._transport = transport
-    await session._connect_transport()
-    assert transport.connect.call_args.kwargs["follow_redirects"] is False
-
-
-async def test_factory_threads_redirect_refusal(monkeypatch):
-    monkeypatch.setattr(WebSocketSession, "connect", AsyncMock())
-    session = await connect_ws("wss://offline.invalid/ws", follow_redirects=False)
-    transport = SimpleNamespace(connect=AsyncMock())
-    session._transport = transport
-    await session._connect_transport()
-    assert transport.connect.call_args.kwargs["follow_redirects"] is False
-
-
 @pytest.mark.parametrize("factory", [False, True])
 async def test_default_opening_controls_preserve_legacy_transport_kwargs(monkeypatch, factory):
     monkeypatch.setattr(WebSocketSession, "connect", AsyncMock())
@@ -108,4 +84,3 @@ async def test_default_opening_controls_preserve_legacy_transport_kwargs(monkeyp
     session._transport = transport
     await session._connect_transport()
     assert "open_timeout" not in transport.connect.call_args.kwargs
-    assert "follow_redirects" not in transport.connect.call_args.kwargs

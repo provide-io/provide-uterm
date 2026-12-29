@@ -176,12 +176,14 @@ class TestTryAcquireRestHijack:
         hub.lease.try_acquire_rest = AsyncMock(return_value=(True, None))
 
         result = await _await(
-            cdl.try_acquire_rest_hijack(hub, "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0)
+            cdl.try_acquire_rest_hijack(
+                hub, "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0, acquired_by="alice-1"
+            )
         )
 
         assert result == (True, None)
         hub.lease.try_acquire_rest.assert_awaited_once_with(
-            "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0
+            "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0, acquired_by="alice-1"
         )
         assert hub.emit_telemetry.await_args_list == [
             call(
@@ -283,20 +285,20 @@ class TestRegisterWorker:
         result = await _await(cdc.register_worker(hub, "w1", ws))
 
         assert result is False
-        hub.connection_mgr.register_worker.assert_awaited_once_with("w1", ws, is_tunnel_worker=False)
+        hub.connection_mgr.register_worker.assert_awaited_once_with("w1", ws, is_tunnel_worker=False, arrival=None)
         assert hub.emit_telemetry.await_args_list == [
             call("session.registered", worker_id="w1", metadata={"session_type": "worker"}),
         ]
 
-    async def test_forwards_is_tunnel_worker_true(self) -> None:
+    async def test_forwards_what_it_is_told(self) -> None:
         hub = _make_hub()
         hub.connection_mgr.register_worker = AsyncMock(return_value=True)
         ws = MagicMock()
 
-        result = await _await(cdc.register_worker(hub, "w1", ws, is_tunnel_worker=True))
+        result = await _await(cdc.register_worker(hub, "w1", ws, is_tunnel_worker=True, arrival=7))
 
         assert result is True
-        hub.connection_mgr.register_worker.assert_awaited_once_with("w1", ws, is_tunnel_worker=True)
+        hub.connection_mgr.register_worker.assert_awaited_once_with("w1", ws, is_tunnel_worker=True, arrival=7)
 
 
 # ===========================================================================

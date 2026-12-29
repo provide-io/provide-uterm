@@ -6,18 +6,23 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
+import errno
 import fcntl
 import hashlib
 import os
 import pty
 import shutil
 import signal
+import struct
 import sys
 import tempfile
 import termios
 import time
 from pathlib import Path
 from typing import Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.pty._build import get_capture_lib_path
 from provide.uterm.pty._validate import (
@@ -26,8 +31,11 @@ from provide.uterm.pty._validate import (
     validate_username,
 )
 from provide.uterm.pty.capture import CaptureSocket
+from provide.uterm.pty.environment import child_environment
 from provide.uterm.pty.pam import PamSession
 from provide.uterm.pty.uid_map import ResolvedUser, UidMap
+
+logger = get_logger(__name__)
 
 _VALID_CONFIG_KEYS = frozenset(
     {
@@ -48,7 +56,7 @@ _VALID_CONFIG_KEYS = frozenset(
 
 _VALID_MODES = frozenset({"open", "hijack"})
 
-# Grace window granted in stop() to a child that outlived SIGHUP + PTY EOF before
+# Grace window granted in stop() to a child that outlived SIGHUP before
 # escalating to SIGKILL: poll up to ``_STOP_GRACE_POLLS`` times, sleeping
 # ``_STOP_GRACE_POLL_S`` between non-blocking reaps (≈1s total). Lets the child run
 # its hangup path — flush shell history, remove editor swap files — instead of
@@ -56,6 +64,13 @@ _VALID_MODES = frozenset({"open", "hijack"})
 # graceful SIGTERM→wait→SIGKILL escalation (manager/process_impl _stop_process_tree).
 _STOP_GRACE_POLLS = 20
 _STOP_GRACE_POLL_S = 0.05
+_LAST_OUTPUT_S = 2.0
+
+# Why a program could not be run that may be gone the next time: no room for another.
+_MAY_PASS = frozenset({errno.EAGAIN, errno.ENOMEM})
+
+# Input that waits for a program to read it. What does not fit is dropped.
+_MAX_WAITING_INPUT = 1024 * 1024
 
 
 def _register() -> None:
@@ -108,7 +123,7 @@ class PTYConnector:
         self._args: list[str] = list(config.get("args") or [])
         self._username: str | None = config.get("username")
         self._password: str | None = config.get("password")
-        self._run_as: str | None = config.get("run_as")
+        self._run_as: str | int | None = config.get("run_as")
         self._run_as_uid: int | None = config.get("run_as_uid")
         self._run_as_gid: int | None = config.get("run_as_gid")
         self._extra_env: dict[str, str] = dict(config.get("env") or {})
@@ -119,15 +134,25 @@ class PTYConnector:
 
         self._uid_map = UidMap()
         self._master_fd: int | None = None
+        # The child's end of the terminal, open here too for as long as the child is
+        # there: macOS drops the last output of a program 0.6 s after its end when
+        # nobody has read it and nobody else has the terminal open.
+        self._slave_fd: int | None = None
+        self._drain_until: float | None = None
         self._child_pid: int | None = None
         self._connected = False
+        # Somebody holds the hijack. That stops nothing here: the hub lets only the
+        # holder type then, who types to this program and reads what it answers.
         self._paused = False
         # Tier-A output backpressure: when the hub/DO signals ``flow_pause`` we stop
         # reading the PTY master so the kernel buffer fills and the child blocks on
-        # write() (XOFF). Distinct from hijack ``_paused`` so the two never interfere.
+        # write() (XOFF).
         # See docs/decisions/ard-cloudflare-backpressure.md.
         self._flow_paused = False
         self._buffer = ""
+        # Typed, and not taken in by the terminal yet: it holds a few KB until the
+        # program reads them.
+        self._input = bytearray()
         # Persistent incremental UTF-8 decoder: os.read(..., 4096) can split a
         # multibyte sequence at the read boundary. A per-call
         # bytes.decode(errors="replace") would turn each fragment into U+FFFD and
@@ -141,6 +166,18 @@ class PTYConnector:
         self._pam: PamSession | None = None
 
     async def start(self) -> None:
+        """Run the program.
+
+        Raises:
+            ValueError: If it cannot be run, now or later, or what is configured is no use.
+        """
+        try:
+            await self._start()
+        except Exception:
+            await self.stop()  # nobody else has it, and it may hold a terminal and a login
+            raise
+
+    async def _start(self) -> None:
         pam_env: dict[str, str] = {}
 
         if self._username and self._password:
@@ -153,7 +190,7 @@ class PTYConnector:
             pam_env = self._pam.get_env()
 
         resolved: ResolvedUser | None = None  # pragma: no mutate
-        if self._username or self._run_as or self._run_as_uid is not None:
+        if self._username or self._run_as is not None or self._run_as_uid is not None:
             resolved = self._uid_map.resolve(
                 self._username or "",
                 run_as=self._run_as,
@@ -169,27 +206,23 @@ class PTYConnector:
             self._capture_socket = CaptureSocket(capture_path)
             await self._capture_socket.start()
 
-        env = dict(os.environ)
-        env.update(pam_env)
-        if resolved:
-            env.setdefault("HOME", resolved.home)
-            env.setdefault("SHELL", resolved.shell)  # nosec B604
-            env.setdefault("USER", resolved.name)
-            env.setdefault("LOGNAME", resolved.name)
-        env.update(self._extra_env)
-        if capture_path:
-            env["UTERM_CAPTURE_SOCKET"] = capture_path
-            lib_path = get_capture_lib_path()
-            if lib_path:
-                if sys.platform == "darwin":
-                    env["DYLD_INSERT_LIBRARIES"] = str(lib_path)
-                    env["DYLD_FORCE_FLAT_NAMESPACE"] = "1"
-                else:
-                    env["LD_PRELOAD"] = str(lib_path)
+        library = get_capture_lib_path() if capture_path else None
+        env = child_environment(
+            os.environ,
+            pam=pam_env,
+            user=resolved,
+            configured=self._extra_env,
+            capture_socket=capture_path,
+            capture_library=str(library) if library else None,
+            platform=sys.platform,
+        )
 
         master_fd, slave_fd = pty.openpty()
         fl = fcntl.fcntl(master_fd, fcntl.F_GETFL)
         fcntl.fcntl(master_fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+
+        rows, cols = (min(max(cells, 0), 0xFFFF) for cells in (self._rows, self._cols))
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
         # Disable local echo: input written by the server is not reflected back
         # in the master's read stream (the frontend renders its own echo).
@@ -197,6 +230,8 @@ class PTYConnector:
         attrs[3] &= ~termios.ECHO  # lflags: clear ECHO bit
         termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
 
+        # Closed by the program's start, or told why there was none.
+        refusal, refused = os.pipe()
         pid = os.fork()  # nosec B110  # deliberate fork for PTY supervision
         # pragma: no mutate on the discriminator — mutating ``pid == 0`` to
         # ``pid != 0`` runs the child path (exec/_exit) in the *parent* process,
@@ -205,12 +240,22 @@ class PTYConnector:
         # child-execs / parent-supervises split.
         if pid == 0:  # pragma: no cover - fork-child path (coverage runs in parent only)  # pragma: no mutate
             # ── child ──────────────────────────────────────────────────────
-            self._child_exec(master_fd, slave_fd, resolved, env)
+            self._child_exec(master_fd, slave_fd, resolved, env, refused)
         else:
             # ── parent ─────────────────────────────────────────────────────
-            os.close(slave_fd)
             self._master_fd = master_fd
+            self._slave_fd = slave_fd
+            self._drain_until = None
             self._child_pid = pid
+            os.close(refused)
+            try:
+                why = os.read(refusal, 16)  # pragma: no mutate
+            finally:
+                os.close(refusal)
+            if why:
+                number = int(why)
+                error = RuntimeError if number in _MAY_PASS else ValueError
+                raise error(f"cannot run {self._command}: {os.strerror(number).lower()}")
             self._connected = True
 
     def _child_exec(
@@ -219,9 +264,10 @@ class PTYConnector:
         slave_fd: int,
         resolved: ResolvedUser | None,
         env: dict[str, str],
+        refused: int,
     ) -> None:
         """Post-fork child body: set up the controlling tty, drop privileges,
-        and exec the target command.
+        and exec the target command. *refused* takes the errno of what fails.
 
         The entire body is wrapped in a ``BaseException`` catch-all because a
         raise from any step (e.g. ``setgid``/``setuid`` denied, ``execve`` on a
@@ -246,19 +292,36 @@ class PTYConnector:
 
             argv = [self._command, *self._args]
             os.execve(self._command, argv, env)  # noqa: S606  # nosec B606  # validated absolute path
-        except BaseException:
-            os._exit(127)
+        except BaseException as exc:
+            try:
+                os.write(refused, str(getattr(exc, "errno", None) or errno.EINVAL).encode())
+            finally:
+                os._exit(127)
         os._exit(127)  # pragma: no cover - post-execve fallback (unreachable on success)
 
     def _close_master(self) -> None:
         """Close the PTY master fd if open and clear the handle (idempotent)."""
-        if self._master_fd is not None:
-            try:
-                os.close(self._master_fd)
-            except OSError:
-                # Best-effort close during teardown; an already-closed fd is fine.
-                pass
-            self._master_fd = None
+        self._master_fd = self._closed(self._master_fd)
+
+    def _close_slave(self) -> None:
+        """Close the server's copy of the child's end if open (idempotent)."""
+        self._slave_fd = self._closed(self._slave_fd)
+
+    @staticmethod
+    def _closed(fd: int | None) -> None:
+        if fd is not None:
+            # Best-effort close during teardown; an already-closed fd is fine.
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+    def _child_has_ended(self) -> bool:
+        if self._child_pid is not None:
+            # Without a child by that pid it was reaped elsewhere.
+            with contextlib.suppress(ChildProcessError):
+                if os.waitpid(self._child_pid, os.WNOHANG)[0] == 0:
+                    return False
+            self._child_pid = None  # its pid may be another program's from now on
+        return True
 
     async def stop(self) -> None:
         if self._child_pid is not None:
@@ -267,25 +330,19 @@ class PTYConnector:
             except (ProcessLookupError, PermissionError):
                 # The child already exited (or is not ours to signal); the reaping below handles it.
                 pass
-            # Close master fd first so the slave side receives HUP, then wait
-            # with WNOHANG. If the child hasn't exited yet escalate to SIGKILL
-            # and do a final blocking wait so no zombie is left behind. A zombie
-            # child of the mutmut stats/clean-run phase would be caught by the
-            # mutmut fork loop's os.wait() as an unregistered PID → KeyError.
-            self._close_master()
+            # Closing the master can deliver another hangup in the middle of
+            # the child's handler. Keep the terminal until the handler exits
+            # or the grace period expires.
             try:
                 pid_reaped, _ = os.waitpid(self._child_pid, os.WNOHANG)
             except ChildProcessError:
                 pid_reaped = self._child_pid  # already gone  # pragma: no mutate
             if pid_reaped == 0:
-                # Child outlived SIGHUP + PTY EOF. Grant a grace window for it to
-                # run its hangup path (flush shell history, clean editor swap
-                # files) before force-killing. The fast WNOHANG above keeps an
-                # already-exited child (the common user-initiated exit) at zero
-                # added latency; only a still-live child pays the grace.
                 pid_reaped = await self._reap_within_grace(self._child_pid)
             if pid_reaped == 0:
-                # Still alive after the grace window — escalate to SIGKILL then block-wait
+                # Release any blocked terminal writes before the final wait.
+                self._close_master()
+                self._close_slave()
                 try:
                     os.kill(self._child_pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -299,6 +356,7 @@ class PTYConnector:
             self._child_pid = None
 
         self._close_master()
+        self._close_slave()
 
         if self._capture_socket is not None:
             await self._capture_socket.stop()
@@ -319,13 +377,16 @@ class PTYConnector:
 
         Sleeps ``_STOP_GRACE_POLL_S`` between non-blocking ``waitpid`` checks, up
         to ``_STOP_GRACE_POLLS`` times, so a child that voluntarily exits after
-        SIGHUP/EOF is reaped without SIGKILL and the caller escalates the instant
+        SIGHUP is reaped without SIGKILL and the caller escalates the instant
         the budget is exhausted. Returns the child's pid if it exits (or was
         already reaped) and ``0`` if it is still alive after the window — matching
         ``waitpid(WNOHANG)``'s convention so the caller's ``== 0`` check is uniform.
         """
         for _ in range(_STOP_GRACE_POLLS):
             await asyncio.sleep(_STOP_GRACE_POLL_S)
+            # An unread final write can hold up exit on macOS. Read a bounded
+            # chunk per poll so a noisy child cannot extend the deadline.
+            self._read_available()
             try:
                 reaped, _ = os.waitpid(pid, os.WNOHANG)
             except ChildProcessError:
@@ -338,28 +399,54 @@ class PTYConnector:
         return self._connected and self._master_fd is not None
 
     async def poll_messages(self) -> list[dict[str, Any]]:
-        if not self.is_connected() or self._paused or self._flow_paused:
-            return []
-        data = self._read_master()
-        if data:
-            # Incremental decode so a multibyte sequence split across reads is
-            # not corrupted into U+FFFD (the decoder buffers partial bytes).
-            self._buffer += self._decoder.decode(data)
-            if len(self._buffer) > 32768:
-                self._buffer = self._buffer[-32768:]
+        if self._write_input():
             return [self._snapshot()]
-        return []
+        if not self.is_connected() or self._flow_paused or not self._take_output():
+            return []
+        return [self._snapshot()]
+
+    def _take_output(self) -> bool:
+        """Put what the child has printed on the screen, and say whether that was anything."""
+        data = self._read_master()
+        # Incremental decode so a multibyte sequence split across reads is
+        # not corrupted into U+FFFD (the decoder buffers partial bytes).
+        self._buffer = (self._buffer + self._decoder.decode(data))[-32768:]
+        return bool(data)
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
-        if self.is_connected() and self._master_fd is not None and not self._paused:
+        typed = data.encode(errors="replace")
+        if len(self._input) + len(typed) > _MAX_WAITING_INPUT:
+            logger.warning("pty_input_dropped session_id=%s bytes=%d", self._session_id, len(typed))
+        elif self.is_connected():
+            self._input += typed
+            self._write_input()
+        return [self._snapshot()]
+
+    def _write_input(self) -> bool:
+        """Write what the terminal takes in; the rest waits for the next poll.
+
+        Returns whether the write found the child gone and its last output was taken.
+        """
+        master_fd = self._master_fd
+        if master_fd is None or not self._connected:
+            return False
+        while self._input:
             try:
-                os.write(self._master_fd, data.encode("utf-8"))
+                written = os.write(master_fd, bytes(self._input[:4096]))  # pragma: no mutate
+            except BlockingIOError:
+                return False
             except OSError:
                 # The PTY master flips to EIO/EPIPE the instant the child exits.
                 # Mirror _read_master: mark disconnected instead of letting the
                 # write raise out into the bridge run-loop as an unclean error.
+                # Nobody polls after that, so what it said last is taken now.
+                took = False
+                while self._take_output():
+                    took = True
                 self._connected = False
-        return [self._snapshot()]
+                return took
+            del self._input[:written]
+        return False
 
     async def handle_control(self, action: str) -> list[dict[str, Any]]:
         if action == "pause":
@@ -402,6 +489,24 @@ class PTYConnector:
         return [self._snapshot()]
 
     def _read_master(self) -> bytes:
+        if self._drain_until is not None and time.monotonic() >= self._drain_until:
+            self._connected = False
+            return b""
+        data = self._read_available()
+        if data or self._slave_fd is None or not self._child_has_ended():
+            return data
+        # The child is gone. What it wrote after the read above is still there;
+        # then the terminal ends as soon as nobody has it open, the server included.
+        data = self._read_available()
+        if not data:
+            self._close_slave()
+            # A background writer may still have the slave. Keep late output
+            # briefly without waiting for that writer to close it.
+            self._drain_until = time.monotonic() + _LAST_OUTPUT_S
+            data = self._read_available()
+        return data
+
+    def _read_available(self) -> bytes:
         if self._master_fd is None:
             return b""
         try:
@@ -412,7 +517,7 @@ class PTYConnector:
             self._connected = False
             return b""
         if not data:
-            # EOF on the PTY master: the child has closed the slave (exited).
+            # EOF on the PTY master: nobody has the slave open any more.
             # Linux raises EIO here (handled above); macOS instead returns b"",
             # so without this branch is_connected() would never flip and the
             # session would look alive after the child is gone. The master fd is
@@ -432,7 +537,7 @@ class PTYConnector:
             "screen_hash": hashlib.md5(screen.encode()).hexdigest(),  # noqa: S324  # nosec B324  # non-crypto change-detection hash
             "cursor_at_end": True,
             "has_trailing_space": False,
-            "prompt_detected": False,
+            "prompt_detected": None,
             "ts": time.time(),
         }
 

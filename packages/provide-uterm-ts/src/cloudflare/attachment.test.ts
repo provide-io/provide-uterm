@@ -5,7 +5,17 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { type AttachedSocket, browserRole, encodeAttachment, socketKind, socketWorkerId } from "./index.ts";
+import {
+  type AttachedSocket,
+  attachmentFields,
+  type BrowserRole,
+  browserRole,
+  encodeAttachment,
+  isTunnel,
+  type SocketKind,
+  socketKind,
+  socketWorkerId,
+} from "./index.ts";
 
 interface Described {
   kind: "value" | "mapping" | "object";
@@ -18,6 +28,9 @@ interface AttachGolden {
   types: Array<{ name: string; attachment: Described; result: string }>;
   roles: Array<{ name: string; attachment: Described; mode: string; result: string }>;
   worker_ids: Array<{ name: string; attachment: Described; result: string }>;
+  written: Array<{ name: string; fields: Record<string, string> & { is_tunnel?: true }; result: string }>;
+  tunnels: Array<{ name: string; attachment: Described; result: boolean }>;
+  identities: Array<{ name: string; attachment: Described; result: Record<string, string> }>;
   default_worker_id: string;
   unreadable_type: string;
   unreadable_role: string;
@@ -175,18 +188,49 @@ describe("which session a connection belongs to", () => {
 });
 
 describe("writing an attachment", () => {
+  it.each(golden.written)("writes $name as the reference does", ({ fields, result }) => {
+    expect(
+      encodeAttachment({
+        kind: fields.role as SocketKind,
+        role: fields.browser_role as BrowserRole,
+        workerId: golden.default_worker_id,
+        socketId: fields.socket_id as string,
+        resumeToken: fields.resume_token,
+        workerGeneration: fields.worker_generation,
+        hijackId: fields.hijack_id,
+        ...(fields.is_tunnel && { tunnel: true }),
+      }),
+    ).toBe(result);
+  });
+
   it("produces one the readers understand", () => {
     // The round trip is the point: what is written at connect time is all
     // that survives eviction.
-    const attachment = encodeAttachment("browser", "operator", "w1");
+    const attachment = encodeAttachment({ kind: "browser", role: "operator", workerId: "w1", socketId: "s1" });
     expect(socketKind(socket(attachment))).toBe("browser");
     expect(browserRole(socket(attachment), { mode: "jwt" })).toBe("operator");
     expect(socketWorkerId(socket(attachment), "fallback")).toBe("w1");
   });
+});
 
-  it("survives a session id with a colon in it", () => {
-    const attachment = encodeAttachment("browser", "admin", "w1:extra");
-    expect(browserRole(socket(attachment), { mode: "jwt" })).toBe("admin");
-    expect(socketWorkerId(socket(attachment), "fallback")).toBe("w1:extra");
+describe("whether a worker is a tunnel's agent", () => {
+  it.each(golden.tunnels)("$name", ({ attachment, result }) => {
+    expect(isTunnel(socket(rebuild(attachment)))).toBe(result);
+  });
+});
+
+describe("what a connection says about itself", () => {
+  it.each(golden.identities)("$name", ({ attachment, result }) => {
+    expect(attachmentFields(socket(rebuild(attachment)))).toEqual(result);
+  });
+
+  it("is nothing when it cannot be read", () => {
+    expect(attachmentFields(unreadable())).toEqual({});
+  });
+
+  it("does not make a session's name of the rest of an attachment that has none", () => {
+    // Splitting JSON at its colons would leave a third part that is not empty.
+    const attachment = 'uterm-v2:{"browser_role":"admin","role":"browser","socket_id":"s1"}';
+    expect(socketWorkerId(socket(attachment), "fallback")).toBe("fallback");
   });
 });

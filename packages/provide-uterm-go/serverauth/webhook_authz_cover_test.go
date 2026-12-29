@@ -6,7 +6,6 @@
 package serverauth
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +28,7 @@ func allowServer(t *testing.T, body map[string]any) *httptest.Server {
 
 func TestWebhookAuthzDecisionMethods(t *testing.T) {
 	srv := allowServer(t, map[string]any{"allow": true})
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 	prin := &Principal{
 		SubjectID: "alice",
 		Roles:     NewSet("admin"),
@@ -66,7 +65,7 @@ func TestWebhookAuthzDecisionMethods(t *testing.T) {
 // branches (session_id / profile_id resolve to empty string).
 func TestWebhookAuthzDecisionMethodsNilSession(t *testing.T) {
 	srv := allowServer(t, map[string]any{"allow": false})
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 	prin := &Principal{SubjectID: "bob", Roles: NewSet("viewer")}
 
 	if p.IsOwner(prin, nil) {
@@ -91,7 +90,7 @@ func TestWebhookAuthzDecisionMethodsNilSession(t *testing.T) {
 
 func TestWebhookAuthzCapabilitiesFor(t *testing.T) {
 	srv := allowServer(t, map[string]any{"capabilities": []string{"a", "b"}})
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 
 	// Nil principal -> empty set.
 	if len(p.CapabilitiesFor(nil)) != 0 {
@@ -112,7 +111,7 @@ func TestWebhookAuthzCapabilitiesForErrorPaths(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 	if len(p.CapabilitiesFor(&Principal{SubjectID: "z"})) != 0 {
 		t.Fatal("500 status must yield empty set")
 	}
@@ -122,14 +121,14 @@ func TestWebhookAuthzResolveBrowserRole(t *testing.T) {
 	sess := &serverconfig.SessionDefinition{SessionID: "s1"}
 
 	// Nil principal defaults to viewer.
-	p0 := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2)
+	p0 := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2, nil)
 	if got := p0.ResolveBrowserRole(nil, sess); got != "viewer" {
 		t.Fatalf("nil principal should default viewer, got %q", got)
 	}
 
 	// Recognized role returned as-is (lowercased).
 	srv := allowServer(t, map[string]any{"role": "Operator"})
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 	prin := &Principal{SubjectID: "alice", Roles: NewSet("x")}
 	if got := p.ResolveBrowserRole(prin, sess); got != "operator" {
 		t.Fatalf("expected operator, got %q", got)
@@ -137,14 +136,14 @@ func TestWebhookAuthzResolveBrowserRole(t *testing.T) {
 
 	// Unknown role falls back to viewer.
 	srv2 := allowServer(t, map[string]any{"role": "wizard"})
-	p2 := NewWebhookAuthorizationProvider(srv2.URL, "", 2)
+	p2 := NewWebhookAuthorizationProvider(srv2.URL, "", 2, nil)
 	if got := p2.ResolveBrowserRole(prin, sess); got != "viewer" {
 		t.Fatalf("unknown role should fall back to viewer, got %q", got)
 	}
 
 	// Nil session -> empty session id branch.
 	srv3 := allowServer(t, map[string]any{"role": "admin"})
-	p3 := NewWebhookAuthorizationProvider(srv3.URL, "", 2)
+	p3 := NewWebhookAuthorizationProvider(srv3.URL, "", 2, nil)
 	if got := p3.ResolveBrowserRole(prin, nil); got != "admin" {
 		t.Fatalf("expected admin, got %q", got)
 	}
@@ -152,7 +151,7 @@ func TestWebhookAuthzResolveBrowserRole(t *testing.T) {
 
 // TestWebhookAuthzResolveBrowserRoleError hits the error path (unreachable URL).
 func TestWebhookAuthzResolveBrowserRoleError(t *testing.T) {
-	p := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2)
+	p := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2, nil)
 	prin := &Principal{SubjectID: "alice"}
 	if got := p.ResolveBrowserRole(prin, &serverconfig.SessionDefinition{SessionID: "s"}); got != "viewer" {
 		t.Fatalf("transport error should yield viewer, got %q", got)
@@ -160,7 +159,7 @@ func TestWebhookAuthzResolveBrowserRoleError(t *testing.T) {
 }
 
 func TestWebhookAuthzString(t *testing.T) {
-	p := NewWebhookAuthorizationProvider("http://example/authz", "", 2)
+	p := NewWebhookAuthorizationProvider("http://example/authz", "", 2, nil)
 	if got := p.String(); got != "WebhookAuthorizationProvider(http://example/authz)" {
 		t.Fatalf("unexpected String(): %q", got)
 	}
@@ -176,7 +175,7 @@ func TestNewAuthorizationServiceFromConfigWebhook(t *testing.T) {
 			AuthzWebhookTimeoutS: 3.0,
 		},
 	}
-	svc := NewAuthorizationServiceFromConfig(cfg)
+	svc := NewAuthorizationServiceFromConfig(cfg, nil)
 	if svc == nil {
 		t.Fatal("nil service")
 	}
@@ -186,7 +185,7 @@ func TestNewAuthorizationServiceFromConfigWebhook(t *testing.T) {
 	cfg2 := &serverconfig.UtermServerConfig{
 		Governance: serverconfig.GovernanceConfig{AuthzWebhookURL: &blank},
 	}
-	if NewAuthorizationServiceFromConfig(cfg2) == nil {
+	if NewAuthorizationServiceFromConfig(cfg2, nil) == nil {
 		t.Fatal("blank url should still return a service")
 	}
 }
@@ -195,7 +194,7 @@ func TestNewAuthorizationServiceFromConfigWebhook(t *testing.T) {
 const unreachable = "http://127.0.0.1:1/authz"
 
 func TestWebhookAuthzTransportErrorPaths(t *testing.T) {
-	p := NewWebhookAuthorizationProvider(unreachable, "", 1)
+	p := NewWebhookAuthorizationProvider(unreachable, "", 1, nil)
 	prin := &Principal{SubjectID: "a"}
 	// check() -> client.Do error -> false
 	if p.HasCapability(prin, "x") {
@@ -207,47 +206,13 @@ func TestWebhookAuthzTransportErrorPaths(t *testing.T) {
 	}
 }
 
-func TestWebhookAuthzAssertURLAllowedRejects(t *testing.T) {
-	srv := allowServer(t, map[string]any{"allow": true, "capabilities": []string{"a"}, "role": "admin"})
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
-	p.AssertURLAllowed = func(ctx context.Context, rawURL string) error {
-		return errUnroutable
-	}
-	prin := &Principal{SubjectID: "a"}
-	if p.HasCapability(prin, "x") {
-		t.Fatal("egress rejection must deny check()")
-	}
-	if len(p.CapabilitiesFor(prin)) != 0 {
-		t.Fatal("egress rejection must empty CapabilitiesFor")
-	}
-	if got := p.ResolveBrowserRole(prin, nil); got != "viewer" {
-		t.Fatalf("egress rejection must default role to viewer, got %q", got)
-	}
-}
-
-func TestWebhookAuthzNilHTTPClientFallback(t *testing.T) {
-	// A nil HTTPClient forces the http.DefaultClient fallback branch; the
-	// unreachable URL then fails the round-trip.
-	p := &WebhookAuthorizationProvider{URL: unreachable, TimeoutS: 1, Now: wallClock}
-	prin := &Principal{SubjectID: "a"}
-	if p.HasCapability(prin, "x") {
-		t.Fatal("expected deny")
-	}
-	if len(p.CapabilitiesFor(prin)) != 0 {
-		t.Fatal("expected empty caps")
-	}
-	if p.ResolveBrowserRole(prin, nil) != "viewer" {
-		t.Fatal("expected viewer")
-	}
-}
-
 func TestWebhookAuthzNon200AndBadJSON(t *testing.T) {
 	// Non-200 -> deny.
 	srv500 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv500.Close()
-	p500 := NewWebhookAuthorizationProvider(srv500.URL, "", 2)
+	p500 := NewWebhookAuthorizationProvider(srv500.URL, "", 2, nil)
 	if p500.HasCapability(&Principal{SubjectID: "a"}, "x") {
 		t.Fatal("non-200 must deny")
 	}
@@ -260,7 +225,7 @@ func TestWebhookAuthzNon200AndBadJSON(t *testing.T) {
 		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srvBad.Close()
-	pBad := NewWebhookAuthorizationProvider(srvBad.URL, "", 2)
+	pBad := NewWebhookAuthorizationProvider(srvBad.URL, "", 2, nil)
 	prin := &Principal{SubjectID: "a"}
 	if pBad.HasCapability(prin, "x") {
 		t.Fatal("bad json must deny check")
@@ -274,18 +239,18 @@ func TestWebhookAuthzNon200AndBadJSON(t *testing.T) {
 }
 
 func TestNewWebhookAuthorizationProviderTimeoutDefault(t *testing.T) {
-	p := NewWebhookAuthorizationProvider("http://x", "", 0)
+	p := NewWebhookAuthorizationProvider("http://x", "", 0, nil)
 	if p.TimeoutS != 2.0 {
 		t.Fatalf("non-positive timeout must default to 2.0, got %v", p.TimeoutS)
 	}
-	p2 := NewWebhookAuthorizationProvider("http://x", "", -5)
+	p2 := NewWebhookAuthorizationProvider("http://x", "", -5, nil)
 	if p2.TimeoutS != 2.0 {
 		t.Fatalf("negative timeout must default to 2.0, got %v", p2.TimeoutS)
 	}
 }
 
 func TestWebhookAuthzNilPrincipalAndMarshalError(t *testing.T) {
-	p := NewWebhookAuthorizationProvider("http://example/authz", "", 2)
+	p := NewWebhookAuthorizationProvider("http://example/authz", "", 2, nil)
 	// check() short-circuits on a nil principal.
 	if p.HasCapability(nil, "x") {
 		t.Fatal("nil principal must deny")
@@ -299,7 +264,7 @@ func TestWebhookAuthzNilPrincipalAndMarshalError(t *testing.T) {
 
 func TestWebhookAuthzNewRequestError(t *testing.T) {
 	// A URL with an invalid percent-escape fails http.NewRequestWithContext.
-	p := NewWebhookAuthorizationProvider("http://%zz/authz", "", 2)
+	p := NewWebhookAuthorizationProvider("http://%zz/authz", "", 2, nil)
 	prin := &Principal{SubjectID: "a"}
 	if p.HasCapability(prin, "x") {
 		t.Fatal("bad URL must deny check()")
@@ -311,12 +276,6 @@ func TestWebhookAuthzNewRequestError(t *testing.T) {
 		t.Fatal("bad URL must default role to viewer")
 	}
 }
-
-var errUnroutable = errUnroutableT("unroutable")
-
-type errUnroutableT string
-
-func (e errUnroutableT) Error() string { return string(e) }
 
 func TestDerefStr(t *testing.T) {
 	if derefStr(nil) != "" {

@@ -22,6 +22,18 @@
       "scheme": "wss",
       "host": "feed.example"
     },
+    "wss://token@feed.example/s": {
+      "scheme": "wss",
+      "host": "feed.example"
+    },
+    "wss://user:p@ss@feed.example:8443/s?token=x&n=1#frag": {
+      "scheme": "wss",
+      "host": "feed.example"
+    },
+    "wss://feed.example/s?": {
+      "scheme": "wss",
+      "host": "feed.example"
+    },
     "WSS://feed.example/s": {
       "scheme": "wss",
       "host": "feed.example"
@@ -148,14 +160,14 @@
       "error": null,
       "snapshot": {
         "type": "snapshot",
-        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example:8443/s?token=x\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://feed.example:8443/s?token=x\u001b[0m\n",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example:8443/s?***\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://feed.example:8443/s?***\u001b[0m\n",
         "cursor": {
-          "x": 56,
+          "x": 52,
           "y": 5
         },
         "cols": 80,
         "rows": 25,
-        "screen_hash": "174bbfd1e2e57e2c",
+        "screen_hash": "9f1b83428e5fdbc3",
         "cursor_at_end": true,
         "has_trailing_space": false,
         "prompt_detected": {
@@ -163,7 +175,7 @@
         },
         "ts": 1700000000.0
       },
-      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://feed.example:8443/s?token=x\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://feed.example:8443/s?***\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
     },
     {
       "name": "an endpoint at an IPv6 address",
@@ -198,14 +210,14 @@
       "error": null,
       "snapshot": {
         "type": "snapshot",
-        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://user:pass@feed.example/s\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://user:pass@feed.example/s\u001b[0m\n",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://***@feed.example/s\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://***@feed.example/s\u001b[0m\n",
         "cursor": {
-          "x": 53,
+          "x": 47,
           "y": 5
         },
         "cols": 80,
         "rows": 25,
-        "screen_hash": "b695012d953293d7",
+        "screen_hash": "a2a808a2630eb8df",
         "cursor_at_end": true,
         "has_trailing_space": false,
         "prompt_detected": {
@@ -213,7 +225,82 @@
         },
         "ts": 1700000000.0
       },
-      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://user:pass@feed.example/s\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://***@feed.example/s\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
+    },
+    {
+      "name": "an endpoint carrying a bare token",
+      "config": {
+        "url": "wss://token@feed.example/s"
+      },
+      "error": null,
+      "snapshot": {
+        "type": "snapshot",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://***@feed.example/s\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://***@feed.example/s\u001b[0m\n",
+        "cursor": {
+          "x": 47,
+          "y": 5
+        },
+        "cols": 80,
+        "rows": 25,
+        "screen_hash": "a2a808a2630eb8df",
+        "cursor_at_end": true,
+        "has_trailing_space": false,
+        "prompt_detected": {
+          "prompt_id": "ws_stream"
+        },
+        "ts": 1700000000.0
+      },
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://***@feed.example/s\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
+    },
+    {
+      "name": "an endpoint carrying everything",
+      "config": {
+        "url": "wss://user:p@ss@feed.example:8443/s?token=x&n=1#frag"
+      },
+      "error": null,
+      "snapshot": {
+        "type": "snapshot",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://***@feed.example:8443/s?***#***\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://***@feed.example:8443/s?***#***\u001b[0m\n",
+        "cursor": {
+          "x": 60,
+          "y": 5
+        },
+        "cols": 80,
+        "rows": 25,
+        "screen_hash": "15d15a0bf0b0e13e",
+        "cursor_at_end": true,
+        "has_trailing_space": false,
+        "prompt_detected": {
+          "prompt_id": "ws_stream"
+        },
+        "ts": 1700000000.0
+      },
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://***@feed.example:8443/s?***#***\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
+    },
+    {
+      "name": "an endpoint with an empty query",
+      "config": {
+        "url": "wss://feed.example/s?"
+      },
+      "error": null,
+      "snapshot": {
+        "type": "snapshot",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/s\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://feed.example/s\u001b[0m\n",
+        "cursor": {
+          "x": 43,
+          "y": 5
+        },
+        "cols": 80,
+        "rows": 25,
+        "screen_hash": "409084dc6d9ab3ad",
+        "cursor_at_end": true,
+        "has_trailing_space": false,
+        "prompt_detected": {
+          "prompt_id": "ws_stream"
+        },
+        "ts": 1700000000.0
+      },
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://feed.example/s\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
     },
     {
       "name": "an endpoint whose scheme is shouted",
@@ -223,14 +310,14 @@
       "error": null,
       "snapshot": {
         "type": "snapshot",
-        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m WSS://feed.example/s\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to WSS://feed.example/s\u001b[0m\n",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/s\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnecting to wss://feed.example/s\u001b[0m\n",
         "cursor": {
           "x": 43,
           "y": 5
         },
         "cols": 80,
         "rows": 25,
-        "screen_hash": "e49e6d58b705cb42",
+        "screen_hash": "409084dc6d9ab3ad",
         "cursor_at_end": true,
         "has_trailing_space": false,
         "prompt_detected": {
@@ -238,7 +325,7 @@
         },
         "ts": 1700000000.0
       },
-      "analysis": "[websocket session analysis — worker: sess-1]\nurl: WSS://feed.example/s\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://feed.example/s\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False"
     },
     {
       "name": "an endpoint that is only a scheme",
@@ -1574,6 +1661,288 @@
       "sent": [],
       "closes": 0,
       "connected": true
+    }
+  ],
+  "failed_writes": [
+    {
+      "name": "nothing left",
+      "left": [],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n",
+          "cursor": {
+            "x": 37,
+            "y": 5
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "595d5993454c8983",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n",
+          "cursor": {
+            "x": 37,
+            "y": 5
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "595d5993454c8983",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://feed.example/session\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
+      "connected": false,
+      "typed_after": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n",
+          "cursor": {
+            "x": 37,
+            "y": 5
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "595d5993454c8983",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "polled_after": []
+    },
+    {
+      "name": "the last words left",
+      "left": [
+        "last words\r\n"
+      ],
+      "messages": [
+        {
+          "type": "term",
+          "data": "last words\r\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 12 bytes from WebSocket upstream.\u001b[0m\n\nlast words",
+          "cursor": {
+            "x": 10,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "a2872bb582e15ea6",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n\nlast words",
+          "cursor": {
+            "x": 10,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "e280ac0e2658f4f5",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n\nlast words",
+          "cursor": {
+            "x": 10,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "e280ac0e2658f4f5",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://feed.example/session\ninput_mode: open\npaused: False\nbytes_received: 12\nconnected: False",
+      "connected": false,
+      "typed_after": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n\nlast words",
+          "cursor": {
+            "x": 10,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "e280ac0e2658f4f5",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "polled_after": []
+    },
+    {
+      "name": "more than one read left",
+      "left": [
+        "one\r\n",
+        "two\r\n",
+        "three ☃\r\n"
+      ],
+      "messages": [
+        {
+          "type": "term",
+          "data": "one\r\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 5 bytes from WebSocket upstream.\u001b[0m\n\none",
+          "cursor": {
+            "x": 3,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "9819f5613f576804",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "term",
+          "data": "two\r\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 10 bytes from WebSocket upstream.\u001b[0m\n\none\ntwo",
+          "cursor": {
+            "x": 3,
+            "y": 8
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "b74a827b70a75303",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "term",
+          "data": "three ☃\r\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 21 bytes from WebSocket upstream.\u001b[0m\n\none\ntwo\nthree ☃",
+          "cursor": {
+            "x": 7,
+            "y": 9
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "cd6de928b62840b7",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n\none\ntwo\nthree ☃",
+          "cursor": {
+            "x": 7,
+            "y": 9
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "a90c8947b0e18a46",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n\none\ntwo\nthree ☃",
+          "cursor": {
+            "x": 7,
+            "y": 9
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "a90c8947b0e18a46",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "analysis": "[websocket session analysis — worker: sess-1]\nurl: wss://feed.example/session\ninput_mode: open\npaused: False\nbytes_received: 21\nconnected: False",
+      "connected": false,
+      "typed_after": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m wss://feed.example/session\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mWebSocket connection closed.\u001b[0m\n\none\ntwo\nthree ☃",
+          "cursor": {
+            "x": 7,
+            "y": 9
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "a90c8947b0e18a46",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ws_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "polled_after": []
     }
   ],
   "mode_refusal": {

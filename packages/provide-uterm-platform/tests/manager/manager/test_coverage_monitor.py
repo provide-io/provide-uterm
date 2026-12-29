@@ -257,40 +257,6 @@ class TestTaskkillProcessTree:
         fake_proc.wait.assert_awaited_once()
 
 
-class TestStopProcessTreeNoProcess:
-    """Cover process.py lines 297-304: process is None branch on POSIX."""
-
-    @pytest.mark.asyncio
-    async def test_posix_no_process_sends_sigkill_to_group(self, pm):
-        """On non-Windows, process=None path calls _signal_posix_process_group with SIGKILL."""
-        if os.name == "nt":
-            pytest.skip("POSIX-only test")
-
-        with patch.object(
-            AgentProcessManager,
-            "_signal_posix_process_group",
-        ) as mock_signal:
-            await pm._stop_process_tree(agent_id="agent_test", pid=99999, process=None)
-
-        mock_signal.assert_called_once()
-        args = mock_signal.call_args[0]
-        assert args[0] == 99999
-
-    @pytest.mark.asyncio
-    async def test_posix_no_process_suppresses_os_error(self, pm):
-        """OSError from _signal_posix_process_group is suppressed when process=None."""
-        if os.name == "nt":
-            pytest.skip("POSIX-only test")
-
-        with patch.object(
-            AgentProcessManager,
-            "_signal_posix_process_group",
-            side_effect=OSError("no such process"),
-        ):
-            # Should not raise
-            await pm._stop_process_tree(agent_id="agent_test", pid=99999, process=None)
-
-
 class TestStopProcessTreeSigkillAfterTimeout:
     """Cover process.py line 322->325: SIGKILL after SIGTERM timeout."""
 

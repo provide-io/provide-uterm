@@ -47,6 +47,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -58,7 +60,7 @@ const FormatVersion = 1
 // RequiredKeys are the definition's keys a file must have. Their defaults
 // would change what a session connects to and who may read it, so a file
 // without one is refused.
-var RequiredKeys = []string{"session_id", "connector_type", "connector_config", "owner", "visibility"}
+var RequiredKeys = []string{"session_id", "connector_type", "connector_config", "owner", "tenant_id", "visibility"}
 
 // MaxRecordBytes is the largest file read or written. A screen is a few tens
 // of KiB and the scrollback at most previous_scrollback_lines rows of one;
@@ -127,6 +129,7 @@ type Summary struct {
 	ID          string   `json:"id"`
 	DisplayName string   `json:"display_name"`
 	Owner       *string  `json:"owner"`
+	TenantID    *string  `json:"tenant_id"`
 	EndedAt     *float64 `json:"ended_at"`
 	Cols        int      `json:"cols"`
 	Rows        int      `json:"rows"`
@@ -136,7 +139,8 @@ type Summary struct {
 func (r *Record) Summary() Summary {
 	return Summary{
 		ID: r.SessionID(), DisplayName: r.Definition.DisplayName, Owner: r.Definition.Owner,
-		EndedAt: r.EndedAt, Cols: r.Cols, Rows: r.Rows,
+		TenantID: r.Definition.TenantID,
+		EndedAt:  r.EndedAt, Cols: r.Cols, Rows: r.Rows,
 	}
 }
 
@@ -204,11 +208,11 @@ func (r *Record) encode() ([]byte, error) {
 // named after the session, so the id inside must be that name, a PAM capture
 // id whose pid and start ticks are the login beside it, and the definition a
 // capture session's, its keys read as parseSession reads them. Bytes that are not UTF-8,
-// not JSON (NaN and Infinity included), or JSON nested past the decoder's
-// depth are all "not an object". The refusals are the reference's words.
+// not JSON (NaN and Infinity included), or JSON that nests too
+// deep are all "not an object". The refusals are the reference's words.
 func ParseBytes(data []byte, sessionID, kind string) (*Record, error) {
 	var top map[string]json.RawMessage
-	if !utf8.Valid(data) || json.Unmarshal(data, &top) != nil || top == nil {
+	if !utf8.Valid(data) || boundedjson.Unmarshal(data, &top) != nil || top == nil {
 		return nil, refuse("not an object")
 	}
 	return parseTop(top, sessionID, kind)
@@ -273,10 +277,15 @@ var sessionFields = []struct {
 	{"recording_enabled", func(raw json.RawMessage) bool { return isNull(raw) || isBool(raw) }},
 	{"created_at", func(raw json.RawMessage) bool { s, ok := asString(raw); return ok && rfc3339.MatchString(s) }},
 	{"owner", func(raw json.RawMessage) bool { return isNull(raw) || isString(raw) }},
+	{"tenant_id", func(raw json.RawMessage) bool {
+		s, _ := asString(raw)
+		return isNull(raw) || isString(raw) && identity.Text(identity.CanonicalTenant(s)) == s && s != ""
+	}},
 	{"visibility", oneOf("public", "operator", "private")},
 	{"ephemeral", isBool},
 	{"presence", isBool},
 	{"auto_transfer_idle_s", func(raw json.RawMessage) bool { _, ok := asInt(raw); return ok }},
+	{"keystroke_replay_confirm", isBool},
 	{"keystroke_queue", oneOf("display", "replay")},
 }
 
@@ -333,7 +342,7 @@ func parseSession(raw json.RawMessage, sessionID string) (serverconfig.SessionDe
 	// The reference model's defaults, which the keys present then replace.
 	def := serverconfig.SessionDefinition{
 		DisplayName: sessionID, InputMode: "open", AutoStart: true, Tags: []string{},
-		CreatedAt: time.Now().UTC(), AutoTransferIdleS: 30, KeystrokeQueue: "display",
+		CreatedAt: time.Now().UTC(), AutoTransferIdleS: 30, KeystrokeQueue: "display", KeystrokeReplayConfirm: true,
 	}
 	// Every value has been checked for its type, so neither can fail.
 	exact, _ := json.Marshal(known)

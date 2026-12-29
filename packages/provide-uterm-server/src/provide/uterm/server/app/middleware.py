@@ -6,13 +6,17 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from typing import TYPE_CHECKING
 
 from fastapi.middleware.cors import CORSMiddleware
 
-from provide.telemetry import TelemetryMiddleware, get_logger
+from provide.telemetry import get_logger, should_allow
+from provide.telemetry.propagation import bind_propagation_context, clear_propagation_context, extract_w3c_context
+from provide.uterm.server.body_limit import RequestBodyLimit
+from provide.uterm.server.json_bodies import JsonBodyNesting
 from provide.uterm.server.security import SecurityHeadersMiddleware
 
 if TYPE_CHECKING:
@@ -29,6 +33,37 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+_PARENT = re.compile(rb"00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}")
+_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"})
+
+
+class RequestTelemetry:
+    """Bind just one valid trace parent to a request, without copying caller fields into logs."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket") or not should_allow("context"):
+            await self.app(scope, receive, send)
+            return
+        parents = [value for name, value in scope.get("headers", ()) if name.lower() == b"traceparent"]
+        if len(parents) != 1 or not _PARENT.fullmatch(parents[0]):
+            await self.app(scope, receive, send)
+            return
+        context = extract_w3c_context({"headers": [(b"traceparent", parents[0])]})
+        bind_propagation_context(context)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            clear_propagation_context()
+
+
+def _route(request: Request) -> str:
+    path = getattr(request.scope.get("route"), "path", None)
+    return path if isinstance(path, str) else "unmatched"
+
+
 def install_request_logging_middleware(app: FastAPI, *, inc_metric: Callable[[str, int], None]) -> None:
     """Register the request-id / metrics / access-log middleware on ``app``.
 
@@ -40,18 +75,14 @@ def install_request_logging_middleware(app: FastAPI, *, inc_metric: Callable[[st
     async def _request_logging_middleware(request: Request, call_next: RequestResponseEndpoint) -> Response:
         request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
         request.state.uterm_request_id = request_id
+        method = request.method if request.method in _METHODS else "OTHER"
         start = time.perf_counter()
         inc_metric("http_requests_total", 1)
         try:
             response = await call_next(request)
-        except Exception:
+        except Exception as exc:
             inc_metric("http_requests_error_total", 1)
-            logger.exception(
-                "http_request_failed request_id=%s method=%s path=%s",
-                request_id,
-                request.method,
-                request.url.path,
-            )
+            logger.error("http_request_failed", method=method, route=_route(request), error_type=type(exc).__name__)
             raise
         duration_ms = (time.perf_counter() - start) * 1000.0
         if response.status_code >= 500:
@@ -60,12 +91,11 @@ def install_request_logging_middleware(app: FastAPI, *, inc_metric: Callable[[st
             inc_metric("http_requests_4xx_total", 1)
         response.headers["x-request-id"] = request_id
         logger.info(
-            "http_request request_id=%s method=%s path=%s status=%d duration_ms=%.2f",
-            request_id,
-            request.method,
-            request.url.path,
-            response.status_code,
-            duration_ms,
+            "http_request",
+            method=method,
+            route=_route(request),
+            status=response.status_code,
+            duration_ms=round(duration_ms, 2),
         )
         return response
 
@@ -180,8 +210,10 @@ def install_cors_security_telemetry(app: FastAPI, *, config: ServerConfig) -> No
     1. :class:`CORSMiddleware` — handles HTTP cross-origin headers.
     2. :class:`WebSocketOriginMiddleware` — enforces the same allowlist
        on the WS upgrade path that CORS won't see.
-    3. :class:`SecurityHeadersMiddleware` — emits CSP/HSTS/etc.
-    4. :class:`TelemetryMiddleware` — tracing + access logs.
+    3. :class:`JsonBodyNesting` — checks how deep a body nests before a route parses it.
+    4. :class:`RequestBodyLimit` — refuses a body that is too long.
+    5. :class:`SecurityHeadersMiddleware` — emits CSP/HSTS/etc.
+    6. :class:`RequestTelemetry` — scoped trace context.
 
     Both CORS and WS-origin gate read from ``config.server.allowed_origins``
     so a single config knob controls cross-origin posture across both
@@ -200,5 +232,7 @@ def install_cors_security_telemetry(app: FastAPI, *, config: ServerConfig) -> No
     # is empty, and a real gate when the operator has set it.
     app.add_middleware(WebSocketOriginMiddleware, allowed_origins=tuple(config.server.allowed_origins))
 
+    app.add_middleware(JsonBodyNesting)
+    app.add_middleware(RequestBodyLimit)
     app.add_middleware(SecurityHeadersMiddleware, config=config.security)
-    app.add_middleware(TelemetryMiddleware)
+    app.add_middleware(RequestTelemetry)

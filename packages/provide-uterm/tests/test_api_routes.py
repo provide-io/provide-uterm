@@ -112,7 +112,33 @@ def test_invalid_parameter_value_does_not_match() -> None:
     registry = RouteRegistry((_route(),))
 
     assert registry.match(HttpMethod.GET, "/api/sessions/not.valid") is None
-    assert registry.match(HttpMethod.GET, "/api/sessions/" + ("a" * 65)) is None
+    assert registry.match(HttpMethod.GET, "/api/sessions/" + ("a" * 201)) is None
+
+
+def test_a_session_has_a_name_of_any_script_and_other_ids_do_not() -> None:
+    for name in ("a" * 200, "späher", "日本"):
+        match = API_ROUTE_REGISTRY.match("GET", f"/api/sessions/{name}")
+        assert match is not None
+        assert match.params == {"session_id": name}
+    made = "a" * 64
+    for path in ("/api/profiles/{}", "/api/tunnels/{}/tokens", "/api/sessions/s1/webhooks/{}"):
+        assert API_ROUTE_REGISTRY.allowed_methods(path.format(made))
+        assert not API_ROUTE_REGISTRY.allowed_methods(path.format(made + "a"))
+        assert not API_ROUTE_REGISTRY.allowed_methods(path.format("é"))
+
+
+def test_a_static_segment_meets_a_parameter_of_its_own_grammar() -> None:
+    static, made = "/api/things/" + "x" * 65, "/api/things/{tunnel_id}"
+    named = "/api/things/{session_id}"
+    for first, second in ((static, made), (made, static)):
+        RouteRegistry(
+            (_route(template=first, scope=RouteScope.GLOBAL), _route(template=second, scope=RouteScope.GLOBAL))
+        )
+    for first, second in ((static, named), (named, static)):
+        with pytest.raises(ValueError, match="intersecting route"):
+            RouteRegistry(
+                (_route(template=first, scope=RouteScope.GLOBAL), _route(template=second, scope=RouteScope.GLOBAL))
+            )
 
 
 def test_unknown_string_method_does_not_match() -> None:

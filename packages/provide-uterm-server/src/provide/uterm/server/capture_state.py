@@ -109,13 +109,13 @@ PRUNE_INTERVAL_S = 3600.0
 _SECONDS_PER_DAY = 86400
 
 
-def _owner_key(record: CaptureRecord) -> tuple[str | None, str | None]:
-    """Whose previous sessions *record* counts among: its owner, else the PAM user its id names.
+def _owner_key(record: CaptureRecord) -> tuple[str | None, str | None, str | None]:
+    """Whose previous sessions *record* counts among: its owner, else the PAM user its id names, in its tenant.
 
     In two places, so an owner never shares a bucket with a PAM user of the same name.
     """
-    owner = record.definition.owner
-    return (owner, None) if owner is not None else (None, pam_user(record.session_id))
+    owner, tenant = record.definition.owner, record.definition.tenant_id
+    return (tenant, owner, None) if owner is not None else (tenant, None, pam_user(record.session_id))
 
 
 def _encode(data: dict[str, Any]) -> bytes:
@@ -238,7 +238,7 @@ class CaptureStateStore:
         async with self._lock(session_id):
             record = self._records.get(session_id)
             if record is not None:
-                await self._guarded(record, self._write_live(record))
+                await self._guarded(self._write_live(record))
 
     async def save_screen(self, session_id: str, snapshot: dict[str, Any], scrollback: list[str]) -> None:
         """Keep the screen a connector snapshot shows, and write it when persisting."""
@@ -251,9 +251,10 @@ class CaptureStateStore:
             record.rows = int(snapshot["rows"])
             record.scrollback = scrollback[-self.scrollback_lines :] if self.scrollback_lines else []
             record.saved_at = self._clock()
-            await self._guarded(record, self._write_live(record))
+            await self._guarded(self._write_live(record))
 
-    async def _guarded(self, record: CaptureRecord, write: Awaitable[None]) -> bool:
+    @staticmethod
+    async def _guarded(write: Awaitable[None]) -> bool:
         """Await *write*; a failure is logged and answered False rather than raised.
 
         A file that cannot be written costs a restart its copy of the session,
@@ -262,7 +263,7 @@ class CaptureStateStore:
         try:
             await write
         except (OSError, RecordError) as exc:
-            logger.warning("capture_state_write_failed session_id=%s error=%s", record.session_id, exc)
+            logger.warning("capture_state_write_failed", error_type=type(exc).__name__)
             return False
         return True
 
@@ -288,7 +289,7 @@ class CaptureStateStore:
         # a long downtime) is not written only to be pruned.
         if self.keeps_previous and record.screen is not None and ended_at >= self._cutoff():
             record.ended_at = ended_at
-            if await self._guarded(record, self._write(self._previous_dir, record)):
+            if await self._guarded(self._write(self._previous_dir, record)):
                 # The listing holds no screen; a read takes it from the file.
                 self._previous[record.session_id] = _without_screen(record)
                 self._prune_owner(_owner_key(record))
@@ -306,7 +307,7 @@ class CaptureStateStore:
             return []
         listing = _listing(directory) if problem is None else problem
         if isinstance(listing, str):
-            logger.warning("capture_state_dir_ignored path=%s error=%s", str(directory), listing)
+            logger.warning("capture_state_dir_ignored error=%s", listing)
             return []
         records: list[CaptureRecord] = []
         for path in listing:
@@ -317,15 +318,12 @@ class CaptureStateStore:
                 continue
             if path.suffix != ".json":
                 continue
-            try:
-                record = _parse_file(path, path.stem, kind)
-            except RecordError as exc:
-                logger.warning("capture_state_file_ignored path=%s error=%s", str(path), exc)
+            record = _parse_file_or_refusal(path, path.stem, kind)
+            if isinstance(record, RecordError):
+                logger.warning("capture_state_file_ignored error=%s", record)
                 continue
             if record.ignored_keys:
-                # A newer build of the same format wrote it: expected on a
-                # downgrade, so not a warning. Once a file, at load.
-                logger.info("capture_state_keys_ignored path=%s keys=%s", str(path), ",".join(record.ignored_keys))
+                logger.info("capture_state_keys_ignored count=%d", len(record.ignored_keys))
             records.append(record)
         return records
 
@@ -349,7 +347,7 @@ class CaptureStateStore:
         for owner in {_owner_key(record) for record in self._previous.values()}:
             self._prune_owner(owner)
 
-    def _prune_owner(self, owner: tuple[str | None, str | None]) -> None:
+    def _prune_owner(self, owner: tuple[str | None, str | None, str | None]) -> None:
         mine = sorted((record for record in self._previous.values() if _owner_key(record) == owner), key=_newest_first)
         for record in mine[PREVIOUS_PER_OWNER:]:
             self._drop_previous(record.session_id)
@@ -381,7 +379,7 @@ class CaptureStateStore:
         # _write_bytes).
         read = await asyncio.to_thread(_parse_file_or_refusal, path, session_id, "previous")
         if isinstance(read, RecordError):
-            logger.warning("capture_state_file_ignored path=%s error=%s", str(path), read)
+            logger.warning("capture_state_file_ignored error=%s", read)
             return None
         return read
 
@@ -402,7 +400,7 @@ class CaptureStateStore:
                 self._previous.pop(session_id, None)
                 return None
             changed = dataclasses.replace(record, definition=record.definition.model_copy(update=changes))
-            if not await self._guarded(changed, self._write(self._previous_dir, changed)):
+            if not await self._guarded(self._write(self._previous_dir, changed)):
                 # Bare: _guarded has logged why, and the caller answers for itself.
                 raise RecordError
             self._previous[session_id] = _without_screen(changed)
@@ -479,9 +477,7 @@ class ScreenKeeper:
             return dict(await connector.get_snapshot())
         except Exception as exc:
             # The type alone: the text can quote what the connector was handed.
-            logger.warning(
-                "capture_state_screen_failed session_id=%s error=%s", self._record.session_id, type(exc).__name__
-            )
+            logger.warning("capture_state_screen_failed", error_type=type(exc).__name__)
             return None
 
     async def _save(self, connector: Any, snapshot: dict[str, Any]) -> None:
@@ -516,13 +512,13 @@ async def restore_capture_sessions(
     for record in store.load_live():
         session_id = record.session_id
         if not socket_allowed(str(record.definition.connector_config.get("socket_path", ""))):
-            logger.warning("capture_state_restore_refused session_id=%s reason=socket_not_confined", session_id)
+            logger.warning("capture_state_restore_refused", reason="socket_not_confined")
             await store.end_record(record)
         elif not login_is_alive(session_id):
-            logger.info("capture_state_login_gone session_id=%s", session_id)
+            logger.info("capture_state_login_gone")
             await store.end_record(record)
         elif await registry.adopt_restored(record):
-            logger.info("capture_state_restored session_id=%s", session_id)
+            logger.info("capture_state_restored")
 
 
 def _parse_file(path: Path, session_id: str, kind: str) -> CaptureRecord:

@@ -16,8 +16,8 @@
 import { describe, expect, it } from "vitest";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
+import { stillSessions } from "../testing/sessions.ts";
 import { createServerApp } from "./app.ts";
-import { SessionHub } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 import {
@@ -162,8 +162,9 @@ describe("the subject cutoff table", () => {
   });
 });
 
-const SECRET = "uterm-test-secret-32-byte-minimum-key";
+const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const AUTH = {
+  mode: "jwt",
   jwt_public_key_pem: SECRET,
   jwt_algorithms: ["HS256"],
   jwt_issuer: "provide-uterm",
@@ -190,15 +191,13 @@ function buildApp(now: () => number) {
   const app = createServerApp({
     registry,
     auth: AUTH,
-    hub: new SessionHub(),
-    connectors: { setMode: async () => undefined },
+    ...stillSessions(registry),
     recordings: {
       recordingStore: new NullRecordingStore(),
       recordingDirectory: ".",
       flushRecording: async () => undefined,
     },
     version: "0.0.0",
-    controlPlaneBackend: "memory",
     startupTime: 0,
     now,
   });
@@ -207,7 +206,7 @@ function buildApp(now: () => number) {
       // A stream body needs `duplex`, which the DOM typings do not know yet.
       new Request(`${BASE}${PATH}`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${credential}` },
+        headers: { Authorization: `Bearer ${credential}`, "content-type": "application/json" },
         body,
         duplex: "half",
       } as RequestInit),
@@ -265,8 +264,6 @@ describe("POST /api/sessions/{id}/viewers/revoke with a subject", () => {
       '{"subject": 7}',
       '{"subject": "share:bb:x", "extra": 1}',
       '{"subjects": "share:bb:x"}',
-      new Uint8Array([0xff]),
-      new Uint8Array([...new TextEncoder().encode('{"subject": "share:bb:'), 0xff, 0x22, 0x7d]),
       "{} {}",
       "X",
       "\f",
@@ -278,6 +275,17 @@ describe("POST /api/sessions/{id}/viewers/revoke with a subject", () => {
       const response = await post(body);
       expect(response.status).toBe(422);
       expect(await response.json()).toEqual({ detail: "invalid request body" });
+      expect((await read(token(ALICE, ["viewer"]))).status).toBe(200);
+    }
+  });
+
+  it("answers 400 for a body that is no UTF-8 and revokes nothing", async () => {
+    for (const body of [
+      new Uint8Array([0xff]),
+      new Uint8Array([...new TextEncoder().encode('{"subject": "share:bb:'), 0xff, 0x22, 0x7d]),
+    ]) {
+      const { post, read } = buildApp(() => ISSUED + 100);
+      expect((await post(body)).status).toBe(400);
       expect((await read(token(ALICE, ["viewer"]))).status).toBe(200);
     }
   });

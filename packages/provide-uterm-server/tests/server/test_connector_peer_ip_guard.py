@@ -99,7 +99,7 @@ def _make_ws_connector(url: str = "wss://benign.example.com/term") -> Any:
 
 
 @pytest.mark.asyncio
-async def test_websocket_aborts_on_metadata_peer() -> None:
+async def test_websocket_aborts_on_metadata_peer(caplog: pytest.LogCaptureFixture) -> None:
     """A rebind to a metadata peer IP aborts BEFORE the connector is marked live."""
     c = _make_ws_connector()
     fake_ws = MagicMock()
@@ -110,6 +110,9 @@ async def test_websocket_aborts_on_metadata_peer() -> None:
         pytest.raises(EgressBlockedError, match="metadata"),
     ):
         await c.start()
+    assert "websocket_connector_peer_blocked" in caplog.text
+    assert _METADATA_IP not in caplog.text
+    assert "session_id=" not in caplog.text
     # The connection that reached the metadata IP must be torn down and never
     # become live (no application data may flow).
     fake_ws.close.assert_awaited()
@@ -201,12 +204,15 @@ def _stub_telnet_transport(c: Any, peer_ip: str | None) -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_telnet_aborts_on_metadata_peer() -> None:
+async def test_telnet_aborts_on_metadata_peer(caplog: pytest.LogCaptureFixture) -> None:
     """A rebind to a metadata peer IP aborts BEFORE the connector is marked live."""
     c = _make_telnet_connector()
     transport = _stub_telnet_transport(c, _METADATA_IP)
     with pytest.raises(EgressBlockedError, match="metadata"):
         await c.start()
+    assert "telnet_connector_peer_blocked" in caplog.text
+    assert _METADATA_IP not in caplog.text
+    assert "session_id=" not in caplog.text
     transport.disconnect.assert_awaited()
     assert c._connected is False
 
@@ -270,7 +276,7 @@ def _make_ssh_connector(config: dict[str, Any] | None = None) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_ssh_aborts_on_metadata_peer_before_process() -> None:
+async def test_ssh_aborts_on_metadata_peer_before_process(caplog: pytest.LogCaptureFixture) -> None:
     """A rebind to a metadata peer IP aborts the SSH connection BEFORE
     create_process() (i.e. before any PTY/app data) and closes the connection."""
     import asyncssh
@@ -286,6 +292,9 @@ async def test_ssh_aborts_on_metadata_peer_before_process() -> None:
         pytest.raises(EgressBlockedError, match="metadata"),
     ):
         await c.start()
+    assert "ssh_connector_peer_blocked" in caplog.text
+    assert _METADATA_IP not in caplog.text
+    assert "session_id=" not in caplog.text
     # The PTY process must NEVER be created for a blocked peer.
     mock_conn.create_process.assert_not_called()
     mock_conn.close.assert_called_once()

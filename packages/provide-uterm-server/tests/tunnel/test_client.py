@@ -6,10 +6,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from websockets.asyncio.server import serve
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosedError
 
 from provide.uterm.tunnel.client import (
     BACKOFF_SCHEDULE,
@@ -88,7 +92,7 @@ class TestConnect:
         async def fake_connect(*a: object, **kw: object) -> object:
             return mock_ws
 
-        with patch("provide.uterm.tunnel.client.connect", side_effect=fake_connect):
+        with patch("provide.uterm.tunnel.client.connect_checked", side_effect=fake_connect):
             await client.connect()
         assert client._ws is mock_ws
 
@@ -98,10 +102,13 @@ class TestConnect:
         async def fake_connect(*a: object, **kw: object) -> object:
             return _mock_ws()
 
-        with patch("provide.uterm.tunnel.client.connect", side_effect=fake_connect) as mock_connect:
+        with patch("provide.uterm.tunnel.client.connect_checked", side_effect=fake_connect) as mock_connect:
             await client.connect()
             mock_connect.assert_called_once_with(
                 "ws://localhost:9999",
+                egress_proxy_url=None,
+                compression=None,
+                max_size=1 << 20,
                 additional_headers={"Authorization": "Bearer secret"},
             )
 
@@ -294,6 +301,32 @@ class TestReconnectLoop:
 
 class TestIntegration:
     """Spin up a real websockets server and exercise the client end-to-end."""
+
+    async def test_receive_limits(self) -> None:
+        corpus = Path(__file__).parents[3] / "provide-uterm-ts/testdata/tunnelclient_golden.json"
+        rows = json.loads(corpus.read_text(encoding="utf-8"))["receive_limits"]
+        assert len(rows) == 2
+
+        async def handler(ws: ServerConnection) -> None:
+            for row in rows:
+                await ws.send([bytes(2), bytes(row["bytes"] - 2)])
+            await ws.wait_closed()
+
+        async with asyncio.timeout(10), serve(handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            client = TunnelClient(f"ws://127.0.0.1:{port}", "tok")
+            await client.connect()
+            try:
+                for row in rows:
+                    if row["accepted"]:
+                        assert len((await client.recv()).payload) == row["bytes"] - 2
+                    else:
+                        with pytest.raises(ConnectionClosedError) as raised:
+                            await client.recv()
+                        assert raised.value.sent is not None
+                        assert raised.value.sent.code == 1009
+            finally:
+                await client.close()
 
     async def test_roundtrip_data(self) -> None:
         """Client sends data, server echoes it back."""

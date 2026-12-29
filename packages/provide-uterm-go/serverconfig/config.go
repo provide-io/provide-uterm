@@ -14,7 +14,13 @@
 // deep-merge over DefaultServerConfig(), then per-model validators run.
 package serverconfig
 
-import "github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+import (
+	"strconv"
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+)
 
 // CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 // These mirror config_schema.py's module constants byte-for-byte.
@@ -33,9 +39,24 @@ var ServerBuiltinConnectorTypes = map[string]struct{}{
 	"shell": {}, "ssh": {}, "telnet": {}, "websocket": {}, "ushell": {},
 }
 
+// AdminOnlyConnectorTypes are the kinds of session whose commands work with the
+// server's own rights: ushell fetches whatever address it is told. Mirrors
+// ADMIN_ONLY_CONNECTOR_TYPES.
+var AdminOnlyConnectorTypes = map[string]struct{}{"ushell": {}}
+
+// HostConnectorTypes are the kinds of session that reach the machine the server runs on:
+// they start a program there, or show the terminal of somebody who logged in. Only an
+// admin of the whole server may make one or say what it connects to. All else about them
+// is as for any session. Mirrors HOST_CONNECTOR_TYPES.
+var HostConnectorTypes = map[string]struct{}{"pty": {}, "pty_capture": {}}
+
 // AuthConfig ports config_schema.AuthConfig. Pointer string fields model the
 // Python “str | None“ (a nil pointer is Python None; TOML absence keeps nil).
 type AuthConfig struct {
+	// DeclaredMode is the mode that was configured where the server has made another of
+	// it, as it makes jwt of dev_token. It is no setting.
+	DeclaredMode string `json:"-" toml:"-"`
+
 	Mode             string   `json:"mode" toml:"mode"`
 	PrincipalHeader  string   `json:"principal_header" toml:"principal_header"`
 	RoleHeader       string   `json:"role_header" toml:"role_header"`
@@ -68,21 +89,22 @@ type AuthConfig struct {
 	RequireJWTInProduction bool     `json:"require_jwt_in_production" toml:"require_jwt_in_production"`
 	TrustedProxyIPs        []string `json:"trusted_proxy_ips" toml:"trusted_proxy_ips"`
 
-	UpstreamProxySecret        *string `json:"upstream_proxy_secret" toml:"upstream_proxy_secret"`
-	RequireUpstreamProxySecret bool    `json:"require_upstream_proxy_secret" toml:"require_upstream_proxy_secret"`
-
 	IdentityProvider                string   `json:"identity_provider" toml:"identity_provider"`
 	DelegateRoles                   bool     `json:"delegate_roles" toml:"delegate_roles"`
 	WebhookIDPURL                   *string  `json:"webhook_idp_url" toml:"webhook_idp_url"`
 	WebhookIDPSecret                *string  `json:"webhook_idp_secret" toml:"webhook_idp_secret"`
 	WebhookIDPTimeoutS              float64  `json:"webhook_idp_timeout_s" toml:"webhook_idp_timeout_s"`
-	WebhookIDPOnFailure             string   `json:"webhook_idp_on_failure" toml:"webhook_idp_on_failure"`
 	WebhookIDPRequireSignedResponse bool     `json:"webhook_idp_require_signed_response" toml:"webhook_idp_require_signed_response"`
 	WebhookIDPRequireResponseNonce  bool     `json:"webhook_idp_require_response_nonce" toml:"webhook_idp_require_response_nonce"`
 	WebhookIDPForwardHeaders        []string `json:"webhook_idp_forward_headers" toml:"webhook_idp_forward_headers"`
 	WebhookIDPForwardCookies        []string `json:"webhook_idp_forward_cookies" toml:"webhook_idp_forward_cookies"`
 
 	AllowAdhocBrowserObservers bool `json:"allow_adhoc_browser_observers" toml:"allow_adhoc_browser_observers"`
+
+	// Gateways are the SSH gateways people may log in through, and SSHKeyMaxIdleDays how
+	// long a person may go without signing in before their keys are refused.
+	Gateways          []GatewayConfig `json:"gateways" toml:"gateways"`
+	SSHKeyMaxIdleDays int             `json:"ssh_key_max_idle_days" toml:"ssh_key_max_idle_days"`
 }
 
 func defaultAuthConfig() AuthConfig {
@@ -107,10 +129,11 @@ func defaultAuthConfig() AuthConfig {
 		IdentityProvider:                "local",
 		DelegateRoles:                   true,
 		WebhookIDPTimeoutS:              2.0,
-		WebhookIDPOnFailure:             "deny",
 		WebhookIDPRequireSignedResponse: true,
 		WebhookIDPForwardHeaders:        []string{},
 		WebhookIDPForwardCookies:        []string{},
+		Gateways:                        []GatewayConfig{},
+		SSHKeyMaxIdleDays:               30,
 	}
 }
 
@@ -130,6 +153,10 @@ type UiConfig struct {
 	XtermCDNIntegrity    string `json:"xterm_cdn_integrity" toml:"xterm_cdn_integrity"`
 	FitAddonCDNIntegrity string `json:"fitaddon_cdn_integrity" toml:"fitaddon_cdn_integrity"`
 }
+
+// PagesPrefix is what the path of a page begins with: AppPath, but nothing where
+// that is the root. A link that began "//" would name another host.
+func (u *UiConfig) PagesPrefix() string { return strings.TrimSuffix(u.AppPath, "/") }
 
 func defaultUiConfig() UiConfig {
 	return UiConfig{
@@ -200,8 +227,22 @@ type SecurityConfig struct {
 	ReferrerPolicy               *string `json:"referrer_policy" toml:"referrer_policy"`
 	PermissionsPolicy            *string `json:"permissions_policy" toml:"permissions_policy"`
 	BlockPrivateConnectorTargets bool    `json:"block_private_connector_targets" toml:"block_private_connector_targets"`
-	MetricsRequireAuth           bool    `json:"metrics_require_auth" toml:"metrics_require_auth"`
-	DefaultSessionVisibility     string  `json:"default_session_visibility" toml:"default_session_visibility"`
+	// UshellBlockPrivateAddresses keeps fetch, render and cast of a ushell to the
+	// internet, as a webhook is, a redirect of theirs too. Off, they reach whatever
+	// the server does: only admins use ushell. In a cloud the metadata address
+	// hands out the server's own credentials. conformance/EGRESS_GUARD.md §8.
+	UshellBlockPrivateAddresses bool   `json:"ushell_block_private_addresses" toml:"ushell_block_private_addresses"`
+	DefaultSessionVisibility    string `json:"default_session_visibility" toml:"default_session_visibility"`
+	// EgressProxyURL is a proxy every webhook request leaves through, session
+	// webhooks and the operator's alike. Unset, those requests connect directly,
+	// and only to the addresses that were checked. The proxies the environment
+	// names are never used. Connectors do not use this one.
+	//
+	// With it, an address in a webhook's URL is still checked here, and a
+	// loopback target, where permitted, is still dialled directly. Other names
+	// go to the proxy, which becomes responsible for refusing internal
+	// addresses. conformance/EGRESS_GUARD.md §7.
+	EgressProxyURL *egress.ProxyURL `json:"egress_proxy_url" toml:"egress_proxy_url"`
 }
 
 func defaultSecurityConfig() SecurityConfig {
@@ -272,6 +313,26 @@ type ServerBindConfig struct {
 	NodeID         string   `json:"node_id" toml:"node_id"`
 	AllowedOrigins []string `json:"allowed_origins" toml:"allowed_origins"`
 	MaxSessions    *int     `json:"max_sessions" toml:"max_sessions"`
+	// assumedBaseURL is the PublicBaseURL that nobody has written.
+	assumedBaseURL string
+}
+
+// AssumePublicBaseURL takes url for the server's address, though nobody has said that it
+// is.
+func (s *ServerBindConfig) AssumePublicBaseURL(url string) {
+	s.PublicBaseURL, s.assumedBaseURL = url, url
+}
+
+// NamesPublicAddress reports whether PublicBaseURL was written out.
+func (s *ServerBindConfig) NamesPublicAddress() bool { return s.PublicBaseURL != s.assumedBaseURL }
+
+// ListensAt is the URL of where the server listens.
+func (s *ServerBindConfig) ListensAt(scheme string) string {
+	host := s.Host
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return scheme + "://" + host + ":" + strconv.Itoa(s.Port)
 }
 
 func defaultServerBindConfig() ServerBindConfig {
@@ -302,7 +363,11 @@ type PamConfig struct {
 	CaptureSocketMode int `json:"capture_socket_mode" toml:"capture_socket_mode"`
 	// CaptureOwner is how a capture session's owner is set at creation:
 	// "pam_user" (default), "hook" (ask a configured URL), or "none".
-	CaptureOwner             string  `json:"capture_owner" toml:"capture_owner"`
+	CaptureOwner string `json:"capture_owner" toml:"capture_owner"`
+	// TenantID is the tenant that the sessions of this machine's logins belong to.
+	// Without it they belong to none: their owner without a tenant and the admins of
+	// the whole server reach them.
+	TenantID                 *string `json:"tenant_id" toml:"tenant_id"`
 	CaptureOwnerHookURL      *string `json:"capture_owner_hook_url" toml:"capture_owner_hook_url"`
 	CaptureOwnerHookSecret   *string `json:"capture_owner_hook_secret" toml:"capture_owner_hook_secret"`
 	CaptureOwnerHookTimeoutS float64 `json:"capture_owner_hook_timeout_s" toml:"capture_owner_hook_timeout_s"`
@@ -413,9 +478,14 @@ type UtermServerConfig struct {
 	// unset deployment is unchanged.
 	RestAcquireRateLimitPerSec float64 `json:"rest_acquire_rate_limit_per_sec" toml:"rest_acquire_rate_limit_per_sec"`
 	RestSendRateLimitPerSec    float64 `json:"rest_send_rate_limit_per_sec" toml:"rest_send_rate_limit_per_sec"`
+	JoinScreenTimeout          string  `json:"join_screen_timeout" toml:"join_screen_timeout"`
 	WorkerFrameOnInvalid       string  `json:"worker_frame_on_invalid" toml:"worker_frame_on_invalid"`
 	MaxConnectionsPerPrincipal int     `json:"max_connections_per_principal" toml:"max_connections_per_principal"`
-	MaxWorkers                 int     `json:"max_workers" toml:"max_workers"`
+	// AllowStaleOwnerRoleResume lets a browser that held the hijack when it
+	// went come back without it, in its role only, when somebody else has it by
+	// then. Otherwise its resume is refused.
+	AllowStaleOwnerRoleResume bool `json:"allow_stale_owner_role_resume" toml:"allow_stale_owner_role_resume"`
+	MaxWorkers                int  `json:"max_workers" toml:"max_workers"`
 }
 
 // DefaultServerConfig returns a runnable default config, mirroring
@@ -443,6 +513,7 @@ func DefaultServerConfig() *UtermServerConfig {
 		BrowserRateLimitPerSec:     300,
 		RestAcquireRateLimitPerSec: 5,
 		RestSendRateLimitPerSec:    20,
+		JoinScreenTimeout:          "keep",
 		WorkerFrameOnInvalid:       "drop",
 		MaxConnectionsPerPrincipal: 25,
 		MaxWorkers:                 10000,

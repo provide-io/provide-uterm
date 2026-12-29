@@ -13,21 +13,26 @@ import uuid
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.uterm.identity import identity_in
+from provide.uterm.server._patterns import is_in_output
 from provide.uterm.server.bridge.fanout._collector import OutputCollector
 from provide.uterm.server.bridge.fanout._divergence import compute_divergence
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
-from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyDecision
+from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision, without_secrets
 from provide.uterm.server.bridge.rest_helpers import compile_expect_regex
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from provide.uterm.server.bridge.fanout._collector import OutputCapture
     from provide.uterm.server.bridge.fanout._models import FanOutGroup
     from provide.uterm.server.bridge.fanout._store import FanOutStore
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.bridge.identity import Principal
     from provide.uterm.server.models import SessionDefinition
+
+_BLOCKED_BY_POLICY = "Command blocked by fan-out policy"
 
 
 class FanOutGroupRejectedError(ValueError):
@@ -135,7 +140,7 @@ class FanOutController:
 
     @staticmethod
     def _principal_id(principal: str | Principal) -> str:
-        return principal if isinstance(principal, str) else principal.subject_id
+        return principal if isinstance(principal, str) else identity_in(principal.tenant_id, principal.subject_id)
 
     async def _authorized_group(self, group_id: str, principal: str | Principal) -> FanOutGroup | None:
         """Return group if *principal* is the creator or a grantee, else None."""
@@ -258,6 +263,23 @@ class FanOutController:
             result.failed_sessions.append(worker_id)
         return result
 
+    async def _ask_policy(self, group: FanOutGroup, data: str, principal: Principal) -> PolicyDecision:
+        """What the fan-out policy says about *principal* sending *data* to the members of *group*.
+
+        A group is of its maker, and what it types in is of the tenant of each member.
+        """
+        group_id = group.group_id
+        tenants = {worker_id: self._hub.session_tenant(worker_id) for worker_id in group.worker_ids}
+        context = PolicyContext(
+            worker_id=f"group:{group_id}",
+            client_id=principal.subject_id,
+            tenant_id=principal.tenant_id,
+            role=self._strongest_role(principal),
+            action="fanout_send",
+            metadata={"is_fanout": True, "group_id": group_id, "session_tenant_ids": tenants},
+        )
+        return await self._get_fanout_policy_gate().intercept_fanout(data, context, group_id)
+
     # -- Send --------------------------------------------------------------
 
     async def send(
@@ -279,33 +301,12 @@ class FanOutController:
         group = dispatch_group
 
         # 1. Check Policy for Fan-Out
+        from provide.uterm.server.bridge.hub.approval_announcements import announce_fanout_hold
         from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
-        from provide.uterm.server.bridge.hub.ext import PolicyContext
 
-        # We don't have a WebSocket here necessarily (could be REST),
-        # so we pass a dummy or use the principal for context.
-        context = PolicyContext(
-            worker_id=f"group:{group_id}",
-            client_id=principal.subject_id,
-            role=self._strongest_role(principal),
-            action="fanout_send",
-            metadata={"is_fanout": True, "group_id": group_id},
-        )
-
-        gate = self._get_fanout_policy_gate()
-        decision = await gate.intercept_fanout(data, context, group_id)
-
+        decision = await self._ask_policy(group, data, principal)
         if decision.action == "deny":
-            return FanOutResult(
-                group_id=group_id,
-                send_id=uuid.uuid4().hex,
-                command=data,
-                sent_at=time.time(),
-                results=[],
-                divergent_sessions=[],
-                failed_sessions=[],
-                error=decision.reason or "Command blocked by fan-out policy",
-            )
+            return self._error_result(group_id, data, decision.reason or _BLOCKED_BY_POLICY)
 
         if decision.action == "hold":
             request_id = uuid.uuid4().hex
@@ -313,23 +314,28 @@ class FanOutController:
                 id=request_id,
                 worker_id=f"group:{group_id}",
                 submitter_id=principal.subject_id,
+                submitter_tenant_id=principal.tenant_id,
                 command=data,
                 status=ApprovalStatus.PENDING,
                 created_at=time.time(),
                 expires_at=time.time() + 300,  # 5 min default
                 group_id=group_id,
                 is_fanout=True,
+                worker_ids=tuple(group.worker_ids),
             )
-            await self._hub.append_event(
-                f"group:{group_id}",
-                "terminal.fanout.hold",
-                {
-                    "group_id": group_id,
-                    "command": data[:500],
-                    "request_id": request_id,
-                    "principal": principal.subject_id,
-                },
-            )
+            # A group has no events of its own; those of the sessions it would
+            # type in are what somebody who decides about them reads.
+            for worker_id in group.worker_ids:
+                await self._hub.append_event(
+                    worker_id,
+                    "terminal.fanout.hold",
+                    {
+                        "group_id": group_id,
+                        "command": without_secrets(data)[:500],
+                        "request_id": request_id,
+                        "principal": principal.subject_id,
+                    },
+                )
             hub_approvals = getattr(self._hub, "approval_store", None)
             if hub_approvals is None:
                 msg = "fan-out approval store is unavailable"
@@ -349,6 +355,7 @@ class FanOutController:
                 "max_response_ms": max_response_ms,
                 "principal": principal,
             }
+            await announce_fanout_hold(self._hub, stored_approval)
 
             return FanOutResult(
                 group_id=group_id,
@@ -367,9 +374,9 @@ class FanOutController:
         m_ms = max_response_ms if max_response_ms is not None else group.max_response_ms
 
         if group.mode == "sequential":
-            result = await self._send_sequential(dispatch_group, data, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_sequential(dispatch_group, data, q_ms, m_ms, principal=principal)
         else:
-            result = await self._send_parallel(dispatch_group, data, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_parallel(dispatch_group, data, q_ms, m_ms, principal=principal)
         return self._append_refused(result, refused)
 
     async def release_approved_command(self, request_id: str, *, expected_revision: int) -> FanOutResult | None:
@@ -384,21 +391,24 @@ class FanOutController:
         q_ms = pending["quiesce_ms"]
         m_ms = pending["max_response_ms"]
 
-        # Note: This executes the send *again* but now with approval bypass logic
-        # For simplicity, we just call the underlying send helpers directly.
         dispatch_group, refused, auth_error = await self._authorized_dispatch_snapshot(group_id, command, principal)
         if auth_error is not None:
             return auth_error
         if dispatch_group is None:  # pragma: no cover - narrowed by auth_error
             return self._error_result(group_id, command, "fan-out authorization failed")
+        # The policy may have come to forbid it since. That it would hold the
+        # command once more is what the approval is for.
+        decision = await self._ask_policy(dispatch_group, command, principal)
+        if decision.action == "deny":
+            return self._error_result(group_id, command, decision.reason or _BLOCKED_BY_POLICY)
 
         q_ms = q_ms if q_ms is not None else dispatch_group.quiesce_ms
         m_ms = m_ms if m_ms is not None else dispatch_group.max_response_ms
 
         if dispatch_group.mode == "sequential":
-            result = await self._send_sequential(dispatch_group, command, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_sequential(dispatch_group, command, q_ms, m_ms, principal=principal)
         else:
-            result = await self._send_parallel(dispatch_group, command, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_parallel(dispatch_group, command, q_ms, m_ms, principal=principal)
         return self._append_refused(result, refused)
 
     async def _notify_fanout_observers(self, group: FanOutGroup, data: str, send_id: str, principal: str) -> None:
@@ -416,6 +426,23 @@ class FanOutController:
             return_exceptions=True,
         )
 
+    async def _collect(
+        self,
+        capture: OutputCapture,
+        worker_id: str,
+        quiesce_ms: int,
+        max_response_ms: int,
+        started_at: float,
+        principal: Principal,
+    ) -> tuple[str, int]:
+        """What *worker_id* answered, as *principal* may read it, and after how long.
+
+        Divergence and the error pattern are judged by this text too: judged by
+        the output itself they would tell the sender what its copy hides.
+        """
+        output, elapsed_ms = await capture.collect(quiesce_ms=quiesce_ms, max_ms=max_response_ms, started_at=started_at)
+        return await self._hub.router.redact_text_for_principal(worker_id, output, principal), elapsed_ms
+
     # -- Parallel ----------------------------------------------------------
 
     async def _send_parallel(
@@ -425,12 +452,12 @@ class FanOutController:
         quiesce_ms: int,
         max_response_ms: int,
         *,
-        principal: str,
+        principal: Principal,
     ) -> FanOutResult:
         send_id = uuid.uuid4().hex
         sent_at = time.time()
         frame = {"type": "input", "data": data, "ts": sent_at}
-        captures: list[Any | None] = []
+        captures: list[Any] = []
 
         try:
             # Preparation is complete for every member before any notification
@@ -445,7 +472,7 @@ class FanOutController:
             ready_ids = [group.worker_ids[index] for index in ready_indices]
             ready_group = replace(group, worker_ids=ready_ids)
             if ready_ids:
-                await self._notify_fanout_observers(ready_group, data, send_id, principal)
+                await self._notify_fanout_observers(ready_group, data, send_id, principal.subject_id)
 
             async def _send(worker_id: str) -> tuple[bool | BaseException, float]:
                 try:
@@ -459,13 +486,10 @@ class FanOutController:
             for index, dispatched_item in zip(ready_indices, dispatched, strict=True):
                 send_results[index] = dispatched_item
 
-            async def _collect(capture: Any, started_at: float) -> tuple[str, int]:
-                collected_pair: tuple[str, int] = await capture.collect(
-                    quiesce_ms=quiesce_ms,
-                    max_ms=max_response_ms,
-                    started_at=started_at,
+            async def _collect(index: int, started_at: float) -> tuple[str, int]:
+                return await self._collect(
+                    captures[index], group.worker_ids[index], quiesce_ms, max_response_ms, started_at, principal
                 )
-                return collected_pair
 
             collect_indices: list[int] = []
             tasks: list[asyncio.Task[tuple[str, int]]] = []
@@ -475,7 +499,7 @@ class FanOutController:
                 accepted, started_at = sent_item
                 if accepted is True:
                     collect_indices.append(index)
-                    tasks.append(asyncio.create_task(_collect(captures[index], started_at)))
+                    tasks.append(asyncio.create_task(_collect(index, started_at)))
 
             collected_items: list[tuple[str, int] | BaseException] = (
                 await asyncio.gather(*tasks, return_exceptions=True) if tasks else []
@@ -564,7 +588,7 @@ class FanOutController:
         quiesce_ms: int,
         max_response_ms: int,
         *,
-        principal: str,
+        principal: Principal,
     ) -> FanOutResult:
         send_id = uuid.uuid4().hex
         sent_at = time.time()
@@ -605,7 +629,9 @@ class FanOutController:
                 failed_sessions.append(wid)
                 continue
             try:
-                await self._notify_fanout_observers(replace(group, worker_ids=[wid]), data, send_id, principal)
+                await self._notify_fanout_observers(
+                    replace(group, worker_ids=[wid]), data, send_id, principal.subject_id
+                )
                 ok = await self._hub.send_worker(wid, frame)
                 started_at = time.monotonic()
                 if not ok:
@@ -621,11 +647,7 @@ class FanOutController:
                     failed_sessions.append(wid)
                     continue
 
-                delta, elapsed = await capture.collect(
-                    quiesce_ms=quiesce_ms,
-                    max_ms=max_response_ms,
-                    started_at=started_at,
-                )
+                delta, elapsed = await self._collect(capture, wid, quiesce_ms, max_response_ms, started_at, principal)
                 cut_short = bool(getattr(capture, "deadline_exceeded", False))
                 results.append(
                     SessionFanOutResult(
@@ -645,7 +667,7 @@ class FanOutController:
                 if (
                     group.stop_on_first_error
                     and group.error_pattern is not None
-                    and re.search(group.error_pattern, delta)
+                    and await is_in_output(re.compile(group.error_pattern), delta)
                 ):
                     stopped = True
             except Exception:

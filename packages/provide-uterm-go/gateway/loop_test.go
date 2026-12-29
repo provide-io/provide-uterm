@@ -118,3 +118,17 @@ func TestRunGatewaySessionClientGone(t *testing.T) {
 		t.Fatalf("pump should not run when client disconnected, got %d", call)
 	}
 }
+
+func TestDisconnectAtReconnectNoticeStopsTheNextDial(t *testing.T) {
+	connected, calls := true, 0
+	runGatewaySession(t.Context(), sessionParams{
+		pump:            func(context.Context, string) (int, error) { calls++; return -1, nil },
+		clientConnected: func() bool { return connected },
+		showReconnect:   func() { connected = false },
+		st:              &controlState{},
+		maxReconnects:   1,
+	})
+	if connected || calls != 1 {
+		t.Fatalf("connected=%v calls=%d", connected, calls)
+	}
+}

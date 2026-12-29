@@ -12,6 +12,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { loadGolden } from "../testing/golden.ts";
 import { TransportClose, TransportClosedError } from "../transports/index.ts";
 import { type SessionTransport, TransportSession } from "./index.ts";
 
@@ -68,6 +69,27 @@ async function untilDisconnected(session: TransportSession): Promise<void> {
   }
   throw new Error("the reader never noticed the transport close");
 }
+
+type SessionRead = { name: string; encoding: "utf-8" | "cp437"; reads: string[]; text: string };
+
+describe.each([false, true])("receive at EOF with controlChannel=%s", (controlChannel) => {
+  it.each(loadGolden<SessionRead[]>("sessionreads_golden.json"))("$name", async ({ encoding, reads, text }) => {
+    const chunks = reads.map((hex) => Buffer.from(hex, "hex").toString("latin1"));
+    const transport = new EndsWith(undefined);
+    transport.receive = async () => {
+      const next = chunks.shift();
+      if (next === undefined) throw new Error("EOF");
+      return next;
+    };
+    const session = new TransportSession({ transport, receiveEncoding: encoding, controlChannel, rows: 1 });
+    const capture = session.beginCapture();
+    await session.connect();
+    await untilDisconnected(session);
+    expect(capture.text).toBe(text);
+    expect(String(session.snapshot().screen).trimEnd()).toBe(text);
+    expect(session.snapshot().raw_tail).toBe(text);
+  });
+});
 
 const GOING_AWAY = new TransportClose("remote", { code: 1001, reason: "going away" });
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
@@ -80,7 +81,7 @@ func newCapture(sessionID, displayName string, config map[string]any) (*captureC
 		// emulator first; and kept as the output since the last clear, so a
 		// resize before the program clears again redraws it.
 		if painted := c.takeRestore(); painted != nil {
-			sess.Emulator().Process(painted)
+			sess.Paint(painted)
 			tr.seedRedraw(painted)
 		}
 		c.watchScrollback(sess.Emulator())
@@ -94,9 +95,17 @@ func newCapture(sessionID, displayName string, config map[string]any) (*captureC
 		})
 		return sess
 	}
-	upstream := fmt.Sprintf("unix:%v", config["socket_path"])
+	upstream := []string{fmt.Sprintf("upstream: unix:%v", config["socket_path"])}
 	c.transportConnector = newTransportConnector(sessionID, displayName, "pty_capture", upstream, inputMode, build)
 	return c, nil
+}
+
+// Reconfigurer is a connector that can take a changed connector_config while it
+// runs. It is given the whole config, not the change. False leaves the change
+// for the next start; an error means that no start could use it, and nothing
+// was changed.
+type Reconfigurer interface {
+	Reconfigure(config map[string]any) (applied bool, err error)
 }
 
 // CaptureState is what a "pty_capture" connector offers the server that keeps
@@ -135,7 +144,13 @@ type captureConnector struct {
 var (
 	_ Connector    = (*captureConnector)(nil)
 	_ CaptureState = (*captureConnector)(nil)
+	_ Reconfigurer = (*captureConnector)(nil)
 )
+
+// Reconfigure applies what it can to the running capture.
+func (c *captureConnector) Reconfigure(config map[string]any) (applied bool, err error) {
+	return c.capture.Reconfigure(config)
+}
 
 // KeepScrollback starts the scrollback from rows, at most lines of them.
 func (c *captureConnector) KeepScrollback(lines int, rows []string) {
@@ -365,6 +380,9 @@ func (t *CaptureTransport) noteOutput(data []byte) {
 		t.sinceClear = append(t.sinceClear, data...)
 	}
 	if over := len(t.sinceClear) - captureReplayMax; over > 0 {
+		for over < len(t.sinceClear) && !utf8.RuneStart(t.sinceClear[over]) {
+			over++
+		}
 		t.sinceClear = bytes.Clone(t.sinceClear[over:])
 	}
 }

@@ -37,22 +37,28 @@ public static class ServerFactory
     /// <param name="hostResolver">DNS for the webhook egress guard. Defaults to
     /// the platform resolver; tests inject one so the guard's DNS rows never
     /// depend on a real answer (or on there being a network at all).</param>
+    /// <param name="controlPlane">Keeps the head of the audit chain across restarts, and stays the
+    /// caller's. Without one a restart finds no head, so a log that was cut off is not known.</param>
     public static (UtermServer Server, string? DevToken) CreateFromConfig(
         UtermServerConfig cfg,
         string version = "0.0.0-dev",
         IGraphicalTargetRegistry? graphicalTargets = null,
         IClock? clock = null,
         TextWriter? logWriter = null,
-        IHostResolver? hostResolver = null)
+        IHostResolver? hostResolver = null,
+        ControlPlane.IEngine? controlPlane = null,
+        string? frontendDir = null)
     {
-        var apiKeys = new ApiKeyStore();
-        string? devToken = null;
-        if (cfg.Auth.Mode.Equals("dev_token", StringComparison.OrdinalIgnoreCase))
+        var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
+        SettingSupport.Require(cfg.Unserved, (message, fields) =>
         {
-            devToken = DevIdp.Setup(cfg.Auth);
-        }
-
-        var auth = new LocalIdentityProvider(cfg.Auth, apiKeys);
+            fields.Remove("session_id");
+            log.Warn(message, fields);
+        });
+        var devToken = StartupAuth.Prepare(cfg);
+        StartupProfile.Require(cfg);
+        GatewayLogins.Require(cfg);
+        var apiKeys = new ApiKeyStore();
         var authz = AuthorizationService.FromConfig(cfg);
         clock ??= new RealClock();
         // A definitely-non-null alias, because the webhook guard's tunnel
@@ -62,33 +68,29 @@ public static class ServerFactory
         // Built before the hub, not after, because the hub needs it. This
         var metrics = new ServerMetrics();
 
-        var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
+        var audit = new Audit.AuditTrail { Now = serverClock.Wall };
+        IAuthenticator auth = cfg.Auth.IdentityProvider == "webhook"
+            ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(ServerDiagnostics.Category(message)), Audit = audit }
+            : new LocalIdentityProvider(cfg.Auth, apiKeys, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(ServerDiagnostics.Category(message)), Audit = audit };
         var telemetryLog = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.telemetry");
         var hub = new TermHub(new TermHubConfig
         {
             Clock = clock,
             WorkerToken = cfg.Auth.WorkerBearerToken,
+            PolicyGate = PolicyWebhook(cfg) is { } policyWebhook ? new WebhookPolicyGate(policyWebhook) : null,
             MaxWorkers = cfg.MaxWorkers,
+            WorkerFrameOnInvalid = cfg.WorkerFrameOnInvalid,
+            JoinScreenTimeout = cfg.JoinScreenTimeout,
             MaxConnectionsPerPrincipal = cfg.MaxConnectionsPerPrincipal,
             BrowserRateLimitPerSec = cfg.BrowserRateLimitPerSec,
             RestAcquireRateLimitPerSec = cfg.RestAcquireRateLimitPerSec,
             RestSendRateLimitPerSec = cfg.RestSendRateLimitPerSec,
             OnMetric = metrics.Increment,
-            OnTelemetryEvent = (eventType, workerId, principal, role, metadata) =>
-            {
-                var attrs = new Dictionary<string, object?> { ["worker_id"] = workerId };
-                if (principal != null) attrs["principal"] = principal;
-                if (role != null) attrs["role"] = role;
-                if (metadata != null)
-                {
-                    foreach (var kv in metadata) attrs[kv.Key] = kv.Value;
-                }
-                telemetryLog.Info(eventType, attrs);
-            },
+            OnTelemetryEvent = (eventType, _, _, _, metadata) => ServerDiagnostics.Event(telemetryLog, eventType, metadata),
             // The same one-parser mapping the webhook manager's OnLog uses below:
             // Levels.Parse reads debug/warn/warning/error and falls back to Info.
             OnLog = (level, message) =>
-                log.Log(Provide.Telemetry.Levels.Parse(level), message),
+                log.Log(Provide.Telemetry.Levels.Parse(level), ServerDiagnostics.Category(message)),
         });
         var registry = new InMemorySessionRegistry(cfg.Sessions, cfg.Recording.EnabledByDefault);
         graphicalTargets ??= SeedGraphicalTargets(cfg);
@@ -123,16 +125,16 @@ public static class ServerFactory
                 // back to Info for anything unrecognised, which is what the
                 // chain's final else did.
                 OnLog = (level, message) =>
-                    log.Log(Provide.Telemetry.Levels.Parse(level), message),
-            });
-        var profiles = new InMemoryProfileStore();
+                    log.Log(Provide.Telemetry.Levels.Parse(level), ServerDiagnostics.Category(message)),
+            },
+            cfg.Security.EgressProxyUrl);
+        var profiles = new FileProfileStore(cfg.Profiles.Directory);
         // `api_keys_enabled` used to be forced on here whenever it was false,
         // commented "tests can disable" — which had it backwards: a test can pass
         // whatever it likes, and production was the only caller that could not say
         // no. The reference defaults the key to False (config_schema.py:72), so
         // honouring it as written also removes a divergence.
 
-        var frontendDir = Environment.GetEnvironmentVariable("UTERM_FRONTEND_DIR");
         var server = new UtermServer(new ServerDeps
         {
             Hub = hub,
@@ -149,10 +151,22 @@ public static class ServerFactory
             Profiles = profiles,
             Metrics = metrics,
             ApiKeys = apiKeys,
-            FrontendDir = string.IsNullOrWhiteSpace(frontendDir) ? null : frontendDir,
+            Audit = audit,
+            ControlPlane = controlPlane ?? new ControlPlane.MemoryEngine(),
+            FrontendDir = frontendDir,
         });
         return (server, devToken);
     }
+
+    /// <summary>The configured policy engine, if there is one. It lives as long as the process.</summary>
+    internal static OperatorWebhook? PolicyWebhook(UtermServerConfig cfg) =>
+        string.IsNullOrWhiteSpace(cfg.Governance.PolicyWebhookUrl)
+            ? null
+            : new OperatorWebhook(
+                cfg.Governance.PolicyWebhookUrl,
+                cfg.Governance.PolicyWebhookSecret,
+                cfg.Governance.PolicyWebhookTimeoutS,
+                egressProxy: cfg.Security.EgressProxyUrl);
 
     /// <summary>
     /// Builds a server whose runtime graphical targets live in the control
@@ -169,7 +183,7 @@ public static class ServerFactory
     /// </summary>
     public static async Task<(UtermServer Server, string? DevToken, ControlPlane.IEngine Engine)>
         CreateFromConfigAsync(
-            UtermServerConfig cfg, string version = "0.0.0-dev", CancellationToken ct = default)
+            UtermServerConfig cfg, string version = "0.0.0-dev", string? frontendDir = null, CancellationToken ct = default)
     {
         var engine = await ControlPlane.Bootstrap
             .OpenAsync(cfg.ControlPlane.Backend, cfg.ControlPlane.DatabaseUrl, ct)
@@ -178,7 +192,7 @@ public static class ServerFactory
         {
             var graphicalTargets = await NewControlPlaneGraphicalTargetsAsync(cfg, engine, ct)
                 .ConfigureAwait(false);
-            var (server, devToken) = CreateFromConfig(cfg, version, graphicalTargets);
+            var (server, devToken) = CreateFromConfig(cfg, version, graphicalTargets, controlPlane: engine, frontendDir: frontendDir);
             return (server, devToken, engine);
         }
         catch

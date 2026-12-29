@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 from provide.telemetry import get_logger
 from provide.uterm.screen import decode_cp437
+from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.connectors.base import SessionConnector
 
 _COLS = 80
@@ -45,6 +46,7 @@ class WebSocketSessionConnector(SessionConnector):
         self._session_id = session_id
         self._display_name = display_name
         self._url = url
+        self._shown_url = display_url(url)
         self._ws: Any | None = None
         self._connected = False
         self._input_mode = str(config.get("input_mode", "open"))
@@ -53,7 +55,7 @@ class WebSocketSessionConnector(SessionConnector):
         self._paused = False
         self._received_bytes = 0
         self._screen_buffer = ""
-        self._banner = f"Connecting to {self._url}"
+        self._banner = f"Connecting to {self._shown_url}"
 
     def _screen(self) -> str:
         if not self._hub_overlay:
@@ -61,7 +63,7 @@ class WebSocketSessionConnector(SessionConnector):
         header = [
             f"\x1b[1;35m[{self._display_name} ({self._session_id})]\x1b[0m",
             "-" * 60,
-            f"\x1b[32mUpstream:\x1b[0m {self._url}",
+            f"\x1b[32mUpstream:\x1b[0m {self._shown_url}",
             f"\x1b[32mMode:\x1b[0m {'Shared input' if self._input_mode == 'open' else 'Exclusive hijack'}",
             f"\x1b[32mControl:\x1b[0m {'Paused for hijack' if self._paused else 'Live'}",
             f"\x1b[33m{self._banner}\x1b[0m",
@@ -95,12 +97,15 @@ class WebSocketSessionConnector(SessionConnector):
     async def start(self) -> None:
         try:
             import websockets
+
+            from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
         except ImportError as exc:
             raise ImportError(
                 "websocket connector requires the 'websocket' extra: pip install 'provide-uterm[websocket]'"
             ) from exc
 
-        ws = await websockets.connect(self._url)
+        async with unquoted(self._url):
+            ws = await websockets.connect(self._url, create_connection=NoRedirectConnection)
         # M3 (DNS-rebinding) post-connect mitigation: the create-time egress
         # guard validated the resolved name, but a TTL-0 rebind could flip the
         # name to a metadata IP for this actual connect.  Validate the REAL
@@ -112,7 +117,7 @@ class WebSocketSessionConnector(SessionConnector):
         await self._assert_peer_allowed(ws)
         self._ws = ws
         self._connected = True
-        self._banner = f"Connected to {self._url}"
+        self._banner = f"Connected to {self._shown_url}"
 
     async def _assert_peer_allowed(self, ws: Any) -> None:
         """Run the actual connected peer IP through the egress metadata check.
@@ -133,12 +138,7 @@ class WebSocketSessionConnector(SessionConnector):
         except Exception:
             with contextlib.suppress(Exception):
                 await ws.close()
-            logger.warning(
-                "websocket_connector_peer_blocked session_id=%s url=%s peer_ip=%s — aborting (DNS-rebind guard)",
-                self._session_id,
-                self._url,
-                peer_ip,
-            )
+            logger.warning("websocket_connector_peer_blocked")
             raise
 
     async def stop(self) -> None:
@@ -180,7 +180,13 @@ class WebSocketSessionConnector(SessionConnector):
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
         if self.is_connected() and self._ws is not None:
-            await self._ws.send(data)
+            try:
+                await self._ws.send(data)
+            except Exception:
+                logger.warning("websocket_connector_send_failed")
+                said = await self.last_output()
+                self._connected = False
+                return [*said, self._snapshot()]
             self._banner = f"Sent {len(data)} characters upstream."
         return [self._snapshot()]
 
@@ -204,7 +210,7 @@ class WebSocketSessionConnector(SessionConnector):
         return "\n".join(
             [
                 f"[websocket session analysis — worker: {self._session_id}]",
-                f"url: {self._url}",
+                f"url: {self._shown_url}",
                 f"input_mode: {self._input_mode}",
                 f"paused: {self._paused}",
                 f"bytes_received: {self._received_bytes}",

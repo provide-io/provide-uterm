@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ def _safe_int(val: Any, default: int, *, min_val: int | None = None) -> int:
     """Coerce *val* to ``int``, returning *default* on failure, ``None``, or out-of-range."""
     try:
         result = int(default if val is None else val)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):  # an infinity is no integer
         return default
     if min_val is not None and result < min_val:
         return default
@@ -32,11 +33,12 @@ def _safe_int(val: Any, default: int, *, min_val: int | None = None) -> int:
 
 
 def _safe_float(val: Any, default: float) -> float:
-    """Coerce *val* to ``float``, returning *default* on failure or ``None``."""
+    """Coerce *val* to a finite ``float``, returning *default* on failure or ``None``."""
     try:
-        return float(default if val is None else val)
-    except (ValueError, TypeError):
+        result = float(default if val is None else val)
+    except (ValueError, TypeError, OverflowError):  # an integer may be too large for one
         return default
+    return result if math.isfinite(result) else default
 
 
 try:
@@ -135,6 +137,7 @@ class WorkerTermState:
     """
 
     worker_ws: WebSocket | None = None
+    worker_arrival: int = 0  # its place in ``worker_arrivals``, hub/connection.py
     browsers: dict[WebSocket, str] = field(default_factory=dict)  # ws → role
     hijack_owner: WebSocket | None = None  # dashboard WS that holds the lease
     hijack_owner_expires_at: float | None = None
@@ -178,6 +181,26 @@ class WorkerTermState:
     # would strand the session. See ``HubConnectionService.set_worker_hello``.
     input_mode_set_by_operator: bool = False
     last_snapshot: dict[str, Any] | None = None
+    #: The browsers for which the worker was asked for its present screen, and when
+    #: (monotonic) it was asked last; see ``hub/screen_for_one.py``.
+    awaiting_screen: set[WebSocket] = field(default_factory=set)
+    screen_asked_at: float | None = None
+    screen_timeout: asyncio.Task[None] | None = None
+
+    def end_screen_wait(self) -> None:
+        """No pending question or timer survives a change of worker."""
+        if self.screen_timeout is not None:
+            self.screen_timeout.cancel()
+            self.screen_timeout = None
+        self.awaiting_screen = set()
+        self.screen_asked_at = None
+
+    def remove_browser(self, ws: WebSocket) -> None:
+        self.browsers.pop(ws, None)
+        self.awaiting_screen.discard(ws)
+        if self.screen_timeout is not None and not self.awaiting_screen:
+            self.end_screen_wait()
+
     events: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=2000))
     event_seq: int = 0
     min_event_seq: int = 0
@@ -187,12 +210,10 @@ class WorkerTermState:
     # :func:`provide.uterm.bridge.contracts.negotiate_protocol_version`.
     protocol_version: int | None = None
     # ``True`` for workers connected via the binary-framed tunnel WS
-    # (``/tunnel/{id}``). The send path uses ``ws.send_bytes`` with raw
-    # PTY-bound bytes for ``input`` messages instead of the default
-    # ``ws.send_text`` with a DLE-framed JSON envelope. HTTP inspect
-    # controls use the tunnel ``CHANNEL_HTTP`` side-channel; other
-    # non-input messages are dropped because the existing ``uterm share``
-    # bridge loop writes PTY data directly. See ``hub.send_worker``.
+    # (``/tunnel/{id}``). What is typed goes to them on ``CHANNEL_DATA`` and
+    # HTTP inspect controls on ``CHANNEL_HTTP``, instead of the default
+    # ``ws.send_text`` with a DLE-framed JSON envelope; other messages are
+    # dropped. See ``hub.send_worker``.
     is_tunnel_worker: bool = False
     # Attached graphical console session (set by ``POST /worker/{id}/gui/attach``).
     # ``None`` until a graphical target is attached; thereafter the live
@@ -200,6 +221,13 @@ class WorkerTermState:
     # ``/gui/`` screenshot + input routes. Mirrors the C# canonical's
     # ``WorkerTermState.GraphicalSession``.
     graphical_session: GraphicalSession | None = None
+
+    def detach_worker(self) -> None:
+        """A tunnel's screen belongs only to its current connection."""
+        if self.is_tunnel_worker:
+            self.last_snapshot = None
+        self.end_screen_wait()
+        self.worker_ws = None
 
     @property
     def lease(self) -> HijackLease:

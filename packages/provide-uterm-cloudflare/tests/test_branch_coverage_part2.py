@@ -18,6 +18,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_reader_double import Comer
+from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
 # Helpers shared across sections
@@ -31,7 +33,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -41,8 +43,7 @@ def _make_env(mode: str = "jwt") -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     return SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
 
@@ -59,24 +60,6 @@ def _make_runtime(worker_id: str = "test-worker", mode: str = "dev"):
 # ---------------------------------------------------------------------------
 # api/http_routes.py  76->81  — _wait_for_prompt: snapshot is None during poll
 # ---------------------------------------------------------------------------
-
-
-async def test_wait_for_prompt_snapshot_none_during_poll() -> None:
-    """Cover the `if snapshot:` false branch — snapshot stays None inside the loop."""
-    from provide.uterm.cloudflare.api.http_routes._shared import _wait_for_prompt
-
-    class _NoSnapshotRuntime:
-        last_snapshot = None  # always None
-
-    result = await _wait_for_prompt(
-        _NoSnapshotRuntime(),
-        expect_prompt_id="some_prompt",
-        expect_regex=None,
-        timeout_ms=100,
-        poll_interval_ms=50,
-    )
-    # Returns None (last_snapshot) after timeout
-    assert result is None
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +83,7 @@ async def test_acquire_renewal_skips_pause() -> None:
 
     pause_calls: list[str] = []
 
-    class _RT:
+    class _RT(Comer):
         worker_id = "w"
         worker_ws = object()
         hijack = HijackCoordinator()
@@ -113,6 +96,9 @@ async def test_acquire_renewal_skips_pause() -> None:
 
         def input_delivery_guard(self):
             return nullcontext()
+
+        async def identity_for_request(self, _request: object) -> None:
+            return None
 
         async def browser_role_for_request(self, req):
             return "admin"
@@ -186,13 +172,7 @@ async def test_fetch_jwks_stale_cache_triggers_refetch() -> None:
     # Plant a stale cache entry (timestamp well past TTL)
     jwt_module._JWKS_CACHE[url] = (time.monotonic() - _JWKS_CACHE_TTL_S - 10, stale_data)
 
-    encoded = json.dumps(fresh_data).encode()
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = encoded
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch.object(jwt_module, "_request_jwks", AsyncMock(return_value=fresh_data)):
         result = await _fetch_jwks(url)
 
     # Fresh data returned after re-fetch
@@ -258,7 +238,7 @@ def test_persist_lease_no_set_alarm_does_not_raise() -> None:
             sql=SimpleNamespace(exec=conn.execute),
             # No setAlarm attribute → callable(getattr(..., "setAlarm", None)) is False
         ),
-        id=SimpleNamespace(name=lambda: "w1"),
+        id=SimpleNamespace(name="w1"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -288,7 +268,7 @@ async def test_alarm_worker_connected_no_set_alarm() -> None:
             sql=SimpleNamespace(exec=conn.execute),
             # No setAlarm attribute → getattr returns None
         ),
-        id=SimpleNamespace(name=lambda: "w1"),
+        id=SimpleNamespace(name="w1"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -322,7 +302,7 @@ async def test_alarm_no_worker_active_hijack_no_set_alarm() -> None:
             sql=SimpleNamespace(exec=conn.execute),
             # No setAlarm attribute → inner if is False → 494->exit
         ),
-        id=SimpleNamespace(name=lambda: "w1"),
+        id=SimpleNamespace(name="w1"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )

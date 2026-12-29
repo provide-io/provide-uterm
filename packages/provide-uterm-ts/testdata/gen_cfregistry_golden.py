@@ -22,9 +22,15 @@ same document, because a Durable Object needs them to bootstrap a tunnel.
 Listing sessions must not hand them out — during an invite window that would
 be a long-lived credential in an unauthenticated-ish list response.
 
+**Only a description is written as one.** What the session is and who may see
+it goes along if whoever created the session said so. An object that did not
+learn it writes its state alone, and an entry without a visibility is listed as
+private and nobody's.
+
 Everything degrades rather than raising. KV is a network call: a status write
 that failed because the store was briefly unreachable must not take the
-session down with it, and a corrupt entry must not break the whole listing.
+session down with it, and a corrupt entry must not break the whole listing. An
+entry that cannot be read is not written over, since it may hold credentials.
 
 Usage (from the repository root)::
 
@@ -37,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from provide.uterm.cloudflare.state.registry import (
@@ -49,6 +56,11 @@ from provide.uterm.cloudflare.state.registry import (
 OUT = Path(__file__).with_name("cfregistry_golden.json")
 
 
+class _JsNull:
+    def __bool__(self) -> bool:
+        return False
+
+
 class _KV:
     """A key-value store that records what it was asked to do."""
 
@@ -56,12 +68,14 @@ class _KV:
         self.data: dict[str, str] = dict(initial or {})
         self.fail = fail
         self.calls: list[str] = []
+        self.page_size = 1000
 
-    async def get(self, key: str) -> str | None:
+    async def get(self, key: str) -> Any:
         self.calls.append(f"get:{key}")
         if self.fail == "get":
             raise RuntimeError("kv unreachable")
-        return self.data.get(key)
+        # The edge has JavaScript's null for a key that is not there: falsy, and not None.
+        return self.data.get(key, _JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self.calls.append(f"put:{key}")
@@ -75,21 +89,17 @@ class _KV:
             raise RuntimeError("kv unreachable")
         self.data.pop(key, None)
 
-    async def list(self, prefix: str = "") -> Any:
+    async def list(self, prefix: str = "", cursor: str = "0") -> SimpleNamespace:
+        """A page of the keys, of the shape that the real binding hands back."""
         self.calls.append(f"list:{prefix}")
         if self.fail == "list":
             raise RuntimeError("kv unreachable")
-        # An object whose ``keys`` is a list, which is the shape the real
-        # binding hands back. A plain dict does not work here — see
-        # ``python_rejects_a_dict_listing`` below.
-        return _Listing([{"name": key} for key in sorted(self.data) if key.startswith(prefix)])
-
-
-class _Listing:
-    """What a KV list call returns: an object whose ``keys`` is a list."""
-
-    def __init__(self, keys: list[Any]) -> None:
-        self.keys = keys
+        keys = sorted(key for key in self.data if key.startswith(prefix))
+        end = int(cursor) + self.page_size
+        page = [SimpleNamespace(name=key) for key in keys[int(cursor) : end]]
+        if end >= len(keys):
+            return SimpleNamespace(keys=page, list_complete=True)
+        return SimpleNamespace(keys=page, list_complete=False, cursor=str(end))
 
 
 class _Env:
@@ -123,6 +133,25 @@ EXISTING = {
 }
 
 
+SETTLED = {
+    "session_id": "w1",
+    "connected": False,
+    "lifecycle_state": "stopped",
+    "input_mode": "open",
+    "auto_start": False,
+    "recording_enabled": True,
+    "recording_available": False,
+    "last_error": None,
+    "hijacked": False,
+    "display_name": "w1",
+    "created_at": 0.0,
+    "connector_type": "unknown",
+    "tags": [],
+    "owner": "alice",
+    "visibility": "private",
+}
+
+
 async def _record_updates() -> list[dict[str, Any]]:
     """What a status write leaves in the store."""
     records: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
@@ -147,6 +176,7 @@ async def _record_updates() -> list[dict[str, Any]]:
             },
         ),
         ("an empty meta", {}, {"connected": True, "meta": {}}),
+        ("a meta that nobody described", {}, {"connected": True, "meta": {"display_name": "w1", "owner": None}}),
         (
             "a meta whose fields are empty",
             {},
@@ -154,12 +184,31 @@ async def _record_updates() -> list[dict[str, Any]]:
         ),
         # The one that matters: a status write over an entry the tunnel API owns.
         ("over an existing entry", EXISTING, {"connected": True}),
-        ("over an existing entry while disconnecting", EXISTING, {"connected": False, "remove_offline": False}),
         # connected=None means "leave it as it was".
         ("inheriting the connected flag", EXISTING, {"connected": None}),
         ("inheriting from an entry that has none", {"session_id": "w1"}, {"connected": None}),
-        ("disconnecting removes the entry", EXISTING, {"connected": False}),
-        ("disconnecting without removing", EXISTING, {"connected": False, "remove_offline": False}),
+        # The entry outlives the connection, and what the tunnel API put there with it.
+        ("disconnecting", EXISTING, {"connected": False}),
+        (
+            "disconnecting from a session with nothing but tokens",
+            {"session_id": "w1", "connected": True, "worker_token_hash": "wh"},
+            {"connected": False},
+        ),
+        (
+            "disconnecting from a session that nobody described",
+            {"session_id": "w1", "connected": True},
+            {"connected": False},
+        ),
+        ("disconnecting from a session that was deleted", {}, {"connected": False}),
+        # The registry may show for a minute what was there before the tokens changed.
+        ("over an entry from before its tokens changed", EXISTING, {"connected": True, "credentials_at": 1500.0}),
+        (
+            "over an entry with the tokens of now",
+            {**EXISTING, "credentials_at": 1500.0},
+            {"connected": True, "credentials_at": 1500.0},
+        ),
+        # What is so already is not written again.
+        ("with nothing new to say", SETTLED, {"connected": False, "input_mode": "open"}),
     ]
     out = []
     for name, initial, kwargs in records:
@@ -186,7 +235,7 @@ async def _record_degradation() -> dict[str, Any]:
     get_fails = _KV(fail="get")
     await update_kv_session(_Env(get_fails), "w1", connected=True)
 
-    delete_fails = _KV(fail="delete")
+    delete_fails = _KV({"session:w1": '{"connected": true}'}, fail="delete")
     await update_kv_session(_Env(delete_fails), "w1", connected=False)
 
     corrupt = _KV({"session:w1": "{not json"})
@@ -197,12 +246,12 @@ async def _record_degradation() -> dict[str, Any]:
 
     return {
         "put_failure_is_silent": True,
-        "get_failure_still_writes": json.loads(get_fails.data["session:w1"]),
+        "get_failure_writes_nothing": get_fails.data == {},
         "delete_failure_is_silent": True,
         "corrupt_entry_is_replaced": json.loads(corrupt.data["session:w1"]),
         "non_object_entry_is_replaced": json.loads(not_an_object.data["session:w1"]),
         "put_failure_left_nothing": "session:w1" not in put_fails.data,
-        "delete_failure_left_it": "session:w1" not in delete_fails.data,
+        "delete_failure_left_it": "session:w1" in delete_fails.data,
     }
 
 
@@ -254,34 +303,16 @@ async def _record_no_binding() -> dict[str, Any]:
     }
 
 
-async def _record_list_shapes() -> dict[str, Any]:
-    """The two shapes a KV listing can arrive in."""
-
-    class _ObjectKey:
-        name = "session:w1"
-
-    class _ObjectKeyKV(_KV):
-        async def list(self, prefix: str = "") -> Any:
-            return _Listing([_ObjectKey(), {"name": ""}, {"nothing": "here"}])
-
-    class _DictListingKV(_KV):
-        async def list(self, prefix: str = "") -> Any:
-            return {"keys": [{"name": "session:w1"}]}
-
-    entry = {"session:w1": json.dumps(EXISTING)}
-
-    # The reference reads ``result.keys`` whenever the attribute exists — and
-    # every dict has one, as a method. A shim returning a plain dict therefore
-    # iterates a bound method and raises out of the listing entirely.
-    dict_listing_error: str | None = None
-    try:
-        await list_kv_sessions(_Env(_DictListingKV(entry)))
-    except TypeError as exc:
-        dict_listing_error = str(exc)
-
+async def _record_pages() -> dict[str, Any]:
+    """The registry hands out its keys a page at a time, and all of them are listed."""
+    names = [f"w{number}" for number in range(5)]
+    kv = _KV({f"session:{name}": json.dumps({"session_id": name}) for name in names})
+    kv.page_size = 2
     return {
-        "keys_as_objects": await list_kv_sessions(_Env(_ObjectKeyKV(entry))),
-        "python_rejects_a_dict_listing": dict_listing_error,
+        "page_size": kv.page_size,
+        "stored": kv.data,
+        "listed": [entry["session_id"] for entry in await list_kv_sessions(_Env(kv))],
+        "calls": [call for call in kv.calls if call.startswith("list:")],
     }
 
 
@@ -293,7 +324,7 @@ async def _build() -> dict[str, Any]:
         "degradation": await _record_degradation(),
         "reads": await _record_reads(),
         "no_binding": await _record_no_binding(),
-        "list_shapes": await _record_list_shapes(),
+        "pages": await _record_pages(),
         "kv_refresh_s": 60,
     }
 

@@ -126,7 +126,5 @@ func (l *LiveServer) WaitReady(ctx context.Context) {
 // webhook delivery loops and the control-plane engine. Serve must have
 // returned first.
 func (l *LiveServer) Close() error {
-	l.bundle.registry.Shutdown(context.Background())
-	l.bundle.webhooks.Shutdown()
-	return l.bundle.engine.Close(context.Background())
+	return l.bundle.shutdown()
 }

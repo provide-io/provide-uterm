@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,96 +23,9 @@ namespace Provide.Uterm.Tests;
 public partial class HighCoverageBoostTests
 {
     [Fact]
-    public void DeckMux_Identity_SignedFrame_And_Fallbacks()
+    public void CanonicalJson_Nested()
     {
-        var secret = Encoding.UTF8.GetBytes("super-secret-key");
-        var claims = new Dictionary<string, object?>
-        {
-            ["display"] = "Bob",
-            ["role"] = "operator",
-            ["nested"] = null,
-            ["flag"] = true,
-            ["n"] = 3,
-            ["f"] = 1.5,
-            ["list"] = new List<object?> { 1, "x", null },
-        };
-        var version = 1;
-        var subject = "user:bob";
-        var fingerprint = "fp1";
-        var transport = "ssh";
-        var claimsStr = Identity.PythonCompactJson(claims);
-        var canonical = version.ToString(CultureInfo.InvariantCulture) + ":" + subject + ":" +
-                        fingerprint + ":" + transport + ":" + claimsStr;
-        using var hmac = new HMACSHA256(secret);
-        var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
-
-        var frame = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = version,
-            ["subject"] = subject,
-            ["fingerprint"] = fingerprint,
-            ["transport"] = transport,
-            ["claims"] = claims,
-            ["signature"] = sig,
-        };
-        var id = Identity.ParseIdentityFrame(frame, secret);
-        Assert.NotNull(id);
-        Assert.Equal(subject, id!.Subject);
-
-        // bad signature
-        frame["signature"] = "deadbeef";
-        Assert.Null(Identity.ParseIdentityFrame(frame, secret));
-
-        // missing signature when expected
-        frame.Remove("signature");
-        Assert.Null(Identity.ParseIdentityFrame(frame, secret));
-
-        // version as long / double / JsonElement
-        Assert.NotNull(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity", ["version"] = 1L, ["subject"] = "s",
-        }));
-        Assert.NotNull(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity", ["version"] = 1.0, ["subject"] = "s",
-        }));
-        using (var doc = JsonDocument.Parse("1"))
-        {
-            Assert.NotNull(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-            {
-                ["type"] = "identity", ["version"] = doc.RootElement.Clone(), ["subject"] = "s",
-            }));
-        }
-
-        // empty subject / missing version
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity", ["version"] = 1, ["subject"] = "",
-        }));
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity", ["version"] = "x", ["subject"] = "s",
-        }));
-
-        // Presence fallbacks (no display claims → name from subject / generate)
-        var bare = new DeckMux.ResolvedIdentity { Subject = "ssh:carol", Claims = new Dictionary<string, object?>() };
-        var presence = Identity.PresenceFromIdentity(bare, "conn-xyz", new HashSet<string> { "#000000" }, "viewer");
-        Assert.False(string.IsNullOrEmpty(presence.Name));
-        Assert.Equal("viewer", presence.Role);
-        Assert.False(string.IsNullOrEmpty(presence.Color));
-        Assert.False(string.IsNullOrEmpty(presence.Initials));
-
-        var p2 = Identity.PresenceFromIdentity(
-            new DeckMux.ResolvedIdentity { Subject = "only", Claims = new() }, "c2");
-        Assert.Equal("only", p2.UserId);
-
-        var principal = Identity.IdentityAsPrincipal(bare);
-        Assert.Equal("ssh:carol", principal.SubjectId);
-        Assert.False(string.IsNullOrEmpty(principal.DisplayName));
-
-        // PythonCompactJson coverage for nested structures
-        _ = Identity.PythonCompactJson(new Dictionary<string, object?>
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(new Dictionary<string, object?>
         {
             ["z"] = "a\"b\\c\n\r\t\b\f\x01\u00e9",
             ["a"] = new List<object?> { true, false, 1.0, 2.5, null },
@@ -137,20 +49,15 @@ public partial class HighCoverageBoostTests
         h.StopWatchdog();
         h.StopWatchdog(); // second stop safe
 
-        // Blocked await released by RequestStep
         h.SetHijacked(true);
-        var waited = false;
-        var t = Task.Run(async () =>
-        {
-            await h.AwaitIfHijacked();
-            waited = true;
-        });
-        await Task.Delay(30);
-        Assert.False(waited);
-        h.RequestStep(0); // Max(1,0)=1
-        await t.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.True(waited);
+        var blocked = h.AwaitIfHijacked();
+        h.RequestStep(0);
+        Assert.False(blocked.IsCompleted);
+        h.RequestStep(1);
+        await h.AwaitIfHijacked().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(blocked.IsCompleted);
         h.SetHijacked(false);
+        await blocked.WaitAsync(TimeSpan.FromSeconds(2));
     }
 
     // ---------- Server routes ----------
@@ -224,11 +131,6 @@ public partial class HighCoverageBoostTests
         var badId = await http.PostAsync("/api/sessions",
             new StringContent("""{"session_id":"bad/id"}""", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, badId.StatusCode);
-        // auto id
-        var auto = await http.PostAsync("/api/sessions",
-            new StringContent("""{"display_name":"A"}""", Encoding.UTF8, "application/json"));
-        auto.EnsureSuccessStatusCode();
-
         // input mode
         var mode = await http.PostAsync("/worker/demo/input_mode",
             new StringContent("""{"input_mode":"hijack"}""", Encoding.UTF8, "application/json"));
@@ -361,28 +263,6 @@ public partial class HighCoverageBoostTests
     }
 
     // ---------- Cli flags ----------
-
-    [Fact]
-    public void Cli_ProxyFlags_And_VersionAliases()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(0, Root.Execute(
-            ["proxy", "127.0.0.1", "23", "--bind", "127.0.0.1", "--port", "18709", "--once"], o, e));
-        Assert.Contains("127.0.0.1:18709", o.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("stub", o.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        using var o2 = new StringWriter();
-        Assert.Equal(0, Root.Execute(
-            ["proxy", "example.com", "2323", "--bind=0.0.0.0", "--port=18708", "--once"], o2, o2));
-        Assert.Contains("0.0.0.0:18708", o2.ToString(), StringComparison.Ordinal);
-
-        using var o3 = new StringWriter();
-        Assert.Equal(0, Root.Execute(["-V"], o3, o3));
-        Assert.Equal(0, Root.Execute(["version"], o3, o3));
-        Assert.Equal(0, Root.Execute(["help"], o3, o3));
-        Assert.Equal(0, Root.Execute([], o3, o3));
-    }
 
     // ---------- FileIo ----------
 

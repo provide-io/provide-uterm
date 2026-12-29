@@ -5,7 +5,11 @@
 
 package hub
 
-import "context"
+import (
+	"context"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+)
 
 // RegisterBrowser registers ws as a browser for workerID and returns the
 // initial state map. Port of register_browser.
@@ -22,21 +26,21 @@ func (c *ConnectionManager) RegisterBrowser(
 	var resumeToken string
 	hub.lock.Lock()
 
-	subjectID := browserPrincipalSubjectID(ws)
-	if subjectID != nil {
-		current := hub.principalBrowserCounts[*subjectID]
+	if principal := browserPrincipal(ws); principal != nil {
+		person := identity.In(principal.TenantID, principal.SubjectID)
+		current := hub.principalBrowserCounts[person]
 		if current >= hub.maxConnectionsPerPrincipal {
 			hub.lock.Unlock()
 			return nil, &WebSocketRejection{Code: 1008, Reason: "too many connections"}
 		}
-		hub.principalBrowserCounts[*subjectID] = current + 1
-		hub.wsPrincipal[ws] = *subjectID
+		hub.principalBrowserCounts[person] = current + 1
+		hub.wsPrincipal[ws] = person
 	}
 
 	// Everything past the increment is guarded so a failure rolls the quota
 	// slot back (mirroring the Python try/except BaseException).
 	if hub.resumeStore != nil {
-		token, err := hub.resumeStore.Create(ctx, workerID, role, hub.resumeTTLS)
+		token, err := hub.resumeStore.Create(ctx, workerID, role, hub.resumeTTLS, HolderOf(ws))
 		if err != nil {
 			c.rollbackBrowserQuota(ws)
 			hub.lock.Unlock()

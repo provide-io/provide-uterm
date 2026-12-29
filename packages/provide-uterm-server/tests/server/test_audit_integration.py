@@ -161,19 +161,21 @@ class TestAuditEventChainHook:
         assert record["detail"] == {"a": 1}
 
     def test_append_failure_does_not_propagate(self, tmp_path: Path) -> None:
+        spec = Path(__file__).resolve().parents[4] / "spec/hosted_diagnostics.json"
+        data = json.loads(spec.read_text(encoding="utf-8"))
         chain = AuditChain(tmp_path / "audit.log")
         configure_audit_chain(chain)
 
         with (
-            patch.object(chain, "append", side_effect=OSError("disk full")),
+            patch.object(chain, "append", side_effect=OSError(data["error_detail"])),
             patch("provide.uterm.server.audit._audit_log") as mock_log,
         ):
             # Must NOT raise even though the append blew up.
-            audit_event("x.fail", principal="p")
+            audit_event(data["marker"], principal="p")
 
         mock_log.info.assert_called_once()
-        mock_log.warning.assert_called_once()
-        assert "audit_chain_append_failed" in mock_log.warning.call_args[0][0]
+        assert mock_log.info.call_args.kwargs["extra"]["action"] == data["marker"]
+        mock_log.warning.assert_called_once_with("audit_chain_append_failed", error_type="OSError")
 
     def test_no_append_when_chain_unset(self, tmp_path: Path) -> None:
         chain_file = tmp_path / "audit.log"
@@ -234,6 +236,56 @@ class TestAuditLifespan:
         # The periodic checkpoint reflected the head into the control plane.
         assert head is not None
         assert head[0] == 2
+
+    @pytest.mark.parametrize("empty_file", [False, True])
+    async def test_a_head_without_records_is_no_alarm(self, tmp_path: Path, empty_file: bool) -> None:
+        """What a server that audited nothing leaves behind, on its next start."""
+        chain_file = tmp_path / "audit.log"
+        if empty_file:
+            chain_file.touch()
+        app, _config = _make_audit_app(chain_file)
+        await app.state.uterm_control_plane.set_audit_head(0, GENESIS_HASH)
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit:
+            await _run_lifespan_one_tick(app)
+        assert [c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"] == []
+
+    async def test_a_log_that_was_emptied_still_fires_alarm(self, tmp_path: Path) -> None:
+        app, _config = _make_audit_app(tmp_path / "audit.log")
+        await app.state.uterm_control_plane.set_audit_head(1, "f" * 64)
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit:
+            await _run_lifespan_one_tick(app)
+        assert len([c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"]) == 1
+
+    @pytest.mark.parametrize("checkpointed", [1, 2, 3])
+    async def test_a_crash_before_the_checkpoint_is_no_alarm(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, checkpointed: int
+    ) -> None:
+        """Records are on disk before their head is persisted; a crash can come between."""
+        chain = AuditChain(tmp_path / "audit.log")
+        heads = [(record.seq, record.record_hash) for record in (chain.append(f"event.{n}") for n in range(3))]
+        app, _config = _make_audit_app(tmp_path / "audit.log")
+        control_plane = app.state.uterm_control_plane
+        await control_plane.set_audit_head(*heads[checkpointed - 1])
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit, caplog.at_level(logging.WARNING):
+            await _run_lifespan_one_tick(app)
+        assert [c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"] == []
+        assert await control_plane.get_audit_head() == heads[-1]
+        said = f"audit_chain_ahead_of_checkpoint checkpoint_seq={checkpointed} head_seq=3"
+        assert (said in caplog.text) == (checkpointed < 3)
+
+    async def test_a_log_rewritten_past_the_checkpoint_still_fires_alarm(self, tmp_path: Path) -> None:
+        """A valid chain, longer than the checkpoint, that does not go through it."""
+        old = AuditChain(tmp_path / "old.log")
+        old.append("what.happened")
+        forged = AuditChain(tmp_path / "audit.log")
+        for _ in range(3):
+            forged.append("what.did.not")
+        app, _config = _make_audit_app(tmp_path / "audit.log")
+        await app.state.uterm_control_plane.set_audit_head(old.seq, old.last_hash)
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit:
+            await _run_lifespan_one_tick(app)
+        alarms = [c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"]
+        assert [c[1]["detail"]["reason"] for c in alarms] == ["head mismatch — log truncated or rolled back"]
 
     async def test_truncation_fires_alarm(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         """A cp_head AHEAD of the on-disk file (rollback) fires the alarm."""

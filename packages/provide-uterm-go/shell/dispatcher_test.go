@@ -26,10 +26,11 @@ func TestDispatchRouting(t *testing.T) {
 		{"clear", "clear", "\x1b[2J"},
 		{"unknown", "bogus", "unknown command"},
 		{"help_kv", "help kv", "kv list"},
-		{"help_py", "help py", "py"},
+		{"help_py", "help py", "no help for 'py'"},
 		{"help_bogus", "help bogus", "no help for"},
-		{"py_no_arg", "py", "usage: py"},
-		{"py_expr_stub", "py 2+2", "unavailable"},
+		// The shell evaluates no code.
+		{"py", "py", "unknown command: 'py'"},
+		{"py_expr", "py 2+2", "unknown command: 'py'"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,36 +139,10 @@ func TestDispatchSessions(t *testing.T) {
 	})
 }
 
-func TestDispatchSessionsKill(t *testing.T) {
-	t.Run("no_id", func(t *testing.T) {
-		d := newDispatcher(nil)
-		if got := dispatchText(t, d, "sessions kill"); !strings.Contains(got, "usage: sessions kill") {
-			t.Fatalf("kill = %q", got)
-		}
-	})
-	t.Run("no_binding", func(t *testing.T) {
-		d := newDispatcher(nil)
-		if got := dispatchText(t, d, "sessions kill sid1"); !strings.Contains(got, "not available") {
-			t.Fatalf("kill = %q", got)
-		}
-	})
-	t.Run("success", func(t *testing.T) {
-		do := &fakeDO{}
-		d := newDispatcher(&Context{Env: &fakeEnv{runtime: do}})
-		if got := dispatchText(t, d, "sessions kill sid1"); !strings.Contains(got, "kill signal sent") {
-			t.Fatalf("kill = %q", got)
-		}
-		if len(do.killed) != 1 || do.killed[0] != "sid1" {
-			t.Fatalf("killed = %v", do.killed)
-		}
-	})
-	t.Run("error", func(t *testing.T) {
-		do := &fakeDO{err: errString("do error")}
-		d := newDispatcher(&Context{Env: &fakeEnv{runtime: do}})
-		if got := dispatchText(t, d, "sessions kill sid1"); !strings.Contains(got, "do error") {
-			t.Fatalf("kill = %q", got)
-		}
-	})
+func TestDispatchSessionsKillWithoutABinding(t *testing.T) {
+	if got := dispatchText(t, newDispatcher(nil), "sessions kill sid1"); !strings.Contains(got, "not available") {
+		t.Fatalf("kill = %q", got)
+	}
 }
 
 // errString is a trivial error type for table tests.

@@ -6,13 +6,47 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import signal as _signal
 import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from ._connector_helpers import make_connector
+
+
+async def test_background_writer_does_not_keep_session_connected() -> None:
+    case = json.loads((Path(__file__).resolve().parents[4] / "spec" / "pty_shutdown.json").read_text())
+    writer = case["background_writer"]
+    conn = make_connector("/bin/sh", ["-c", writer["script"]])
+    await conn.start()
+    try:
+        async with asyncio.timeout(5):
+            while conn.is_connected():
+                await conn.poll_messages()
+                await asyncio.sleep(0.01)
+        assert writer["output"] in conn._buffer
+    finally:
+        await conn.stop()
+
+
+async def test_stop_allows_the_hangup_handler_to_finish(tmp_path: Path) -> None:
+    case = json.loads((Path(__file__).resolve().parents[4] / "spec" / "pty_shutdown.json").read_text())
+    saved = tmp_path / "saved"
+    conn = make_connector("/bin/sh", ["-c", case["script"], str(saved)])
+    await conn.start()
+    try:
+        async with asyncio.timeout(5):
+            while case["ready"] not in conn._buffer:
+                await conn.poll_messages()
+                await asyncio.sleep(0.01)
+    finally:
+        await conn.stop()
+    assert saved.read_text() == case["saved"]
 
 
 async def test_stop_without_start_is_safe() -> None:
@@ -250,3 +284,16 @@ async def test_stop_capture_tmpdir_none_after_cleanup() -> None:
     conn._capture_tmpdir = tmpdir
     await conn.stop()
     assert conn._capture_tmpdir is None
+
+
+@pytest.mark.parametrize(
+    ("command", "why"),
+    [("/nonexistent/program", "no such file or directory"), ("/etc/hosts", "permission denied")],
+)
+async def test_a_program_that_cannot_be_run_leaves_nothing_behind(command: str, why: str) -> None:
+    connector = make_connector(command, inject=True)
+    with pytest.raises(ValueError, match=f"^cannot run {command}: {why}$"):
+        await connector.start()
+    assert not connector.is_connected()
+    assert (connector._child_pid, connector._master_fd, connector._slave_fd) == (None, None, None)
+    assert (connector._capture_socket, connector._capture_tmpdir) == (None, None)

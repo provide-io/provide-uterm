@@ -7,22 +7,23 @@ package server
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"path/filepath"
-	"strconv"
-	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // registerRecordingRoutes wires the read-only session recording routes. Port of
 // the recording endpoints in routes/sessions.py. Reads flow through the
 // recording.Store in Deps.Recording (a NullStore when unconfigured), gated by
 // CanReadRecording after the session-exists check.
-func (s *Server) registerRecordingRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording", s.authenticated(s.handleRecordingMeta))
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording/entries", s.authenticated(s.handleRecordingEntries))
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording/download", s.authenticated(s.handleRecordingDownload))
+func (s *Server) registerRecordingRoutes(mux *routetable.Table) {
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording", s.shared(timedOperation("recording.meta", s.handleRecordingMeta)))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording/entries", s.shared(timedOperation("recording.entries", s.handleRecordingEntries)))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording/download", s.shared(observe("recording.download", s.handleRecordingDownload)))
 }
 
 // RecordingFlusher is implemented by a registry whose sessions buffer what they
@@ -43,19 +44,23 @@ func (s *Server) flushRecording(w http.ResponseWriter, id string) bool {
 		return true
 	}
 	if err := f.FlushRecording(id); err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return false
 	}
 	return true
 }
 
-// recordingGate resolves the session, enforces CanReadRecording, and returns the
-// session id, or writes the error response and returns ok=false.
+// recordingError hides what a recording store reports behind a 500.
+func (s *Server) recordingError(w http.ResponseWriter, id string, err error) {
+	s.hideError(w, detailError, http.StatusInternalServerError, recordingFailed,
+		"recording_read_failed", err, "session_id", id)
+}
+
+// recordingGate resolves the session, enforces CanReadRecording, flushes the
+// recording, and returns the session id, or writes the error response and
+// returns ok=false.
 func (s *Server) recordingGate(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", false
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return "", false
@@ -64,7 +69,7 @@ func (s *Server) recordingGate(w http.ResponseWriter, r *http.Request) (string, 
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return "", false
 	}
-	return id, true
+	return id, s.flushRecording(w, id)
 }
 
 // handleRecordingMeta returns the recording metadata (session_id/exists/size).
@@ -73,12 +78,9 @@ func (s *Server) handleRecordingMeta(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.flushRecording(w, id) {
-		return
-	}
 	meta, err := s.deps.Recording.RecordingMeta(id)
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return
 	}
 	// The reference answers {**meta, "enabled": recording_enabled}. Meta
@@ -94,43 +96,26 @@ func (s *Server) handleRecordingMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleRecordingEntries returns paginated recording entries. limit is clamped
-// to 1..500 (default 200); offset (when present) skips from the start, else the
+// handleRecordingEntries returns paginated recording entries. limit is
+// 1..500 (default 200); offset (when present) skips from the start, else the
 // tail is returned; event filters by event type.
 func (s *Server) handleRecordingEntries(w http.ResponseWriter, r *http.Request) {
+	a := asked{r: r}
+	limit, offset := a.number("limit", 200, 1, 500), a.number("offset", 0, 0, math.MaxInt)
+	q := recording.Query{Limit: limit, Event: a.text("event", 100)}
+	if a.refused(w) {
+		return
+	}
 	id, ok := s.recordingGate(w, r)
 	if !ok {
 		return
 	}
-	// Validated as the reference's Query(ge=1, le=500) / Query(ge=0) /
-	// Query(max_length=100) validate: a bad value is a 422, never clamped.
-	q := recording.Query{Limit: 200, Event: r.URL.Query().Get("event")}
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		limit, err := strconv.Atoi(raw)
-		if err != nil || limit < 1 || limit > 500 {
-			detailError(w, http.StatusUnprocessableEntity, "limit must be an integer from 1 to 500")
-			return
-		}
-		q.Limit = limit
-	}
-	if utf8.RuneCountInString(q.Event) > 100 {
-		detailError(w, http.StatusUnprocessableEntity, "event must be at most 100 characters")
-		return
-	}
-	if raw := r.URL.Query().Get("offset"); raw != "" {
-		off, err := strconv.Atoi(raw)
-		if err != nil || off < 0 {
-			detailError(w, http.StatusUnprocessableEntity, "offset must be a non-negative integer")
-			return
-		}
-		q.Offset = &off
-	}
-	if !s.flushRecording(w, id) {
-		return
+	if r.URL.Query().Has("offset") {
+		q.Offset = &offset
 	}
 	entries, err := s.deps.Recording.GetEntries(id, q)
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
@@ -147,16 +132,16 @@ func (s *Server) handleRecordingDownload(w http.ResponseWriter, r *http.Request)
 	}
 	path, err := s.deps.Recording.GetPath(id)
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return
 	}
 	if path == "" || !recordingPathAllowed(path, s.cfg.Recording.Directory) {
 		detailError(w, http.StatusNotFound, "recording not available")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+filepath.Base(path)+"\"")
-	http.ServeFile(w, r, path)
+	if webserver.ServeFile(w, r, path, "application/json", filepath.Base(path)) != nil {
+		detailError(w, http.StatusNotFound, "recording not available")
+	}
 }
 
 // recordingPathAllowed reports whether path resolves under dir, mirroring

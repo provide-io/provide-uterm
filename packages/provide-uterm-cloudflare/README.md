@@ -2,7 +2,9 @@
 
 [Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
 
-Cloudflare Workers companion package for [uterm](../../README.md). Runs the uterm control plane on Cloudflare Workers using Durable Objects, with a fleet-wide session registry backed by Workers KV.
+This package runs the Python [uterm](../../README.md) control plane on
+Cloudflare Workers. The [TypeScript Worker](../provide-uterm-ts/README.md#the-cloudflare-worker)
+is a separate implementation. Compare their [runtime differences](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
 
 ## What it does
 
@@ -23,11 +25,12 @@ the directory of the `main` file, so anchoring it there preserves the full
 `provide/uterm/cloudflare/` tree in the bundle and the worker's qualified imports
 resolve as-is.
 
-The Pyodide runtime also needs a flat vendor tree of the pure-Python deps the
-worker imports (`structlog`, `provide.telemetry`, and the `provide.uterm.*`
-modules). `pywrangler sync` produces a layout the worker can't import, so build it
-with the helper script, then deploy with `wrangler` directly (not `pywrangler
-deploy`, which would re-sync and overwrite the tree):
+Pyodide needs a flat vendor tree of the pure-Python dependencies
+(`structlog`, `provide.telemetry` and the `provide.uterm.*` modules). Build
+the frontend first, then run the [vendor helper](../../.ci/vendor_cf_worker.sh)
+from the same checkout. Without the built assets, pages return `503`.
+Use Wrangler directly because `pywrangler deploy` would replace the vendor
+tree with a layout this Worker cannot import.
 
 Before deploying, configure your own Worker name, KV namespace, issuer,
 audience, JWKS URL and role policy in [wrangler.toml](wrangler.toml). The
@@ -38,6 +41,7 @@ your own account and run from `packages/provide-uterm-cloudflare`.
 npx wrangler deploy --dry-run
 npx wrangler secret put WORKER_BEARER_TOKEN
 npx wrangler secret put WEBHOOK_SECRET_KEY
+npx wrangler secret put JWT_ADMIN_EMAILS
 npx wrangler deploy
 ```
 
@@ -45,20 +49,41 @@ Use an independent high-entropy worker token of at least 32 characters. Set
 `WEBHOOK_SECRET_KEY` to a base64-encoded 32-byte key for application-level
 encryption of stored webhook signing secrets. Without that key the Worker
 stores signing secrets without this additional encryption.
+Set `JWT_ADMIN_EMAILS` to a comma-separated list of administrator addresses.
+Only administrators can use `ushell`.
 
 ## Key features
 
 - **Durable Object per session** — `SessionRuntime` DO holds all session state (leases, snapshots, event sequence) in SQLite.
-- **Fleet-wide session registry** — `SESSION_REGISTRY` Workers KV namespace; `GET /api/sessions` reads session records, including waiting sessions.
-- **CF Access JWT auth** — validates Cloudflare Access JWTs via JWKS; `JWT_DEFAULT_ROLE` env var assigns a role when the JWT carries no role claim.
+- **Fleet-wide session registry** — `GET /api/sessions` lists visible records in `SESSION_REGISTRY`, including waiting sessions. Only administrators can access a session whose entry is missing or unreadable.
+- **CF Access JWT auth** — the Worker validates JWTs via JWKS. `JWT_DEFAULT_ROLE` supplies a fallback role and `JWT_ADMIN_EMAILS` grants admin access by address.
 - **Hijack REST API** — start with `POST /worker/{worker_id}/hijack/acquire`. Use the returned `hijack_id` under `/worker/{worker_id}/hijack/{hijack_id}/` for `POST send`, `POST release` and `GET snapshot`.
-- **WebSocket proxy** — three WS endpoints per session:
-  - `/ws/worker/{worker_id}/term` — runtime worker protocol (JSON frames)
-  - `/ws/browser/{worker_id}/term` — browser/operator protocol (JSON frames)
-  - `/ws/raw/{worker_id}/term` — raw stream mode for `uterm listen` telnet/SSH gateways
+- **WebSocket proxy** — three terminal endpoints per session
+  - `/ws/worker/{worker_id}/term` — runtime worker data and control frames
+  - `/ws/browser/{worker_id}/term` — browser data and control frames
+  - `/ws/raw/{worker_id}/term` — raw stream mode for `uterm listen`, the telnet gateway
 - **Hibernation-safe** — uses CF WebSocket Hibernation API; state survives DO sleep/wake cycles.
 - **WS session resumption** — reconnecting browsers can present a one-time token. The current role limits what they can reclaim. See [resume settings](../../docs/operations/cf-hibernate-resume-ux.md).
 - **Quick-connect** — `POST /api/connect` creates sessions in KV; SPA serves the connect form at `/app/connect`. The `ushell` demo runs inside the Durable Object. A KV record alone cannot start an operating system shell.
+
+## Presence and finished tunnels
+
+On `POST /api/connect`, set `presence` to `true` to let browsers see each
+other and request an advisory turn. A turn never changes input permissions or
+hijack leases. A waiting browser gets a private preview of its own keys. With
+`keystroke_queue` set to `replay` instead of the default `display`, that browser
+can send those keys through the normal input path when its turn starts.
+`keystroke_replay_confirm` defaults to `true`. Set `auto_transfer_idle_s` to
+zero to disable automatic handoff, or to a positive number of seconds to wait
+for an idle owner (default 30). Only the owner gets a warning in the last ten
+seconds. Session settings override `DECKMUX_KEYSTROKE_QUEUE`,
+`DECKMUX_KEYSTROKE_REPLAY_CONFIRM` and `DECKMUX_AUTO_TRANSFER_IDLE_S`.
+
+The Durable Object keeps advisory turns and queued keys in memory. If the
+object is evicted, those turns and keys are lost. Each tab loses its queued
+keys on disconnect. A tunnel's screen clears when its agent disconnects.
+The finished tunnel expires after `SESSION_RETENTION_S` seconds (default
+86400, allowed range 1 through 2147483647). Reconnecting cancels expiry.
 
 ## Auth modes
 
@@ -70,8 +95,24 @@ supported value — the worker is always internet-facing, so any other mode
 |---|---|
 | `jwt` | Validates CF Access JWT; role from claim or `JWT_DEFAULT_ROLE`. CF Access service-token JWTs (with a `common_name` claim and no human `email` claim) are accepted, but are only granted the admin role when `JWT_SERVICE_TOKEN_ADMIN=1` is set (defaults off); otherwise they get their roles from the normal claim/scope/default-role path. |
 
+Somebody has to be an admin. `JWT_ADMIN_EMAILS` lists their addresses; set it with
+`wrangler secret put`. See
+[Somebody has to be an admin](../../docs/cloudflare-security.md#operator-action--somebody-has-to-be-an-admin).
+
+A session belongs to the tenant of whoever makes it. The tenant is the claim that
+`JWT_TENANT_CLAIM` names (`tenant_id` by default); whoever has none and is an admin
+administers the whole deployment. Cloudflare Access puts what an identity provider
+says below `custom`, so the names that `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM`,
+`JWT_SCOPES_CLAIM` and `JWT_ADMIN_SESSION_SCOPE_CLAIM` have may be paths:
+`custom.tenant_id`. See
+[Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
+
 `WORKER_BEARER_TOKEN` is also required and must clear a 32-character /
 non-placeholder entropy floor.
+
+The worker verifies `RS256` only, with the keys it fetches from `JWT_JWKS_URL`.
+Any other `JWT_ALGORITHMS`, and a `JWT_PUBLIC_KEY_PEM` without that URL, also
+raise a `ValueError` at config load.
 
 ## Current gaps
 

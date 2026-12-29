@@ -15,8 +15,8 @@ policy to consult and the resolver fails closed: only a global admin may
 observe it. An operator explicitly opting in via
 ``auth.allow_adhoc_browser_observers`` widens that to operator/viewer. Each of
 those three outcomes is a different level of access to somebody's terminal, and
-the refusal is a ``WebSocketException`` with code 1008 -- the frontend routes on
-that code, so a changed code is a changed contract.
+the refusal is a ``WebSocketAuthDenied`` with status 403 -- whoever connects goes by
+that status, so a changed one is a changed contract.
 
 For a registered session the resolver defers twice, and both must happen: the
 authorization check gates access at all, and only then does the policy decide
@@ -31,11 +31,15 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import WebSocketException, status
+from fastapi import status
 
 from provide.uterm.server import authorization, create_server_app, default_server_config
 from provide.uterm.server.app import factory_impl
 from provide.uterm.server.auth import Principal
+from provide.uterm.server.models import AuthConfig
+from provide.uterm.server.policy import SessionPolicyResolver
+from provide.uterm.server.withdrawal_judge import ADMITTED_ADHOC, ADMITTED_ROLE
+from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
 _WORKER = "w1"
 
@@ -69,11 +73,22 @@ class _Authz:
 
     def __init__(self, *, can_read: bool) -> None:
         self.can_read = can_read
+        self.of_the_tenant = True
+        self.reached: list[tuple[Any, Any]] = []
+        self.belonging: list[tuple[Any, Any]] = []
         self.asked: list[tuple[Any, Any]] = []
 
     async def can_read_session(self, principal: Any, session: Any) -> bool:
         self.asked.append((principal, session))
         return self.can_read
+
+    async def reaches(self, principal: Any, session: Any) -> bool:
+        self.reached.append((principal, session))
+        return self.of_the_tenant
+
+    async def belongs(self, principal: Any, session: Any) -> bool:
+        self.belonging.append((principal, session))
+        return self.of_the_tenant
 
     async def is_admin(self, _principal: Any) -> bool:
         return False
@@ -82,10 +97,11 @@ class _Authz:
         return None
 
 
-class _Policy:
-    """Stand-in for SessionPolicyResolver."""
+class _Policy(SessionPolicyResolver):
+    """Gives everybody the same role."""
 
-    def __init__(self, *, role: str) -> None:
+    def __init__(self, *, role: str, authz: Any) -> None:
+        super().__init__(AuthConfig(), authz)
         self.role = role
         self.asked: list[tuple[Any, Any]] = []
 
@@ -98,7 +114,8 @@ def _app_with(
     monkeypatch: pytest.MonkeyPatch, *, can_read: bool, role: str = "viewer", session: Any = None
 ) -> tuple[Any, _Authz, _Policy]:
     """An app whose authz/policy/registry answers are pinned by the caller."""
-    authz, policy = _Authz(can_read=can_read), _Policy(role=role)
+    authz = _Authz(can_read=can_read)
+    policy = _Policy(role=role, authz=authz)
     # AuthorizationService is imported inside create_server_app, so the patch has
     # to land on the module it is imported FROM, not on factory_impl.
     monkeypatch.setattr(authorization, "AuthorizationService", lambda *a, **k: authz)
@@ -120,16 +137,28 @@ async def test_an_admin_may_observe_an_unregistered_worker() -> None:
     assert await _resolver(app)(_ws(_principal("admin")), _WORKER) == "admin"
 
 
+@pytest.mark.parametrize("scope", [_WORKER, "another-session"])
+async def test_an_admin_of_one_session_is_no_admin_of_an_unregistered_worker(scope: str) -> None:
+    """The scope names a session, and an ad-hoc worker has none."""
+    scoped = Principal(subject_id="guest", roles=frozenset({"admin"}), scopes=frozenset(), admin_session_scope=scope)
+
+    with pytest.raises(WebSocketAuthDenied) as refusal:
+        await _resolver(_app())(_ws(scoped), _WORKER)
+
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
+    assert await _resolver(_app(allow_adhoc=True))(_ws(scoped), _WORKER) == "viewer"
+
+
 @pytest.mark.parametrize("role", ["operator", "viewer"])
 async def test_a_non_admin_is_refused_an_unregistered_worker_by_default(role: str) -> None:
-    """Failing closed is the default; the refusal code is what the frontend routes on."""
+    """Failing closed is the default; the refusal status is what the frontend routes on."""
     app = _app()
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(app)(_ws(_principal(role)), _WORKER)
 
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
-    assert refusal.value.reason == "insufficient privileges"
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
+    assert refusal.value.detail == "insufficient privileges"
 
 
 async def test_an_operator_opt_in_admits_an_operator_as_an_operator() -> None:
@@ -153,6 +182,42 @@ async def test_an_admin_is_still_an_admin_under_the_opt_in() -> None:
     assert await _resolver(app)(_ws(_principal("admin")), _WORKER) == "admin"
 
 
+@pytest.mark.parametrize("role", ["admin", "operator", "viewer"])
+async def test_whoever_has_a_tenant_at_most_watches_an_unregistered_worker(role: str) -> None:
+    """It is of no tenant, so it is of nobody who has one."""
+    person = Principal(subject_id="someone", tenant_id="acme", roles=frozenset({role}))
+
+    with pytest.raises(WebSocketAuthDenied) as refusal:
+        await _resolver(_app())(_ws(person), _WORKER)
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
+
+    ws = _ws(person)
+    assert await _resolver(_app(allow_adhoc=True))(ws, _WORKER) == "viewer"
+    assert ws.state.uterm_only_watches is True
+
+
+@pytest.mark.parametrize("session", [None, object()])
+async def test_what_somebody_was_let_in_as_is_kept(monkeypatch: pytest.MonkeyPatch, session: Any) -> None:
+    """What is open is held against it when a right is withdrawn."""
+    if session is None:
+        app = _app(allow_adhoc=True)
+    else:
+        app, _authz, _policy = _app_with(monkeypatch, can_read=True, role="operator", session=session)
+    ws = _ws(_principal("operator"))
+
+    assert await _resolver(app)(ws, _WORKER) == "operator"
+
+    assert getattr(ws.state, ADMITTED_ROLE) == "operator"
+    assert getattr(ws.state, ADMITTED_ADHOC) is (session is None)
+
+
+@pytest.mark.parametrize("role", ["operator", "viewer"])
+async def test_whoever_has_no_tenant_is_at_home_on_an_unregistered_worker(role: str) -> None:
+    ws = _ws(_principal(role))
+    assert await _resolver(_app(allow_adhoc=True))(ws, _WORKER) == role
+    assert ws.state.uterm_only_watches is False
+
+
 # ---------------------------------------------------------------------------
 # A registered session — authorize, then decide the role
 # ---------------------------------------------------------------------------
@@ -164,13 +229,13 @@ async def test_a_reader_who_is_refused_the_session_never_reaches_the_policy(
     """Two deferrals, in order. The policy must not be asked about a refused caller."""
     app, _authz, policy = _app_with(monkeypatch, can_read=False, session=MagicMock())
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(app)(_ws(_principal("viewer")), _WORKER)
 
     # Its own reason: this is a different refusal site from the ad-hoc guard,
     # and the frontend shows the text it is given.
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
-    assert refusal.value.reason == "insufficient privileges"
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
+    assert refusal.value.detail == "insufficient privileges"
     assert policy.asked == [], "a refused caller was still handed to the policy"
 
 
@@ -196,6 +261,23 @@ async def test_the_policy_is_asked_about_this_caller_and_this_session(
 
     assert authz.asked == [(principal, session)]
     assert policy.asked == [(principal, session)]
+
+
+@pytest.mark.parametrize("of_the_tenant", [True, False])
+async def test_whoever_is_not_of_the_sessions_tenant_only_watches(
+    monkeypatch: pytest.MonkeyPatch, of_the_tenant: bool
+) -> None:
+    """What the hub sends to those who work in the session goes by this mark."""
+    session = MagicMock()
+    app, authz, _policy = _app_with(monkeypatch, can_read=True, session=session)
+    authz.of_the_tenant = of_the_tenant
+    principal = _principal("viewer")
+    ws = _ws(principal)
+
+    await _resolver(app)(ws, _WORKER)
+
+    assert ws.state.uterm_only_watches is not of_the_tenant
+    assert authz.reached == [(principal, session)]
 
 
 async def test_the_session_looked_up_is_the_one_the_browser_asked_for(
@@ -255,10 +337,10 @@ async def test_a_custom_provider_that_recognises_nobody_yields_an_anonymous_view
     monkeypatch.setattr(factory_impl, "build_identity_provider", lambda *a, **k: _RecognisesNobody())
     app = _app()
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(app)(_ws(None), _WORKER)
 
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
 
 
 async def test_a_custom_provider_principal_is_the_one_used(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -309,7 +391,7 @@ async def test_an_unrecognised_socket_falls_back_to_a_scopeless_anonymous_viewer
     monkeypatch.setattr(factory_impl, "Principal", _record)
     app = _app()
 
-    with pytest.raises(WebSocketException):
+    with pytest.raises(WebSocketAuthDenied):
         await _resolver(app)(_ws(None), _WORKER)
 
     assert {
@@ -341,6 +423,11 @@ async def test_the_fanout_session_check_defers_to_this_servers_authorization(
 
     authz.can_read = True
     assert await controller._can_read_session(principal, session) is True
+    assert authz.belonging == [(principal, session)] * 2
+
+    # Who may only watch a public session does not type into it with a group.
+    authz.of_the_tenant = False
+    assert await controller._can_read_session(principal, session) is False
 
 
 async def test_the_fanout_admin_check_defers_to_this_servers_authorization(

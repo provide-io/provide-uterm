@@ -25,6 +25,7 @@ func (ts *testServer) doCtx(ctx context.Context, method, target string, body io.
 		body = http.NoBody
 	}
 	req := httptest.NewRequestWithContext(ctx, method, target, body)
+	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -95,18 +96,22 @@ func TestDisconnectWorkerHubFailureIsHidden(t *testing.T) {
 	}
 }
 
-// hookedBody runs hook on its first Read, then serves payload. Handlers read
-// the body after their lease lookup, so the hook lands between the lookup and
-// the operation that relies on it.
-type hookedBody struct {
-	once    sync.Once
-	hook    func()
-	payload io.Reader
+// hookedClock runs hook when a handler first asks for the time: between its look at the
+// lease and its use of it.
+type hookedClock struct {
+	hub.Clock
+	once sync.Once
+	hook func()
 }
 
-func (b *hookedBody) Read(p []byte) (int, error) {
-	b.once.Do(b.hook)
-	return b.payload.Read(p)
+func (c *hookedClock) Wall() float64 {
+	c.once.Do(c.hook)
+	return c.Clock.Wall()
+}
+
+func (c *hookedClock) Monotonic() float64 {
+	c.once.Do(c.hook)
+	return c.Clock.Monotonic()
 }
 
 func acquireLease(t *testing.T, ts *testServer, workerID string, headers map[string]string) string {
@@ -134,8 +139,8 @@ func TestHijackHeartbeatLeaseLostMidRequest(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.setupWorker(t, "w1")
 	hid := acquireLease(t, ts, "w1", adminHeaders())
-	body := &hookedBody{hook: releaseLeaseHook(t, ts, "w1", hid), payload: strings.NewReader(`{"lease_s":60}`)}
-	rec := ts.doCtx(context.Background(), "POST", "/worker/w1/hijack/"+hid+"/heartbeat", body, adminHeaders())
+	ts.srv.clock = &hookedClock{Clock: ts.srv.clock, hook: releaseLeaseHook(t, ts, "w1", hid)}
+	rec := ts.do("POST", "/worker/w1/hijack/"+hid+"/heartbeat", `{"lease_s":60}`, adminHeaders())
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Invalid or expired hijack session.") {
 		t.Fatalf("heartbeat = %d %s; want 404", rec.Code, rec.Body.String())
 	}
@@ -145,8 +150,8 @@ func TestHijackSendLeaseLostMidRequest(t *testing.T) {
 	ts := newTestServer(t, nil)
 	worker := ts.setupWorker(t, "w1")
 	hid := acquireLease(t, ts, "w1", adminHeaders())
-	body := &hookedBody{hook: releaseLeaseHook(t, ts, "w1", hid), payload: strings.NewReader(`{"keys":"ls\n"}`)}
-	rec := ts.doCtx(context.Background(), "POST", "/worker/w1/hijack/"+hid+"/send", body, adminHeaders())
+	ts.srv.clock = &hookedClock{Clock: ts.srv.clock, hook: releaseLeaseHook(t, ts, "w1", hid)}
+	rec := ts.do("POST", "/worker/w1/hijack/"+hid+"/send", `{"keys":"ls\n"}`, adminHeaders())
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Invalid or expired hijack session.") {
 		t.Fatalf("send = %d %s; want 404", rec.Code, rec.Body.String())
 	}
@@ -238,6 +243,9 @@ func TestHijackReleaseResumeFailureIsConflict(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Unable to finalize hijack release.") {
 		t.Fatalf("release = %d %s; want 409", rec.Code, rec.Body.String())
 	}
+	if ts.metrics.Snapshot()["hijack_releases_total"] != 1 {
+		t.Fatal("the lease is gone, and nobody is told")
+	}
 }
 
 // hookRegistry runs onDefinition before every GetDefinition, letting a test act
@@ -272,6 +280,9 @@ func TestHijackReleaseLeaseLostDuringOwnershipCheck(t *testing.T) {
 	})
 	ts.setupWorker(t, "w1")
 	hid := acquireLease(t, ts, "w1", adminHeaders()) // AcquiredBy = admin1
+	for _, lease := range ts.srv.visits.Of("w1") {
+		ts.srv.visits.Settle(lease) // which looks at the session as well
+	}
 	calls := 0
 	release := releaseLeaseHook(t, ts, "w1", hid)
 	// Call 1 is the route's authorization; call 2 is mayReleaseLease, which runs

@@ -78,7 +78,7 @@ public static class Png
     /// these options emits the same 0x78 0x01 header the other ports do, so
     /// neither has to be hand-rolled.
     /// </remarks>
-    private static byte[] DeflateZlib(byte[] raw)
+    internal static byte[] DeflateZlib(byte[] raw)
     {
         using var ms = new MemoryStream();
         var options = new ZLibCompressionOptions
@@ -86,6 +86,9 @@ public static class Png
             CompressionLevel = 9,
             CompressionStrategy = ZLibCompressionStrategy.RunLengthEncoding,
         };
+        // ZLibStream may emit no stream at all for a zero-byte write. Emit the
+        // level-9 RLE header, final empty fixed-Huffman block and Adler-32 of "".
+        if (raw.Length == 0) return [0x78, 0x01, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01];
         using (var zs = new ZLibStream(ms, options, leaveOpen: true))
         {
             zs.Write(raw, 0, raw.Length);
@@ -112,7 +115,7 @@ public static class Png
         s.Write(crcBytes);
     }
 
-    private static uint Crc32(ReadOnlySpan<byte> data)
+    internal static uint Crc32(ReadOnlySpan<byte> data)
     {
         // System.IO.Hashing not always available; use polynomial table.
         uint crc = 0xFFFF_FFFF;

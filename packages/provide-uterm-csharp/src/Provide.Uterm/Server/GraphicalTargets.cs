@@ -11,7 +11,7 @@ public static class GraphicalTargetConstants
     public const string ProtocolRfb = "rfb";
     public const string ProtocolLitevirt = "litevirt";
 
-    public static readonly HashSet<string> SupportedProtocols = new(StringComparer.OrdinalIgnoreCase)
+    public static readonly HashSet<string> SupportedProtocols = new(StringComparer.Ordinal)
     {
         ProtocolMemory,
         ProtocolRfb,
@@ -31,9 +31,9 @@ public static class GraphicalTargetConstants
 
 public static class GraphicalTargetModels
 {
-    public static readonly Regex GraphicalNamePattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", RegexOptions.Compiled);
+    public static readonly Regex GraphicalNamePattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\z", RegexOptions.Compiled);
     public static readonly Regex TenantNamePattern = GraphicalNamePattern;
-    public static readonly Regex SecretRefPattern = new(@"^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)$", RegexOptions.Compiled);
+    public static readonly Regex SecretRefPattern = new(@"^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)\z", RegexOptions.Compiled);
 
     public static readonly HashSet<string> GraphicalTargetPayloadKeys = new(StringComparer.Ordinal)
     {
@@ -112,6 +112,10 @@ public sealed class GraphicalTargetDefinition
         return copy;
     }
 
+    /// <summary><c>host:port</c> as the parsers read it, an IPv6 host in brackets.</summary>
+    private static string JoinEndpoint((string Host, int Port) endpoint) =>
+        endpoint.Host.Contains(':') ? $"[{endpoint.Host}]:{endpoint.Port}" : $"{endpoint.Host}:{endpoint.Port}";
+
     public void Validate()
     {
         if (!GraphicalTargetModels.GraphicalNamePattern.IsMatch(TargetId))
@@ -119,24 +123,20 @@ public sealed class GraphicalTargetDefinition
             throw new ArgumentException("target_id must be a safe identifier");
         }
 
-        var protocol = Protocol.Trim().ToLowerInvariant();
-        if (!GraphicalTargetConstants.SupportedProtocols.Contains(protocol))
+        if (!GraphicalTargetConstants.SupportedProtocols.Contains(Protocol))
         {
             throw new ArgumentException("unsupported protocol");
         }
-        Protocol = protocol;
 
-        if (protocol == GraphicalTargetConstants.ProtocolRfb)
+        if (Protocol == GraphicalTargetConstants.ProtocolRfb)
         {
-            var parsed = GraphicalTargetParsing.ParseRfbEndpoint(Endpoint);
-            Endpoint = $"{parsed.Host}:{parsed.Port}";
+            Endpoint = JoinEndpoint(GraphicalTargetParsing.ParseRfbEndpoint(Endpoint));
         }
-        else if (protocol == GraphicalTargetConstants.ProtocolLitevirt)
+        else if (Protocol == GraphicalTargetConstants.ProtocolLitevirt)
         {
             // A litevirt endpoint is a plain host:port gRPC target (no rfb:// scheme).
             // Require it non-empty and shaped like host:port, but do not impose a scheme.
-            var parsed = GraphicalTargetParsing.ParseLitevirtEndpoint(Endpoint);
-            Endpoint = $"{parsed.Host}:{parsed.Port}";
+            Endpoint = JoinEndpoint(GraphicalTargetParsing.ParseLitevirtEndpoint(Endpoint));
         }
 
         if (Width < 1 || Width > 8192)

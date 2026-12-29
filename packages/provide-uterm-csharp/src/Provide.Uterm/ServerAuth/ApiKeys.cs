@@ -25,7 +25,6 @@ public sealed class ApiKeyRecord
 /// <summary>In-memory API key registry with timing-safe validation.</summary>
 public sealed class ApiKeyStore
 {
-    private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", RegexOptions.Compiled);
     private readonly object _gate = new();
     private readonly Dictionary<string, ApiKeyRecord> _keys = new();
     private Func<double> _now = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
@@ -47,10 +46,10 @@ public sealed class ApiKeyStore
         // Empty tenant → system-scoped key (Go Create without tenant).
         var tenant = string.IsNullOrWhiteSpace(tenantId)
             ? ""
-            : CanonicalTenantId(tenantId);
+            : TenantIds.Canonical(tenantId);
         if (tenant is null)
         {
-            throw new ArgumentException("tenant_id must match ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$");
+            throw new ArgumentException("tenant_id must match " + TenantIds.Pattern);
         }
 
         var raw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
@@ -104,7 +103,7 @@ public sealed class ApiKeyStore
 
     public IReadOnlyList<ApiKeyRecord> ListKeysForTenant(string tenantId)
     {
-        var tenant = CanonicalTenantId(tenantId);
+        var tenant = TenantIds.Canonical(tenantId);
         if (tenant is null) return Array.Empty<ApiKeyRecord>();
         lock (_gate)
         {
@@ -121,9 +120,18 @@ public sealed class ApiKeyStore
         }
     }
 
+    /// <summary>The key of that id, though it may have expired or been revoked; null when there never was one.</summary>
+    internal ApiKeyRecord? Find(string keyId)
+    {
+        lock (_gate) return _keys.GetValueOrDefault(keyId);
+    }
+
+    /// <summary>The tenant that a key is good for; null when there is no such key.</summary>
+    public string? TenantOf(string keyId) => Find(keyId)?.TenantId;
+
     public bool RevokeForTenant(string keyId, string tenantId)
     {
-        var tenant = CanonicalTenantId(tenantId);
+        var tenant = TenantIds.Canonical(tenantId);
         if (tenant is null) return false;
         lock (_gate)
         {
@@ -146,20 +154,9 @@ public sealed class ApiKeyStore
     {
         lock (_gate)
         {
-            if (!_keys.TryGetValue(keyId, out var rec) || rec.Revoked) return false;
+            if (!_keys.TryGetValue(keyId, out var rec)) return false;
             rec.Revoked = true;
             return true;
         }
-    }
-
-    private static string? CanonicalTenantId(string? tenantId)
-    {
-        var trimmed = tenantId?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            return null;
-        }
-
-        return TenantPattern.IsMatch(trimmed) ? trimmed : null;
     }
 }

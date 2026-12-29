@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -144,8 +147,18 @@ func TestInspectInterceptDrop(t *testing.T) {
 			if !ok || ev["type"] != "http_req" {
 				continue
 			}
-			action, _ := json.Marshal(map[string]any{"type": "http_action", "id": ev["id"], "action": "drop"})
-			_ = c.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, action, tunnelclient.FlagData))
+			for _, command := range []map[string]any{
+				{"type": "http_intercept_toggle"},
+				{"type": "http_inspect_toggle", "enabled": 0},
+				{"type": "http_action", "id": ev["id"], "action": "other"},
+				{"type": "http_action", "id": ev["id"], "action": "modify", "body_b64": "?"},
+				{"type": "http_action", "id": ev["id"], "action": "drop"},
+			} {
+				action, _ := json.Marshal(command)
+				if c.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, action, tunnelclient.FlagData)) != nil {
+					return
+				}
+			}
 		}
 	})
 
@@ -277,15 +290,6 @@ func getWithRetry(t *testing.T, port int, path string) httpResult {
 }
 
 func TestInspectHelpers(t *testing.T) {
-	if round1(42.049) != 42.0 {
-		t.Fatalf("round1 = %v", round1(42.049))
-	}
-	if round1(42.06) != 42.1 {
-		t.Fatalf("round1 = %v", round1(42.06))
-	}
-	if boolOf(nil, true) != true || boolOf(false, true) != false || boolOf(true, false) != true {
-		t.Fatal("boolOf coercion wrong")
-	}
 	if statusText(404) != "Not Found" {
 		t.Fatalf("statusText = %q", statusText(404))
 	}
@@ -297,7 +301,7 @@ func TestInspectHelpers(t *testing.T) {
 	if _, ok := flat["x-empty"]; ok {
 		t.Fatal("empty-valued header should be skipped")
 	}
-	filtered := filterHeaders(map[string]string{"host": "x", "keep": "y"}, hopHeadersOut)
+	filtered := filterHeaders(map[string]string{"host": "x", "keep": "y"}, connectionRequestHeaders)
 	if _, ok := filtered["host"]; ok {
 		t.Fatal("host should be filtered")
 	}
@@ -306,12 +310,39 @@ func TestInspectHelpers(t *testing.T) {
 	}
 }
 
+func TestInspectActionCorpus(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(sharedcorpus.RepoRoot(t), "spec", "inspect_actions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Text   string
+		Accept bool
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) != 46 {
+		t.Fatalf("inspect actions: %d rows, %v", len(cases), err)
+	}
+	for _, row := range cases {
+		text := []byte(row.Text)
+		for isText, data := range map[bool][]byte{true: text, false: tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, text, 0)} {
+			if _, ok := decodeActionMessage(isText, data); ok != row.Accept {
+				t.Errorf("text=%v, %q accepted=%v", isText, row.Text, ok)
+			}
+		}
+	}
+}
+
 func TestDecodeActionMessage(t *testing.T) {
+	invalid := []byte("{\"type\":\"http_intercept_toggle\",\"id\":\"\xff\"}")
+	if _, ok := decodeActionMessage(false, tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, invalid, 0)); ok {
+		t.Fatal("accepted malformed UTF-8 in an action")
+	}
+
 	// text path: only known types accepted
 	if _, ok := decodeActionMessage(true, []byte(`{"type":"nonsense"}`)); ok {
 		t.Fatal("unknown text type should be rejected")
 	}
-	if m, ok := decodeActionMessage(true, []byte(`{"type":"http_action","id":"r1"}`)); !ok || m["id"] != "r1" {
+	if m, ok := decodeActionMessage(true, []byte(`{"type":"http_action","id":"r1","action":"forward"}`)); !ok || m["id"] != "r1" {
 		t.Fatalf("http_action text should parse: %v %v", m, ok)
 	}
 	if _, ok := decodeActionMessage(true, []byte("not json")); ok {
@@ -321,7 +352,7 @@ func TestDecodeActionMessage(t *testing.T) {
 	if _, ok := decodeActionMessage(false, []byte{0x03}); ok {
 		t.Fatal("short binary should be rejected")
 	}
-	wrong := tunnelclient.EncodeFrame(tunnelclient.ChannelData, []byte(`{"type":"http_action"}`), tunnelclient.FlagData)
+	wrong := tunnelclient.EncodeFrame(tunnelclient.ChannelData, []byte(`{"type":"http_action","id":"r1","action":"forward"}`), tunnelclient.FlagData)
 	if _, ok := decodeActionMessage(false, wrong); ok {
 		t.Fatal("non-HTTP channel should be rejected")
 	}
@@ -342,6 +373,14 @@ func TestDispatchActionToggles(t *testing.T) {
 	sess.dispatchAction(ctx, map[string]any{"type": "http_intercept_toggle", "enabled": true})
 	if !sess.gate.Enabled() {
 		t.Fatal("intercept toggle on failed")
+	}
+	for _, bad := range []any{nil, 0, "", "false", []any{}, map[string]any{}} {
+		for _, kind := range []string{"http_intercept_toggle", "http_inspect_toggle"} {
+			sess.dispatchAction(ctx, map[string]any{"type": kind, "enabled": bad})
+			if !sess.gate.Enabled() || !sess.gate.InspectEnabled() {
+				t.Fatalf("invalid %s with %v changed the gate", kind, bad)
+			}
+		}
 	}
 	sess.dispatchAction(ctx, map[string]any{"type": "http_intercept_toggle", "enabled": false})
 	if sess.gate.Enabled() {

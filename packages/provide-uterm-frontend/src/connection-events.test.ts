@@ -120,6 +120,7 @@ let controller: AbortController;
 beforeEach(() => {
   MockWebSocket.instances = [];
   vi.stubGlobal("WebSocket", MockWebSocket);
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
   vi.useFakeTimers();
   vi.stubGlobal("sessionStorage", {
     getItem: vi.fn().mockReturnValue(null),
@@ -151,6 +152,7 @@ describe("connection-events module", () => {
     expect(publicEntry.UTERM_CONNECTION_EVENT).toBe("uterm:connection");
     expect(publicEntry.UTERM_CLOSE_EVENT).toBe("uterm:close");
     expect(publicEntry.VIEWER_REVOKED_CLOSE_CODE).toBe(4410);
+    expect(publicEntry.SIGN_IN_ENDED_CLOSE_CODE).toBe(4401);
     expect(publicEntry.isFinalCloseCode(4410)).toBe(true);
   });
 });
@@ -195,7 +197,7 @@ describe("<uterm-session> connection events", () => {
     });
     latest().serverClose(1011, "server restart", false);
     expect(rec.connection).toEqual([{ connected: true }, { connected: false }]);
-    expect(rec.close).toEqual([{ code: 1011, reason: "server restart", wasClean: false, willReconnect: true }]);
+    expect(rec.close).toEqual([{ code: 1011, reason: "server restart", wasClean: false, willReconnect: true, status: null }]);
     expect(reconnectPendingDuringClose).toBe(false);
     expect(sockets()).toHaveLength(1);
     vi.advanceTimersByTime(1000);
@@ -225,12 +227,13 @@ describe("<uterm-session> connection events", () => {
     expect(rec.close.map((d) => d.code)).toEqual([1006, 1001]);
   });
 
-  it("fires close for a socket that never opened, without a connection change", () => {
+  it("fires close for a socket that never opened, without a connection change", async () => {
     const el = mountSession();
     el.connect();
     latest().serverClose(1006, "", false);
+    await vi.advanceTimersByTimeAsync(0);
     expect(rec.connection).toEqual([]);
-    expect(rec.close).toEqual([{ code: 1006, reason: "", wasClean: false, willReconnect: true }]);
+    expect(rec.close).toEqual([{ code: 1006, reason: "", wasClean: false, willReconnect: true, status: null }]);
     expect(el.connected).toBe(false);
   });
 
@@ -252,7 +255,7 @@ describe("<uterm-session> connection events", () => {
     latest().open();
     latest().serverClose(4410, "viewer access revoked");
     expect(rec.close).toEqual([
-      { code: 4410, reason: "viewer access revoked", wasClean: true, willReconnect: false },
+      { code: 4410, reason: "viewer access revoked", wasClean: true, willReconnect: false, status: null },
     ]);
     vi.advanceTimersByTime(120_000);
     expect(sockets()).toHaveLength(1);
@@ -296,6 +299,118 @@ describe("<uterm-session> connection events", () => {
     expect(rec.close).toEqual([]);
     vi.advanceTimersByTime(120_000);
     expect(sockets()).toHaveLength(2);
+  });
+});
+
+function stubTerminal(): void {
+  // The element builds xterm on first render; give it inert stand-ins.
+  const term = {
+    options: { fontSize: 14 },
+    buffer: { active: { baseY: 0, cursorY: 0, getLine: () => undefined } },
+    open() {},
+    focus() {},
+    write() {},
+    dispose() {},
+    loadAddon() {},
+    onData() {},
+    attachCustomKeyEventHandler() {},
+  };
+  vi.stubGlobal("Terminal", function MockXterm() {
+    return term;
+  });
+  vi.stubGlobal("FitAddon", {
+    FitAddon: function MockFit() {
+      return { fit() {}, proposeDimensions: () => ({ cols: 80 }) };
+    },
+  });
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    disconnect() {}
+  });
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+    cb();
+    return 0;
+  });
+  Object.defineProperty(document, "fonts", {
+    value: { ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} },
+    writable: true,
+    configurable: true,
+  });
+}
+
+/** Lets the pending reconnect happen, and has the server refuse it. */
+async function refusedAgain(): Promise<void> {
+  vi.advanceTimersByTime(60_000);
+  latest().serverClose(1006, "", false);
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+/** What the element shows, once it has been drawn. */
+async function shown(el: UtermSessionElement | TerminalElement): Promise<string> {
+  await el.updateComplete;
+  return (el.shadowRoot ?? el).textContent ?? "";
+}
+
+describe.each([
+  ["uterm-session", mountSession],
+  ["uterm-terminal", mountTerminal],
+])("<%s> when the sign-in ends", (_name, mount) => {
+  const OVER = "your sign-in has ended";
+
+  beforeEach(stubTerminal);
+
+  it("comes back with the sign-in there is then", async () => {
+    const el = mount();
+    el.connect();
+    latest().open();
+    latest().serverClose(4401, OVER);
+    expect(rec.close).toEqual([{ code: 4401, reason: OVER, wasClean: true, willReconnect: true, status: null }]);
+    await refusedAgain();
+    vi.advanceTimersByTime(60_000);
+    latest().open();
+    expect(el.connected).toBe(true);
+    expect(rec.close.at(-1)?.willReconnect).toBe(true);
+  });
+
+  it("stops and says why after three refusals", async () => {
+    const el = mount();
+    el.connect();
+    latest().open();
+    latest().serverClose(4401, OVER);
+    await refusedAgain();
+    await refusedAgain();
+    expect(rec.close.at(-1)?.willReconnect).toBe(true);
+    await refusedAgain();
+    expect(rec.close.at(-1)?.willReconnect).toBe(false);
+    expect(sockets()).toHaveLength(4);
+    vi.advanceTimersByTime(600_000);
+    expect(sockets()).toHaveLength(4);
+    expect(await shown(el)).toContain("Your sign-in has ended. Sign in again.");
+  });
+
+  it("goes on for ever after any other close, also later", async () => {
+    const el = mount();
+    el.connect();
+    latest().open();
+    latest().serverClose(4401, OVER);
+    vi.advanceTimersByTime(60_000);
+    latest().open();
+    latest().serverClose(1011, "restart");
+    for (let refusals = 0; refusals < 10; refusals++) await refusedAgain();
+    expect(rec.close.at(-1)?.willReconnect).toBe(true);
+    expect(await shown(el)).not.toContain("Your sign-in has ended");
+  });
+
+  it("tries again when it is told to connect", async () => {
+    const el = mount();
+    el.connect();
+    latest().open();
+    latest().serverClose(4401, OVER);
+    for (let refusals = 0; refusals < 3; refusals++) await refusedAgain();
+    el.connect();
+    expect(sockets()).toHaveLength(5);
+    latest().open();
+    expect(await shown(el)).not.toContain("Your sign-in has ended");
   });
 });
 
@@ -351,41 +466,7 @@ describe("<uterm-session> close listeners that act on the element", () => {
 });
 
 describe("<uterm-terminal> connection events", () => {
-  beforeEach(() => {
-    // The element builds xterm on first render; give it inert stand-ins.
-    const term = {
-      options: { fontSize: 14 },
-      buffer: { active: { baseY: 0, cursorY: 0, getLine: () => undefined } },
-      open() {},
-      focus() {},
-      write() {},
-      dispose() {},
-      loadAddon() {},
-      onData() {},
-      attachCustomKeyEventHandler() {},
-    };
-    vi.stubGlobal("Terminal", function MockXterm() {
-      return term;
-    });
-    vi.stubGlobal("FitAddon", {
-      FitAddon: function MockFit() {
-        return { fit() {}, proposeDimensions: () => ({ cols: 80 }) };
-      },
-    });
-    vi.stubGlobal("ResizeObserver", class {
-      observe() {}
-      disconnect() {}
-    });
-    vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
-      cb();
-      return 0;
-    });
-    Object.defineProperty(document, "fonts", {
-      value: { ready: Promise.resolve() },
-      writable: true,
-      configurable: true,
-    });
-  });
+  beforeEach(stubTerminal);
 
   it("fires connect, disconnect and close, then reconnects", () => {
     const el = mountTerminal();
@@ -396,7 +477,7 @@ describe("<uterm-terminal> connection events", () => {
     latest().serverClose(1011, "boom", false);
     expect(el.connected).toBe(false);
     expect(rec.connection).toEqual([{ connected: true }, { connected: false }]);
-    expect(rec.close).toEqual([{ code: 1011, reason: "boom", wasClean: false, willReconnect: true }]);
+    expect(rec.close).toEqual([{ code: 1011, reason: "boom", wasClean: false, willReconnect: true, status: null }]);
     vi.advanceTimersByTime(1000);
     expect(sockets()).toHaveLength(2);
     latest().open();

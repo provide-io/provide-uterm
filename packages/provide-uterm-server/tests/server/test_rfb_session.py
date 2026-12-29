@@ -15,8 +15,10 @@ test can join it and assert on settled state.
 
 from __future__ import annotations
 
+import socket
 import struct
 import threading
+import time
 from io import BytesIO
 
 import pytest
@@ -35,6 +37,10 @@ from provide.uterm.server.rfb_session import (
     encode_key_event,
     encode_pointer_event,
 )
+from provide.uterm.vnc import MAX_CUT_TEXT
+
+# A deadline that is far enough.
+IN_TIME = time.monotonic() + 3600
 
 
 def _server_init(width: int, height: int, name: bytes = b"") -> bytes:
@@ -206,12 +212,80 @@ def test_copyrect_consumes_its_source_coordinates() -> None:
     payload = (
         struct.pack(">BBH", 0, 0, 2)
         + struct.pack(">HHHHi", 0, 0, 1, 1, ENCODING_COPY_RECT)
-        + struct.pack(">HH", 2, 2)
+        + struct.pack(">HH", 2, 1)
         + struct.pack(">HHHHi", 0, 0, 1, 1, ENCODING_RAW)
         + bytes([9, 9, 9, 9])
     )
     # The second rect only decodes if the copyrect payload was consumed exactly.
     assert _settled(payload).screenshot().pixels[0] == 9
+
+
+# A 3x3 screen whose blue channel reads 1 to 9, in reading order.
+_NUMBERED = _raw_update(0, 0, 3, 3, b"".join(bytes([n, 0, 0, 0]) for n in range(1, 10)))
+# Blacks out the first pixel, if anything is still reading.
+_AFTER = _raw_update(0, 0, 1, 1, bytes(4))
+
+
+def _copy_update(source: tuple[int, int], to: tuple[int, int, int, int]) -> bytes:
+    return struct.pack(">BBHHHHHiHH", 0, 0, 1, *to, ENCODING_COPY_RECT, *source)
+
+
+def _played(*script: bytes) -> tuple[str, list[int], int]:
+    """The blue of each pixel a row at a time, the alphas, and how many updates were answered."""
+    session = _settled(b"".join(script), 3, 3)
+    pixels = session.screenshot().pixels
+    blues = "".join(str(blue) for blue in pixels[2::4])
+    answered = len(session._writer.getvalue()) // 10  # type: ignore[attr-defined]
+    return f"{blues[:3]}/{blues[3:6]}/{blues[6:]}", list(pixels[3::4]), answered
+
+
+@pytest.mark.parametrize(
+    ("source", "to", "expected"),
+    [
+        pytest.param((0, 0), (2, 2, 1, 1), "123/456/781", id="apart"),
+        pytest.param((0, 0), (0, 1, 3, 2), "123/123/456", id="down onto itself"),
+        pytest.param((0, 1), (0, 0, 3, 2), "456/789/789", id="up onto itself"),
+        pytest.param((0, 0), (1, 0, 2, 3), "112/445/778", id="right onto itself"),
+        pytest.param((1, 0), (0, 0, 2, 3), "233/566/899", id="left onto itself"),
+        pytest.param((0, 0), (1, 1, 2, 2), "123/412/745", id="down and right"),
+        pytest.param((1, 1), (0, 0, 2, 2), "563/896/789", id="up and left"),
+        pytest.param((1, 0), (0, 1, 2, 2), "123/236/569", id="down and left"),
+        pytest.param((0, 1), (1, 0, 2, 2), "145/478/789", id="up and right"),
+        pytest.param((0, 0), (0, 0, 3, 3), "123/456/789", id="onto itself exactly"),
+    ],
+)
+def test_a_copy_may_overlap_its_source(source: tuple[int, int], to: tuple[int, int, int, int], expected: str) -> None:
+    assert _played(_NUMBERED, _copy_update(source, to)) == (expected, [255] * 9, 2)
+
+
+@pytest.mark.parametrize(
+    ("source", "to"),
+    [
+        pytest.param((2, 0), (0, 0, 2, 1), id="source partly outside, to the right"),
+        pytest.param((0, 2), (0, 0, 1, 2), id="source partly outside, below"),
+        pytest.param((3, 0), (0, 0, 1, 1), id="source wholly to the right"),
+        pytest.param((0, 3), (0, 0, 1, 1), id="source wholly below"),
+        pytest.param((65535, 65535), (0, 0, 1, 1), id="source as far as can be"),
+        pytest.param((0, 0), (2, 0, 2, 1), id="destination partly outside, to the right"),
+        pytest.param((0, 0), (0, 2, 1, 2), id="destination partly outside, below"),
+        pytest.param((0, 0), (3, 0, 1, 1), id="destination wholly outside"),
+        pytest.param((0, 0), (65535, 65535, 1, 1), id="destination as far as can be"),
+        pytest.param((0, 0), (0, 0, 65535, 65535), id="destination as large as can be"),
+    ],
+)
+def test_a_copy_that_leaves_the_screen_ends_the_session(source: tuple[int, int], to: tuple[int, int, int, int]) -> None:
+    assert _played(_NUMBERED, _copy_update(source, to), _AFTER) == ("123/456/789", [255] * 9, 1)
+
+
+@pytest.mark.parametrize("size", [(0, 0), (0, 1), (1, 0)])
+def test_a_copy_names_a_source_even_when_it_is_empty(size: tuple[int, int]) -> None:
+    blues, _, answered = _played(_NUMBERED, _copy_update((9, 9), (0, 0, *size)), _AFTER)
+    assert (blues, answered) == ("023/456/789", 3)
+
+
+def test_a_copy_that_is_cut_short_draws_nothing() -> None:
+    blues, _, answered = _played(_NUMBERED, _copy_update((0, 0), (2, 2, 1, 1))[:-1])
+    assert (blues, answered) == ("123/456/789", 1)
 
 
 def test_a_rectangle_outside_the_framebuffer_is_refused() -> None:
@@ -229,10 +303,43 @@ def test_too_many_rectangles_is_refused_before_the_loop() -> None:
     assert session._closed.is_set()
 
 
-def test_an_unhandled_server_message_ends_the_loop_rather_than_guessing() -> None:
-    # Bell (2) carries no length; skipping it blindly would desynchronise.
-    session = _settled(bytes([2]))
+def _colour_map(count: int) -> bytes:
+    return bytes([1, 0, 0, 0]) + struct.pack(">H", count)
+
+
+def _cut_text(length: int) -> bytes:
+    return bytes([3, 0, 0, 0]) + struct.pack(">I", length)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(bytes([2]), id="a bell"),
+        pytest.param(_cut_text(3) + b"abc", id="a copied selection"),
+        pytest.param(_cut_text(0), id="an empty selection"),
+        pytest.param(_cut_text(MAX_CUT_TEXT) + bytes(MAX_CUT_TEXT), id="as long a selection as is read"),
+        pytest.param(_colour_map(2) + bytes(12), id="a colour map"),
+        pytest.param(_colour_map(0), id="an empty colour map"),
+        pytest.param(_colour_map(0xFFFF) + bytes(0xFFFF * 6), id="the longest colour map there is"),
+    ],
+)
+def test_messages_without_pixels_do_not_freeze_the_screen(message: bytes) -> None:
+    # Only the two updates are answered.
+    assert _played(_NUMBERED, message, _AFTER) == ("023/456/789", [255] * 9, 2)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(_cut_text(MAX_CUT_TEXT + 1) + bytes(MAX_CUT_TEXT + 1), id="too long a selection"),
+        pytest.param(_colour_map(0xFFFF), id="a colour map that is cut short"),
+        pytest.param(bytes([200]), id="an unknown message"),
+    ],
+)
+def test_a_message_we_cannot_read_past_ends_the_session(message: bytes) -> None:
+    session = _settled(_NUMBERED + message + _AFTER, 3, 3)
     assert session._closed.is_set()
+    assert session.screenshot().pixels[2] == 1
 
 
 def test_input_is_written_to_the_wire_and_refused_after_close() -> None:
@@ -266,21 +373,13 @@ def test_close_survives_a_stream_that_raises() -> None:
     assert session._closed.is_set()
 
 
-def test_connect_refuses_a_target_it_cannot_dial(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: None)
-    target = type("T", (), {"target_id": "nope"})()
-    with pytest.raises(ConnectionError, match="not a dialable rfb target"):
-        RfbGraphicalSession.connect(target)  # type: ignore[arg-type]
-
-
 def test_connect_completes_the_handshake_and_requests_a_full_update(monkeypatch: pytest.MonkeyPatch) -> None:
     script = b"RFB 003.008\n" + bytes([1, 1]) + struct.pack(">I", 0) + _server_init(8, 4)
     reader, writer = BytesIO(script), BytesIO()
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: object())
-    monkeypatch.setattr("provide.uterm.server.rfb_session.open_rfb_upstream", lambda _d: (reader, writer))
+    monkeypatch.setattr("provide.uterm.server.rfb_session.open_console", lambda _d, _a, _until: (reader, writer))
 
     target = type("T", (), {"target_id": "lab"})()
-    session = RfbGraphicalSession.connect(target)  # type: ignore[arg-type]
+    session = RfbGraphicalSession.connect(target, ("10.0.0.1",), IN_TIME)  # type: ignore[arg-type]
     session._thread.join(timeout=5.0)
 
     assert (session.width, session.height) == (8, 4)
@@ -303,12 +402,11 @@ def test_connect_closes_both_streams_when_the_handshake_fails(monkeypatch: pytes
             super().close()
 
     reader, writer = _Tracked(b"HTTP/1.1 200", "r"), _Tracked(b"", "w")
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: object())
-    monkeypatch.setattr("provide.uterm.server.rfb_session.open_rfb_upstream", lambda _d: (reader, writer))
+    monkeypatch.setattr("provide.uterm.server.rfb_session.open_console", lambda _d, _a, _until: (reader, writer))
 
     target = type("T", (), {"target_id": "lab"})()
     with pytest.raises(ConnectionError, match="not an RFB server"):
-        RfbGraphicalSession.connect(target)  # type: ignore[arg-type]
+        RfbGraphicalSession.connect(target, ("10.0.0.1",), IN_TIME)  # type: ignore[arg-type]
     assert sorted(closed) == ["r", "w"]
 
 
@@ -404,3 +502,16 @@ def test_closing_mid_read_is_silent_rather_than_logged_as_a_failure() -> None:
 
     assert not session._thread.is_alive()
     assert session._closed.is_set()
+
+
+def test_closing_wakes_the_reader_of_a_console_that_says_nothing() -> None:
+    """Closing a stream does not: the thread and its connection stayed for as long as the server ran."""
+    console, ours = socket.socketpair()
+    reader, writer = ours.makefile("rb", buffering=0), ours.makefile("wb", buffering=0)
+    ours.close()
+    session = RfbGraphicalSession(reader, writer, 2, 2)  # type: ignore[arg-type]
+    session.close()
+    session._thread.join(timeout=5.0)
+    assert not session._thread.is_alive()
+    with console:
+        assert console.recv(1) == b""

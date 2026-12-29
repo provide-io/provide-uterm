@@ -8,6 +8,7 @@ package shell
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -44,9 +45,9 @@ func cmdSessions(ctx context.Context, c *Context) Result {
 			status = "live"
 		}
 		rows = append(rows, []string{
-			strOrDefault(s, "session_id", "?"),
-			strOrDefault(s, "lifecycle_state", "?"),
-			strOrDefault(s, "connector_type", "?"),
+			plain(strOrDefault(s, "session_id", "?")),
+			plain(strOrDefault(s, "lifecycle_state", "?")),
+			plain(strOrDefault(s, "connector_type", "?")),
 			status,
 		})
 	}
@@ -54,23 +55,26 @@ func cmdSessions(ctx context.Context, c *Context) Result {
 	return textResult(table + Prompt)
 }
 
-// cmdSessionsKill force-terminates a session Durable Object. Port of
+// sessionID is what a session may be called, as Python's \w has it.
+var sessionID = regexp.MustCompile(`^[\p{L}\p{N}_-]{1,200}$`)
+
+// cmdSessionsKill ends a session for good, and says whether there was one. Port of
 // commands/kv.py:cmd_sessions_kill.
-func cmdSessionsKill(ctx context.Context, c *Context, sessionID string) Result {
-	if sessionID == "" {
+func cmdSessionsKill(ctx context.Context, c *Context, id string) Result {
+	if !sessionID.MatchString(id) {
 		return textResult(ErrorMsg("usage: sessions kill <session_id>") + Prompt)
 	}
-	var ns DONamespace
-	if c != nil && c.Env != nil {
-		ns = c.Env.Runtime()
-	}
-	if ns == nil {
+	if c == nil || c.EndSession == nil {
 		return textResult(ErrorMsg("SESSION_RUNTIME DO binding not available") + Prompt)
 	}
-	if err := ns.Kill(ctx, sessionID); err != nil {
+	wasOne, err := c.EndSession(ctx, id)
+	switch {
+	case err != nil:
 		return textResult(ErrorMsg(err.Error()) + Prompt)
+	case !wasOne:
+		return textResult(ErrorMsg("session not found: "+id) + Prompt)
 	}
-	return textResult(SuccessMsg("kill signal sent to "+sessionID) + Prompt)
+	return textResult(SuccessMsg("ended "+id) + Prompt)
 }
 
 // cmdKV dispatches the kv list|get|set|delete subcommands. Port of
@@ -103,7 +107,7 @@ func cmdKV(ctx context.Context, c *Context, arg string) Result {
 		var kept []string
 		for _, n := range names {
 			if n != "" {
-				kept = append(kept, "  "+Cyan+n+Reset)
+				kept = append(kept, "  "+Cyan+plain(n)+Reset)
 			}
 		}
 		if len(kept) == 0 {
@@ -123,7 +127,7 @@ func cmdKV(ctx context.Context, c *Context, arg string) Result {
 		if value == nil {
 			return textResult(InfoMsg("key not found: "+fullKey) + Prompt)
 		}
-		return textResult(Dim + fullKey + Reset + "\r\n" + *value + "\r\n" + Prompt)
+		return textResult(Dim + fullKey + Reset + "\r\n" + plain(entryAsShown(*value)) + "\r\n" + Prompt)
 
 	case "set":
 		if keyArg == "" {

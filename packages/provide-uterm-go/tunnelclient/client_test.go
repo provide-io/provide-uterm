@@ -7,6 +7,8 @@ package tunnelclient
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +16,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // wsEcho starts an httptest WebSocket server. The handler receives the accepted
@@ -170,6 +174,48 @@ func TestClientConnectFailure(t *testing.T) {
 	if err := c.Connect(ctx); err == nil {
 		t.Fatal("expected connect failure to dead port")
 	}
+}
+
+// Why a tunnel cannot be reached is shown to whoever asked for it.
+func TestConnectFailureRepeatsNoCredentials(t *testing.T) {
+	for _, target := range []string{
+		"ws://hunter2@127.0.0.1:1/t?key=hunter2", // pragma: allowlist secret
+		"ws://ada:hunter2/x@h.example/t",         // pragma: allowlist secret
+	} {
+		if err := NewClient(target, "").Connect(t.Context()); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", target, err)
+		}
+	}
+}
+
+// A URL that another server named is reached through the guard or not at all.
+// What a server says of its refusal is shown without its control characters, and its status
+// if it says nothing.
+func TestRefusedBy(t *testing.T) {
+	if refused := RefusedBy(nil); refused != nil {
+		t.Errorf("no answer refuses: %v", refused)
+	}
+	for body, want := range map[string]string{
+		`{"detail": " not\u001b[2J yours "}`: "not[2J yours", `{"detail": 5}`: "HTTP 403", "": "HTTP 403",
+	} {
+		answer := &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(body))}
+		if refused := RefusedBy(answer); refused == nil || refused.Error() != want {
+			t.Errorf("%q: %v", body, refused)
+		}
+	}
+}
+
+func TestAGuardedClient(t *testing.T) {
+	refused := NewGuardedClient("ws://169.254.169.254/t", "tok", nil).Connect(t.Context())
+	if blocked := (*egress.BlockedError)(nil); !errors.As(refused, &blocked) {
+		t.Errorf("metadata: %v", refused)
+	}
+	url := wsServer(t, func(context.Context, *websocket.Conn, string) {})
+	c := NewGuardedClient(url, "tok", egress.NewGuard(nil, nil))
+	if err := c.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
 }
 
 func TestReconnectLoopCancels(t *testing.T) {

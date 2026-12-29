@@ -39,15 +39,16 @@ func resumeTestServerWithStore(t *testing.T, store hub.ResumeTokenStore) *testSe
 	})
 }
 
-type consumeObservedResumeStore struct {
+// observedResumeStore says when a token is first looked up.
+type observedResumeStore struct {
 	hub.ResumeTokenStore
-	consumed chan struct{}
+	lookedUp chan struct{}
 	once     sync.Once
 }
 
-func (s *consumeObservedResumeStore) Consume(ctx context.Context, token string) (*hub.ResumeSession, error) {
-	s.once.Do(func() { close(s.consumed) })
-	return s.ResumeTokenStore.Consume(ctx, token)
+func (s *observedResumeStore) Get(ctx context.Context, token string) (*hub.ResumeSession, error) {
+	s.once.Do(func() { close(s.lookedUp) })
+	return s.ResumeTokenStore.Get(ctx, token)
 }
 
 // TestBrowserResumeHappyPath consumes a resume token minted at connect and
@@ -151,9 +152,9 @@ func TestBrowserResumeRestoresDisconnectedCurrentOwner(t *testing.T) {
 }
 
 func TestBrowserResumeImmediateReconnectWaitsForDisconnectBookkeeping(t *testing.T) {
-	store := &consumeObservedResumeStore{
+	store := &observedResumeStore{
 		ResumeTokenStore: hub.NewInMemoryResumeStore(nil, nil),
-		consumed:         make(chan struct{}),
+		lookedUp:         make(chan struct{}),
 	}
 	ts := resumeTestServerWithStore(t, store)
 	ts.reg.add("resume-immediate", "admin1", "public")
@@ -186,10 +187,10 @@ func TestBrowserResumeImmediateReconnectWaitsForDisconnectBookkeeping(t *testing
 	reconnected.waitFrame(t, "hello", 5*time.Second)
 	reconnected.send(t, ctx, map[string]any{"type": "resume", "token": token})
 	select {
-	case <-store.consumed:
+	case <-store.lookedUp:
 	case <-time.After(5 * time.Second):
 		releaseResume()
-		t.Fatal("immediate reconnect did not reach token consumption")
+		t.Fatal("immediate reconnect did not reach the token lookup")
 	}
 	releaseResume()
 	resumed := reconnected.waitFrameWhere(t, "hello", 5*time.Second, func(f map[string]any) bool { return f["resumed"] == true })
@@ -353,9 +354,7 @@ func TestBrowserWSTestMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	conn.SetReadLimit(1 << 20)
-	bc := &browserClient{conn: conn, frames: make(chan map[string]any, 64), data: make(chan string, 64)}
-	go bc.readLoop(ctx)
+	bc := newBrowserClient(ctx, conn)
 	defer func() { _ = bc.conn.Close(websocket.StatusNormalClosure, "") }()
 
 	hello := bc.waitFrame(t, "hello", 5*time.Second)

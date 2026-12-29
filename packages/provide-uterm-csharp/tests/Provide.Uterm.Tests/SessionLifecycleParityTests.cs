@@ -37,14 +37,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class SessionLifecycleParityTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>Start a real server on *cfg*, the way the live driver does.</summary>
     private static async Task<(UtermServer Server, HttpClient Http)> StartAsync(
@@ -122,7 +114,7 @@ public sealed class SessionLifecycleParityTests
     }
 
     /// <summary>
-    /// A session whose start throws comes to rest where the reference's run loop
+    /// A session that cannot be started comes to rest where the reference's run loop
     /// comes to rest.
     ///
     /// <c>server/runtime.py</c>'s <c>_run</c> (~425-482) assigns
@@ -133,68 +125,35 @@ public sealed class SessionLifecycleParityTests
     /// top. Nothing rests at <c>error</c>.
     ///
     /// So the reason a session stopped is read off <c>last_error</c>, not off the
-    /// state — which is why all three fields are asserted here.
+    /// state — which is why all three fields are asserted here. The sessions beside it start.
     /// </summary>
     [Fact]
     public async Task A_Session_That_Fails_To_Start_Rests_At_Stopped_With_The_Reason()
     {
         var cfg = UtermServerConfig.Default();
-        var registry = new FailingStartRegistry(
-            new InMemorySessionRegistry(cfg.Sessions), "provide-shell", "connector refused");
-        var (server, http) = await StartAsync(cfg, registry);
+        cfg.Sessions.Insert(0, new SessionDefinition { SessionId = "broken", ConnectorType = "telnet", ConnectorConfig = { ["hsot"] = "127.0.0.1" } });
+        var (server, http) = await StartAsync(cfg);
         await using (server)
         using (http)
         {
-            var session = await http.GetFromJsonAsync<JsonElement>("/api/sessions/provide-shell");
+            var broken = await StoppedAsync(http, "broken");
 
-            Assert.Equal("stopped", session.GetProperty("lifecycle_state").GetString());
-            Assert.Equal("connector refused", session.GetProperty("last_error").GetString());
-            Assert.Equal(JsonValueKind.Number, session.GetProperty("stopped_at").ValueKind);
-            Assert.False(session.GetProperty("connected").GetBoolean());
+            Assert.Equal("unknown telnet connector_config keys: ['hsot']", broken.GetProperty("last_error").GetString());
+            Assert.Equal(JsonValueKind.Number, broken.GetProperty("stopped_at").ValueKind);
+            Assert.False(broken.GetProperty("connected").GetBoolean());
+            Assert.Equal("running", (await http.GetFromJsonAsync<JsonElement>("/api/sessions/provide-shell")).GetProperty("lifecycle_state").GetString());
         }
     }
 
-    /// <summary>An <see cref="ISessionRegistry"/> whose <c>StartSession</c> throws for one id.</summary>
-    private sealed class FailingStartRegistry : ISessionRegistry
+    private static async Task<JsonElement> StoppedAsync(HttpClient http, string id)
     {
-        private readonly InMemorySessionRegistry _inner;
-        private readonly string _failingId;
-        private readonly string _message;
-
-        public FailingStartRegistry(InMemorySessionRegistry inner, string failingId, string message)
+        for (var i = 0; ; i++)
         {
-            _inner = inner;
-            _failingId = failingId;
-            _message = message;
+            var session = await http.GetFromJsonAsync<JsonElement>($"/api/sessions/{id}");
+            if (session.GetProperty("last_error").ValueKind == JsonValueKind.String && session.GetProperty("lifecycle_state").GetString() == "stopped") return session;
+            Assert.True(i < 500, $"it stays at {session}");
+            await Task.Delay(20);
         }
-
-        public SessionStatus? StartSession(string sessionId) =>
-            sessionId == _failingId ? throw new InvalidOperationException(_message) : _inner.StartSession(sessionId);
-
-        public bool TryGetDefinition(string sessionId, out SessionDefinition definition) =>
-            _inner.TryGetDefinition(sessionId, out definition);
-
-        public bool TryGetStatus(string sessionId, out SessionStatus status) =>
-            _inner.TryGetStatus(sessionId, out status);
-
-        public IReadOnlyList<SessionItem> ListWithDefinitions() => _inner.ListWithDefinitions();
-
-        public SessionDefinition Upsert(SessionDefinition def) => _inner.Upsert(def);
-
-        public bool Delete(string sessionId) => _inner.Delete(sessionId);
-
-        public SessionStatus? StopSession(string sessionId) => _inner.StopSession(sessionId);
-
-        public SessionStatus? RestartSession(string sessionId) => _inner.RestartSession(sessionId);
-
-        public SessionStatus? ClearSession(string sessionId) => _inner.ClearSession(sessionId);
-
-        public SessionStatus? SetMode(string sessionId, string inputMode) => _inner.SetMode(sessionId, inputMode);
-
-        public SessionStatus? PatchSession(
-            string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags) =>
-            _inner.PatchSession(sessionId, displayName, visibility, tags);
-
     }
 
     // -- the lifecycle vocabulary is the reference's ---------------------------
@@ -231,9 +190,7 @@ public sealed class SessionLifecycleParityTests
 
         registry.TryGetStatus("provide-shell", out var initial);
         seen.Add(initial.LifecycleState);
-        seen.Add(registry.StartSession("provide-shell")?.LifecycleState);
         seen.Add(registry.StopSession("provide-shell")?.LifecycleState);
-        seen.Add(registry.RestartSession("provide-shell")?.LifecycleState);
         registry.MarkWorker("provide-shell", online: false, isHijacked: false, inputMode: "open");
         registry.TryGetStatus("provide-shell", out var offline);
         seen.Add(offline.LifecycleState);

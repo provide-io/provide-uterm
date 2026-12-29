@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Mutation-killing suite for ``routes/tunnels.py``: scrubbing + quick-connect.
+"""Mutation-killing suite for ``routes/tunnels.py``: quick-connect.
 
 ``tunnels.py`` measured **4.98%** — 659 survivors. Same cause as the rest of
 ``routes/``: 9bc4dd0c moved these handlers out of ``@router.post`` decorators
@@ -10,17 +10,13 @@ into an undecorated ``tunnel_capability_handlers()`` factory, and mutmut skips
 decorated functions, so every literal and branch in here became mutable at once
 behind tests that execute the code (100% line coverage) without asserting on it.
 
-This half covers ``_scrub_sensitive``, ``quick_connect``, the unregistered
+This half covers ``quick_connect``, the unregistered
 placeholder and ``register_tunnel_routes``; the token handlers are in
 ``test_routes_tunnels_tokens_mutation_killing.py`` (777-line cap).
 
-The security-load-bearing assertions here, worth keeping if this is ever
+The security-load-bearing assertion here, worth keeping if this is ever
 rewritten:
 
-* ``_scrub_sensitive`` masks credentials **before** they reach the persisted
-  session record or the audit trail, and the egress guard still sees the
-  UNSCRUBBED config — a mutation that swaps those two arguments would either
-  leak a password into storage or check a target of ``"***"``.
 * The audit detail carries the connector type and nothing else. A mutation that
   widens it to the payload writes credentials to an append-only log.
 
@@ -40,6 +36,8 @@ from fastapi import HTTPException
 
 from provide.uterm.server.egress import EgressBlockedError
 from provide.uterm.server.registry import SessionValidationError
+
+from .tenant_helpers import authz_in_tenant
 
 MODULE = "provide.uterm.server.routes.tunnels"
 _FIXED_UUID = uuid_mod.UUID("0123456789abcdef0123456789abcdef")
@@ -86,12 +84,13 @@ def _request(
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id)
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id)
 
 
 def _authz(*, can_create: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_create_session = AsyncMock(return_value=can_create)
+    az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
     return az
 
 
@@ -147,66 +146,6 @@ def _created_payload(reg: MagicMock) -> dict[str, Any]:
 
 
 # ===========================================================================
-# _scrub_sensitive
-# ===========================================================================
-
-
-class TestScrubSensitive:
-    """Credential masking applied before persistence and before audit."""
-
-    @pytest.mark.parametrize("key", ["password", "passphrase", "secret", "token"])
-    def test_masks_every_sensitive_key(self, key: str) -> None:
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        assert _scrub_sensitive({key: "hunter2"}) == {key: "***"}
-
-    def test_keeps_every_other_key_verbatim(self) -> None:
-        """Over-masking would break connectors; the set is exact, not a guess."""
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        # Near-miss key names, not credentials: they prove the masked set is
-        # exact rather than a substring match.
-        config = {
-            "host": "h",
-            "port": 22,
-            "username": "u",
-            "tokens": "keep",
-            "passwords": "keep",  # pragma: allowlist secret
-        }  # pragma: allowlist secret
-        assert _scrub_sensitive(config) == config
-
-    def test_masks_only_the_sensitive_entries_of_a_mixed_config(self) -> None:
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        assert _scrub_sensitive({"host": "h", "password": "p", "token": "t"}) == {  # pragma: allowlist secret
-            "host": "h",
-            "password": "***",  # pragma: allowlist secret
-            "token": "***",
-        }
-
-    def test_returns_a_copy_and_leaves_the_caller_dict_intact(self) -> None:
-        """The connector still needs the plaintext from the original dict."""
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        original = {"password": "hunter2"}  # pragma: allowlist secret
-        scrubbed = _scrub_sensitive(original)
-
-        assert original == {"password": "hunter2"}  # pragma: allowlist secret
-        assert scrubbed is not original
-
-    def test_sentinel_is_exactly_three_asterisks(self) -> None:
-        from provide.uterm.server.routes.tunnels import _SCRUB_SENTINEL, _SENSITIVE_CONFIG_KEYS
-
-        assert _SCRUB_SENTINEL == "***"
-        assert set(_SENSITIVE_CONFIG_KEYS) == {"password", "passphrase", "secret", "token"}
-
-    def test_empty_config_stays_empty(self) -> None:
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        assert _scrub_sensitive({}) == {}
-
-
-# ===========================================================================
 # quick_connect — authorization
 # ===========================================================================
 
@@ -230,6 +169,17 @@ class TestQuickConnectAuthorization:
         await _run_connect({}, authz_obj=az, principal=principal)
 
         az.can_create_session.assert_awaited_once_with(principal)
+        az.can_use_connector.assert_awaited_once_with(principal, "ssh")
+
+    async def test_a_kind_for_admins_is_a_403(self) -> None:
+        reg = _registry()
+        req = _request(registry=reg, authz_obj=_authz())
+
+        with pytest.raises(HTTPException) as exc:
+            await _handler()(req, {"connector_type": "ushell"})
+
+        assert (exc.value.status_code, exc.value.detail) == (403, "insufficient privileges")
+        reg.create_session.assert_not_awaited()
 
 
 # ===========================================================================
@@ -242,9 +192,9 @@ class TestQuickConnectPayloadDefaults:
         _result, _calls, reg = await _run_connect({})
         assert _created_payload(reg)["connector_type"] == "ssh"
 
-    async def test_connector_type_is_stripped(self) -> None:
+    async def test_connector_type_is_taken_as_it_is(self) -> None:
         _result, _calls, reg = await _run_connect({"connector_type": "  telnet  "})
-        assert _created_payload(reg)["connector_type"] == "telnet"
+        assert _created_payload(reg)["connector_type"] == "  telnet  "
 
     async def test_display_name_defaults_to_the_connector_type(self) -> None:
         _result, _calls, reg = await _run_connect({"connector_type": "telnet"})
@@ -263,9 +213,9 @@ class TestQuickConnectPayloadDefaults:
         _result, _calls, reg = await _run_connect({})
         assert _created_payload(reg)["input_mode"] == "open"
 
-    async def test_input_mode_is_taken_from_the_payload_and_stripped(self) -> None:
+    async def test_input_mode_is_taken_from_the_payload_as_it_is(self) -> None:
         _result, _calls, reg = await _run_connect({"input_mode": " hijack "})
-        assert _created_payload(reg)["input_mode"] == "hijack"
+        assert _created_payload(reg)["input_mode"] == " hijack "
 
 
 class TestQuickConnectTags:
@@ -316,21 +266,13 @@ class TestQuickConnectConnectorConfig:
         _result, _calls, reg = await _run_connect({"host": "h", "port": 22})
         assert _created_payload(reg)["connector_config"] == {"host": "h", "port": 22}
 
-    async def test_the_persisted_config_is_scrubbed(self) -> None:
-        _result, _calls, reg = await _run_connect({"host": "h", "password": "hunter2"})  # pragma: allowlist secret
-
-        assert _created_payload(reg)["connector_config"] == {"host": "h", "password": "***"}  # pragma: allowlist secret
-
-    async def test_the_egress_guard_sees_the_unscrubbed_config(self) -> None:
-        """Order matters: the guard derives a host, and "***" is not a host.
-
-        Scrubbing before the guard would silently disable egress checking for
-        any connector whose target lives under a masked key.
-        """
+    async def test_the_session_and_the_egress_guard_get_the_config_as_given(self) -> None:
+        """The connector signs in from this config, so a masked password would be used as one."""
         payload = {"connector_type": "ssh", "host": "h", "password": "hunter2"}  # pragma: allowlist secret
-        _result, calls, _reg = await _run_connect(payload)
+        _result, calls, reg = await _run_connect(payload)
 
         expected = {"host": "h", "password": "hunter2"}  # pragma: allowlist secret
+        assert _created_payload(reg)["connector_config"] == expected
         calls.egress.assert_awaited_once_with("ssh", expected, block_private=False)
 
 
@@ -416,7 +358,9 @@ class TestQuickConnectAudit:
         calls.audit.assert_called_once_with(
             "session.create",
             principal="dana",
+            tenant_id="globex",
             session_id=_FIXED_SID,
+            session_tenant_id="globex",
             source_ip="10.0.0.9",
             detail={"connector_type": "ssh", "ephemeral": True},
         )

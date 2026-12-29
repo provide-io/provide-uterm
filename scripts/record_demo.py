@@ -27,6 +27,7 @@ from typing import Any
 
 import httpx2
 import uvicorn
+from demo_login import dev_headers
 
 from provide.uterm.server import create_server_app, default_server_config
 
@@ -45,7 +46,7 @@ def _start_server() -> tuple[str, Any]:
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
     config = default_server_config()
-    config.auth.mode = "dev"
+    config.auth.mode = "dev_token"
     config.server.host = "127.0.0.1"
     config.server.port = port
     config.server.public_base_url = base_url
@@ -175,7 +176,7 @@ async def run_demo() -> None:
     base_url, server = _start_server()
     print(f"\n  Server running at {base_url}\n")
 
-    async with httpx2.AsyncClient(base_url=base_url, timeout=30.0) as http:
+    async with httpx2.AsyncClient(base_url=base_url, timeout=30.0, headers=dev_headers()) as http:
         await demo_session_api(http)
         await demo_fanout(http)
         await demo_annotation(http)
@@ -216,6 +217,9 @@ def record_playwright() -> Path:
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     if "--run-demo" in sys.argv:
         asyncio.run(run_demo())
     else:

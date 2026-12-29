@@ -8,24 +8,58 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/base64"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
-// hopHeadersOut are stripped from the request before forwarding upstream
-// (matching inspect.py's fwd_headers filter).
-var hopHeadersOut = map[string]struct{}{"host": {}, "transfer-encoding": {}}
+// connectionRequestHeaders are settled by the proxy for its own connections, so
+// they are not passed on: the client sets the first for the target and the last
+// from the body actually sent, which an interceptor may have replaced. Port of
+// http_proxy's _CONNECTION_REQUEST_HEADERS.
+var connectionRequestHeaders = map[string]struct{}{"host": {}, "transfer-encoding": {}, "content-length": {}}
 
-// respStripHeaders are removed from the upstream response before it is written
-// back to the local client (matching inspect.py's resp_headers filter).
-var respStripHeaders = map[string]struct{}{"transfer-encoding": {}, "content-encoding": {}}
+// requestPath returns the path of a request as it was sent, with anything a
+// terminal might obey percent-encoded. r.URL.Path is percent-decoded: forwarding
+// it turns %3F into the start of a query, and printing it hands the terminal
+// whatever %1B began. Port of http_proxy.request_path.
+func requestPath(r *http.Request) string {
+	path, _, _ := strings.Cut(r.RequestURI, "?")
+	if !strings.HasPrefix(path, "/") {
+		path = r.URL.EscapedPath() // a full URL on the request line, or no line at all
+	}
+	return tunnelclient.PrintableASCII(path)
+}
+
+// urlDelimiters encodes the printable characters that a URL parser would cut a
+// path at or re-encode the whole path for, so that it is asked for as it stands.
+var urlDelimiters = strings.NewReplacer(
+	"#", "%23", `"`, "%22", "<", "%3C", ">", "%3E", `\`, "%5C", "^", "%5E", "`", "%60", "{", "%7B", "|", "%7C", "}", "%7D",
+)
+
+// forwardedResponseHeaders returns the headers of a response that are passed
+// back, every line of a repeated one. The body is passed back decoded, so a
+// length that counted its encoded form goes with the Content-Encoding it
+// belonged to. Port of http_proxy.forwarded_response_headers.
+func forwardedResponseHeaders(headers http.Header) http.Header {
+	out := headers.Clone()
+	if out.Get("Content-Encoding") != "" {
+		out.Del("Content-Length")
+	}
+	out.Del("Content-Encoding")
+	out.Del("Transfer-Encoding")
+	return out
+}
 
 // handle is the reverse-proxy handler: it inspects, optionally intercepts, then
 // forwards the request to the local target and relays the response. It is the Go
@@ -34,11 +68,11 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	reqBody, _ := io.ReadAll(r.Body)
 	method := r.Method
-	path := r.URL.Path
+	path := requestPath(r)
 	qs := r.URL.RawQuery
-	targetURL := fmt.Sprintf("http://127.0.0.1:%d%s", s.targetPort, path)
+	targetURL := fmt.Sprintf("http://127.0.0.1:%d%s", s.targetPort, urlDelimiters.Replace(path))
 	if qs != "" {
-		targetURL += "?" + qs
+		targetURL += "?" + strings.ReplaceAll(qs, "#", "%23")
 	}
 	reqHeaders := flattenHeaders(r.Header)
 	reqCT := reqHeaders["content-type"]
@@ -49,11 +83,11 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 		urlForEvent = path + "?" + qs
 	}
 
-	if s.gate.InspectEnabled() {
+	decision := s.gate.InspectRequest(ctx, rid, func(intercepted bool) {
 		event := map[string]any{
 			"type": "http_req", "id": rid, "ts": nowUnix(),
 			"method": method, "url": urlForEvent, "headers": reqHeaders,
-			"intercepted": s.gate.Enabled(),
+			"intercepted": intercepted,
 		}
 		for k, v := range tunnelclient.EncodeBody(reqBody, reqCT) {
 			event[k] = v
@@ -61,25 +95,22 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 		s.sendHTTP(ctx, event)
 		logLine := tunnelclient.FormatLogLine(method, path, -1, -1, len(reqBody))
 		_, _ = fmt.Fprintln(s.errw, logLine)
-		_ = s.client.SendData(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
-	}
+		s.send(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
+	})
 
-	fwdHeaders := filterHeaders(reqHeaders, hopHeadersOut)
+	fwdHeaders := filterHeaders(reqHeaders, connectionRequestHeaders)
 	fwdBody := reqBody
 
-	if s.gate.Enabled() && s.gate.InspectEnabled() {
-		decision := s.gate.AwaitDecision(ctx, rid)
-		switch decision.Action {
-		case "drop":
-			s.writeDrop(ctx, w, rid)
-			return
-		case "modify":
-			if decision.Headers != nil {
-				fwdHeaders = decision.Headers
-			}
-			if decision.Body != nil {
-				fwdBody = decision.Body
-			}
+	switch decision.Action {
+	case "drop":
+		s.writeDrop(ctx, w, rid)
+		return
+	case "modify":
+		if decision.Headers != nil {
+			fwdHeaders = decision.Headers
+		}
+		if decision.Body != nil {
+			fwdBody = decision.Body
 		}
 	}
 
@@ -108,10 +139,10 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 	for k, v := range fr.headers {
 		req.Header.Set(k, v)
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse // httpx does not follow redirects by default
-	}}
-	upstream, err := client.Do(req)
+	// Left to the client, which then decodes the body it asked for: one that came
+	// back in an encoding this request named would be passed on still encoded.
+	req.Header.Del("Accept-Encoding")
+	upstream, err := egress.NamedClient(nil).Do(req) // a redirect is for the browser
 	if err != nil {
 		s.writeBadGateway(w, err)
 		return
@@ -125,7 +156,7 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 		event := map[string]any{
 			"type": "http_res", "id": fr.rid, "ts": nowUnix(),
 			"status": upstream.StatusCode, "status_text": statusText(upstream.StatusCode),
-			"headers": respHeaders, "duration_ms": round1(durationMs),
+			"headers": respHeaders, "duration_ms": pynumber.Round(durationMs, 1),
 		}
 		for k, v := range tunnelclient.EncodeBody(respBody, upstream.Header.Get("Content-Type")) {
 			event[k] = v
@@ -133,17 +164,10 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 		s.sendHTTP(ctx, event)
 		logLine := tunnelclient.FormatLogLine(fr.method, fr.path, upstream.StatusCode, durationMs, len(respBody))
 		_, _ = fmt.Fprintln(s.errw, logLine)
-		_ = s.client.SendData(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
+		s.send(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
 	}
 
-	for k, vals := range upstream.Header {
-		if _, strip := respStripHeaders[strings.ToLower(k)]; strip {
-			continue
-		}
-		for _, v := range vals {
-			w.Header().Add(k, v)
-		}
-	}
+	maps.Copy(w.Header(), forwardedResponseHeaders(upstream.Header))
 	w.WriteHeader(upstream.StatusCode)
 	_, _ = w.Write(respBody)
 }
@@ -165,18 +189,19 @@ func (s *inspectSession) writeDrop(ctx context.Context, w http.ResponseWriter, r
 func (s *inspectSession) writeBadGateway(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "text/plain")
 	w.WriteHeader(http.StatusBadGateway)
-	_, _ = fmt.Fprintf(w, "Bad Gateway: %v", err)
+	_, _ = fmt.Fprintf(w, "Bad Gateway: %s", egress.ErrorText(err))
 }
 
 // receiveActions reads http_action / toggle messages from the tunnel and drives
 // the intercept gate. It is the Go port of inspect.py's _ws_action_receiver:
-// binary frames carry ChannelHTTP JSON, text frames carry bare JSON.
-func (s *inspectSession) receiveActions(ctx context.Context) {
+// binary frames carry ChannelHTTP JSON, text frames carry bare JSON. It returns the error
+// that ended the tunnel.
+func (s *inspectSession) receiveActions(ctx context.Context) error {
 	for {
 		isText, data, err := s.client.RecvMessage(ctx)
 		if err != nil {
 			s.gate.CancelAll("forward")
-			return
+			return err
 		}
 		msg, ok := decodeActionMessage(isText, data)
 		if !ok {
@@ -186,70 +211,98 @@ func (s *inspectSession) receiveActions(ctx context.Context) {
 	}
 }
 
-// decodeActionMessage parses one inbound message into a JSON object, applying
-// the same binary/text rules as inspect.py (text frames must be one of the
-// known action types).
+// decodeActionMessage accepts the same actions as text or on the HTTP channel.
 func decodeActionMessage(isText bool, data []byte) (map[string]any, bool) {
+	if !isText {
+		frame, err := tunnelclient.DecodeFrame(data)
+		if err != nil || frame.Channel != tunnelclient.ChannelHTTP {
+			return nil, false
+		}
+		data = frame.Payload
+	}
 	var msg map[string]any
-	if isText {
-		if json.Unmarshal(data, &msg) != nil {
-			return nil, false
-		}
-		switch typeOf(msg) {
-		case "http_action", "http_intercept_toggle", "http_inspect_toggle":
+	if !utf8.Valid(data) || boundedjson.Unmarshal(data, &msg) != nil {
+		return nil, false
+	}
+	switch typeOf(msg) {
+	case "http_action":
+		if validDecision(msg) {
 			return msg, true
-		default:
-			return nil, false
+		}
+	case "http_intercept_toggle", "http_inspect_toggle":
+		if _, ok := msg["enabled"].(bool); ok {
+			return msg, true
 		}
 	}
-	if len(data) <= 2 {
-		return nil, false
-	}
-	frame, derr := tunnelclient.DecodeFrame(data)
-	if derr != nil || frame.Channel != tunnelclient.ChannelHTTP {
-		return nil, false
-	}
-	if json.Unmarshal(frame.Payload, &msg) != nil {
-		return nil, false
-	}
-	return msg, true
+	return nil, false
 }
 
-// actionRID coerces an http_action id from JSON (string or number) to the
-// string form used by InterceptGate ("r1", "r2", …).
-func actionRID(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case float64:
-		if t == float64(int64(t)) {
-			return strconv.FormatInt(int64(t), 10)
-		}
-		return strconv.FormatFloat(t, 'g', -1, 64)
-	case json.Number:
-		return t.String()
-	default:
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprint(v)
+func validDecision(msg map[string]any) bool {
+	if id, _ := msg["id"].(string); id == "" {
+		return false
 	}
+	switch msg["action"] {
+	case "forward", "drop":
+		return true
+	case "modify":
+		return validHeaders(msg) && validBody(msg)
+	}
+	return false
+}
+
+func validHeaders(msg map[string]any) bool {
+	raw, present := msg["headers"]
+	if !present {
+		return true
+	}
+	headers, ok := raw.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, value := range headers {
+		if _, isString := value.(string); !isString {
+			return false
+		}
+	}
+	return true
+}
+
+func validBody(msg map[string]any) bool {
+	raw, present := msg["body_b64"]
+	if !present {
+		return true
+	}
+	encoded, ok := raw.(string)
+	if !ok || strings.ContainsAny(encoded, "\r\n") {
+		return false
+	}
+	_, err := base64.StdEncoding.Strict().DecodeString(encoded)
+	return err == nil
 }
 
 // dispatchAction applies one decoded action message to the gate.
 func (s *inspectSession) dispatchAction(ctx context.Context, msg map[string]any) {
 	switch typeOf(msg) {
 	case "http_action":
-		decision := tunnelclient.ParseActionMessage(msg)
-		s.gate.Resolve(actionRID(msg["id"]), decision)
+		if id, ok := msg["id"].(string); ok {
+			s.gate.Resolve(id, tunnelclient.ParseActionMessage(msg))
+		}
 	case "http_intercept_toggle":
-		s.gate.SetEnabled(boolOf(msg["enabled"], false))
+		enabled, ok := msg["enabled"].(bool)
+		if !ok {
+			return
+		}
+		s.gate.SetEnabled(enabled)
 		if !s.gate.Enabled() {
 			s.gate.CancelAll("forward")
 		}
 		s.broadcastState(ctx)
 	case "http_inspect_toggle":
-		s.gate.SetInspectEnabled(boolOf(msg["enabled"], true))
+		enabled, ok := msg["enabled"].(bool)
+		if !ok {
+			return
+		}
+		s.gate.SetInspectEnabled(enabled)
 		if !s.gate.InspectEnabled() {
 			s.gate.CancelAll("forward")
 			s.gate.SetEnabled(false)
@@ -284,17 +337,7 @@ func filterHeaders(headers map[string]string, drop map[string]struct{}) map[stri
 
 func typeOf(msg map[string]any) string { t, _ := msg["type"].(string); return t }
 
-// boolOf coerces a JSON value to bool, using def when the key is absent/null.
-func boolOf(v any, def bool) bool {
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return def
-}
-
 func nowUnix() float64 { return float64(time.Now().UnixNano()) / 1e9 }
-
-func round1(v float64) float64 { return float64(int64(v*10+0.5)) / 10 }
 
 // statusText returns the reason phrase for a status code (upstream.reason_phrase
 // analogue).

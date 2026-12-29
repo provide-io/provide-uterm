@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 
 import jwt
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.auth.jwt import decode_jwt
 from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
 
@@ -97,7 +98,7 @@ async def test_jwt_roles_claim_takes_priority_over_scopes() -> None:
     )
     cfg = JwtConfig(mode="jwt", public_key_pem="uterm-test-secret-32-byte-minimum-key", algorithms=("HS256",))
     principal = await decode_jwt(token, cfg)
-    assert principal.roles == ("viewer",)
+    assert principal.roles == {"viewer"}
 
 
 # ---------------------------------------------------------------------------
@@ -109,7 +110,7 @@ def test_config_from_env_reads_jwt_roles_claim() -> None:
     cfg = CloudflareConfig.from_env(
         {
             "AUTH_MODE": "jwt",
-            "JWT_PUBLIC_KEY_PEM": "k",
+            "JWT_JWKS_URL": JWKS_URL,
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             "JWT_ROLES_CLAIM": "https://myapp.com/roles",
         }
@@ -121,7 +122,7 @@ def test_config_from_env_reads_jwt_scopes_claim() -> None:
     cfg = CloudflareConfig.from_env(
         {
             "AUTH_MODE": "jwt",
-            "JWT_PUBLIC_KEY_PEM": "k",
+            "JWT_JWKS_URL": JWKS_URL,
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             "JWT_SCOPES_CLAIM": "permissions",
         }
@@ -131,7 +132,11 @@ def test_config_from_env_reads_jwt_scopes_claim() -> None:
 
 def test_config_from_env_jwt_claims_default_values() -> None:
     cfg = CloudflareConfig.from_env(
-        {"AUTH_MODE": "jwt", "JWT_PUBLIC_KEY_PEM": "k", "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz"}
+        {
+            "AUTH_MODE": "jwt",
+            "JWT_JWKS_URL": JWKS_URL,
+            "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
+        }
     )
     assert cfg.jwt.jwt_roles_claim == "roles"
     assert cfg.jwt.jwt_scopes_claim == "scope"

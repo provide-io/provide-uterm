@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from provide.uterm.server import create_server_app, default_server_config
@@ -41,7 +44,7 @@ def test_sqlite_mode_reports_process_local_tunnel_webhook_and_fanout_state(tmp_p
 
 
 def test_sqlite_durability_advertises_only_the_wired_resume_token_store() -> None:
-    cfg = SimpleNamespace(control_plane=SimpleNamespace(backend="sqlite"))
+    cfg = SimpleNamespace(control_plane=SimpleNamespace(backend="sqlite"), auth=SimpleNamespace(gateways=[]))
     caps = _build_durability_capabilities(cfg)
     # Only the resume-token store is wired into the reference server. Session
     # records are NOT written to the control plane (no ControlPlaneSessionStore),
@@ -53,3 +56,25 @@ def test_sqlite_durability_advertises_only_the_wired_resume_token_store() -> Non
     assert "approvals" in caps.process_local_state
     assert "leases" in caps.process_local_state
     assert "session_registry_runtime_state" in caps.process_local_state
+
+
+_CORPUS = Path(__file__).parents[3] / "provide-uterm-ts/testdata/durability_golden.json"
+
+
+@pytest.mark.parametrize("server", json.loads(_CORPUS.read_text("utf-8"))["servers"])
+def test_every_port_says_the_same(server: dict[str, object]) -> None:
+    gateways = ["office"] if server["gateway"] else []
+    cfg = SimpleNamespace(
+        control_plane=SimpleNamespace(backend=server["backend"]), auth=SimpleNamespace(gateways=gateways)
+    )
+    said = _build_durability_capabilities(cfg).as_dict()
+    assert list(said.items()) == list(server["said"].items())
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "memory"])
+def test_registered_ssh_keys_are_named_where_they_are_kept(backend: str) -> None:
+    cfg = SimpleNamespace(control_plane=SimpleNamespace(backend=backend), auth=SimpleNamespace(gateways=["office"]))
+    caps = _build_durability_capabilities(cfg)
+    assert ("ssh_keys" in caps.durable_state) is (backend == "sqlite")
+    assert ("ssh_keys" in caps.process_local_state) is (backend == "memory")
+    assert caps.notes[0] == "SQLite mode persists only the resume-token store and the registered SSH keys."

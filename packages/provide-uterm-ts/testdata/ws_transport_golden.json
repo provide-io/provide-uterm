@@ -295,5 +295,82 @@
       "name": "empty",
       "text": ""
     }
+  ],
+  "shown_urls": [
+    {
+      "message": "Failed to connect to wss://h.example:8443/ws/browser",
+      "name": "nothing to hide",
+      "url": "wss://h.example:8443/ws/browser"
+    },
+    {
+      "message": "Failed to connect to wss://h.example/ws",
+      "name": "user info",
+      "url": "wss://user:hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to wss://h.example/ws",
+      "name": "a user name only",
+      "url": "wss://hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to wss://h.example/ws",
+      "name": "an at sign in the password",
+      "url": "wss://user:hunter2@hunter3@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to wss://h.example/ws",
+      "name": "a query",
+      "url": "wss://h.example/ws?token=hunter2"
+    },
+    {
+      "message": "Failed to connect to wss://h.example/ws",
+      "name": "a fragment",
+      "url": "wss://h.example/ws#hunter2"
+    },
+    {
+      "message": "Failed to connect to ws://[::1]:8080/ws",
+      "name": "all of them on an ipv6 address",
+      "url": "ws://user:hunter2@[::1]:8080/ws?token=hunter2#hunter2"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a slash in the password",
+      "url": "wss://user:hunter2/x@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a question mark in the password",
+      "url": "wss://user:hunter2?x@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a slash after digits in the password",
+      "url": "wss://user:12/hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a question mark after digits in the password",
+      "url": "wss://user:12?hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a hash after digits in the password",
+      "url": "wss://user:12#hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a slash in the user name",
+      "url": "wss://hunter2/x:y@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "an at sign before a slash in the password",
+      "url": "wss://user:x@hunter2/y@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "an open bracket",
+      "url": "wss://user:hunter2@[::1/ws"
+    }
   ]
 }

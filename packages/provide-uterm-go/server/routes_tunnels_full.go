@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -27,11 +28,11 @@ import (
 //
 // GET /api/tunnels has NO Python equivalent — it is a Go-only owner/admin
 // listing of tunnel metadata (never tokens). See handleListTunnels.
-func (s *Server) registerTunnelLifecycleRoutes(mux *http.ServeMux) {
+func (s *Server) registerTunnelLifecycleRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/tunnels", s.authenticated(s.handleCreateTunnel))
 	mux.HandleFunc("GET /api/tunnels", s.authenticated(s.handleListTunnels))
-	mux.HandleFunc("DELETE /api/tunnels/{tunnel_id}/tokens", s.authenticated(s.handleRevokeTunnelTokens))
-	mux.HandleFunc("POST /api/tunnels/{tunnel_id}/tokens/rotate", s.authenticated(s.handleRotateTunnelTokens))
+	mux.HandleFunc("DELETE /api/tunnels/{tunnel_id}/tokens", s.shared(s.handleRevokeTunnelTokens))
+	mux.HandleFunc("POST /api/tunnels/{tunnel_id}/tokens/rotate", s.shared(s.handleRotateTunnelTokens))
 	// The share consumer is intentionally anonymous: it exchanges a one-time
 	// ?invite= for an HttpOnly cookie, then redirects. Auth happens on the
 	// subsequent cookie-bearing request (see the Python /s/{id} route).
@@ -39,10 +40,9 @@ func (s *Server) registerTunnelLifecycleRoutes(mux *http.ServeMux) {
 }
 
 // canManageTunnel reports whether the principal may revoke/rotate a tunnel's
-// tokens: an admin, or the owner of the tunnel session. Mirrors the Python
-// (is_admin or is_owner) guard.
+// tokens: an admin of its tenant, or the owner of the tunnel session. Port of _manages.
 func (s *Server) canManageTunnel(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
-	return s.deps.Authz.IsAdmin(p) || s.deps.Authz.IsOwner(p, def)
+	return s.deps.Authz.Belongs(p, def) && (s.deps.Authz.IsAdmin(p) || s.deps.Authz.IsOwner(p, def))
 }
 
 // tunnelSharePage maps a tunnel type to its default share landing page.
@@ -87,8 +87,19 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
-	tunnelType := strDefault(strings.TrimSpace(stringField(body, "tunnel_type")), "terminal")
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
+	if refusesTenant(w, body) {
+		return
+	}
+	requestedTTL, err := wholeNumber(body, "ttl_s")
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	tunnelType := givenText(body, "tunnel_type", "terminal")
 	displayName := strDefault(strings.TrimSpace(stringField(body, "display_name")), "tunnel")
 	tunnelID := "tunnel-" + randHex(12)
 
@@ -98,11 +109,10 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 
 	tunnelCfg := s.cfg.Tunnel
 	// TTL: per-tunnel override clamped to [60, server default * 24].
-	requestedTTL := tunnelCfg.TokenTTLS
-	if v, ok := floatField(body, "ttl_s"); ok {
-		requestedTTL = int(v)
+	if requestedTTL == nil {
+		requestedTTL = &tunnelCfg.TokenTTLS
 	}
-	ttlS := clampInt(requestedTTL, 60, tunnelCfg.TokenTTLS*24)
+	ttlS := clampInt(*requestedTTL, 60, tunnelCfg.TokenTTLS*24)
 	now := s.clock.Wall()
 	expiresAt := now + float64(ttlS)
 	srcIP := sourceIP(r)
@@ -118,6 +128,7 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		// Tunnels rely on one-time invite URLs that bootstrap an HttpOnly cookie;
 		// the session itself is private and owned by the creator.
 		"owner":             p.SubjectID,
+		"tenant_id":         nullable(p.TenantID),
 		"visibility":        "private",
 		"recording_enabled": true,
 	}
@@ -149,7 +160,7 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		tunnelID, shareToken, controlToken, expiresAt, now, issuedIP,
 	)
 
-	s.audit(r, "tunnel.create", map[string]any{"tunnel_type": tunnelType, "ttl_s": ttlS})
+	s.audit(r, "tunnel.create", tunnelID, p.TenantID, map[string]any{"tunnel_type": tunnelType, "ttl_s": ttlS})
 	base := s.tunnelBaseURL(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tunnel_id":    tunnelID,
@@ -165,18 +176,28 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 
 // handleRevokeTunnelTokens ports revoke_tunnel_tokens: owner/admin (when the
 // session still exists) drops all tokens + invites. Idempotent — an unknown
-// tunnel returns 200.
+// tunnel returns 200. One that the caller may not know of is answered as one that is
+// gone, and keeps its tokens.
 func (s *Server) handleRevokeTunnelTokens(w http.ResponseWriter, r *http.Request) {
 	tunnelID := r.PathValue("tunnel_id")
 	p := principalOf(r)
 	def, ok := s.deps.Registry.GetDefinition(r.Context(), tunnelID)
+	if ok && !s.deps.Authz.CanKnowOf(p, def) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": tunnelID})
+		return
+	}
 	if ok && !s.canManageTunnel(p, def) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
+	var tenant *string
+	if ok {
+		tenant = def.TenantID
+	}
 	s.deps.TunnelStore.DeleteToken(tunnelID)
+	s.visits.SessionChanged(tunnelID)
 	s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
-	s.audit(r, "tunnel.tokens.revoke", map[string]any{"session_id": tunnelID})
+	s.audit(r, "tunnel.tokens.revoke", tunnelID, tenant, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": tunnelID})
 }
 
@@ -185,9 +206,8 @@ func (s *Server) handleRevokeTunnelTokens(w http.ResponseWriter, r *http.Request
 func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request) {
 	tunnelID := r.PathValue("tunnel_id")
 	p := principalOf(r)
-	def, ok := s.deps.Registry.GetDefinition(r.Context(), tunnelID)
+	def, ok := s.definitionOr404(w, r, tunnelID)
 	if !ok {
-		detailError(w, http.StatusNotFound, "unknown session: "+tunnelID)
 		return
 	}
 	if !s.canManageTunnel(p, def) {
@@ -225,12 +245,22 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 		TunnelType:       tunnelType,
 		SharePage:        tunnelSharePage(tunnelType),
 	})
+	s.visits.SessionChanged(tunnelID)
 	s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
 	shareInvite, controlInvite := s.deps.TunnelStore.IssueInvites(
 		tunnelID, shareToken, controlToken, expiresAt, now, issuedIP,
 	)
 
-	s.audit(r, "tunnel.tokens.rotate", map[string]any{"session_id": tunnelID})
+	// Deleted meanwhile, the session took its old tokens along and not these.
+	if _, known := s.deps.Registry.GetDefinition(r.Context(), tunnelID); !known {
+		s.deps.TunnelStore.DeleteToken(tunnelID)
+		s.visits.SessionChanged(tunnelID)
+		s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
+		detailError(w, http.StatusNotFound, "unknown session: "+tunnelID)
+		return
+	}
+
+	s.audit(r, "tunnel.tokens.rotate", tunnelID, def.TenantID, nil)
 	base := s.tunnelBaseURL(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tunnel_id":    tunnelID,
@@ -243,16 +273,16 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 }
 
 // handleListTunnels lists tunnel metadata (never tokens) for the caller's
-// tunnels; admins see all. This has NO Python parity route — it is a Go-only
+// tunnels, and an admin those of their tenant; one of no tenant sees all. This has NO Python parity route — it is a Go-only
 // convenience over the token store, gated by owner/admin like the mutate routes.
 func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
-	isAdmin := s.deps.Authz.IsAdmin(p)
+	system := p.TenantID == nil && s.deps.Authz.IsAdmin(p)
 	out := make([]map[string]any, 0)
 	for id, rec := range s.deps.TunnelStore.ListTokens() {
-		if !isAdmin {
+		if !system {
 			def, ok := s.deps.Registry.GetDefinition(r.Context(), id)
-			if !ok || !s.deps.Authz.IsOwner(p, def) {
+			if !ok || !s.canManageTunnel(p, def) {
 				continue
 			}
 		}
@@ -296,7 +326,7 @@ func (s *Server) handleShareConsumer(w http.ResponseWriter, r *http.Request) {
 	if invite != nil && invite.Role == tunnel.RoleOperator {
 		page = "operator"
 	}
-	target := s.cfg.UI.AppPath + "/" + page + "/" + sessionID
+	target := s.cfg.UI.PagesPrefix() + "/" + page + "/" + sessionID
 	if invite != nil {
 		// The Secure flag comes from static config, never from a spoofable
 		// forwarded-proto header, so an untrusted peer cannot flip it.

@@ -12,6 +12,9 @@ recording:
   URL, or one pointing at ``http://``, is refused at construction rather than
   failing on connect — so a config mistake is a server that will not start
   rather than a session that exists and never works.
+* **The endpoint is shown masked.** Every viewer reads the screen header and
+  the analysis, so the user info, query and fragment — where the credentials
+  are — appear as ``***``. The connection itself uses the URL as configured.
 * **Two kinds of frame arrive.** A binary frame is read as CP437 and counted
   in bytes; a text frame is taken as it is and counted in UTF-8 bytes. The
   distinction shows up in the byte count a viewer reads.
@@ -131,6 +134,12 @@ CONFIG_CASES: list[tuple[str, dict[str, Any]]] = [
     ("an endpoint with a port and a query", {"url": "wss://feed.example:8443/s?token=x"}),
     ("an endpoint at an IPv6 address", {"url": "wss://[2001:db8::1]:443/s"}),
     ("an endpoint carrying credentials", {"url": "wss://user:pass@feed.example/s"}),  # pragma: allowlist secret
+    ("an endpoint carrying a bare token", {"url": "wss://token@feed.example/s"}),
+    (
+        "an endpoint carrying everything",
+        {"url": "wss://user:p@ss@feed.example:8443/s?token=x&n=1#frag"},  # pragma: allowlist secret
+    ),
+    ("an endpoint with an empty query", {"url": "wss://feed.example/s?"}),
     ("an endpoint whose scheme is shouted", {"url": "WSS://feed.example/s"}),
     ("an endpoint that is only a scheme", {"url": "wss://"}),
     ("the hijack input mode", {"url": URL, "input_mode": "hijack"}),
@@ -180,6 +189,36 @@ DRIVE_CASES: list[tuple[str, dict[str, Any], list[Any], list[tuple[str, Any]]]] 
         [("poll", None)],
     ),
 ]
+
+
+FAILED_WRITES: list[tuple[str, list[str]]] = [
+    ("nothing left", []),
+    ("the last words left", ["last words\r\n"]),
+    ("more than one read left", ["one\r\n", "two\r\n", "three ☃\r\n"]),
+]
+
+
+class GoneSocket(ScriptedSocket):
+    """A WebSocket that the other end has closed."""
+
+    async def send(self, data: str) -> None:
+        raise ConnectionError("socket closed")
+
+
+async def _failed_write(name: str, left: list[str]) -> dict[str, Any]:
+    """What a write that finds the peer gone hands out: all that still waits, then the end."""
+    connector = await _started({}, [])
+    connector._ws = GoneSocket([*left, None])
+    messages = [_fix(message) for message in await connector.handle_input("x")]
+    return {
+        "name": name,
+        "left": left,
+        "messages": messages,
+        "analysis": await connector.get_analysis(),
+        "connected": connector.is_connected(),
+        "typed_after": [_fix(message) for message in await connector.handle_input("y")],
+        "polled_after": await connector.poll_messages(),
+    }
 
 
 async def _mode_refusal() -> dict[str, Any]:
@@ -238,6 +277,9 @@ async def main_async() -> None:
                 "wss://feed.example:8443/s?token=x",
                 "wss://[2001:db8::1]:443/s",
                 "wss://user:pass@feed.example/s",  # pragma: allowlist secret
+                "wss://token@feed.example/s",
+                "wss://user:p@ss@feed.example:8443/s?token=x&n=1#frag",  # pragma: allowlist secret
+                "wss://feed.example/s?",
                 "WSS://feed.example/s",
                 "wss:///session",
                 "wss://",
@@ -263,6 +305,7 @@ async def main_async() -> None:
             }
             for name, config, frames, steps in DRIVE_CASES
         ],
+        "failed_writes": [await _failed_write(name, left) for name, left in FAILED_WRITES],
         "mode_refusal": await _mode_refusal(),
         "blocked_peer": await _peer_case(("169.254.169.254", 443)),
         "unknown_peer": await _peer_case(None),

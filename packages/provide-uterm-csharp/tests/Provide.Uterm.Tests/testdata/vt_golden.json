@@ -4987,6 +4987,1086 @@
    }
   },
   {
+   "name": "delete a line above one never written",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "ab\u001b[1;1H\u001b[M"
+   ],
+   "state": {
+    "display": [
+     "ab                  ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 0,
+      "x": 0,
+      "data": "a",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 1,
+      "data": "b",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "delete a line above one that was erased",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "ab\n\u001b[2K\u001b[1;1H\u001b[M"
+   ],
+   "state": {
+    "display": [
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": []
+   }
+  },
+  {
+   "name": "delete lines past the last one written",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "ab\r\ncd\r\nef\u001b[1;1H\u001b[2M"
+   ],
+   "state": {
+    "display": [
+     "ef                  ",
+     "cd                  ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 0,
+      "x": 0,
+      "data": "e",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 1,
+      "data": "f",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 1,
+      "x": 0,
+      "data": "c",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 1,
+      "x": 1,
+      "data": "d",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "delete a line in a region with a gap",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "ab\r\ncd\u001b[4;1Hef\u001b[2;4r\u001b[2;1H\u001b[M"
+   ],
+   "state": {
+    "display": [
+     "ab                  ",
+     "cd                  ",
+     "ef                  ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 1,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 0,
+      "x": 0,
+      "data": "a",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 1,
+      "data": "b",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 1,
+      "x": 0,
+      "data": "c",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 1,
+      "x": 1,
+      "data": "d",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 2,
+      "x": 0,
+      "data": "e",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 2,
+      "x": 1,
+      "data": "f",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "delete more lines than the screen has",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "ab\r\ncd\u001b[1;1H\u001b[9999M"
+   ],
+   "state": {
+    "display": [
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": []
+   }
+  },
+  {
+   "name": "insert a line above a gap",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "ab\u001b[3;1Hcd\u001b[1;1H\u001b[L"
+   ],
+   "state": {
+    "display": [
+     "                    ",
+     "ab                  ",
+     "                    ",
+     "cd                  ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 1,
+      "x": 0,
+      "data": "a",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 1,
+      "x": 1,
+      "data": "b",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 3,
+      "x": 0,
+      "data": "c",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 3,
+      "x": 1,
+      "data": "d",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "erase restyles only written cells of other rows",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "ab\r\ncd\u001b[1;1H\u001b[44m\u001b[J"
+   ],
+   "state": {
+    "display": [
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 0,
+      "x": 0,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 1,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 2,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 3,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 4,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 5,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 6,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 7,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 8,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 9,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 10,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 11,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 12,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 13,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 14,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 15,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 16,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 17,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 18,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 19,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 1,
+      "x": 0,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 1,
+      "x": 1,
+      "data": " ",
+      "fg": "default",
+      "bg": "blue",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "deleted characters leave plain blanks",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "abcd\u001b[44m\u001b[1;1H\u001b[2P"
+   ],
+   "state": {
+    "display": [
+     "cd                  ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 0,
+      "x": 0,
+      "data": "c",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 1,
+      "data": "d",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "inserted characters are plain blanks",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "abcd\u001b[44m\u001b[1;1H\u001b[2@"
+   ],
+   "state": {
+    "display": [
+     "  abcd              ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 0,
+      "x": 2,
+      "data": "a",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 3,
+      "data": "b",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 4,
+      "data": "c",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 5,
+      "data": "d",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a character pushed off the row comes back",
+   "cols": 20,
+   "rows": 6,
+   "chunks": [
+    "xxxxxxxxxxxxxxxxxxxx\u001b[1;1H\u001b[@\u001b[P"
+   ],
+   "state": {
+    "display": [
+     "xxxxxxxxxxxxxxxxxxxx",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    ",
+     "                    "
+    ],
+    "cursor": {
+     "x": 0,
+     "y": 0,
+     "hidden": false
+    },
+    "cells": [
+     {
+      "y": 0,
+      "x": 0,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 1,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 2,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 3,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 4,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 5,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 6,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 7,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 8,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 9,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 10,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 11,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 12,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 13,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 14,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 15,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 16,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 17,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 18,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     },
+     {
+      "y": 0,
+      "x": 19,
+      "data": "x",
+      "fg": "default",
+      "bg": "default",
+      "bold": false,
+      "italics": false,
+      "underscore": false,
+      "reverse": false,
+      "strikethrough": false,
+      "blink": false
+     }
+    ]
+   }
+  },
+  {
    "name": "insert characters",
    "cols": 20,
    "rows": 6,

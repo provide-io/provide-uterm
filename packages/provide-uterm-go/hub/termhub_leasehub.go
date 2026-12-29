@@ -83,10 +83,10 @@ func (h *TermHub) resolveRoleForBrowser(ctx context.Context, ws BrowserConn, wor
 	return h.State.ResolveRoleForBrowser(ctx, ws, workerID)
 }
 
-// emitTelemetry emits a lifecycle event to the configured sink. Strictly
+// EmitTelemetry emits a lifecycle event to the configured sink. Strictly
 // additive and fail-open: no sink or a raising sink silently returns. Port of
 // core_orchestration.emit_telemetry.
-func (h *TermHub) emitTelemetry(
+func (h *TermHub) EmitTelemetry(
 	ctx context.Context, eventType, workerID string, principal, role *string, metadata map[string]any,
 ) {
 	if h.telemetrySink == nil {

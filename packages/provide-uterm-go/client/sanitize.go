@@ -5,7 +5,11 @@
 
 package client
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+)
 
 // sanitizeMaxString is the length above which a string is truncated in log
 // output; sanitizeMaxList is the number of list elements kept before eliding
@@ -56,8 +60,8 @@ func sanitize(data any) any {
 		}
 		return out
 	case string:
-		if len(v) > sanitizeMaxString {
-			return v[:sanitizeMaxString] + "..."
+		if cut := screen.FirstChars(v, sanitizeMaxString); cut != v {
+			return cut + "..."
 		}
 		return v
 	default:

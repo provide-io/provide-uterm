@@ -5,11 +5,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # TypeScript port roadmap
 
-This roadmap records TypeScript implementation work on the main branch.
-The [Node server](../../packages/provide-uterm-ts/README.md) serves a subset
-of routes here. Check the [protocol matrix](../protocol-matrix.md) for this
-checkout and the [five-server development build](https://github.com/provide-io/provide-uterm/blob/14ed884e2117815255e49b303b88b991c61ce1e5/docs/protocol-matrix.md)
-for the expanded server. The dated milestones below describe earlier stages.
+The [Node server](../../packages/provide-uterm-ts/README.md#the-server) is
+one of the five hosted servers in this checkout. The package also includes
+the [TypeScript Worker](../../packages/provide-uterm-ts/README.md#the-cloudflare-worker).
+Compare these targets with the Python reference in the
+[protocol matrix](../protocol-matrix.md). The dated milestones below
+describe earlier stages of the port.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 are defined once in [`docs/parity-labels.md`](../parity-labels.md).
@@ -18,10 +19,12 @@ Original roadmap dated 2026-07-31.
 
 ## Contract
 
-Every module is ported test-first against a committed differential corpus
-generated from CPython. See `packages/provide-uterm-ts/README.md` for the
-workflow and `.ci/check_goldens.sh` for the drift gate that keeps the
-corpora honest. That gate covers every port, not just this one.
+The Python reference generates differential corpora. For security limits
+the ports also share reviewed acceptance and rejection cases in `spec/`.
+The [tunnel checks](../protocol/tunnels.md#input-limits-and-failure-behavior)
+exercise registration, gateway redirects, inspection and watch controls.
+See the [package workflow](../../packages/provide-uterm-ts/README.md#compatibility-contract)
+and the [corpus drift check](../../.ci/check_goldens.sh) for all five ports.
 
 Definition of done for a module:
 
@@ -31,32 +34,59 @@ Definition of done for a module:
 4. `tsc` 7 strict clean, biome clean, corpus drift check clean.
 5. Any dialect divergence recorded as an executable assertion, not a comment.
 
+## Cross-language checks
+
+- The SDK server exposes 28 MCP tools through `mcp.createMcpServer`.
+  [Wire tests](../../packages/provide-uterm-ts/src/mcp/wire.test.ts) compare
+  the tool schemas, argument order, outgoing requests, returned data and
+  error responses against the [shared corpus](../../packages/provide-uterm-ts/testdata/mcpwire_golden.json).
+- The [Telnet tests](../../packages/provide-uterm-ts/src/gateway/iac.test.ts)
+  replay 54 streams and 13 colour selections. The Python and TypeScript
+  parsers both recognize a subnegotiation terminator split across reads.
+- The [live matrix](../../conformance/live/) checks a TypeScript client against
+  the other servers and the other clients against the TypeScript server.
+  Hosting cases separately check the screen that a late viewer receives.
+
 ## Integrated runtime status
 
-Use the [TypeScript runtime table](../protocol-matrix.md#typescript-runtime-status)
-to see which shared HTTP routes the Node server exposes. The table follows the
-[registered capabilities](../../packages/provide-uterm-ts/src/server/app.ts)
-and [HTTP definitions](../../packages/provide-uterm-ts/src/api-routes/routes.ts).
-The server also handles health checks and REST hijack leases. Completing a
-library milestone below does not by itself mount a new route.
+The [TypeScript route reference](../protocol/typescript.md#typescript-runtime-status)
+lists the HTTP routes and WebSockets served by `uterm-ts server`. Follow the
+[registered features](../../packages/provide-uterm-ts/src/server/features.ts)
+and [shared HTTP definitions](../../packages/provide-uterm-ts/src/api-routes/routes.ts)
+to find the handlers. The CLI covers the `uterm` commands. See the
+[command differences](../../packages/provide-uterm-ts/README.md#the-other-commands)
+and [manager options](../../packages/provide-uterm-ts/README.md#the-manager).
+
+The [settings table](../../packages/provide-uterm-ts/src/server/setting-support-table.ts)
+records which settings apply, trigger a warning or prevent startup.
+Node runs terminals under the server account and cannot check Unix socket
+peer UIDs. These limits affect PAM and login capture.
+
+- Startup refuses `pam.require_peer_uids`.
+- The server ignores a keystroke socket path from the capture library
+  (channel `0x06`). Set `connector_config.stdin_socket_path` explicitly.
+- `pam.auto_session` can open a shell only for the server's own account.
 
 ## Runtime dependencies
 
-Approved 2026-07-28. Each unblocks a subsystem that cannot be written against
-the standard library alone.
+See the [package manifest](../../packages/provide-uterm-ts/package.json)
+for the dependency versions used in this checkout.
 
 | Package | Subsystem | Note |
 |---|---|---|
 | `ws` | WebSocket server | Node has a WebSocket *client* but no server |
 | `ssh2` | SSH transport and gateway | |
 | `@modelcontextprotocol/sdk` | MCP tools | The protocol's own SDK |
+| `@provide-io/telemetry` | Diagnostics and request context | Used in Node, the Worker and both browser packages. See [telemetry](#telemetry). |
+| `@jsquash/jpeg` and `@jsquash/webp` | Image rendering | JPEG and WebP decoding |
 | `smol-toml` | TOML server config | Spec-complete and dependency-free |
-| `node-pty` (approved 2026-07-29) | PTY connector | Native. npm extracts its `spawn-helper` without the execute bit, so every spawn fails with `posix_spawnp failed`; `npm run ensure:pty` (also a `pretest`) restores it |
+| `js-yaml` (added 2026-12-25) | Configurations of the manager's workers | They are YAML 1.1 as PyYAML reads it. `manager/worker-setup.ts` narrows its schema to that |
+| `node-pty` (approved 2026-07-29) | PTY connector | Native, with ready builds. Pinned to a beta, see below |
 | `react` / `react-dom` (19) | React bindings | The goal names React. Kept off the default entry, so a CLI or a worker never loads a user-interface library; reachable as `provide-uterm-ts/react` |
 | `@noble/hashes` | Tunnel token hashing | Node's `createHash` offers only BLAKE2b-512, and truncating it gives a different digest — BLAKE2b mixes the output length into its parameter block. Audited and dependency-free |
 
-These are Node-facing. Nothing a Cloudflare Worker imports may reach them —
-the same bar `api-routes` already meets for the browser SPA.
+The Worker and browser bundles must avoid Node-only dependencies. They can
+share portable modules such as the HTTP route table and the telemetry SDK.
 
 **No HTTP router.** An earlier revision of this file recommended `hono`. That
 recommendation is withdrawn: this port now has `api-routes`, which matches a
@@ -71,28 +101,25 @@ rest.
 **VNC** stays hand-rolled — there is no server-side RFB package worth taking,
 and the Go and C# ports hand-roll it too.
 
-**Tunnel token hashing is resolved — no dependency needed.** The Durable
-Object authenticates share and control cookies against stored
-`blake2b(digest_size=32)` digests. Node's `crypto` exposes BLAKE2b only as
-`blake2b512`, and truncating that is *not* the same value — the digest length
-is part of BLAKE2b's parameter block, so the two disagree from the first byte.
-`pycompat/blake2b` implements RFC 7693 with a configurable output length and
-is pinned against CPython for eighteen inputs, including either side of the
-128-byte block boundary. `serverauth/token-hash` is the store on top of it.
+**Tunnel tokens.** The [tunnel library](../../packages/provide-uterm-ts/src/tunnel/token-hash.ts)
+uses `@noble/hashes`. The [server authentication module](../../packages/provide-uterm-ts/src/serverauth/token-hash.ts)
+uses `pycompat/blake2b`. Both use the reference's 32-byte digest format.
 
-**`node-pty` is approved and working** (2026-07-29). npm extracts its
-prebuilt `spawn-helper` without the execute bit, so every spawn failed with
-`posix_spawnp failed` — a message that names nothing. `packages/provide-uterm-ts/scripts/ensure-pty-helper.mjs` restores it; it runs
-as `pretest` and can be run directly with `npm run ensure:pty`. It is
-idempotent and silent when there is nothing to do.
+**`node-pty` is approved and working** (2026-07-29). It is pinned to exactly
+`1.2.0-beta.19`, and goes to `1.2.0` when that is released. The last release,
+`1.1.0`, leaves three descriptors open on macOS for every program it starts, one of
+them a terminal. macOS has 511 of those for all programs together, so a server that
+had started some 500 sessions left none for anybody. `src/pty/spawn.test.ts` counts
+them. The beta has ready builds for Linux as well, and its `spawn-helper` may be run
+as it is unpacked, so that no install script is needed.
 
-**React.** There is no React anywhere in the reference: the Python frontend
-is vanilla TypeScript with xterm.js, and neither the Go nor the C# port has a
-frontend at all. So `src/react` is not ported from anything — it is new work,
-written to reproduce the existing frontend's *behaviour* over the frames and
-control channel already ported here, and tested on its own terms rather than
-against a corpus that cannot exist. It is the only part of the package that
-needs a DOM, and it is deliberately not re-exported from the default entry.
+**React.** `provide-uterm-ts/react` exposes React bindings for the same
+frames and control channel as the browser widgets. The default package
+entry stays independent of the DOM. The [React application](../../packages/provide-uterm-app/)
+and [Lit widgets](../../packages/provide-uterm-frontend/README.md) live
+in their own workspaces.
+
+## Module status
 
 Ordered bottom-up by dependency. The Python column names the reference
 module; the Go column names the sibling package for cross-checking.
@@ -125,21 +152,15 @@ module; the Go column names the sibling package for cross-checking.
 | `recording` | `recording` | `recording` | **done** |
 | `session-logger` | `session_logger` | `sessionlogger` | **done** |
 
-`ctrlmsg` carries the HMAC identity signature, which is taken over
-CPython-canonical JSON, so the float divergence recorded in the
-control-channel corpus is not acceptable there. `pycompat/json.ts` supplies
-the exact serialisation and the 24 signed identity frames in the `ctrlmsg`
-corpus match CPython byte for byte.
-
 ### Terminal
 
 | Module | Python | Go | Status |
 |---|---|---|---|
 | `vt` | pyte (dependency) | `vt` | **done** |
 | `emulator` | `emulator` | `emulator` | **done** |
-| `render` | `render` | `render` | **done** — SGR row rendering, the colour palettes with their quantisers, the structured segment stream, and image-to-terminal-art rendering. Decoding an image is the caller's: the reference takes it from PIL, and this takes pixels from whatever the caller has |
+| `render` | `render` | `render` | **done** — SGR row rendering, the colour palettes with their quantisers, the structured segment stream, and image-to-terminal-art rendering. It reads PNG, APNG, GIF, BMP and TIFF itself, JPEG and WebP with the same decoders as Pillow in WebAssembly, and scales them as Pillow does, pixel for pixel (`pictures_golden.json`, `bitmaps_golden.json`, `tiffs_golden.json`, `photos_golden.json`) |
 | `detection` | `detection` | `detection` | **done** — screen buffer, input-type heuristic, prompt detector (compilation, two-pass matching, exclusions, the cursor heuristic and its fallback, fingerprinting), rule schema, key-value extractor, flow controller, rule loader, engine and screen saver |
-| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry, SSH identity bridge and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._presence_stores` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` is exactly the same seven modules — so a hub composes `DeckMuxPresence` directly |
+| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._transfer_managers` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` has the same modules — so a hub composes `DeckMuxPresence` directly |
 | `annotation` | `provide-uterm-annotation` | `annotation` | **done** — the 20 built-in rules, the detector and the streaming boundary carry |
 
 ### Session and transport
@@ -158,56 +179,46 @@ corpus match CPython byte for byte.
 
 | Module | Python | Go | Status |
 |---|---|---|---|
-| `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints, the authorized_keys grammar, and both reference resolvers |
-| `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **partial** — webhook signing, the RBAC allow-list, the API-key store, the tunnel token hash, and now the whole `jwt`-mode identity path: the HS256 verifier written out rather than taken from a library (because the *refusals* are the contract — expired, signed by somebody else, minted for another audience, carrying an algorithm the deployment did not allow, and each of the ways a segment can be malformed, in the order PyJWT reaches them), the bearer-header grammar, roles and scopes read off a claim set through the allow-list, and the `dev_token` stub IdP — which mints an HS256 secret and a real JWT and then rewrites the config to `jwt`, so a port cannot pass the live matrix by recognising its own token instead of verifying it. The `header`, `api_key` and `webhook` modes outstanding |
-| `serverconfig` | server `config*`, `profiles` | `serverconfig` | **partial** — the outbound-URL guard, mount-path normalisation, every cross-field validator, TOML loading with its structural pass and relative-path resolution, the whole default configuration, the security-posture report, the security response headers, the saved connection profiles with their mutable-field allow-list, every field's own type, choice set and refusal of names nobody defined, and the session definitions with their identifier pattern, connector-type registry and connector-config fold — **complete** apart from date-time parsing (see the divergences below) |
-| `controlplane` | `control/plane` (+ memory/sqlite/bootstrap) | `controlplane` | **partial** — the record types, the in-memory backend with its optimistic concurrency, the reaper, the audit head and the bootstrap; the SQLite backend outstanding |
+| `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints |
+| `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **done** — webhook signing, the role table, the API-key store, the tunnel token hash, the passes of a gateway, the bearer-header grammar, the roles and scopes of a claim set, and JWT verification, whose refusals are the contract: expired, signed by somebody else, for another audience, with an algorithm that is not allowed, or malformed, in the order PyJWT reaches them. The `dev_token` stub IdP mints a real JWT and rewrites the configuration to `jwt`. The modes that ask somebody else, and key sets, are in `src/server` |
+| `serverconfig` | server `config*`, `profiles` | `serverconfig` | **done** — the outbound-URL guard, mount-path normalisation, every cross-field validator, TOML loading with its structural pass and relative-path resolution, the whole default configuration, the security-posture report, the security response headers, the saved connection profiles with their mutable-field allow-list, every field's own type, choice set and refusal of names nobody defined, and the session definitions with their identifier pattern, connector-type registry and connector-config fold; date-times are checked for their shape (see the divergences below) |
+| `controlplane` | `control/plane` (+ memory/sqlite/bootstrap) | `controlplane` | **done** — the record types, the in-memory backend with its optimistic concurrency, the SQLite backend with the tables of the reference, the reaper, the audit head and the bootstrap |
 | `hub` | server `bridge/hub` (nine services) | `hub` | **done** — all nine services, plus the state model, frame encoders and builders, float coercion, prompt guards and the regex-safety validator |
 | `bridge` | `bridge` worker side | `bridge` | **done** — authorization matrix, hijack coordinator, protocol contract, hijackable primitives, the worker link and the hello protocol-range reader |
 | `fanout` | server `bridge/fanout` | `fanout` | **done** — divergence detection, group records, the in-memory store, the output collector, the controller and the REST routes |
 | `graphical` | graphical target registry | `graphical` | **done** — the definition and its validation, both endpoint grammars, the tenant scope, secret stripping, the wire shape and the whole in-memory registry |
-| `gui` | `vnc`, GUI ops | `gui` | **done** — the framebuffer with its dimension cap, the in-memory console, the PNG encoder byte-for-byte, and all six `/gui/` handlers with their capability, tenant-scope and lease-ownership gates |
+| `gui` | `vnc`, GUI ops | `gui` | **done** — the framebuffer with its dimension cap, the in-memory console, the PNG encoder byte-for-byte, and all six `/gui/` handlers with their capability, tenant-scope and lease-ownership gates; a target that asks for TLS is dialled over TLS, verified unless the target says otherwise; a litevirt target, which the reference refuses, is asked for its console over gRPC as in Go and Rust |
 
 ### Server and edge
 
 | Module | Python | Go | Status |
 |---|---|---|---|
 | `api-routes` | `api_routes` (the shared HTTP contract) | — | **done** — the whole table, template validation, shadowing detection, matching and the capability check |
-| `server` | server `routes/*`, `app/*`, `runtime`, `bridge/routes/rest`, `app/hub_authz` | `server` | **partial** — binding the shared contract to a backend's handlers, with its capability and role-guard validation and a framework-neutral dispatcher; and a **runnable server**: the health, liveness and readiness endpoints with their two 503s and CPython's own rounding of the uptime, the RBAC decisions (`ROLE_CAPABILITIES`, the scope narrowing, the session-scoped admin grant that is deliberately not a global one, `can_read_session` and `can_mutate_session` — which is deliberately *not* symmetric with the read, because visibility says who may watch and never who may change), the session store with its list narrowing, ordering and paging, the session status object field for field, the bootstrap that stands the stub IdP up and refuses `dev_token` on anything but loopback, and the whole request path — route before authenticate, authenticate before existence, one refusal for both ways of failing to authenticate. Held to `serverhttp_golden`, which is what the reference FastAPI server answered on a real socket. **The hub is now composed** (`session-hub.ts`: all nine services wired to each other, plus the `append_event` / `send_worker` / `set_input_mode` / `update_last_snapshot` / `prune_if_idle` / `force_release_hijack` methods the reference keeps on the composed hub) and **a started session attaches to it as a real worker** (`worker-attach.ts`: the ported `WorkerLink` on one side, a `ControlFrameDecoder` on the other, joined in-process where the reference loops back over its own WebSocket) — so `connected` now means what it means there. On top of that: `GET /api/sessions/{id}/snapshot`, `POST /api/sessions/{id}/mode`, and the whole REST lease family — `acquire`, `heartbeat`, `snapshot`, `send`, `step`, `release` — behind the `hub_authz` gate, with **both** refusal envelopes kept apart (`detail` from the gate, `error` from the lease). Held to `serverhijack_golden`, a 29-probe *sequence* recorded in order off the running reference with its worker attached. The write half of the session family (`create`, `update`, `delete`, `bulk_delete`), the remaining lifecycle and data sub-routes, the hijack events poll, the REST rate limiter and the WebSocket surfaces are outstanding |
+| `server` | server `routes/*`, `app/*`, `runtime`, `bridge/routes/rest`, `app/hub_authz` | `server` | **done** — every route and socket of the shared contract and of the reference's web server, each group a feature of its own in `src/server/features.ts`: a route is found before its caller is authenticated, the caller before the session exists, and both ways of failing to authenticate read alike. `session-hub.ts` wires the nine hub services to each other, and `worker-attach.ts` joins a started session to them as a real worker, in-process where the reference loops back over its own WebSocket. One guard (`withdrawal.ts`) ends what somebody opened once they may no longer have it. Held to corpora recorded off the running reference, to the live matrix and to the browser suites |
 | `client` | client `hijack`, `control_ws` | `client` | **done** — the control-channel socket (which of terminal bytes and control frames a payload becomes, the name bytes get back depending on which end is listening, the refusal of a bare JSON object, of a binary payload, and of a truncated frame) and the hijack client: its two guards — an identifier is one safe path segment or it is refused, and nothing whose key looks like a secret is ever written to a log — and its whole request surface, every method, path and body driven against the reference with the transport replaced by a recorder |
-| `gateway` | server `gateway` | `gateway` | **done** — the SSH server's security policy (loopback bind test, host-key permissions, per-IP limits, permissive-auth refusal), the host-key store (including an OpenSSH ed25519 encoder written from the format, because Node emits only PKCS#8), the SSH server, the WebSocket server, the telnet gateway's IAC negotiation, and the telnet listener itself with its refusal to bind anywhere but loopback without an explicit opt-in. All three servers are stood up on an ephemeral port and connected to for real |
-| `tunnel` | `tunnel`, `tunnel_invites`, `pam_tunnel` | `tunnel` | **partial** — the one-time invite bootstrap (a store keyed by digests, an invite spent whether or not redeeming it worked, a life of five minutes or the tunnel's own, and the session checked against the caller's) and the BLAKE2b-256 token hashing under it, plus the wire format — two header bytes and a payload, with control messages on channel zero as compact ASCII-escaped JSON that must name a type. The tunnel transport itself and `pam_tunnel` outstanding |
-| `tunnelclient` | share/inspect client | `tunnelclient` | **partial** — HTTP request interception: the denylist that stops an operator's rewrite touching hop-by-hop, framing or identity headers (matched without regard to case), the decision parser with its fall back to forwarding and its refusal of a body it would have to guess at, and the gate — a paused request released the configured way rather than left hanging, the first decision standing against a second, and everything released at once on shutdown. The proxy's reporting: a body carried only when it is worth reading — something binary reported by size alone, since a megabyte of base64 nobody can read is a megabyte spent, and something too large marked truncated — with the content type read as the type alone, and the one-line log with its direction, its round-to-even duration and its mark on a failure at the far end. and the tunnel transport itself: the frames a worker puts on the wire — an `open` naming the terminal's size, data on a channel, a resize, an end-of-file — the token carried as a bearer header rather than in the address, a refusal to send anything before there is a connection, and a reconnect that waits before each attempt on a schedule that saturates |
+| `gateway` | server `gateway` | `gateway` | **done** — the SSH server's security policy (loopback bind test, host-key permissions, per-IP limits, permissive-auth refusal), the host-key store (including an OpenSSH ed25519 encoder written from the format, because Node emits only PKCS#8), the SSH server, the WebSocket server, the telnet gateway's IAC negotiation, and the telnet listener itself with its refusal to bind anywhere but loopback without an explicit opt-in; and the SSH gateway that `uterm-ts gateway` runs, with its keys, its doorway and its visits, whose login is [its own document](../decisions/ard-ssh-gateway-login.md). All of these servers are stood up on an ephemeral port and connected to for real |
+| `tunnel` | `tunnel`, `tunnel_invites`, `pam_tunnel` | `tunnel` | **done** — the one-time invite bootstrap (a store keyed by digests, an invite spent whether or not redeeming it worked, a life of five minutes or the tunnel's own, and the session checked against the caller's) and the BLAKE2b-256 token hashing under it, plus the wire format — two header bytes and a payload, with control messages on channel zero as compact ASCII-escaped JSON that must name a type. The server's end is `src/server/ws/tunnel-socket.ts`, the agent's `tunnelclient`, and `pam_tunnel` is `src/server/pam/relay.ts` |
+| `tunnelclient` | share/inspect client | `tunnelclient` | **done** — HTTP request interception: the denylist that stops an operator's rewrite touching hop-by-hop, framing or identity headers (matched without regard to case), the decision parser with its fall back to forwarding and its refusal of a body it would have to guess at, and the gate — a paused request released the configured way rather than left hanging, the first decision standing against a second, and everything released at once on shutdown. The proxy's reporting: a body carried only when it is worth reading — something binary reported by size alone, since a megabyte of base64 nobody can read is a megabyte spent, and something too large marked truncated — with the content type read as the type alone, and the one-line log with its direction, its round-to-even duration and its mark on a failure at the far end. and the tunnel transport itself: the frames a worker puts on the wire — an `open` naming the terminal's size, data on a channel, a resize, an end-of-file — the token carried as a bearer header rather than in the address, a refusal to send anything before there is a connection, and a reconnect that waits before each attempt on a schedule that saturates; and the Node side: registering a tunnel, its WebSocket, the forwarding of a TCP port and the inspecting proxy |
 | `vnc` | `vnc` | `vnc` | **done** — the RFB client-input filter, which is the boundary that stops a viewer typing into a session it may only watch, and the human relay with its four orderings: the update driver waits for the client's first request, every write upstream is serialised, teardown stops the driver first, and a shutdown race is reported rather than raised. A live session supplies an asynchronous input filter (and writes through the relay's own `write`); the bundled filter is synchronous and suits a buffered source |
-| `shell` | `shell` | `shell` | **done** — the terminal output formatting (messages, labelled values, fixed-width tables) and the command dispatcher: a command is the first word lowercased, everything after it is one argument, an empty line and a bare interrupt are a prompt rather than an error, and a line naming nothing says so and says where to look. The commands that reach outside are supplied by the host rather than built in, so a runtime without one refuses it by name instead of pretending. Image rendering is re-exported from `render`. Its Python evaluation sandbox is **not planned** and is the reason `py` is a host-supplied command here: restricting Python builtins has no counterpart on this runtime, and inventing an evaluation sandbox rather than porting one would be a new security surface wearing a port's clothes |
-| `manager` | External Management Tier | `manager` | **partial** — the token boundary: the operator/worker privilege split, the per-agent HMAC derivation that binds a worker's token to the agent id in its path (so one compromised worker cannot report as, or register over, any other), the fully-anchored self-report routes, the fleet-token backward-compatibility setting, token extraction from a bearer header, an api-token header or a WebSocket query, and the two refusal shapes. and the timeseries reader: where the current run starts (a sharp fall in turns, by a share *and* a floor, or the agents going from some to none) and what a malformed line does, which is nothing — a reader that failed on one bad line would lose every good one behind it. and the two supervision decisions that bound what a compromised worker can do: a worker never inherits the operator token — where a fleet secret is configured its environment gets one derived from that secret and bound to its own agent id, and the raw secret is stripped whether one is configured or not — and every agent gets a name nobody else holds, taken past the highest already known rather than into the first gap. The routes and the spawning itself outstanding |
-| `mcp` | client `ai`/MCP (28 tools) | `mcp` | **partial** — the role ladder and the per-tool policy table, `session_create`'s argument checks (connector allowlist, port range, vetted URL schemes, and the internal-host guard applied to the host *inside* a URL as well as beside it), what a model is shown (a snapshot's three shapes, two of which strip ANSI), and the authorization chokepoint every call passes through: judged on the best of several roles, a principal resolved from the request before the server's default, a lookup that fails treated as having said nothing, and a tool with no policy refused before a principal is even resolved. Also the input guards every tool funnels caller-supplied input through — the structural ReDoS denylist with its length cap, and the `invalid_pattern`/`invalid_id` refusal contracts — and all twenty-eight tool bodies (with `pycompat`'s `pyStr`, so a screen rendered before matching reads as the reference reads it) — the ten hijack and control tools, the eleven session, fan-out and annotation tools with their clamps and their pattern re-check, and the seven that reach a graphical console — each validating before it reaches and folding whatever the client says into one answer shape. The earlier "twenty-nine" was an off-by-one in this row's own sub-count, not a TypeScript-only extra tool: `callHijackTool` and `callSessionTool` (`src/mcp/hijack-tools.ts`, `src/mcp/session-tools.ts`) dispatch exactly the reference's 28 tool names, no more and no fewer |
+| `shell` | `shell` | `shell` | **done** — the terminal output formatting, the line buffer, the command dispatcher, the commands `fetch`, `render` and `cast`, and the `ushell` connector that the server runs them in. Their requests go through a sender that the host hands in, which is how `security.ushell_block_private_addresses` holds them to the internet; without one it is the platform's `fetch`. A command runs beside the input, so that what is typed meanwhile is echoed. `kv`, `sessions` and `storage` are about what only a Worker has: its host supplies them, and elsewhere they say that they are not available. No command evaluates code |
+| `manager` | External Management Tier | `manager` | **complete** — the REST API, the WebSockets, the token boundary (a worker's token is bound to its agent id and speaks for no other), the sandbox and the policy webhook of what may be started, the processes and their limits, the supervision of the fleet, the timeseries, the saved state and the tools that ask a manager for one of these. `uterm-ts manager` runs it; the package README lists where it differs from the reference. The reference's `dashboard_html` and `static_dir` are not ported: nothing there reads them |
+| `mcp` | client `ai`/MCP (28 tools) | `mcp` | **partial** — the SDK server implements the catalog, authorization, validation and all tool handlers. Callers supply the SDK transport. See [cross-language checks](#cross-language-checks). |
 | `audit` | server `audit_chain` | — | **done** — the tamper-evident chain: the canonical form a record's hash is taken over, and a verifier that catches a record altered, removed, inserted or reordered, and — given the head somebody remembers — the end cut off, which nothing inside the log can show |
-| `cli` | server CLI (`uterm`) | `cli` | **partial** — `uterm share`'s decisions: where the bearer token comes from (flag, named file, default file, nothing), what the session is called, where the WebSocket is once the server's answer is resolved against the server it came from, what is printed, and the bridge that carries bytes both ways until either side closes. and `uterm audit verify`, which is the chain above with a usage rule: a head is a pair, so naming one half of it without the other is an error rather than half a check. and `uterm watch`'s argument, which takes a link or an identifier: the tunnel is read out of the path and never out of the query, so a link whose path names nothing and whose query names a tunnel is not followed to it. and `uterm inspect`'s decisions: where the WebSocket is, a session named after the port being inspected when nobody named it, the tunnel named by whichever field the server used, and what is printed — including that interception is on, since a proxy that pauses requests looks exactly like one that has hung. `uterm tunnel` outstanding |
-| `cloudflare` | `provide-uterm-cloudflare` (53 files, ~8.3k lines) | — | **partial** — the Worker configuration with its startup refusals, the KV session registry, and the whole Durable Object state store (schema, session metadata, invite state, lease state, snapshots, event log, recording view, webhooks and resume tokens); the session runtime's flow controller, its WebSocket attachment reading, webhook secret encryption, the polling server-sent-events endpoint, the whole JWT auth path (token splitting, JWKS key choice and its caching endpoint, standard-claim validation, RS256 signature verification, role derivation, principal derivation and token extraction), the session runtime's own auth (share-cookie roles with their expiry and address binding, and the owner elevation), its socket registry, and how it frames what it sends; the Worker entry, the rest of the session runtime, transport, auth and routes outstanding |
+| `cli` | server CLI (`uterm`) | `cli` | **done** — `uterm share`'s decisions: where the bearer token comes from (flag, named file, default file, nothing), what the session is called, where the WebSocket is once the server's answer is resolved against the server it came from, what is printed, and the bridge that carries bytes both ways until either side closes. and `uterm audit verify`, which is the chain above with a usage rule: a head is a pair, so naming one half of it without the other is an error rather than half a check. and `uterm watch`'s argument, which takes a link or an identifier: the tunnel is read out of the path and never out of the query, so a link whose path names nothing and whose query names a tunnel is not followed to it. and `uterm inspect`'s decisions: where the WebSocket is, a session named after the port being inspected when nobody named it, the tunnel named by whichever field the server used, and what is printed — including that interception is on, since a proxy that pauses requests looks exactly like one that has hung. and the commands themselves, one file each beside those decisions |
+| `cloudflare` | `provide-uterm-cloudflare` | — | **done** — a Worker and its Durable Object that are deployed with `wrangler.toml`: every route, the worker, browser, raw and tunnel sockets with hibernation and resume, the KV registry, the sqlite store, alarms, webhooks, profiles, PAM events, recordings, invitations, the pages and the frontend, and the shell of a session with the `ushell` connector, with `kv`, `sessions` and `storage` |
 
 #### Cloudflare Durable Objects
 
-Python-only: neither the Go nor the C# port has any Cloudflare surface, so
-this is a place where TypeScript lags the *reference* rather than its
-siblings. The Python package covers the Worker entry point, the Durable
-Object adapter (`do/ushell.py` with its persistence, SSE and webhook
-helpers), the CF transport, JWT auth, route definitions and UI assets.
+Python and TypeScript provide independent Workers. The
+[Python Worker](../../packages/provide-uterm-cloudflare/README.md)
+uses the vendored `python_modules` tree built by `.ci/vendor_cf_worker.sh`.
+The TypeScript Worker declares its runtime interfaces in
+[`src/cloudflare/workerd.ts`](../../packages/provide-uterm-ts/src/cloudflare/workerd.ts).
 
-**This is additive.** The Python Worker stays exactly as it is — same
-deployment, same vendored `python_modules`, same `.ci/vendor_cf_worker.sh` and
-its CI guard. The TypeScript implementation is a second, independent one at
-parity with it, not a migration path away from it. Nothing about the existing
-Worker changes.
-
-It needs no new runtime dependency: the Workers types are dev-only
-(`@cloudflare/workers-types`) and `wrangler` is already in the repo.
-
-Sized as a large unit — comparable to the hub — and worth taking as one
-subsystem rather than in pieces, because the Worker entry, the DO and the
-transport only make sense together. Parity is measured the same way as
-everywhere else in this port: a differential corpus recorded from the Python
-implementation, so the two answer identically on the same input.
+Parity is measured the same way as everywhere else in this port, by a
+differential corpus recorded from the Python implementation, and in a local
+workerd by `make typescript-worker`. Where the two differ on purpose is in
+[`cloudflare-divergence-matrix.md`](../cloudflare-divergence-matrix.md#the-typescript-worker).
 
 ### Browser
 
@@ -228,12 +239,10 @@ free of any `pycompat` import for this reason — that package reaches for
 Node's `Buffer`, which has no place in a browser bundle. Anything else the
 SPA takes from the runtime port has to clear the same bar.
 
-The SPA already handles all six `page_kind` values the server bootstraps:
-`connect`, `dashboard`, `inspect`, `operator`, `replay` and `session`. That
-was verified by diffing the `case` arms in `App.tsx` against every
-`page_kind` literal in the server, not by reading the component tree — an
-earlier revision of this file claimed the SPA was incomplete on the strength
-of a truncated directory listing, which was simply wrong.
+The [application](../../packages/provide-uterm-app/src/App.tsx) handles
+seven built-in page kinds, `connect`, `dashboard`, `inspect`, `operator`,
+`replay`, `session` and `ssh-keys`. For installed Lit elements, use the
+[independent consumer configuration](../../packages/provide-uterm-frontend/README.md#using-the-package-with-vite).
 
 Two lit pages remain outside the SPA on purpose: `vnc.html` and
 `panels.html` are separate static entry points with their own bundles, not
@@ -242,33 +251,12 @@ loading noVNC and the panel machinery into every page's bundle to serve two
 pages that are opened directly. They stay as they are unless the bootstrap
 starts routing to them.
 
-### Multi-backend Playwright eligibility
+### Browser suites
 
-TypeScript must not be added to the Python/Go/C# Playwright backend selector
-until the Node server can support the fixtures rather than merely start. The
-entry criteria are:
+`typescript` is a backend of the CI jobs `multi-backend-playwright` and
+`live-matrix`, as a server that runs from source.
 
-1. Serve authenticated worker WebSockets at `/ws/worker/{worker_id}/term`,
-   including attachment to the hub, control-frame decoding, worker state, and
-   disconnect cleanup.
-2. Serve authenticated browser WebSockets at `/ws/browser/{worker_id}/term`,
-   including the `hello` capability frame, terminal/control broadcast,
-   browser identity, and disconnect cleanup.
-3. Implement the session lifecycle needed by the fixtures: create/configure,
-   start/attach, read status, stop/disconnect, and delete, with a test-mode
-   credential handoff equivalent to the existing backends.
-4. Pass focused live WebSocket and lifecycle integration tests before adding
-   `typescript` to `UTERM_TEST_BACKEND` and the multi-backend CI matrix.
-
-Until all four are true, Playwright coverage of the browser packages and the
-TypeScript unit/live-client coverage remain useful but are not evidence that
-the TypeScript server is backend-equivalent.
-
-## Traps for the modules still to be ported
-
-Found by auditing shipped work against the reference rather than by a failing
-test. Neither is a bug in the port today; both are bugs waiting for whoever
-writes the module named.
+## Implementation notes
 
 ### A lease's expiry is monotonic in memory and wall-clock on disk
 
@@ -334,7 +322,7 @@ has to reproduce them deliberately rather than inherit them.
 
 ## Known cross-port misalignments
 
-### A malformed prompt rule behaves differently in all three ports
+### Malformed prompt rules in Python, Go and TypeScript
 
 `{"regex": 123}` — a rules file with a non-string regex:
 
@@ -353,19 +341,7 @@ documented default rather than ending a session over a cosmetic field. And a
 (no exclusion), `"null"` in TypeScript.
 
 All are recorded in `detector_golden.json`. Fixing them means agreeing on one
-behaviour — most likely "record a compile failure and skip" — across all four
-ports at once.
-
-### Identity-frame version accepts a boolean in Python only
-
-`parse_identity_frame` tests `version in frozenset({1})`. Python's `True == 1`,
-so a frame carrying `"version": true` is read as version 1 and accepted. Go's
-`identityVersion` (`deckmux/identity.go`) accepts only the int and float forms
-and refuses a bool, so the two ports already disagree; the TypeScript port
-follows Go. Recorded in `deckmux_identity_golden.json` as
-`python_boolean_version` so the divergence stays visible. Fixing it means
-tightening the Python check, which is a behaviour change in the reference and
-should land across all four ports together.
+behaviour across all five ports.
 
 Found while porting. Neither is a missing feature; both are worth settling.
 
@@ -377,7 +353,7 @@ name the same instant the second *verifies*. Confirmed against the Python
 reference, and shared by Go and C#. Not reachable for the JSON bodies the
 governance webhook actually sends (they begin with `{`), but the scheme is
 ambiguous in principle; the fix — length-prefixing or hex-encoding the
-timestamp — has to land in all four ports together. The TypeScript port
+timestamp — has to land in all five ports together. The TypeScript port
 matches the current behaviour and pins it with a test that says why.
 
 **SSH placement.** Go and C# put the SSH client in `transports/` and the SSH
@@ -398,79 +374,45 @@ empty, and the injected message.
 ## Cross-language obligations
 
 Landing the port is not only new files. These existing artefacts have to
-learn about a fourth implementation:
+learn about another implementation:
 
 | Artefact | Change needed | Status |
 |---|---|---|
 | `spec/behavior_vectors.json` | `policy_cases` consumed directly by the TS suite | **done** |
-| `spec/behavior.json` | add a `typescript` entry to `hello_defaults` | todo — waits on the TS server, which has to *have* the capabilities before it can claim them |
-| `docs/security-language-parity.md` | add a TypeScript column | **partial** — the fan-out and session-lifecycle tables carry one; the top security-controls table does not, because every cell would read `unserved` |
-| `docs/protocol-matrix.md` | add a TypeScript column | **partial** — the fan-out table carries one and there is a TypeScript runtime-status section; the hijack/resume/tunnel/health tables stay two-column until the Node server serves those surfaces |
-| `conformance/live` | run the live scenarios against the TS server | **partial** — TypeScript is registered in both roles and its client drives complete backends. Its server announces no named hijack capability, so capability-gated hijack scenarios are skipped rather than evidence of full backend parity; complete server cells wait on the WebSocket and lifecycle prerequisites above |
+| `spec/behavior.json` | add a `typescript` entry to `hello_defaults` | **done** |
+| [Security controls](../security-language-parity.md) | cover Node and the TypeScript Worker | **done** |
+| `docs/protocol-matrix.md` | add a TypeScript column | **done** — the comparison links to the Node route reference, and a section enumerates what the server mounts |
+| `conformance/live` | run the live scenarios against the TS server | **done** — a leg of the `live-matrix` CI job |
 | `scripts/check_max_loc.py` | 777-line cap covers `.ts` | **done** |
 | `ci/quality_checks.sh` | golden-corpus drift gate | **done** |
 | `.github/workflows/ci.yml` | typecheck, emit build, lint and coverage in `npm-quality` | **done** |
 
-## Telemetry: fixed upstream, waiting on a release
+## Telemetry
 
-The port must log through `provide.telemetry`, never through OpenTelemetry
-directly — the same rule the Python reference and the Go port follow. The
-TypeScript sibling is the right dependency: `@provide-io/telemetry`, which
-exports `getLogger` / `Logger` (the analogue of Go's `ptel.GetLogger`) and
-keeps OpenTelemetry as an optional peer dependency with a browser no-op.
+The TypeScript package, the standalone frontend and the React app use
+`@provide-io/telemetry` 0.12.0. The library exports the SDK's `getLogger`
+and keeps a small injectable `Logger` interface and `noopLogger`. Embedders
+configure the SDK directly. The public `setLogSink`, `LogSink` and
+`LogRecord` APIs have been retired. SDK JSON records use `message`,
+uppercase levels and top-level structured fields.
 
-`@provide-io/telemetry@0.5.2` at the time of this review cannot be imported
-from Node at all. It declares `"type": "module"` but its `dist/` contains 115
-extensionless relative imports (`from './config'`), which Node's ESM resolver
-rejects:
+Both command-line entry points reserve stdout for program output. They set
+a minimum level of WARN across modules so SDK diagnostics go to stderr,
+enable sanitization and disable window capture. The standalone browser
+entry points also disable window capture. Browser diagnostics use fixed
+event labels and omit raw exceptions, socket frames and URLs. SDK consent
+and sampling apply before emission.
 
-```
-$ node --input-type=module -e "import('@provide-io/telemetry')"
-ERR_MODULE_NOT_FOUND: Cannot find module '.../dist/config'
-    imported from .../dist/index.js
-```
+The Worker entry point uses the same SDK for JSON warnings and errors.
+Worker diagnostics use fixed event names, bounded error codes and byte
+counts. The offline workerd tests check that a malformed tunnel frame
+produces an SDK warning without its private payload or credentials.
 
-Root cause was in `provide-telemetry/typescript/tsconfig.json`: it built with
-`"moduleResolution": "bundler"` and emitted with plain `tsc`. Bundler
-resolution allows extensionless specifiers in source, `tsc` does not rewrite
-them on emit, and the result loads only under a bundler.
-
-**Fixed upstream** in `provide-telemetry` (`292d306c`, not yet published):
-`nodenext` resolution with explicit `.js` specifiers across source, tests and
-scripts. Nothing already in that repo's pipeline could have caught this —
-lint, typecheck and its 1666-test vitest suite all resolve like a bundler and
-were green the whole time it was broken — so the fix also adds
-`ci/verify-npm-consumer-package.sh`, which packs the tarball and imports every
-entry point from a real Node process. It was verified to exit 1 against a
-`dist/` with the extensions stripped back off.
-
-**Remaining step: publish.** This port picks the dependency up when a release
-carrying that fix reaches npm.
-
-**What is unblocked meanwhile.** The layering the Go port uses — library
-packages take an injectable logger, only transports and above call
-`ptel.GetLogger` — does not need the concrete implementation. `src/telemetry/`
-declares the `Logger` interface structurally, matching the one
-`@provide-io/telemetry` exports, plus a `noopLogger` default. Library modules
-depend on that and stay decoupled and testable today.
-
-`src/telemetry/get-logger.ts` is a **deliberate stand-in** for the concrete
-`getLogger`, so the layers above the libraries are not held up. It emits the
-same structured record shape (name, level, field object, optional message)
-behind the same `Logger` interface, which makes it a re-export away from the
-real thing: when the release lands, that module collapses to an export line
-and no caller changes.
-
-What it deliberately does **not** do, because faking it would be worse than
-its absence: trace and span correlation, sampling, PII redaction, and OTLP
-export. Those are precisely why the real package is the target rather than
-this being treated as sufficient. Deleting it is the definition of done for
-this section.
-
-When the release lands, `src/telemetry/` re-exports the real `getLogger` and
-swaps its interface for the imported one — a type-level no-op for every
-caller — and becomes the only place the package name appears, with a CI check
-forbidding direct `@opentelemetry/*` imports.
+The Node HTTP server uses SDK request context for the matched route template
+or `unmatched`. A single valid W3C version 00 `traceparent` adds `trace_id`,
+`parent_span_id` and `trace_flags` to that request. The server ignores
+baggage and tracestate. HTTP diagnostics omit query strings, raw path
+parameters and exception details.
 
 ## Recorded divergences
 
@@ -482,13 +424,15 @@ in a test so it cannot drift silently.
 | `redaction` | `\d` and `\w` are ASCII-only, not Unicode-aware | Host engine semantics; Go's RE2 has the same boundary |
 | `redaction` | A leading `(?i)`/`(?m)`/`(?s)` is translated into RegExp flags | ECMAScript has no inline-flag syntax, so the alternative is a hard compile error |
 | `control-channel` | JSON renders `0.0` as `0` | Go and C# do the same; the canonical-JSON signature path will not |
+| `render` | a JPEG or TIFF with CMYK colours, a TIFF with YCbCr or Lab colours, with a JPEG in it or packed as a fax is refused by name, where the reference draws it | Those are the pictures of presses and fax machines, and each needs a decoder of its own |
+| `render` | grey TIFFs of 16 bits are drawn by their upper byte; those of 12 and 32 bits are refused | Pillow takes all of them for numbers that are no colours, and makes everything from 255 up white |
+| `render` | a TIFF that lacks a part of its pixels is refused, where the reference draws the rest black when nothing is packed | A cut file is refused in every other format, by both |
 | `colors` | `rewriteParams` passes a non-digit SGR component through where CPython raises | Unreachable from the SGR scanner; passing through is the safer of the two |
 | `emulator` | `resize` clips at the top deterministically, where the reference varies by whether the screen was read first | The reference buffer materialises rows on read, so a shrink behaves differently; deterministic clipping is what it documents |
 | `vt` | An unhandled C0 control is drawn, where pyte stalls its parser and swallows the rest of the stream | Matches the Go port; a stray byte freezing the display permanently is a bug, not a contract |
 | `pycompat` | An integral number renders as a Python `int`; insertion order is not preserved for integer-like object keys | JavaScript has one number type and reorders such keys — neither affects the canonical signing path |
 | `ansi` | Token digit classes are ASCII-only, so a Unicode-digit token is left verbatim | Same `\d` boundary as `redaction`; the patterns spell `[0-9]` to make the intent explicit |
 | `cloudflare` | a request body that is not valid JSON returns nothing, where the reference raises | `request_json` returns an empty object for every other bad input — wrong content type, oversized, empty, not an object — but lets a `JSONDecodeError` escape. Whether that surfaces as a 500 depends on a handler above it this port has not traced; the inconsistency within the function is certain. **Worth checking upstream** |
-| `gateway` | a subnegotiation whose terminating `IAC SE` is split across two reads still completes, where the reference loses it | Inside a subnegotiation the reference appends a dangling `IAC` to the payload as a literal instead of holding it, so the sequence never ends: the terminal type is never learnt and the handshake never completes. A two-byte terminator landing on a segment boundary is ordinary, so this is reachable from a real client. **Worth fixing in the reference** |
 | `gateway` | an option nobody asked about gets silence rather than a refusal | Carried over. RFC 854 asks for `DONT`/`WONT`, and a client that waits for one waits forever; whether any client in practice does is not something this port can answer, so it does what the reference does |
 | `tunnelclient` | a request stops being counted as pending the moment it is decided, where the reference counts it until the coroutine awaiting it resumes | A window this runtime has no equivalent of. The count answers "how many are still undecided", which is what it is read as |
 | `transports` | a missing file, a denied permission and an interrupted call are not retried, where the reference retries all three | All three are `OSError` in Python, so the reference spends the whole budget on them. None is a transport that might come back: the next attempt fails identically, and retrying only delays the report |
@@ -502,14 +446,10 @@ in a test so it cannot drift silently.
 | `graphical` | an endpoint whose bracket is never closed is refused with a code, where the reference raises | `parse_rfb_endpoint` guards only its port lookup, so `urlparse` raises a bare `ValueError` on `[2001:db8::1:5900` and an operator's typo becomes a 500 where it earned a 400. Same in `parse_litevirt_endpoint`. **Worth fixing in the reference** |
 | `graphical` | a target seeded into a *closed* registry is still accepted, as in the reference | `add_static` is the one operation that consults neither the scope nor the closed flag. Carried over: seeding is what a deployment does to itself at startup rather than something a caller asks for, so the port records the asymmetry instead of tightening it |
 | `pty` | a PAM notify line that is valid JSON but not an *object* returns nothing, where the reference raises | `_parse_event` documents itself as returning `None` on any error, but calls `.get` on a list, a string or a null and raises `AttributeError`. The exception leaves the connection handler, so one such line from any sender past the socket's 0600/peer-uid gate ends that connection and logs a traceback. The port does what the docstring says. **Worth fixing in the reference** |
-| `serverconfig` | `created_at` on a session definition is checked for shape, not parsed | The reference uses Pydantic's own date-time grammar; reproducing its error taxonomy is a unit of its own, so the port checks the field is a string or a number and leaves the instant to whoever reads it |
+| `serverconfig` | `created_at` on a session definition is checked for shape, not parsed | The reference uses Pydantic's own date-time grammar; reproducing its error taxonomy is a unit of its own, so the port checks the field is a string, a number or a TOML time and leaves the instant to whoever reads it |
 | `serverconfig` | a name nobody defined in a `[[sessions]]` entry becomes a connector setting rather than a startup failure | The reference's own before-validator folds unrecognised keys into `connector_config`, which defeats `extra="forbid"` for that one section: a mistyped `recording_enabled` configures nothing and recording stays off. Carried over rather than corrected — a connector's options are open-ended and have to reach it somehow |
-| `server` | a 405 names only the verbs this port binds, where the reference names the whole session family | The reference binds all nineteen session capabilities, so `PUT /api/sessions/{id}` answers `Allow: DELETE, GET, PATCH`; this port binds the read half and answers `Allow: GET`. Advertising operations it cannot serve would send a client to a verb that 404s, so the header shrinks with the binding. Recorded as an assertion in `server/app.test.ts` against the reference's own recorded header |
-| `server` | an invalid `?limit=` or `?q=`, or a malformed `worker_id`/`hijack_id` in a lease path, is a 422 carrying one `detail` string, where the reference carries its framework's validation envelope | Same status, different body: reproducing FastAPI's per-field error list (`type`, `loc`, `msg`, `input`, `ctx`) is a unit of its own and no scenario reads it. The refusal itself is exact — the same bounds, refused rather than clamped |
-| `server` | the REST lease routes are not rate-limited, where the reference answers `429 {"error": "rate_limited"}` past a per-client-address budget | The hub composition (`session-hub.ts`) leaves the rate limiter and the approval store out, so there is nothing to consult. A gap rather than a decision, and stated in that file's own header as well as here — the limiter is ported (`ratelimit/`) and only the wiring is missing |
-| `server` | `/api/security-posture` is not served | The reference's one authenticated endpoint outside the shared contract. Its body would diverge anyway until the declared auth mode is carried past `setup_dev_idp`'s rewrite, which the reference does with a private attribute |
+| `server` | a malformed `worker_id` or `hijack_id` in a lease path is a 422 carrying one `detail` string, where the reference carries its framework's list of errors | The same is refused with the same status; no client reads the list |
 | `serverauth` | the one refusal whose text is CPython's codec message is worded differently | `Invalid header string: 'utf-8' codec can't decode byte 0x9e in position 0: invalid start byte` — PyJWT hands `json.loads` raw bytes, so the message is CPython's UTF-8 error taxonomy. The refusal *kind* (`DecodeError`) matches, which is what anything downstream reads; the text is logged and never served. Asserted as a divergence rather than left as a comment |
-| `serverauth` | an asymmetric algorithm is refused even against a real PEM key | Only HS256 is implemented. Against a shared secret — what a `dev_token` deployment has — the reference refuses identically (`InvalidKeyError`, "Could not parse the provided public key."), and this matches it. Against a genuine RS256 deployment the reference would verify and this port fails closed |
 | `serverconfig` | `security.mode` is compared verbatim for headers and normalised for the posture report | The reference's own inconsistency, carried over: a config writing `STRICT` reports as strict and serves the relaxed headers |
 | `cloudflare/sse` | An event field holding a whole-valued float renders as `1700000000`, not `1700000000.0` | The `pycompat` number divergence reaching a wire format: both ends read the field as JSON, so the value survives — only the bytes differ |
 | `cloudflare/sse` | An `after_seq` beyond 2^53−1 is rounded to the nearest double | Both then ask for events after a sequence larger than any that exists, so the answer is the same; the number asked for is not |

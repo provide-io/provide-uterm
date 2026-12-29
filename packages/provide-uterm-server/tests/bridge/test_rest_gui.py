@@ -16,17 +16,21 @@ from __future__ import annotations
 
 import base64
 import json
+import socket
 import struct
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes import rest_gui
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
@@ -35,9 +39,12 @@ from provide.uterm.server.graphical_targets import (
     InMemoryGraphicalTargetRegistry,
 )
 from provide.uterm.server.gui_session import MemoryGraphicalSession
+from provide.uterm.server.rfb_session import RfbGraphicalSession
 
 WID = "gui-worker"
 HID = "00000000-0000-0000-0000-000000000000"
+_ATTACH_CASES = Path(__file__).resolve().parents[4] / "spec/gui_attach.json"
+_INVALID_ENDPOINT = json.loads(_ATTACH_CASES.read_text())["invalid_endpoint"]
 
 
 # ---------------------------------------------------------------------------
@@ -57,14 +64,13 @@ class _FakeRequest:
         body: Any = None,
         bad_json: bool = False,
     ) -> None:
+        self.scope: dict[str, Any] = {}
         self.state = SimpleNamespace(uterm_principal=principal)
         self.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=authz, uterm_graphical_targets=targets))
-        self._body = {} if body is None else body
-        self._bad_json = bad_json
+        self.headers = {"content-type": "application/json"}
+        self._body = b"{" if bad_json else json.dumps({} if body is None else body).encode()
 
-    async def json(self) -> Any:
-        if self._bad_json:
-            raise ValueError("bad json")
+    async def body(self) -> bytes:
         return self._body
 
 
@@ -175,6 +181,20 @@ class TestAttach:
         assert _status(resp) == 404
         assert _body(resp)["error"] == "target not found"
 
+    @pytest.mark.parametrize("protocol", _INVALID_ENDPOINT["protocols"])
+    @pytest.mark.parametrize("endpoint", _INVALID_ENDPOINT["endpoints"])
+    async def test_invalid_stored_endpoint(self, protocol: str, endpoint: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        target = GraphicalTargetDefinition(target_id="gt", tenant_id="acme", protocol=protocol, endpoint=endpoint)
+        registry = MagicMock(spec=InMemoryGraphicalTargetRegistry)
+        registry.get.return_value = target
+        resolve = AsyncMock()
+        monkeypatch.setattr(rest_gui, "checked_addresses", resolve)
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=registry, body={"target_id": "gt"})
+        resp = await _endpoint(_hub(), ATTACH)(req, WID)
+        resolve.assert_not_called()
+        assert _status(resp) == _INVALID_ENDPOINT["status"]
+        assert _body(resp) == {"error": _INVALID_ENDPOINT["error"]}
+
     async def test_rfb_console_that_is_not_listening_is_a_bad_gateway(self) -> None:
         """rfb attaches for real now; an unreachable console is 502, not 501.
 
@@ -196,7 +216,7 @@ class TestAttach:
         """The socket error names the console's address; the caller named a target id."""
         from provide.uterm.server import rfb_session
 
-        def _refuse(_target: Any) -> Any:
+        def _refuse(_target: Any, _addresses: tuple[str, ...], _deadline: float) -> Any:
             raise ConnectionRefusedError(61, "Connect call failed ('10.9.8.7', 5900)")
 
         monkeypatch.setattr(rfb_session.RfbGraphicalSession, "connect", staticmethod(_refuse))
@@ -208,6 +228,53 @@ class TestAttach:
         assert _status(resp) == 502
         assert _body(resp) == {"error": "rfb connect failed: the console did not accept a session"}
         assert "10.9.8.7" not in json.dumps(_body(resp))
+
+    @pytest.mark.parametrize(
+        ("took", "error", "said"),
+        [
+            (14.9, "ATTACH_RFB_FAILED", "gui_attach_rfb_failed"),
+            (15.0, "ATTACH_HANDSHAKE_FAILED", "gui_attach_timed_out"),
+        ],
+    )
+    async def test_a_console_has_fifteen_seconds_from_the_lookup_of_its_host(
+        self, monkeypatch: pytest.MonkeyPatch, took: float, error: str, said: str
+    ) -> None:
+        clock, logger = MagicMock(return_value=1000.0), MagicMock()
+        monkeypatch.setattr(rest_gui.time, "monotonic", clock)
+        monkeypatch.setattr(rest_gui, "logger", logger)
+
+        def _fail(_target: Any, _addresses: tuple[str, ...], deadline: float) -> Any:
+            assert deadline == 1015.0
+            clock.return_value = 1000.0 + took
+            raise TimeoutError("the console was not ready in time")
+
+        monkeypatch.setattr(RfbGraphicalSession, "connect", staticmethod(_fail))
+        req = _FakeRequest(
+            principal=_principal(), authz=_authz(), targets=_seeded_targets(), body={"target_id": "gt-rfb"}
+        )
+        resp = await _endpoint(_hub(), ATTACH)(req, WID)
+        assert (_status(resp), _body(resp)) == (502, {"error": getattr(rest_gui, error)})
+        ((text, *details), _) = logger.info.call_args
+        assert (text % tuple(details)).startswith(said)
+
+    async def test_a_console_that_is_not_ready_in_time_is_told_from_one_that_refuses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert rest_gui.ATTACH_HANDSHAKE_FAILED == "gui handshake failed: the console did not complete the handshake"
+        monkeypatch.setattr(TerminalDefaults, "CONSOLE_HANDSHAKE_S", 0.2)
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            targets = InMemoryGraphicalTargetRegistry()
+            endpoint = f"127.0.0.1:{silent.getsockname()[1]}"
+            targets.add_static(
+                GraphicalTargetDefinition(target_id="lab", tenant_id="acme", protocol="rfb", endpoint=endpoint)
+            )
+            req = _FakeRequest(principal=_principal(), authz=_authz(), targets=targets, body={"target_id": "lab"})
+            resp = await _endpoint(_hub(), ATTACH)(req, WID)
+            assert (_status(resp), _body(resp)) == (502, {"error": rest_gui.ATTACH_HANDSHAKE_FAILED})
+            caller, _ = silent.accept()
+            with caller:
+                caller.settimeout(5)
+                assert caller.recv(16) == b""
 
     async def test_a_cloud_metadata_console_is_refused_before_the_dial(self) -> None:
         """The egress guard runs first, so a target cannot name 169.254.169.254.
@@ -233,12 +300,12 @@ class TestAttach:
     async def test_an_egress_refusal_does_not_echo_the_guard_reason(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Whatever the guard raises — its own refusal or anything else — the
         caller gets the fixed text, not the host or the exception."""
-        from provide.uterm.server import egress
+        from provide.uterm.server import vnc_upstream
 
         async def _boom(host: str, *, block_private: bool) -> None:
             raise RuntimeError(f"resolver exploded for {host} at /etc/resolv.conf")
 
-        monkeypatch.setattr(egress, "assert_connector_target_allowed", _boom)
+        monkeypatch.setattr(vnc_upstream, "assert_connector_target_allowed", _boom)
         ep = _endpoint(_hub(), ATTACH)
         req = _FakeRequest(
             principal=_principal(), authz=_authz(), targets=_seeded_targets(), body={"target_id": "gt-rfb"}
@@ -247,6 +314,29 @@ class TestAttach:
         assert _status(resp) == 403
         assert _body(resp) == {"error": rest_gui.ATTACH_EGRESS_REFUSED}
         assert "resolv" not in json.dumps(_body(resp))
+
+    async def test_the_console_is_dialled_at_the_checked_address(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A second DNS answer, given after the check, is never asked for."""
+        from provide.uterm.server import egress, vnc_upstream
+
+        registry = _seeded_targets()
+        registry.add_static(
+            GraphicalTargetDefinition(
+                target_id="gt-name", tenant_id="acme", protocol="rfb", endpoint="console.example:5900"
+            )
+        )
+        monkeypatch.setattr(egress, "_resolve_host", AsyncMock(return_value=("10.9.8.7", "10.9.8.8")))
+        dialled: list[tuple[str, int]] = []
+
+        def _connect(address: tuple[str, int], _timeout: float) -> Any:
+            dialled.append(address)
+            raise ConnectionRefusedError("refused")
+
+        monkeypatch.setattr(vnc_upstream.socket, "create_connection", _connect)
+        ep = _endpoint(_hub(), ATTACH)
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=registry, body={"target_id": "gt-name"})
+        assert _status(await ep(req, WID)) == 502
+        assert dialled == [("10.9.8.7", 5900), ("10.9.8.8", 5900)]
 
     async def test_memory_success_creates_worker_state(self) -> None:
         hub = _hub()  # no worker state pre-registered
@@ -276,25 +366,14 @@ class TestAttach:
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
 
     async def test_a_protocol_with_no_client_is_not_implemented(self) -> None:
-        """litevirt is a registrable protocol this server has no client for.
-
-        The registry accepts memory/rfb/litevirt (SUPPORTED_PROTOCOLS), so a
-        litevirt target can exist and be attached to; only Go speaks litevirt
-        today. 501 is the honest answer — the target is valid, the server is
-        the one that falls short — and it mirrors C#'s 501 for the same
-        protocol.
-        """
-        registry = _seeded_targets()
-        registry.add_static(
-            GraphicalTargetDefinition(
-                target_id="gt-lv", tenant_id="acme", protocol="litevirt", endpoint="127.0.0.1:5900"
-            )
-        )
+        """The registry takes none, so it comes from a store that somebody else wrote."""
+        registry = MagicMock()
+        registry.get.return_value = GraphicalTargetDefinition(target_id="gt-lv", tenant_id="acme", protocol="spice")
         ep = _endpoint(_hub(), ATTACH)
         req = _FakeRequest(principal=_principal(), authz=_authz(), targets=registry, body={"target_id": "gt-lv"})
         resp = await ep(req, WID)
         assert _status(resp) == 501
-        assert _body(resp)["error"] == "graphical protocol not supported: litevirt"
+        assert _body(resp)["error"] == "graphical protocol not supported: spice"
 
     async def test_attaching_again_closes_the_session_it_replaces(self) -> None:
         """A replaced session must be closed, or its socket + reader thread leak.
@@ -315,6 +394,49 @@ class TestAttach:
         assert resp == {"ok": True, "target_id": "gt-mem"}
         assert closed == ["closed"]
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
+
+    async def test_the_console_that_was_dialled_is_the_one_of_the_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        state = WorkerTermState()
+        hub = _hub(worker_state=state)
+        console = MagicMock()
+        connect = MagicMock(return_value=console)
+        monkeypatch.setattr(RfbGraphicalSession, "connect", connect)
+        targets = InMemoryGraphicalTargetRegistry()
+        lab = GraphicalTargetDefinition(
+            target_id="lab", tenant_id="acme", protocol="rfb", endpoint="93.184.215.14:5900"
+        )
+        targets.add_static(lab)
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=targets, body={"target_id": "lab"})
+        assert await _endpoint(hub, ATTACH)(req, WID) == {"ok": True, "target_id": "lab"}
+        assert state.graphical_session is console
+        console.close.assert_not_called()
+        ((dial, addresses, _deadline), _) = connect.call_args
+        assert dial.target_id == "lab"
+        assert list(addresses) == ["93.184.215.14"]
+
+    async def test_a_session_deleted_while_its_console_is_dialled_gets_none(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The next session under the id would have found somebody else's console."""
+        hub = _hub(worker_state=WorkerTermState())
+        console = MagicMock()
+
+        def connect(*_dial: Any) -> Any:
+            hub.registry.end_session(WID)
+            return console
+
+        monkeypatch.setattr(RfbGraphicalSession, "connect", connect)
+        targets = InMemoryGraphicalTargetRegistry()
+        targets.add_static(
+            GraphicalTargetDefinition(target_id="lab", tenant_id="acme", protocol="rfb", endpoint="93.184.215.14:5900")
+        )
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=targets, body={"target_id": "lab"})
+        resp = await _endpoint(hub, ATTACH)(req, WID)
+        assert (resp.status_code, _body(resp)) == (404, {"error": "session not found"})
+        console.close.assert_called_once_with()
+        assert hub.registry.get(WID).graphical_session is None
 
     async def test_a_replaced_session_that_cannot_close_still_attaches(self) -> None:
         """Closing the old session is best-effort: the new attach still wins.
@@ -338,12 +460,13 @@ class TestAttach:
         assert resp == {"ok": True, "target_id": "gt-mem"}
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
 
-    async def test_bad_json_body_treated_as_missing_target(self) -> None:
+    async def test_an_unreadable_body_is_not_an_empty_one(self) -> None:
         hub = _hub()
         ep = _endpoint(hub, ATTACH)
         req = _FakeRequest(principal=_principal(), authz=_authz(), targets=_seeded_targets(), bad_json=True)
-        resp = await ep(req, WID)
-        assert _status(resp) == 422
+        with pytest.raises(HTTPException) as refused:
+            await ep(req, WID)
+        assert (refused.value.status_code, refused.value.detail) == (422, "request body must be a JSON object")
 
 
 # ---------------------------------------------------------------------------
@@ -355,14 +478,14 @@ class TestScreenshot:
     async def test_no_hijack_session(self) -> None:
         hub = _hub(rest_session=None)
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "Invalid or expired hijack session."
 
     async def test_no_graphical_session_unattached_worker(self) -> None:
         hub = _hub(worker_state=WorkerTermState())  # worker present, graphical_session None
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "No graphical session attached."
 
@@ -371,15 +494,31 @@ class TestScreenshot:
         # (exercises the ``st is None`` branch of ``_graphical_session``).
         hub = _hub(worker_state=None)
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "No graphical session attached."
+
+    async def test_the_lease_is_its_owners(self) -> None:
+        """Knowing the hijack id is not enough to read somebody else's console."""
+        st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))
+        lease = SimpleNamespace(lease_expires_at=time.monotonic() + 60, acquired_by="acme/alice")
+        ep = _endpoint(_hub(rest_session=lease, worker_state=st), SHOT)
+        for caller in (
+            Principal("bob", tenant_id="acme"),
+            Principal("alice", tenant_id="globex"),
+            Principal("alice"),
+            None,
+        ):
+            resp = await ep(_FakeRequest(principal=caller), WID, HID)
+            assert _status(resp) == 403
+            assert _body(resp) == {"error": "hijack lease not owned by caller"}
+        assert (await ep(_FakeRequest(principal=Principal("alice", tenant_id="acme")), WID, HID))["ok"] is True
 
     async def test_success_returns_png(self) -> None:
         st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))
         hub = _hub(worker_state=st)
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert resp["ok"] is True
         assert resp["worker_id"] == WID
         assert resp["hijack_id"] == HID
@@ -417,6 +556,23 @@ class TestInputGuards:
         resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "No graphical session attached."
+
+    @pytest.mark.parametrize("path", [CLICK, TYPE, KEY, DRAG])
+    async def test_whoever_drives_it_keeps_the_lease(self, path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        carried: list[Any] = []
+        monkeypatch.setattr(rest_gui, "carry_over", lambda *args: carried.append(args))
+        hub, _ = _attached_hub()
+        asks = _FakeRequest()
+        assert await _endpoint(hub, path)(asks, WID, HID) == {"ok": True}
+        assert carried == [(asks, WID, HID)]
+
+    @pytest.mark.parametrize("path", [SHOT, CLICK])
+    async def test_looking_at_it_does_not_and_neither_does_what_is_refused(
+        self, path: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(rest_gui, "carry_over", MagicMock(side_effect=AssertionError))
+        hub, _ = _attached_hub()
+        await _endpoint(hub, path)(_FakeRequest(body={"button": "wheel"}), WID, HID)
 
 
 class TestClick:
@@ -499,12 +655,6 @@ class TestDrag:
 
 
 class TestFieldHelpers:
-    async def test_read_json_non_dict_is_empty(self) -> None:
-        assert await rest_gui._read_json_object(_FakeRequest(body=[1, 2, 3])) == {}
-
-    async def test_read_json_bad_is_empty(self) -> None:
-        assert await rest_gui._read_json_object(_FakeRequest(bad_json=True)) == {}
-
     def test_int_field_variants(self) -> None:
         assert rest_gui._int_field({"a": 7}, "a") == 7
         assert rest_gui._int_field({"a": "9"}, "a") == 9

@@ -14,16 +14,15 @@ config file is where a deployment's posture is set, and a field that quietly
 takes a value it should not have taken has made a decision on the operator's
 behalf:
 
-* **A closed set of choices.** ``security.mode``, ``auth.identity_provider``,
-  ``webhook_idp_on_failure`` and the rest are enumerations, and every one of
-  them names a *less* safe option alongside the default. A value outside the
+* **A closed set of choices.** ``security.mode``, ``auth.identity_provider``
+  and the rest are enumerations, and every one of them names a *less* safe option alongside the default. A value outside the
   set must be refused rather than falling back, because falling back picks one
   of those options without saying so.
 * **A field nobody defined.** Every section forbids extras, so a typo is a
   startup failure rather than a setting that silently does nothing — including
   a security setting the operator believes is on.
 * **A type that is not the field's.** Refused rather than coerced from
-  anything, so ``metrics_require_auth = "no"`` cannot read as true.
+  anything, so ``block_private_connector_targets = "no"`` cannot read as true.
 
 The corpus drives the real Pydantic models, so what is recorded is what the
 reference accepts, the error class it raises, and where.
@@ -48,11 +47,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from provide.uterm.server import config_schema as schema
+from provide.uterm.server.config_schema_gateway import GatewayConfig
 
 OUT = Path(__file__).resolve().parent / "configschema_golden.json"
 
+# The gateways' keys of the corpus gatewaypass.
+_KEYS = json.loads(OUT.with_name("gatewaypass_golden.json").read_text("utf-8"))["keys"]
+OFFICE = {"id": "office", "public_key": _KEYS["office"]["public_pem"]}
+BRANCH = {"id": "branch", "public_key": _KEYS["branch"]["public_pem"]}
+
 MODELS: dict[str, type[BaseModel]] = {
     "AuthConfig": schema.AuthConfig,
+    "GatewayConfig": GatewayConfig,
     "AuditConfig": schema.AuditConfig,
     "UiConfig": schema.UiConfig,
     "RecordingConfig": schema.RecordingConfig,
@@ -143,33 +149,121 @@ CASES: list[tuple[str, str, dict[str, Any]]] = [
     ("SecurityConfig", "a mode that is not a string", {"mode": 1}),
     ("SecurityConfig", "a session visibility outside the set", {"default_session_visibility": "everyone"}),
     ("SecurityConfig", "a visibility the set has", {"default_session_visibility": "private"}),
-    ("SecurityConfig", "a boolean written as a word", {"metrics_require_auth": "no"}),
-    ("SecurityConfig", "a boolean written as the string true", {"metrics_require_auth": "true"}),
-    ("SecurityConfig", "a boolean written as a number", {"metrics_require_auth": 1}),
-    ("SecurityConfig", "a boolean given a list", {"metrics_require_auth": []}),
-    ("SecurityConfig", "a boolean given a number outside the set", {"metrics_require_auth": 2}),
-    ("SecurityConfig", "a boolean given a word that is not one", {"metrics_require_auth": "maybe"}),
-    ("SecurityConfig", "a boolean written in capitals", {"metrics_require_auth": "TRUE"}),
-    ("SecurityConfig", "a boolean written as off", {"metrics_require_auth": "off"}),
-    ("SecurityConfig", "a boolean given null", {"metrics_require_auth": None}),
-    ("SecurityConfig", "a field nobody defined", {"metrics_require_authh": True}),
-    ("SecurityConfig", "two things wrong at once", {"mode": "relaxed", "metrics_require_auth": []}),
+    ("SecurityConfig", "a boolean written as a word", {"block_private_connector_targets": "no"}),
+    ("SecurityConfig", "a boolean written as the string true", {"block_private_connector_targets": "true"}),
+    ("SecurityConfig", "a boolean written as a number", {"block_private_connector_targets": 1}),
+    ("SecurityConfig", "a boolean given a list", {"block_private_connector_targets": []}),
+    ("SecurityConfig", "a boolean given a number outside the set", {"block_private_connector_targets": 2}),
+    ("SecurityConfig", "a boolean given a word that is not one", {"block_private_connector_targets": "maybe"}),
+    ("SecurityConfig", "a boolean written in capitals", {"block_private_connector_targets": "TRUE"}),
+    ("SecurityConfig", "a boolean written as off", {"block_private_connector_targets": "off"}),
+    ("SecurityConfig", "a boolean given null", {"block_private_connector_targets": None}),
+    ("SecurityConfig", "a ushell kept off internal addresses", {"ushell_block_private_addresses": True}),
+    ("SecurityConfig", "a ushell kept off some addresses", {"ushell_block_private_addresses": "some"}),
+    ("SecurityConfig", "a setting that is gone", {"metrics_require_auth": True}),
+    ("SecurityConfig", "a field nobody defined", {"block_private_connector_targetsh": True}),
+    ("SecurityConfig", "two things wrong at once", {"mode": "relaxed", "block_private_connector_targets": []}),
     ("SecurityConfig", "a literal given null", {"mode": None}),
     (
         "SecurityConfig",
         "two things wrong, written the other way round",
-        {"metrics_require_auth": [], "mode": "relaxed"},
+        {"block_private_connector_targets": [], "mode": "relaxed"},
     ),
     (
         "SecurityConfig",
         "a name nobody defined alongside a bad value",
-        {"metrics_require_authh": True, "mode": "relaxed"},
+        {"block_private_connector_targetsh": True, "mode": "relaxed"},
     ),
     ("SecurityConfig", "a header given as null", {"csp": None}),
     ("SecurityConfig", "a header given as a number", {"csp": 5}),
+    # The proxy every webhook request leaves through. Recorded as shown, so a
+    # credential in it is masked; the value itself is kept whole. No message
+    # quotes any part of what was refused.
+    ("SecurityConfig", "an egress proxy", {"egress_proxy_url": "http://proxy.example:3128"}),
+    (
+        "SecurityConfig",
+        "an egress proxy over TLS, with a trailing slash",
+        {"egress_proxy_url": "https://10.0.0.5:3129/"},
+    ),
+    ("SecurityConfig", "an egress proxy on this machine", {"egress_proxy_url": "http://[::1]:3128"}),
+    (
+        "SecurityConfig",
+        "an egress proxy with credentials",
+        {"egress_proxy_url": "http://ops:hunter2@proxy.example:3128"},
+    ),
+    (
+        "SecurityConfig",
+        "an egress proxy with a user name alone",
+        {"egress_proxy_url": "http://hunter2@proxy.example:3128"},
+    ),
+    ("SecurityConfig", "an egress proxy that is empty", {"egress_proxy_url": ""}),
+    ("SecurityConfig", "an egress proxy without a scheme", {"egress_proxy_url": "proxy.example:3128"}),
+    ("SecurityConfig", "a SOCKS egress proxy", {"egress_proxy_url": "socks5://proxy.example:1080"}),
+    ("SecurityConfig", "an egress proxy without a host", {"egress_proxy_url": "http://:3128"}),
+    (
+        "SecurityConfig",
+        "an egress proxy with two at signs",
+        {"egress_proxy_url": "http://ops:hunt@er2@proxy.example:3128"},
+    ),
+    ("SecurityConfig", "an egress proxy without a port", {"egress_proxy_url": "http://proxy.example"}),
+    ("SecurityConfig", "an egress proxy on port zero", {"egress_proxy_url": "http://proxy.example:0"}),
+    ("SecurityConfig", "an egress proxy on a port past the last", {"egress_proxy_url": "http://proxy.example:65536"}),
+    ("SecurityConfig", "an egress proxy whose port is a password", {"egress_proxy_url": "http://ops:hunter2"}),
+    ("SecurityConfig", "an egress proxy with a path", {"egress_proxy_url": "http://proxy.example:3128/path"}),
+    ("SecurityConfig", "an egress proxy with an empty query", {"egress_proxy_url": "http://proxy.example:3128?"}),
+    ("SecurityConfig", "an egress proxy with an empty fragment", {"egress_proxy_url": "http://proxy.example:3128/#"}),
+    ("SecurityConfig", "an egress proxy with a line feed", {"egress_proxy_url": "http://proxy.example:3128\n"}),
+    (
+        "SecurityConfig",
+        "an egress proxy with a backslash",
+        {"egress_proxy_url": "http://ops:hunter2\\@proxy.example:3128"},
+    ),
+    ("SecurityConfig", "an egress proxy at a metadata address", {"egress_proxy_url": "http://169.254.169.254:80"}),
+    (
+        "SecurityConfig",
+        "an egress proxy at a mapped metadata address",
+        {"egress_proxy_url": "http://[::ffff:169.254.169.254]:80"},
+    ),
+    (
+        "SecurityConfig",
+        "an egress proxy at the metadata name",
+        {"egress_proxy_url": "http://metadata.google.internal:80"},
+    ),
+    (
+        "SecurityConfig",
+        "an egress proxy at a metadata address as a number",
+        {"egress_proxy_url": "http://2852039166:80"},
+    ),
+    ("SecurityConfig", "an egress proxy that is not a string", {"egress_proxy_url": 3128}),
     ("AuthConfig", "an identity provider outside the set", {"identity_provider": "ldap"}),
-    ("AuthConfig", "a failure mode outside the set", {"webhook_idp_on_failure": "allow"}),
-    ("AuthConfig", "the fail-open failure mode, named", {"webhook_idp_on_failure": "viewer"}),
+    ("AuthConfig", "a setting there is none of", {"webhook_idp_on_failure": "deny"}),
+    ("AuthConfig", "two gateways", {"gateways": [OFFICE, {**BRANCH, "allow_admin": True}]}),
+    ("AuthConfig", "a gateway's id twice", {"gateways": [OFFICE, {**BRANCH, "id": "office"}]}),
+    ("AuthConfig", "a gateway's key twice", {"gateways": [OFFICE, {**OFFICE, "id": "branch"}]}),
+    (
+        "AuthConfig",
+        "a gateway's key twice, written differently",
+        {"gateways": [OFFICE, {"id": "branch", "public_key": "\n" + OFFICE["public_key"].replace("\n", "\r\n")}]},
+    ),
+    ("AuthConfig", "gateways given one gateway", {"gateways": OFFICE}),
+    ("AuthConfig", "a gateway that is a name", {"gateways": ["office"]}),
+    ("AuthConfig", "a gateway inside the section that is refused", {"gateways": [OFFICE, {**BRANCH, "id": "-x"}]}),
+    ("AuthConfig", "keys idle for a day", {"ssh_key_max_idle_days": 1}),
+    ("AuthConfig", "keys idle for a year", {"ssh_key_max_idle_days": 365}),
+    ("AuthConfig", "keys idle for no day", {"ssh_key_max_idle_days": 0}),
+    ("AuthConfig", "keys idle for more than a year", {"ssh_key_max_idle_days": 366}),
+    ("AuthConfig", "keys idle for half a day", {"ssh_key_max_idle_days": 0.5}),
+    ("GatewayConfig", "a gateway", OFFICE),
+    ("GatewayConfig", "a gateway that may bring admins", {**OFFICE, "allow_admin": True}),
+    ("GatewayConfig", "nothing", {}),
+    ("GatewayConfig", "a gateway without a key", {"id": "office"}),
+    ("GatewayConfig", "a gateway with an empty key", {"id": "office", "public_key": ""}),
+    ("GatewayConfig", "a gateway with a private key", {"id": "office", "public_key": _KEYS["office"]["private_pem"]}),
+    ("GatewayConfig", "a gateway whose id is in capitals", {**OFFICE, "id": "Office"}),
+    ("GatewayConfig", "a gateway without an id", {**OFFICE, "id": ""}),
+    ("GatewayConfig", "a gateway whose id is too long", {**OFFICE, "id": "a" * 90}),
+    ("GatewayConfig", "a gateway with a role", {**OFFICE, "role": "admin"}),
+    ("GatewayConfig", "allow_admin given null", {**OFFICE, "allow_admin": None}),
     ("AuthConfig", "a clock skew that is not a number", {"clock_skew_seconds": "fifteen"}),
     ("AuthConfig", "a clock skew written as a string", {"clock_skew_seconds": "30"}),
     ("AuthConfig", "a clock skew written as a whole float", {"clock_skew_seconds": 30.0}),
@@ -311,6 +405,9 @@ TOP_LEVEL_CASES: list[tuple[str, dict[str, Any]]] = [
     ("an environment outside the set", {"environment": "staging"}),
     ("the dev environment, named", {"environment": "dev"}),
     ("a frame policy outside the set", {"worker_frame_on_invalid": "close"}),
+    ("an invalid join screen policy", {"join_screen_timeout": "close"}),
+    ("a shared retry on join", {"join_screen_timeout": "retry"}),
+    ("a warning on join", {"join_screen_timeout": "warn"}),
     ("the reject frame policy", {"worker_frame_on_invalid": "reject"}),
     ("a browser rate limit given a whole number", {"browser_rate_limit_per_sec": 10}),
     # The REST hijack ceilings. A rate limit is trusted once configured, so

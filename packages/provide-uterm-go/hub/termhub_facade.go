@@ -53,6 +53,12 @@ func (h *TermHub) RedactTextsForRecipient(
 	return h.Router.RedactTextsForRecipient(ctx, workerID, texts, recipient)
 }
 
+// RedactTextForPrincipal returns text as the output policy lets principal read
+// it. See MessageRouter.RedactTextForPrincipal.
+func (h *TermHub) RedactTextForPrincipal(ctx context.Context, workerID, text string, principal *Principal) (string, error) {
+	return h.Router.RedactTextForPrincipal(ctx, workerID, text, principal)
+}
+
 // GetRecentEvents returns up to limit recent events for workerID.
 func (h *TermHub) GetRecentEvents(ctx context.Context, workerID string, limit int) []map[string]any {
 	return h.Router.GetRecentEvents(ctx, workerID, limit)
@@ -74,11 +80,6 @@ func (h *TermHub) GetIdleCandidates(ctx context.Context, timeoutS float64) []Idl
 // SetBrowserRole updates the role for ws.
 func (h *TermHub) SetBrowserRole(ctx context.Context, workerID string, ws BrowserConn, role string) {
 	h.Router.SetBrowserRole(ctx, workerID, ws, role)
-}
-
-// TryReclaimHijack acquires hijack ownership for ws when reclaimable.
-func (h *TermHub) TryReclaimHijack(ctx context.Context, workerID string, ws BrowserConn) bool {
-	return h.Router.TryReclaimHijack(ctx, workerID, ws)
 }
 
 // ReplaceBrowserResumeToken binds a successful resume's fresh token to ws.
@@ -131,6 +132,12 @@ func (h *TermHub) AllowRESTSendFor(clientID string) bool { return h.Conn.AllowRE
 // WorkerToken returns the configured worker bearer token.
 func (h *TermHub) WorkerToken() *string { return h.Conn.WorkerToken() }
 
+// IsWorkerToken reports whether provided is the worker bearer token.
+func (h *TermHub) IsWorkerToken(provided string) bool { return h.Conn.IsWorkerToken(provided) }
+
+// AdmitsWorker reports whether a peer that presents provided may register a worker.
+func (h *TermHub) AdmitsWorker(provided string) bool { return h.Conn.AdmitsWorker(provided) }
+
 // -- Worker lifecycle facade -------------------------------------------------
 
 // RegisterWorker registers ws as workerID's worker and emits telemetry.
@@ -139,7 +146,7 @@ func (h *TermHub) RegisterWorker(ctx context.Context, workerID string, ws Worker
 	if err != nil {
 		return false, err
 	}
-	h.emitTelemetry(ctx, "session.registered", workerID, nil, nil, map[string]any{"session_type": "worker"})
+	h.EmitTelemetry(ctx, "session.registered", workerID, nil, nil, map[string]any{"session_type": "worker"})
 	return result, nil
 }
 
@@ -153,11 +160,17 @@ func (h *TermHub) SetWorkerTunnelFlag(ctx context.Context, workerID string, valu
 	h.Conn.SetWorkerTunnelFlag(ctx, workerID, value)
 }
 
-// RegisterWorkerWithTransport atomically registers a worker and its wire mode.
+// RegisterWorkerWithTransport atomically registers a worker and its wire mode,
+// and emits telemetry.
 func (h *TermHub) RegisterWorkerWithTransport(
-	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool,
+	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool, arrival uint64,
 ) (bool, error) {
-	return h.Conn.RegisterWorkerWithTransport(ctx, workerID, ws, isTunnel)
+	result, err := h.Conn.RegisterWorkerWithTransport(ctx, workerID, ws, isTunnel, arrival)
+	if err != nil {
+		return false, err
+	}
+	h.EmitTelemetry(ctx, "session.registered", workerID, nil, nil, map[string]any{"session_type": "worker"})
+	return result, nil
 }
 
 // SetWorkerHello applies a worker_hello.
@@ -202,9 +215,10 @@ func (h *TermHub) HasWorkerHello(workerID string) bool {
 	return st != nil && st.HelloApplied
 }
 
-// UpdateLastSnapshot stores the most recent snapshot for workerID.
-func (h *TermHub) UpdateLastSnapshot(ctx context.Context, workerID string, snapshot map[string]any) {
-	h.Conn.UpdateLastSnapshot(ctx, workerID, snapshot)
+// CommitSnapshot makes snapshot the current screen of workerID and an event of
+// the session; nil when worker no longer serves workerID.
+func (h *TermHub) CommitSnapshot(workerID string, worker WorkerWS, snapshot map[string]any) map[string]any {
+	return h.Router.CommitSnapshot(workerID, worker, snapshot)
 }
 
 // DeregisterWorker clears ws and closes the EventBus stream on true disconnect.
@@ -236,13 +250,13 @@ func (h *TermHub) RegisterBrowser(
 	if err != nil {
 		return nil, err
 	}
-	h.emitTelemetry(ctx, "session.registered", workerID, nil, strp(role), map[string]any{"session_type": "browser"})
+	h.EmitTelemetry(ctx, "session.registered", workerID, nil, strp(role), map[string]any{"session_type": "browser"})
 	return result, nil
 }
 
 // ActivateBrowserBroadcasts enables broadcasts to ws after startup.
-func (h *TermHub) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) {
-	h.Conn.ActivateBrowserBroadcasts(ctx, workerID, ws)
+func (h *TermHub) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) error {
+	return h.Conn.ActivateBrowserBroadcasts(ctx, workerID, ws)
 }
 
 // CleanupBrowserDisconnect fences the connection transition before clearing
@@ -260,7 +274,7 @@ func (h *TermHub) CleanupBrowserDisconnect(
 	delete(h.holdBuffers, ws)
 	delete(h.pausedBrowsers, ws)
 	h.lock.Unlock()
-	h.emitTelemetry(ctx, "session.disconnected", workerID, nil, nil, map[string]any{"session_type": "browser"})
+	h.EmitTelemetry(ctx, "session.disconnected", workerID, nil, nil, map[string]any{"session_type": "browser"})
 	return result, nil
 }
 
@@ -294,4 +308,20 @@ func (h *TermHub) spawnWorkerEmpty(_ context.Context, workerID string) {
 	res := make(chan error, 1)
 	go func() { res <- h.onWorkerEmpty(cctx, workerID) }()
 	h.tasks.Add(cancel, res)
+}
+
+// SessionTenant is the tenant that the session is of, or nil.
+func (h *TermHub) SessionTenant(workerID string) *string { return h.State.SessionTenant(workerID) }
+
+// DeckAccess checks advisory control eligibility against current membership.
+// It grants no right to type and does not change a hijack.
+func (h *TermHub) DeckAccess(id string, ws BrowserConn) (uint64, bool) {
+	h.lock.Lock()
+	defer h.lock.Unlock()
+	st := h.registry.Get(id)
+	if st == nil {
+		return 0, false
+	}
+	role := st.Browsers[ws]
+	return st.WorkerGeneration, role == "admin" || role == "operator" && st.InputMode == InputModeOpen
 }

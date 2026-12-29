@@ -5,15 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import {
-  ASSET_PREFIX,
-  DO_ROUTE_PATTERNS,
-  extractWorkerId,
-  HEALTH_PATH,
-  publicRoute,
-  resolveSpaRoute,
-  STATIC_ASSET_PATTERN,
-} from "./index.ts";
+import { DO_ROUTE_PATTERNS, extractWorkerId, publicRoute, resolveSpaRoute, STATIC_ASSET_PATTERN } from "./index.ts";
+import { SESSION_ID } from "./session-id.ts";
 
 interface RoutesGolden {
   static_asset_pattern: string;
@@ -36,14 +29,14 @@ const golden = loadGolden<RoutesGolden>("workerroutes_golden.json");
 /**
  * A pattern's source in the reference's spelling.
  *
- * Two dialect differences and no behavioural one: JavaScript escapes the
- * separator in a source where Python does not, and writes a named group
- * `(?<n>)` where Python writes `(?P<n>)`. What each pattern actually *matches*
+ * Three dialect differences: JavaScript escapes the separator in a source where
+ * Python does not, writes a named group `(?<n>)` where Python writes `(?P<n>)`,
+ * and has no `\\w` of any script. What each pattern actually *matches*
  * is pinned by the recorded paths; this only catches one being changed or
  * dropped.
  */
 function asPythonSource(source: string): string {
-  return source.replaceAll("\\/", "/").replaceAll("(?<", "(?P<");
+  return source.replaceAll("\\/", "/").replaceAll("(?<", "(?P<").replaceAll(SESSION_ID, "[\\w\\-]{1,200}");
 }
 
 describe("what is served without asking who is calling", () => {
@@ -93,11 +86,11 @@ describe("what is served without asking who is calling", () => {
   it("takes anything under the asset prefix, folders included", () => {
     expect(publicRoute("/assets/vendor/xterm.css")).toEqual({ kind: "asset", name: "vendor/xterm.css" });
     // Including a bare prefix, which the loader then has to answer for.
-    expect(publicRoute(`${ASSET_PREFIX}`)).toEqual({ kind: "asset", name: "" });
+    expect(publicRoute("/assets/")).toEqual({ kind: "asset", name: "" });
   });
 
   it("answers the health path and nothing like it", () => {
-    expect(publicRoute(HEALTH_PATH)).toEqual({ kind: "health" });
+    expect(publicRoute("/api/health")).toEqual({ kind: "health" });
     expect(publicRoute("/api/health/")).toBeUndefined();
     expect(publicRoute("/api/healthz")).toBeUndefined();
   });
@@ -138,10 +131,12 @@ describe("which page a path names", () => {
   });
 
   it("bounds a session id in a page route", () => {
-    expect(resolveSpaRoute(`/app/session/${"a".repeat(64)}`)?.sessionId).toBe("a".repeat(64));
-    expect(resolveSpaRoute(`/app/session/${"a".repeat(65)}`)).toBeUndefined();
+    expect(resolveSpaRoute(`/app/session/${"a".repeat(200)}`)?.sessionId).toBe("a".repeat(200));
+    expect(resolveSpaRoute(`/app/session/${"a".repeat(201)}`)).toBeUndefined();
     expect(resolveSpaRoute("/app/session/a.b")).toBeUndefined();
+    expect(resolveSpaRoute(`/s/${"端".repeat(67)}`)).toBeUndefined();
     expect(resolveSpaRoute("/s/a%2Fb")).toBeUndefined();
+    expect(resolveSpaRoute("/s/端末-1")?.sessionId).toBe("端末-1");
   });
 
   it("takes the dashboard at the three paths that mean it", () => {
@@ -162,8 +157,8 @@ describe("which session a proxied route names", () => {
   it("bounds the id, because it becomes an object name", () => {
     // A longer or differently-spelled string would name an object that a
     // filesystem or a KV key might read differently than this does.
-    expect(extractWorkerId(`/tunnel/${"a".repeat(64)}`)).toBe("a".repeat(64));
-    expect(extractWorkerId(`/tunnel/${"a".repeat(65)}`)).toBeUndefined();
+    expect(extractWorkerId(`/tunnel/${"a".repeat(200)}`)).toBe("a".repeat(200));
+    expect(extractWorkerId(`/tunnel/${"a".repeat(201)}`)).toBeUndefined();
     for (const path of ["/tunnel/a.b", "/tunnel/a%2Fb", "/tunnel/a/b", "/tunnel/"]) {
       expect(extractWorkerId(path)).toBeUndefined();
     }

@@ -16,28 +16,41 @@ Example::
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
-import logging
 import sys
-import urllib.error
 import urllib.request
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
+from provide.uterm._http_logging import private_http_request
+
 if TYPE_CHECKING:
     import argparse
 
+from provide.uterm.cli._opener import register_tunnel
+from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, say_refused, why_ended
 from provide.uterm.defaults import TerminalDefaults
-from provide.uterm.tunnel.http_proxy import encode_body, format_log_line
+from provide.uterm.json_nesting import loads
+from provide.uterm.server.connector_secrets import display_url
+from provide.uterm.tunnel.http_proxy import (
+    encode_body,
+    format_log_line,
+    forwarded_request_headers,
+    forwarded_response_headers,
+    request_path,
+)
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     CHANNEL_HTTP,
+    decode_frame,
     encode_control,
     encode_frame,
 )
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -69,18 +82,7 @@ def _create_tunnel(server: str, display_name: str, token: str | None, target_por
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
-    try:
-        with urllib.request.urlopen(req) as resp:  # noqa: S310  # nosec B310
-            return json.loads(resp.read())  # type: ignore[no-any-return]
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        with suppress(Exception):
-            detail = exc.read().decode(errors="replace")
-        print(f"error: tunnel creation failed (HTTP {exc.code}): {detail}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    except urllib.error.URLError as exc:
-        print(f"error: cannot reach server: {exc.reason}", file=sys.stderr)
-        raise SystemExit(1) from exc
+    return register_tunnel(req)
 
 
 # ---------------------------------------------------------------------------
@@ -120,12 +122,13 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
     print(f"Inspecting HTTP traffic on localhost:{target_port}")
     if share_url:
         print(f"  Share: {share_url}")
+        say_how_long(tunnel_info)
     if intercept:
         print(f"  Intercept: ON (timeout: {intercept_timeout}s, action: {intercept_timeout_action})")
     print("Press Ctrl+C to stop.\n")
 
     with suppress(KeyboardInterrupt):
-        asyncio.run(
+        lost = asyncio.run(
             _run_inspect(
                 ws_endpoint,
                 worker_token,
@@ -136,6 +139,49 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
                 intercept_timeout_action=intercept_timeout_action,
             )
         )
+        if lost is not None:
+            say_ended(lost)
+
+
+def _decode_action_message(raw: str | bytes) -> dict[str, Any] | None:
+    """Read the same actions from text and binary HTTP-channel messages."""
+    if isinstance(raw, bytes):
+        if len(raw) <= 2:
+            return None
+        frame = decode_frame(raw)
+        if frame.channel != CHANNEL_HTTP:
+            return None
+        raw = frame.payload
+    try:
+        msg = loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+    except ValueError:
+        return None
+    if not isinstance(msg, dict):
+        return None
+    if msg.get("type") in ("http_intercept_toggle", "http_inspect_toggle"):
+        return msg if isinstance(msg.get("enabled"), bool) else None
+    if msg.get("type") != "http_action" or not isinstance(msg.get("id"), str) or not msg["id"]:
+        return None
+    if msg.get("action") in ("forward", "drop"):
+        return msg
+    if msg.get("action") != "modify":
+        return None
+    headers = msg.get("headers", {})
+    if not isinstance(headers, dict) or not all(isinstance(value, str) for value in headers.values()):
+        return None
+    if "body_b64" in msg and not _canonical_body(msg["body_b64"]):
+        return None
+    return msg
+
+
+def _canonical_body(encoded: object) -> bool:
+    if not isinstance(encoded, str):
+        return False
+    try:
+        body = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return False
+    return base64.b64encode(body).decode("ascii") == encoded
 
 
 async def _run_inspect(
@@ -147,8 +193,8 @@ async def _run_inspect(
     intercept: bool = False,
     intercept_timeout: float = 30.0,
     intercept_timeout_action: str = "forward",
-) -> None:
-    """Connect to tunnel WS and start an HTTP reverse proxy with inspection."""
+) -> str | None:
+    """Connect to tunnel WS and start an HTTP reverse proxy with inspection. When the server has ended it, why."""
     import time
 
     try:
@@ -156,6 +202,7 @@ async def _run_inspect(
         import websockets
 
         from provide.uterm.server import _http
+        from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
     except ImportError as exc:  # pragma: no cover — can't test without uninstalling deps
         print(
             f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm[cli]'",
@@ -167,17 +214,25 @@ async def _run_inspect(
     if worker_token:
         headers["Authorization"] = f"Bearer {worker_token}"
 
-    ws = await websockets.connect(ws_endpoint, additional_headers=headers)
-    await ws.send(
-        encode_control(
-            {
-                "type": "open",
-                "channel": CHANNEL_HTTP,
-                "tunnel_type": "http",
-                "local_port": target_port,
-            }
+    try:
+        async with unquoted(ws_endpoint):
+            ws = await websockets.connect(
+                ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection
+            )
+    except websockets.InvalidStatus as exc:
+        say_refused(exc)
+    # A tunnel that has ended by now is told by the receiver below, like any other.
+    with suppress(websockets.ConnectionClosed):
+        await ws.send(
+            encode_control(
+                {
+                    "type": "open",
+                    "channel": CHANNEL_HTTP,
+                    "tunnel_type": "http",
+                    "local_port": target_port,
+                }
+            )
         )
-    )
 
     from provide.uterm.tunnel.intercept import InterceptGate, parse_action_message
 
@@ -214,7 +269,7 @@ async def _run_inspect(
         req_body = b"".join(body_parts)
 
         method = scope["method"]
-        path = scope["path"]
+        path = request_path(scope)
         qs = scope.get("query_string", b"").decode()
         target_url = f"http://127.0.0.1:{target_port}{path}"
         if qs:
@@ -226,8 +281,10 @@ async def _run_inspect(
         req_counter += 1
         rid = f"r{req_counter}"
 
-        # Send http_req on channel 0x03 (only when inspect is enabled)
-        if gate.inspect_enabled:
+        # Decide once: the browser can toggle inspection while a send is suspended.
+        intercepted = gate.inspect_enabled and gate.enabled
+
+        async def announce() -> None:
             req_event: dict[str, Any] = {
                 "type": "http_req",
                 "id": rid,
@@ -235,7 +292,7 @@ async def _run_inspect(
                 "method": method,
                 "url": f"{path}?{qs}" if qs else path,
                 "headers": req_headers,
-                "intercepted": gate.enabled,
+                "intercepted": intercepted,
                 **encode_body(req_body, req_ct),
             }
             with suppress(Exception):
@@ -247,11 +304,11 @@ async def _run_inspect(
             )
 
         # Intercept gate: pause for browser decision if enabled
-        fwd_headers = {k: v for k, v in req_headers.items() if k.lower() not in ("host", "transfer-encoding")}
+        fwd_headers = forwarded_request_headers(req_headers)
         fwd_body = req_body
 
-        if gate.enabled and gate.inspect_enabled:
-            decision = await gate.await_decision(rid)
+        if intercepted:
+            decision = await gate.await_decision(rid, announce)
             if decision["action"] == "drop":
                 await send(
                     {"type": "http.response.start", "status": 502, "headers": [(b"content-type", b"text/plain")]}
@@ -277,10 +334,13 @@ async def _run_inspect(
                 if decision["body"] is not None:
                     fwd_body = decision["body"]
 
+        elif gate.inspect_enabled:
+            await announce()
+
         # Forward to target
         t0 = time.monotonic()
         try:
-            async with _http.async_client() as client:
+            async with private_http_request(), _http.async_client() as client:
                 upstream = await client.request(method, target_url, headers=fwd_headers, content=fwd_body)
                 resp_body = upstream.content
                 duration_ms = (time.monotonic() - t0) * 1000
@@ -306,63 +366,40 @@ async def _run_inspect(
                     await ws.send(encode_frame(CHANNEL_DATA, (log_line + "\n").encode()))
 
                 # Send response back to local client
-                resp_headers = [
-                    (k.encode(), v.encode())
-                    for k, v in upstream.headers.items()
-                    if k.lower() not in ("transfer-encoding", "content-encoding")
-                ]
+                resp_headers = forwarded_response_headers(upstream.headers.raw)
                 await send({"type": "http.response.start", "status": upstream.status_code, "headers": resp_headers})
                 await send({"type": "http.response.body", "body": resp_body})
 
         except Exception as exc:
-            log.warning("inspect_proxy_error url=%s error=%s", target_url, exc)
+            log.warning("inspect_proxy_error url=%s error=%s", display_url(target_url), type(exc).__name__)
             await send({"type": "http.response.start", "status": 502, "headers": [(b"content-type", b"text/plain")]})
             await send({"type": "http.response.body", "body": f"Bad Gateway: {exc}".encode()})
 
     async def _ws_action_receiver() -> None:
         """Read http_action/toggle messages from the tunnel WS."""
-        from provide.uterm.tunnel.protocol import decode_frame
-
         try:
             async for raw in ws:
-                # Binary frames: tunnel protocol (CHANNEL_HTTP)
-                if isinstance(raw, bytes) and len(raw) > 2:
-                    frame = decode_frame(raw)
-                    if frame.channel != CHANNEL_HTTP:
-                        continue
-                    try:
-                        msg = json.loads(frame.payload)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                elif isinstance(raw, str):
-                    # Text frames: direct JSON (FastAPI relay path)
-                    try:
-                        msg = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    if msg.get("type") not in ("http_action", "http_intercept_toggle", "http_inspect_toggle"):
-                        continue
-                else:
+                msg = _decode_action_message(raw)
+                if msg is None:
                     continue
-                msg_type = msg.get("type")
+                msg_type = msg["type"]
                 if msg_type == "http_action":
                     decision = parse_action_message(msg)
-                    rid = str(msg.get("id", ""))
-                    if not gate.resolve(rid, decision):
-                        log.warning("intercept_unknown_id id=%s", rid)
+                    if not gate.resolve(msg["id"], decision):
+                        log.warning("intercept_unknown_id")
                 elif msg_type == "http_intercept_toggle":
-                    gate.enabled = bool(msg.get("enabled", False))
+                    gate.enabled = msg["enabled"]
                     if not gate.enabled:
                         gate.cancel_all("forward")
                     _broadcast_state()
-                elif msg_type == "http_inspect_toggle":  # pragma: no branch — other types ignored
-                    gate.inspect_enabled = bool(msg.get("enabled", True))
+                else:  # http_inspect_toggle
+                    gate.inspect_enabled = msg["enabled"]
                     if not gate.inspect_enabled:
                         gate.cancel_all("forward")
                         gate.enabled = False
                     _broadcast_state()
-        except Exception:
-            gate.cancel_all("forward")
+        except Exception as exc:
+            log.debug("inspect_tunnel_lost error=%s", type(exc).__name__)
 
     def _broadcast_state() -> None:
         state = {
@@ -376,12 +413,25 @@ async def _run_inspect(
             _t = asyncio.create_task(ws.send(encode_frame(CHANNEL_HTTP, json.dumps(state).encode())))
             _t.add_done_callback(lambda _: None)
 
-    _receiver = asyncio.create_task(_ws_action_receiver())  # noqa: RUF006
-
     bind_port = listen_port or 0
-    config = uvicorn.Config(_proxy_app, host="127.0.0.1", port=bind_port, log_level="warning")
+    config = uvicorn.Config(
+        _proxy_app,
+        host="127.0.0.1",
+        port=bind_port,
+        log_level="warning",
+        timeout_graceful_shutdown=TerminalDefaults.SHUTDOWN_LIMIT_S,
+    )
     server = uvicorn.Server(config)
+
+    async def _until_the_tunnel_ends() -> None:
+        # Whoever looks at the traffic is there no more, and this is for them.
+        await _ws_action_receiver()
+        gate.cancel_all("forward")
+        server.should_exit = True
+
+    receiver = asyncio.create_task(_until_the_tunnel_ends())
     await server.serve()
+    return why_ended(ws) if receiver.done() else None
 
 
 # ---------------------------------------------------------------------------

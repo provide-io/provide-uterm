@@ -35,14 +35,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class SessionHijackParityTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>
     /// A token for a principal the server will authenticate but not privilege —
@@ -142,8 +134,7 @@ public sealed class SessionHijackParityTests
             Assert.Equal(HttpStatusCode.OK, snapshot.StatusCode);
             var body = await snapshot.Content.ReadFromJsonAsync<JsonElement>();
             var screen = body.GetProperty("snapshot").GetProperty("screen").GetString();
-            // The connector's own screen, not the empty placeholder the route
-            // falls back to when no worker ever reported one.
+            // The connector's own screen: it answers as soon as it is asked.
             Assert.Contains("provide-shell", screen!, StringComparison.Ordinal);
         }
     }
@@ -539,13 +530,25 @@ public sealed class SessionHijackParityTests
         await using (server)
         using (http)
         {
-            var nonsense = await http.PostAsync(
-                "/worker/provide-shell/input_mode", Json("""{"input_mode": "sideways"}"""));
+            // One that cannot be read, or says no mode, changes nothing: the session keeps its own.
+            (await http.PostAsync("/worker/provide-shell/input_mode", Json("""{"input_mode": "open"}"""))).EnsureSuccessStatusCode();
+            const string mode = "input_mode must be 'open' or 'hijack'", unreadable = "request body must be a JSON object";
+            foreach (var (body, refusal) in new[]
+                     {
+                         ("""{"input_mode": "sideways"}""", mode), ("""{"input_mode": null}""", mode), ("{}", mode),
+                         ("{", unreadable), ("[]", unreadable), ("", unreadable),
+                     })
+            {
+                var nonsense = await http.PostAsync("/worker/provide-shell/input_mode", Json(body));
 
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, nonsense.StatusCode);
-            Assert.Equal(
-                "input_mode must be 'open' or 'hijack'",
-                (await nonsense.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+                Assert.Equal((body, HttpStatusCode.UnprocessableEntity), (body, nonsense.StatusCode));
+                Assert.Equal(
+                    refusal,
+                    (await nonsense.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+            }
+
+            var kept = await http.GetFromJsonAsync<JsonElement>("/api/sessions/provide-shell");
+            Assert.Equal("open", kept.GetProperty("input_mode").GetString());
 
             // A session that was never started has a definition to authorize
             // against but no worker state in the hub.

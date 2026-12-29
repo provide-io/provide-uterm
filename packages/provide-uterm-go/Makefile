@@ -5,7 +5,9 @@
 # ci/quality_checks.sh philosophy: everything CI runs, runnable locally.
 
 GO ?= go
-GOLANGCI_LINT ?= golangci-lint
+# Use the same tool in local and hosted gates. An explicit override still
+# supports developers with a preinstalled binary or an offline tool cache.
+GOLANGCI_LINT ?= $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
 # golangci-lint's cache defaults to one user-level directory shared by every
 # checkout on the machine, and its entries are keyed on package content rather
@@ -40,13 +42,13 @@ COVER_THRESHOLD ?= 100.0
 # Driver for the mutation gate (stdlib-only Python >= 3.11; tomllib + json).
 PYTHON ?= python3
 
-.PHONY: fmt fmt-check vet lint test race cover vuln quality-gate build-binaries interop-test mutation-gate
+.PHONY: diagnostics-check fmt fmt-check vet lint test race cover vuln quality-gate build-binaries build-server interop-test mutation-gate
 
 fmt:
 	gofmt -w .
 
 fmt-check:
-	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed on:"; echo "$$out"; exit 1; fi
+	@out=$$(gofmt -l .) || exit 1; if [ -n "$$out" ]; then echo "gofmt needed on:"; echo "$$out"; exit 1; fi
 
 vet:
 	$(GO) vet ./...
@@ -54,11 +56,19 @@ vet:
 lint:
 	$(GOLANGCI_LINT) run ./...
 
+# -count=1 runs the tests even if nothing changed that Go knows of. Its cache of
+# results looks only at files in this module, and the corpora are in another
+# package: a new row that fails would still read "ok (cached)".
 test:
-	$(GO) test ./...
+	$(GO) test -count=1 ./...
+
+# Fast subset for local iteration. The full race and coverage runs include
+# these same tests via ./... and remain mandatory.
+diagnostics-check:
+	$(GO) test -race -count=1 -run '^Test(LifecycleLeaks|Flight|HeartbeatCadenceAndCancellation|HeartbeatDefersLeaseExpiry|ApprovalDeadlineOnHubClock|ReconnectBackoffAndStop|SettleTickFailureCancelsHeartbeat)' . ./bridge ./hub ./server
 
 race:
-	$(GO) test -race ./...
+	$(GO) test -race -count=1 ./...
 
 # Cover libraries only. Denominator filters:
 #   - cmd/ mains and demo programs (validated by build-binaries / manual demos)
@@ -76,15 +86,10 @@ race:
 #     TestGUIAttach* against a live fake LiteVirt server.
 cover:
 	@rm -f coverage.raw coverage.out
-	@$(GO) test -coverprofile=coverage.raw -covermode=atomic ./...
+	@$(GO) test -count=1 -coverprofile=coverage.raw -covermode=atomic ./...
 	@test -s coverage.raw || { echo "cover: empty coverage.raw"; exit 1; }
-	@head -1 coverage.raw > coverage.out
-	@grep -E '^(mode:|.*\.go:)' coverage.raw | grep -vE '(/cmd/|/vnc/gen/|/benchmarks/)' | grep -v '^mode:' >> coverage.out || true
-	@total=$$($(GO) tool cover -func=coverage.out | awk '/^total:/ {gsub("%","",$$3); print $$3}'); \
-	echo "total coverage: $${total:-0}% (threshold $(COVER_THRESHOLD)%)"; \
-	if [ -z "$$total" ]; then echo "cover: could not parse total"; exit 1; fi; \
-	awk -v t="$$total" -v min="$(COVER_THRESHOLD)" 'BEGIN { exit (t+0 < min+0) ? 1 : 0 }' || \
-	  { echo "coverage below threshold"; $(GO) tool cover -func=coverage.out | grep -v '100.0%' | head -40; exit 1; }
+	@awk 'NR == 1 || !/\/cmd\/|\/vnc\/gen\/|\/benchmarks\//' coverage.raw > coverage.out
+	@awk -v minimum="$(COVER_THRESHOLD)" -f ci/coverage.awk coverage.out
 
 vuln:
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -97,6 +102,12 @@ build-binaries:
 	$(GO) build -o bin/uterm-mcp ./cmd/uterm-mcp
 	$(GO) build -o bin/uterm-manager ./cmd/uterm-manager
 	@echo "all 3 binaries built"
+
+# Just the `uterm` command, where the browser suites look for the server
+# (packages/provide-uterm/tests/playwright/backend_server.py).
+build-server:
+	@mkdir -p bin
+	$(GO) build -o bin/uterm ./cmd/uterm
 
 quality-gate: fmt-check vet lint race cover
 	@echo "go quality gate passed"
@@ -116,5 +127,9 @@ interop-test:
 # needs `python3` to drive gremlins + enforce the equivalent-mutant allowlist.
 # Enforces killed==100% minus the documented equivalents in
 # mutation_equivalents.toml. gremlins is fetched via `go run` (no go.mod entry).
+# It copies this whole directory once per CPU and closes none of the files it
+# opens, so the lint cache's thousands made it run out of them and panic with
+# "error, this is temporary". The cache goes first; the next lint rebuilds it.
 mutation-gate:
+	@rm -rf $(GOLANGCI_LINT_CACHE)
 	$(PYTHON) ci/mutation_gate.py

@@ -8,6 +8,7 @@ package tunnelclient
 import (
 	"bytes"
 	"encoding/base64"
+	"strings"
 	"testing"
 )
 
@@ -83,5 +84,13 @@ func TestHumanSize(t *testing.T) {
 		if got := humanSize(n); got != want {
 			t.Fatalf("humanSize(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// A log line goes to a terminal, which must find nothing in it to obey.
+func TestFormatLogLineHoldsNothingATerminalObeys(t *testing.T) {
+	got := FormatLogLine("G\x1bET", "/a%20b\x07\u009bé\x7f", -1, -1, 0)
+	if !strings.Contains(got, "G%1BET /a%20b%07%C2%9B%C3%A9%7F") {
+		t.Fatalf("%q", got)
 	}
 }

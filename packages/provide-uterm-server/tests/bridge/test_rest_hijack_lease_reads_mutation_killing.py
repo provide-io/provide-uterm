@@ -73,6 +73,7 @@ from provide.uterm.server.bridge.routes.rest import (
 
 WID = "w1"
 HID = "h1"
+CALLER: Any = object()
 
 NOW = 1000.0
 MONO = 100.0
@@ -127,6 +128,10 @@ class _HeartbeatMissingSessionHub:
         return
 
 
+class _NotAsked:
+    """A request whose sign-in carries nothing over, for there is no lease: looking at it fails."""
+
+
 async def test_heartbeat_missing_session_returns_exact_404() -> None:
     """First ``hs is None`` guard: kills mutmut_10 (the error dict replaced
     with ``None``, which ``JSONResponse`` renders as JSON ``null`` -- not a
@@ -135,7 +140,7 @@ async def test_heartbeat_missing_session_returns_exact_404() -> None:
     ``clamp_lease``/``extend_hijack_lease`` would raise ``AttributeError``."""
     hub = _HeartbeatMissingSessionHub()
     req = HijackHeartbeatRequest(lease_s=90)
-    resp = await _run(_hijack_heartbeat(hub, WID, HID, req))
+    resp = await _run(_hijack_heartbeat(hub, _NotAsked(), WID, HID, req))
     _assert_invalid_session_404(resp)
     assert hub.calls == [(WID, HID)]
 
@@ -177,7 +182,7 @@ async def test_heartbeat_expired_lease_returns_exact_404() -> None:
     hs = HijackSession(hijack_id=HID, owner="alice", lease_expires_at=500.0)
     hub = _HeartbeatExtendFailsHub(hs=hs, lease_s_in=555, lease_s_out=300)
     req = HijackHeartbeatRequest(lease_s=555)
-    resp = await _run(_hijack_heartbeat(hub, WID, HID, req))
+    resp = await _run(_hijack_heartbeat(hub, _NotAsked(), WID, HID, req))
     _assert_invalid_session_404(resp)
     assert hub.extend_calls == [(WID, HID, "alice", 300, MONO)]
 
@@ -207,7 +212,9 @@ class _HeartbeatHub(_HeartbeatExtendFailsHub):
         self.broadcast_calls.append(worker_id)
 
 
-async def test_heartbeat_success_appends_event_broadcasts_and_returns_exact_payload() -> None:
+async def test_heartbeat_success_appends_event_broadcasts_and_returns_exact_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Happy path: kills mutmut_45/46/47/50 (``None``-substituted/dropped
     arguments on the ``append_event(worker_id, "hijack_heartbeat", {...})``
     call -- the strict fake asserts ``data`` by exact dict equality, so a
@@ -221,7 +228,10 @@ async def test_heartbeat_success_appends_event_broadcasts_and_returns_exact_payl
     hs = HijackSession(hijack_id=HID, owner="alice", lease_expires_at=500.0)
     hub = _HeartbeatHub(hs=hs, lease_s_in=555, lease_s_out=300, new_expires=130.0)
     req = HijackHeartbeatRequest(lease_s=555)
-    result = await _run(_hijack_heartbeat(hub, WID, HID, req))
+    request, carried = object(), []
+    monkeypatch.setattr(rest, "carry_over", lambda *args: carried.append(args))
+    result = await _run(_hijack_heartbeat(hub, request, WID, HID, req))
+    assert carried == [(request, WID, HID)]
     assert result == {
         "ok": True,
         "worker_id": WID,
@@ -248,7 +258,7 @@ class _SnapshotMissingSessionHub:
 async def test_snapshot_missing_session_returns_exact_404() -> None:
     """Kills mutmut_7 (error body replaced with ``None``) and mutmut_11-15
     (the ``"error"`` key or message mangled/case-flipped)."""
-    resp = await _run(_hijack_snapshot(_SnapshotMissingSessionHub(), WID, HID, 1500))
+    resp = await _run(_hijack_snapshot(_SnapshotMissingSessionHub(), CALLER, WID, HID, 1500))
     _assert_invalid_session_404(resp)
 
 
@@ -270,6 +280,7 @@ class _SnapshotHub:
         self._after_event_seq = after_event_seq
         self._snapshot_result = snapshot_result
         self._fresh_result = fresh_result
+        self.redact_calls: list[tuple[str, dict[str, Any]]] = []
         self.wait_calls: list[tuple[str, int, int]] = []
         self.fresh_calls: list[tuple[str, str, float]] = []
 
@@ -285,6 +296,11 @@ class _SnapshotHub:
         assert after_event_seq == self._after_event_seq, f"wait_for_snapshot got after_event_seq={after_event_seq!r}"
         self.wait_calls.append((worker_id, timeout_ms, after_event_seq))
         return self._snapshot_result
+
+    async def redact_snapshot_for_recipient(self, worker_id: str, snapshot: dict[str, Any], recipient: Any) -> Any:
+        assert recipient is CALLER, f"redact_snapshot_for_recipient got recipient={recipient!r}"
+        self.redact_calls.append((worker_id, snapshot))
+        return {"redacted": snapshot}
 
     async def get_fresh_hijack_expiry(self, worker_id: str, hijack_id: str, fallback: float) -> float:
         assert worker_id == WID, f"get_fresh_hijack_expiry got worker_id={worker_id!r}"
@@ -331,16 +347,17 @@ async def test_snapshot_updates_served_seq_and_builds_exact_response(monkeypatch
     snapshot = {"event_seq": 42}
     hub = _SnapshotHub(hs=hs, timeout_ms=777, after_event_seq=5, snapshot_result=snapshot, fresh_result=150.0)
 
-    result = await _run(_hijack_snapshot(hub, WID, HID, 777))
+    result = await _run(_hijack_snapshot(hub, CALLER, WID, HID, 777))
 
     assert hs.last_served_event_seq == 42
     assert hub.wait_calls == [(WID, 777, 5)]
     assert hub.fresh_calls == [(WID, HID, 500.0)]
+    assert hub.redact_calls == [(WID, snapshot)]
     assert calls == [
         {
             "worker_id": WID,
             "hijack_id": HID,
-            "snapshot": snapshot,
+            "snapshot": {"redacted": snapshot},
             "lease_expires_at": 1050.0,  # _mono_to_wall(150.0) == NOW + (150.0 - MONO)
         }
     ]
@@ -358,13 +375,17 @@ async def test_snapshot_bool_event_seq_is_never_adopted_as_the_served_seq(monkey
     hs = HijackSession(hijack_id=HID, owner="alice", lease_expires_at=500.0, last_served_event_seq=5)
     snapshot = {"event_seq": True}
     hub = _SnapshotHub(hs=hs, timeout_ms=1500, after_event_seq=5, snapshot_result=snapshot, fresh_result=150.0)
-    await _run(_hijack_snapshot(hub, WID, HID, 1500))
+    await _run(_hijack_snapshot(hub, CALLER, WID, HID, 1500))
     assert hs.last_served_event_seq == 5
 
 
 # ---------------------------------------------------------------------------
 # _hijack_events
 # ---------------------------------------------------------------------------
+
+
+#: Whoever reads the events: the output policy is asked about this request.
+_REQUEST: Any = object()
 
 
 class _EventsMissingSessionHub:
@@ -378,7 +399,7 @@ class _EventsMissingSessionHub:
 async def test_events_missing_session_returns_exact_404() -> None:
     """Kills mutmut_7 (error body replaced with ``None``) and mutmut_11-15
     (the ``"error"`` key or message mangled/case-flipped)."""
-    resp = await _run(_hijack_events(_EventsMissingSessionHub(), WID, HID, 0, 200))
+    resp = await _run(_hijack_events(_EventsMissingSessionHub(), _REQUEST, WID, HID, 0, 200))
     _assert_invalid_session_404(resp)
 
 
@@ -406,6 +427,15 @@ class _EventsHub:
         assert limit == self._limit, f"get_hijack_events_data got limit={limit!r}"
         self.calls.append((worker_id, hijack_id, hs, after_seq, limit))
         return self._events_data
+
+    @property
+    def router(self) -> _EventsHub:
+        return self
+
+    async def redact_events_for_recipient(self, worker_id: str, events: list[Any], recipient: Any) -> list[Any]:
+        assert worker_id == WID
+        assert recipient is _REQUEST
+        return [f"{event} as the caller may read it" for event in events]
 
 
 async def test_events_builds_exact_response_from_events_data(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,7 +481,7 @@ async def test_events_builds_exact_response_from_events_data(monkeypatch: pytest
     events_data = {"rows": ["e1", "e2"], "latest_seq": 42, "min_event_seq": 5, "fresh_expires": 150.0}
     hub = _EventsHub(hs=hs, after_seq=7, limit=55, events_data=events_data)
 
-    result = await _run(_hijack_events(hub, WID, HID, 7, 55))
+    result = await _run(_hijack_events(hub, _REQUEST, WID, HID, 7, 55))
 
     assert hub.calls == [(WID, HID, hs, 7, 55)]
     assert calls == [
@@ -461,7 +491,7 @@ async def test_events_builds_exact_response_from_events_data(monkeypatch: pytest
             "after_seq": 7,
             "latest_seq": 42,
             "min_event_seq": 5,
-            "events": ["e1", "e2"],
+            "events": ["e1 as the caller may read it", "e2 as the caller may read it"],
             "limit": 55,
             "lease_expires_at": 1050.0,  # _mono_to_wall(150.0) == NOW + (150.0 - MONO)
         }
@@ -497,20 +527,22 @@ async def test_register_rest_routes_registers_exact_routes_and_forwards_hub(monk
     monkeypatch.setattr(rest, "register_gui_routes", _recorder("gui"))
     monkeypatch.setattr(rest, "register_gui_vnc_ws_routes", _recorder("vnc"))
 
-    heartbeat_calls: list[tuple[Any, str, str, Any]] = []
-    snapshot_calls: list[tuple[Any, str, str, int]] = []
-    events_calls: list[tuple[Any, str, str, int, int]] = []
+    heartbeat_calls: list[tuple[Any, Any, str, str, Any]] = []
+    snapshot_calls: list[tuple[Any, Any, str, str, int]] = []
+    events_calls: list[tuple[Any, Any, str, str, int, int]] = []
 
-    async def fake_heartbeat(hub: Any, worker_id: str, hijack_id: str, request: Any) -> Any:
-        heartbeat_calls.append((hub, worker_id, hijack_id, request))
+    async def fake_heartbeat(hub: Any, http_request: Any, worker_id: str, hijack_id: str, request: Any) -> Any:
+        heartbeat_calls.append((hub, http_request, worker_id, hijack_id, request))
         return {"ok": "heartbeat"}
 
-    async def fake_snapshot(hub: Any, worker_id: str, hijack_id: str, wait_ms: int) -> Any:
-        snapshot_calls.append((hub, worker_id, hijack_id, wait_ms))
+    async def fake_snapshot(hub: Any, request: Any, worker_id: str, hijack_id: str, wait_ms: int) -> Any:
+        snapshot_calls.append((hub, request, worker_id, hijack_id, wait_ms))
         return {"ok": "snapshot"}
 
-    async def fake_events(hub: Any, worker_id: str, hijack_id: str, after_seq: int, limit: int) -> Any:
-        events_calls.append((hub, worker_id, hijack_id, after_seq, limit))
+    async def fake_events(
+        hub: Any, http_request: Any, worker_id: str, hijack_id: str, after_seq: int, limit: int
+    ) -> Any:
+        events_calls.append((hub, http_request, worker_id, hijack_id, after_seq, limit))
         return {"ok": "events"}
 
     monkeypatch.setattr(rest, "_hijack_heartbeat", fake_heartbeat)
@@ -543,16 +575,16 @@ async def test_register_rest_routes_registers_exact_routes_and_forwards_hub(monk
 
     heartbeat_endpoint = routes_by_path["/worker/{worker_id}/hijack/{hijack_id}/heartbeat"].endpoint
     req = HijackHeartbeatRequest(lease_s=42)
-    result = await _run(heartbeat_endpoint(worker_id="w1", hijack_id="h1", request=req))
-    assert heartbeat_calls == [(sentinel_hub, "w1", "h1", req)]
+    result = await _run(heartbeat_endpoint(http_request="asks", worker_id="w1", hijack_id="h1", request=req))
+    assert heartbeat_calls == [(sentinel_hub, "asks", "w1", "h1", req)]
     assert result == {"ok": "heartbeat"}
 
     snapshot_endpoint = routes_by_path["/worker/{worker_id}/hijack/{hijack_id}/snapshot"].endpoint
-    result = await _run(snapshot_endpoint(worker_id="w1", hijack_id="h1", wait_ms=777))
-    assert snapshot_calls == [(sentinel_hub, "w1", "h1", 777)]
+    result = await _run(snapshot_endpoint(http_request=CALLER, worker_id="w1", hijack_id="h1", wait_ms=777))
+    assert snapshot_calls == [(sentinel_hub, CALLER, "w1", "h1", 777)]
     assert result == {"ok": "snapshot"}
 
     events_endpoint = routes_by_path["/worker/{worker_id}/hijack/{hijack_id}/events"].endpoint
-    result = await _run(events_endpoint(worker_id="w1", hijack_id="h1", after_seq=3, limit=9))
-    assert events_calls == [(sentinel_hub, "w1", "h1", 3, 9)]
+    result = await _run(events_endpoint(http_request=_REQUEST, worker_id="w1", hijack_id="h1", after_seq=3, limit=9))
+    assert events_calls == [(sentinel_hub, _REQUEST, "w1", "h1", 3, 9)]
     assert result == {"ok": "events"}

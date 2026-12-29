@@ -74,4 +74,38 @@ def _redact_frame_fields(msg: dict[str, Any], redactor: StreamRedactor) -> dict[
     return msg
 
 
-__all__ = ["_redact_frame_fields", "_redact_value"]
+# Events that carry what the terminal showed, or somebody's words about it.
+CONTENT_EVENT_TYPES = frozenset({"term", "snapshot", "analysis", "annotation"})
+
+
+def redact_event(event: dict[str, Any], redactor: StreamRedactor) -> dict[str, Any]:
+    """Return *event* with its content redacted, as the frame it records would be.
+
+    An ``annotation`` has no fixed content field, so every string in it is.
+    Other event types carry no terminal content and are returned unchanged.
+    """
+    kind = event["type"]
+    if kind not in CONTENT_EVENT_TYPES:
+        return event
+    data = event["data"]
+    if kind == "annotation":
+        return {**event, "data": _redact_value(data, redactor)}
+    redacted = _redact_frame_fields({**data, "type": kind}, redactor)
+    return {**event, "data": {name: redacted[name] for name in redacted if name in data}}
+
+
+# What waits for somebody's decision, and what became of it: for the people of
+# the session, as the frames that say so are.
+_EVENTS_OF_THE_PEOPLE = frozenset({"terminal.fanout.hold", "approval_resolved"})
+# Where an event says who did it, and of which tenant.
+_WHO = frozenset({"owner", "principal", "tenant_id"})
+
+
+def without_people(event: dict[str, Any]) -> dict[str, Any] | None:
+    """*event* for somebody who only watches the session: without who did it, or ``None`` if it is not for them."""
+    if event["type"] in _EVENTS_OF_THE_PEOPLE:
+        return None
+    return {**event, "data": {name: value for name, value in event["data"].items() if name not in _WHO}}
+
+
+__all__ = ["CONTENT_EVENT_TYPES", "_redact_frame_fields", "_redact_value", "redact_event", "without_people"]

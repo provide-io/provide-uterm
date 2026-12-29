@@ -18,7 +18,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS_PATH = REPO_ROOT / "spec/session_lifecycle_security_scenarios.json"
 RUNNER_PATH = REPO_ROOT / "scripts/run_session_lifecycle_security_scenarios.py"
-BACKENDS = {"python", "go", "csharp", "typescript", "cloudflare"}
+BACKENDS = {"python", "go", "csharp", "rust", "typescript", "cloudflare", "cloudflare_typescript"}
 STATUSES = {"served", "unsupported", "unserved"}
 REQUIRED_CATEGORY_CARDINALITY = {
     "message fragmentation": 3,
@@ -236,6 +236,8 @@ def test_adapter_timeout_failure_and_missing_output_are_hard_failures(
 def test_unserved_backend_is_not_launched(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = _runner()
     contract = _contract()
+    for scenario in contract["scenarios"]:
+        scenario["backends"]["typescript"]["status"] = "unserved"
     launched: list[str] = []
     monkeypatch.setattr(
         runner,

@@ -57,6 +57,7 @@ public class CoverageTo99Wave8Tests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            InputMode = "hijack",
             DisplayName = "Demo",
             ConnectorType = "shell",
             Visibility = "public",
@@ -323,7 +324,7 @@ public class CoverageTo99Wave8Tests
             }
 
             Assert.NotNull(err);
-            Assert.Contains("failed", err!["message"]?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("No worker connected for this session.", err!["message"]);
             ws.Abort();
         }
     }

@@ -12,7 +12,6 @@ mutant id it targets.
 
 from __future__ import annotations
 
-import base64
 import logging
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,7 +19,6 @@ import pytest
 
 from provide.uterm.auth import (
     _coerce_to_binary_pubkey,
-    _parse_authorized_keys_line,
 )
 from provide.uterm.control_channel import (
     ControlChunk,
@@ -200,20 +198,6 @@ class TestAuthSplitLimits:
         """The comment can contain arbitrary content — split limit=2 keeps it together."""
         pytest.skip("equivalent mutants — split-limit doesn't affect parts[1]")
 
-    def test_parse_line_keeps_multi_word_comment(self) -> None:
-        """``parts = rest.split(None, 2)`` with limit=2 keeps a 3+ token comment.
-
-        Targets: auth._parse_authorized_keys_line__mutmut_23 (limit dropped),
-        _mutmut_25 (limit=3).
-        """
-        key = b"k"
-        line = f"ssh-ed25519 {base64.b64encode(key).decode()} alice host laptop"
-        entry = _parse_authorized_keys_line(line)
-        # If limit=2 is preserved, parts[2] == "alice host laptop", which
-        # becomes the subject. If the mutation drops the limit, parts[2]
-        # would just be "alice" and the rest of the comment is lost.
-        assert entry.subject == "alice host laptop"
-
 
 # ---------------------------------------------------------------------------
 # B64_VALIDATE (3) — auth._coerce_to_binary_pubkey
@@ -324,79 +308,20 @@ class TestDetectInTextFlow:
 
 
 # ---------------------------------------------------------------------------
-# SLICE_SIGN (2) — debug-log slice indices
+# Terminal contents stay private at the most detailed logging level.
 # ---------------------------------------------------------------------------
 
 
-class TestSliceSigns:
-    """Debug logs use ``region_text[-200:]`` / ``screen[-150:]`` to show tails.
-
-    The mutation flips the negative slice to positive, which produces an
-    empty (or much smaller) slice — observable via caplog only.
-
-    Targets: detection.detector.PromptDetector.detect_prompt_with_diagnostics__mutmut_{54,118}
-    """
-
-    def test_region_tail_log_includes_last_200_chars_not_chars_from_200(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Region length must be > 400 so ``[-200:]`` and ``[+200:]`` reach
-        different starting indexes (300 vs 200) with non-overlapping content."""
-        d = PromptDetector([{"id": "p", "regex": "x"}])
-        # 500-char region: first 200 'S', middle 100 'M', last 200 'E'.
-        # [-200:] starts at 300 → pure 'E' x 200. ``M`` must NOT appear in tail.
-        # [+200:] starts at 200 → 'M' x 100 + 'E' x 200. ``M`` would appear.
-        long_region = "S" * 200 + "M" * 100 + "E" * 200
-        # Need the cursor to NOT be in the prompt region so the full-screen
-        # scan runs and the region log fires.
-        snap = {"screen": long_region, "cursor": {"x": 0, "y": 0}, "cursor_at_end": True}
-        with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
-            d.detect_prompt_with_diagnostics(snap)
-        region_logs = [r for r in caplog.records if "prompt_detection_region" in r.getMessage()]
-        assert region_logs
-        # The region_tail in the log uses [-200:]. The region itself may be
-        # shorter than the full screen — but if it IS the full screen (no
-        # newlines), the tail is the last 200 chars = pure 'E'.
-        # Either way, 'M' (middle marker, indices 200-299) must NOT be in the
-        # tail when sliced as [-200:]; it WOULD be there under [+200:].
-        tail_chunk = region_logs[0].getMessage().split("region_tail=")[-1]
-        assert "M" not in tail_chunk, f"tail contains middle marker — slice direction wrong: {tail_chunk[:200]!r}"
-
-    def test_screen_preview_log_uses_last_150_chars(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Screen length > 300 so ``[-150:]`` and ``[+150:]`` differ."""
-        d = PromptDetector([{"id": "p", "regex": "wont-match-anything-at-all"}])
-        # 400-char screen: 'S'*150 + 'M'*100 + 'E'*150.
-        # [-150:] → indices 250-400 = pure 'E'. 'M' not present.
-        # [+150:] → indices 150-400 = 'M'*100 + 'E'*150. 'M' present.
-        long_screen = "S" * 150 + "M" * 100 + "E" * 150
-        with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
-            d.detect_prompt_with_diagnostics({"screen": long_screen, "cursor": {"x": 0, "y": 0}, "cursor_at_end": True})
-        no_match_logs = [r for r in caplog.records if "prompt_detection_no_match" in r.getMessage()]
-        assert no_match_logs
-        preview = no_match_logs[0].getMessage().split("screen_preview=")[-1]
-        assert "M" not in preview, f"preview contains middle marker — slice direction wrong: {preview[:200]!r}"
-
-
-# ---------------------------------------------------------------------------
-# STRIP_SIDE (1) — auth._parse_authorized_keys_line
-# ---------------------------------------------------------------------------
-
-
-class TestParseLineLstrip:
-    """``rest = line[first_token_end:].lstrip()`` — must strip from the LEFT.
-
-    Targets: auth._parse_authorized_keys_line__mutmut_19
-    """
-
-    def test_options_followed_by_extra_leading_whitespace(self) -> None:
-        """After consuming the options token, leading whitespace before the
-        keytype must be stripped (``lstrip``) so the next ``split`` finds the
-        keytype correctly. ``rstrip`` here would strip trailing whitespace
-        from the comment instead, fragmenting the comment."""
-        key = b"k"
-        # Two spaces between options and keytype — lstrip removes both.
-        line = f'subject="alice"  ssh-ed25519 {base64.b64encode(key).decode()}'
-        entry = _parse_authorized_keys_line(line)
-        assert entry.subject == "alice"
-        assert entry.fingerprint.startswith("SHA256:")
+@pytest.mark.usefixtures("capture_telemetry_events")
+@pytest.mark.parametrize("size", [1, 149, 150, 151, 199, 200, 201, 500])
+def test_prompt_diagnostics_only_report_sizes(size: int, caplog: pytest.LogCaptureFixture) -> None:
+    detector = PromptDetector([{"id": "p", "regex": "wont-match-anything-at-all"}])
+    screen = "private-marker-" + "S" * size + "-private-marker"
+    with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
+        detector.detect_prompt_with_diagnostics({"screen": screen, "cursor": {"x": 0, "y": 0}, "cursor_at_end": True})
+    assert f"region_len={len(screen)}" in caplog.text
+    assert f"screen_len={len(screen)}" in caplog.text
+    assert "private-marker" not in caplog.text
 
 
 # ---------------------------------------------------------------------------

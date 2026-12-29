@@ -6,60 +6,62 @@
 package server
 
 import (
-	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // registerSessionControlRoutes wires the per-session control + read routes.
-func (s *Server) registerSessionControlRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.authenticated(s.handleConnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.authenticated(s.handleDisconnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.authenticated(s.handleRestartSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/mode", s.authenticated(s.handleSessionMode))
-	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.authenticated(s.handleClearSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.authenticated(s.handleAnnotateSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/analyze", s.authenticated(s.handleAnalyzeSession))
-	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.authenticated(s.handleSessionSnapshot))
-	mux.HandleFunc("GET /api/sessions/{session_id}/events", s.authenticated(s.handleSessionEvents))
-	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.authenticated(s.handleWatchSessionEvents))
+func (s *Server) registerSessionControlRoutes(mux *routetable.Table) {
+	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.shared(timedOperation("session.connect", s.handleConnectSession)))
+	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.shared(timedOperation("session.disconnect", s.handleDisconnectSession)))
+	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.shared(timedOperation("session.restart", s.handleRestartSession)))
+	mux.HandleFunc("POST /api/sessions/{session_id}/mode", s.shared(s.handleSessionMode))
+	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.shared(s.handleClearSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.shared(s.handleAnnotateSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/analyze", s.shared(s.handleAnalyzeSession))
+	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.atReaderDoor("session_id", s.shared(s.handleSessionSnapshot)))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events", s.shared(s.handleSessionEvents))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.atReaderDoor("session_id", s.shared(s.handleWatchSessionEvents)))
 }
 
-// gatedSession validates the id, loads the definition (404), and checks a
-// mutate capability (403). It returns the id + definition on success.
-func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string) (string, *serverconfig.SessionDefinition, bool) {
+// sessionFor validates the id, loads the definition (404), and asks whether the
+// caller may (403). It returns the id + definition on success.
+func (s *Server) sessionFor(
+	w http.ResponseWriter, r *http.Request, may func(*serverauth.Principal, *serverconfig.SessionDefinition) bool,
+) (string, *serverconfig.SessionDefinition, bool) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", nil, false
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return "", nil, false
 	}
-	if !s.deps.Authz.CanMutateSession(principalOf(r), def, cap) {
+	if !may(principalOf(r), def) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return "", nil, false
 	}
 	return id, def, true
 }
 
-// readableSession is gatedSession's read-capability variant.
+// gatedSession is the session of a request that manages it, for a caller who has
+// the capability by who they are.
+func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string) (string, *serverconfig.SessionDefinition, bool) {
+	return s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.CanMutateSession(p, def, cap)
+	})
+}
+
+// readableSession is the session of a request that reads its terminal.
 func (s *Server) readableSession(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", false
+	id, _, ok := s.sessionFor(w, r, s.deps.Authz.CanReadSession)
+	if ok {
+		s.letReaderIn(r, id)
 	}
-	def, ok := s.definitionOr404(w, r, id)
-	if !ok {
-		return "", false
-	}
-	if !s.deps.Authz.CanReadSession(principalOf(r), def) {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return "", false
-	}
-	return id, true
+	return id, ok
 }
 
 // statusOrNotFound writes st or a 404 unknown-session for a lifecycle op.
@@ -108,16 +110,17 @@ func (s *Server) handleClearSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
-	id, _, ok := s.gatedSession(w, r, "session.control.mode")
+	id, _, ok := s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.CanDriveSession(p, def, "session.control.mode")
+	})
 	if !ok {
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
-	mode := strings.TrimSpace(stringField(body, "input_mode"))
+	mode := stringField(body, "input_mode")
 	if mode != "open" && mode != "hijack" {
 		detailError(w, http.StatusUnprocessableEntity, "input_mode must be 'open' or 'hijack'")
 		return
@@ -127,7 +130,10 @@ func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAnalyzeSession(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
+	// It gives the session's worker something to do, which is more than watching.
+	id, _, ok := s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.Belongs(p, def) && s.deps.Authz.CanReadSessionWithoutLink(p, def)
+	})
 	if !ok {
 		return
 	}
@@ -139,59 +145,54 @@ func (s *Server) handleAnalyzeSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"session_id": id, "analysis": analysis})
 }
 
+// maxSnapshotWaitMS is how long a reader may wait for a new screen.
+const maxSnapshotWaitMS = 10_000
+
+// handleSessionSnapshot answers with the last screen that the hub was sent. With
+// wait_ms the worker is asked for a new one first; one that does not come in
+// time leaves the reader with the last. Port of registry.last_snapshot.
 func (s *Server) handleSessionSnapshot(w http.ResponseWriter, r *http.Request) {
+	a := asked{r: r}
+	waitMS := a.number("wait_ms", 0, 0, maxSnapshotWaitMS)
+	if a.refused(w) {
+		return
+	}
 	id, ok := s.readableSession(w, r)
 	if !ok {
 		return
 	}
-	snap, err := s.deps.Registry.LastSnapshot(r.Context(), id)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
+	var fresh map[string]any
+	if waitMS > 0 {
+		fresh, _ = s.deps.Hub.WaitForSnapshot(r.Context(), id, nil, waitMS)
+	}
+	last, _ := s.deps.Hub.GetLastSnapshot(r.Context(), id, nil) // fails for a recipient only
+	snapshot, ok := s.redactedSnapshot(w, r, id, last)
+	if !ok {
 		return
 	}
-	// snap may be nil → serializes as JSON null, matching `dict | None`.
-	writeJSON(w, http.StatusOK, snap)
+	// Without a screen it is null, as the reference's None.
+	writeJSON(w, http.StatusOK, s.withFreshness(snapshot, waitMS > 0, fresh != nil))
 }
 
-func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
-	if !ok {
-		return
+// withFreshness is snapshot with how old it is and where it came from: a screen
+// that does not change may be an idle terminal's, or that of a worker that is
+// long gone. Its age is null without a usable time. Port of
+// _stamp_snapshot_freshness.
+func (s *Server) withFreshness(snapshot map[string]any, requested, fresh bool) map[string]any {
+	if snapshot == nil {
+		return nil
 	}
-	limit := queryInt(r, "limit", 100, 1, 500)
-	events, err := s.deps.Registry.Events(r.Context(), id, limit)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
-		return
+	out := maps.Clone(snapshot)
+	out["snapshot_age_ms"] = nil
+	if ts, _ := snapshot["ts"].(float64); ts > 0 {
+		out["snapshot_age_ms"] = max(0, int((s.clock.Wall()-ts)*1000)) // clocks may differ
 	}
-	writeJSON(w, http.StatusOK, events)
-}
-
-func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
-	if !ok {
-		return
+	out["snapshot_source"] = "cache"
+	if fresh {
+		out["snapshot_source"] = "fresh"
 	}
-	p := WatchParams{
-		TimeoutMS: queryInt(r, "timeout_ms", 5000, 100, 30000),
-		MaxEvents: queryInt(r, "max_events", 50, 1, 200),
-		Pattern:   r.URL.Query().Get("pattern"),
-	}
-	if et := r.URL.Query().Get("event_types"); et != "" {
-		p.EventTypes = splitCSV(et)
-	}
-	result, err := s.deps.Registry.WatchSessionEvents(r.Context(), id, p)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
-		return
-	}
-	// The cutoff was checked when the poll started; a revoke during the wait
-	// must not still get one batch of events out.
-	if s.deps.Authz.ShareViewerRevoked(principalOf(r), id) {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	out["snapshot_requested"] = requested
+	return out
 }
 
 func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
@@ -199,14 +200,13 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	label := strings.TrimSpace(stringField(body, "label"))
 	if label == "" {
-		detailError(w, http.StatusBadRequest, "label is required")
+		detailError(w, http.StatusUnprocessableEntity, "label is required")
 		return
 	}
 	severity := stringField(body, "severity")
@@ -230,18 +230,24 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	// observers, as the reference's annotate_session does, which answers with
 	// that event's seq.
 	ts, _, err := s.deps.Registry.AnnotateSession(r.Context(), id, ann)
-	if errors.Is(err, ErrNoRuntime) {
-		detailError(w, http.StatusNotFound, "no active runtime for session: "+id)
-		return
-	}
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.hideError(w, detailError, http.StatusInternalServerError, annotationFailed,
+			"session_annotate_failed", err, "session_id", id)
 		return
 	}
-	data := ann.Data()
-	evt, _ := s.deps.Hub.AppendEventData(r.Context(), id, "annotation", data) // never fails
-	s.audit(r, "session.annotate", map[string]any{"session_id": id, "annotation": data})
+	// The hub redacts what enters its ring; the audit log gets that copy too.
+	evt, _ := s.deps.Hub.AppendEventData(r.Context(), id, "annotation", ann.Data()) // never fails
+	annotated, _ := evt["data"].(map[string]any)
+	s.audit(r, "session.annotate", id, s.sessionTenant(id), annotated)
 	writeJSON(w, http.StatusOK, map[string]any{"ts": ts, "seq": evt["seq"]})
+}
+
+// givenString is a string field, nil when it was not given.
+func givenString(m map[string]any, k string) any {
+	if v, ok := m[k].(string); ok {
+		return v
+	}
+	return nil
 }
 
 // stringField reads a string field, tolerating a missing/non-string value.
@@ -250,6 +256,15 @@ func stringField(m map[string]any, k string) string {
 		return v
 	}
 	return ""
+}
+
+// givenText is the text of a field as it was given, or fallback without the field.
+func givenText(m map[string]any, k, fallback string) string {
+	value, given := m[k]
+	if !given {
+		return fallback
+	}
+	return screen.PyStr(value)
 }
 
 // splitCSV splits a comma list, trimming and dropping empties.

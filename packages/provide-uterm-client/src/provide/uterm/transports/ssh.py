@@ -143,17 +143,16 @@ class TerminalSSHServer(asyncssh.SSHServer):
     def connection_made(self, conn: asyncssh.SSHServerConnection) -> None:
         peer = conn.get_extra_info("peername")
         peer_ip = peer[0] if peer else "unknown"
-        addr = f"{peer[0]}:{peer[1]}" if peer else "unknown"
 
         count = self._ip_connections.get(peer_ip, 0)
         if count >= self._max_connections_per_ip:
-            logger.warning("ssh connection rejected: per-IP limit exceeded addr=%s count=%d", addr, count)
+            logger.warning("ssh connection rejected: per-IP limit exceeded count=%d", count)
             conn.close()
             return
 
         self._peer_ip = peer_ip
         self._ip_connections[self._peer_ip] = count + 1
-        logger.info("ssh connection made addr=%s", addr)
+        logger.info("ssh connection made")
 
     def connection_lost(self, exc: Exception | None) -> None:
         _ = exc
@@ -247,7 +246,7 @@ def _verify_key_permissions(key_path: Path, st: os.stat_result | None = None) ->
     package doesn't depend on — out of scope here.
     """
     if os.name == "nt":  # pragma: no cover - exercised only on Windows CI
-        logger.warning("ssh_host_key_permission_check_unavailable_on_windows", path=str(key_path))
+        logger.warning("ssh_host_key_permission_check_unavailable_on_windows")
         return
     if st is None:
         st = key_path.stat()
@@ -318,7 +317,7 @@ def _get_or_create_host_key(data_dir: Path) -> asyncssh.SSHKey:
         except PermissionError:
             raise
         except Exception as exc:
-            logger.warning("failed to load ssh host key, regenerating: %s", exc)
+            logger.warning("failed to load ssh host key, regenerating: %s", type(exc).__name__)
 
     key = asyncssh.generate_private_key("ssh-ed25519")
     try:
@@ -327,9 +326,9 @@ def _get_or_create_host_key(data_dir: Path) -> asyncssh.SSHKey:
         with contextlib.suppress(OSError):
             data_dir.chmod(0o700)
         _write_host_key_atomically(data_dir, key_path, key.export_private_key())
-        logger.info("generated new ssh host key path=%s", key_path)
+        logger.info("generated new ssh host key")
     except Exception as exc:
-        logger.error("failed to save ssh host key: %s", exc)
+        logger.error("failed to save ssh host key: %s", type(exc).__name__)
     return key
 
 
@@ -410,7 +409,7 @@ async def start_ssh_server(
         with contextlib.suppress(Exception):
             process.exit(0)
 
-    logger.info("ssh server starting host=%s port=%d", host, port)
+    logger.info("ssh server starting port=%d", port)
     server = await asyncssh.create_server(
         server_class,
         host,
@@ -419,5 +418,5 @@ async def start_ssh_server(
         process_factory=_process_factory,
         encoding=None,
     )
-    logger.info("ssh server started host=%s port=%d", host, port)
+    logger.info("ssh server started port=%d", port)
     return server

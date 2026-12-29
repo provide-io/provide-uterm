@@ -1,3 +1,7 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """HTTP API request handlers and the route dispatcher.
 
 Exposes the per-route async handlers (``_handle_sessions``,
@@ -9,20 +13,31 @@ indirection used by the RouteDef capability map, and the top-level
 from __future__ import annotations
 
 import json as _json
-import logging
 import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlparse
+from urllib.parse import quote
 
+from provide.telemetry import get_logger
+from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
+from provide.uterm.cloudflare.api._body import TOO_LONG, BodyTooLongError, body_problem, read_json_or_default
+from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
+from provide.uterm.cloudflare.api._delete_sessions import delete_sessions
+from provide.uterm.cloudflare.auth.access import belongs, may_make_sessions, may_read, session_record
 from provide.uterm.cloudflare.entry import auth as _auth_mod
-from provide.uterm.cloudflare.entry.auth import _require_jwt, _resolve_principal_id
+from provide.uterm.cloudflare.entry.admission import turn_away
+from provide.uterm.cloudflare.entry.auth import _require_jwt, _runs_the_deployment
 from provide.uterm.cloudflare.entry.fallback_stubs import CloudflareConfig, Response, json_response
 from provide.uterm.cloudflare.entry.share_tokens import _attach_share_token_cookie, _share_token_cookie_header
 from provide.uterm.cloudflare.entry.spa import _resolve_spa_route, _spa_response
 
-logger = logging.getLogger(__name__)
+from provide.uterm.server.bridge.identity import Principal
+
+logger = get_logger(__name__)
+
+_NOBODY = Principal(subject_id="anonymous")
+_WHERE_NOBODY_SIGNS_IN = Principal(subject_id="dev-user", roles=frozenset({"admin"}))
 
 
 def _entry_attr(name: str) -> Any:
@@ -46,8 +61,14 @@ async def _decode_jwt_principal(request: object, config: CloudflareConfig) -> An
     Indirection via :mod:`provide.uterm.cloudflare.entry.auth` keeps tests
     able to patch ``entry.auth._decode_jwt_principal`` to inject fake
     principals.
+
+    ``None`` is for a deployment where nobody signs in. Whoever had to and whose
+    token has run out since it was looked at is somebody without a role.
     """
-    return await _auth_mod._decode_jwt_principal(request, config)
+    principal = await _auth_mod._decode_jwt_principal(request, config)
+    if principal is None and config.jwt.mode == "jwt":  # ty:ignore[missing-attribute]
+        return _NOBODY
+    return principal
 
 
 _STATIC_ASSET_PATH = re.compile(r"^/[a-zA-Z0-9._/-]+\.(?:html|css|js)$")
@@ -57,42 +78,18 @@ async def _handle_sessions(request: object, env: object, config: CloudflareConfi
     """Handle GET/DELETE /api/sessions."""
     method = str(getattr(request, "method", "GET")).upper()
     if method == "DELETE":
-        # Bulk delete is admin-only: any JWT principal must carry the admin role.
-        principal = await _decode_jwt_principal(request, config)
-        if principal is not None and "admin" not in principal.roles:
-            return json_response({"error": "admin role required"}, status=403)
-        kv = getattr(env, "SESSION_REGISTRY", None)
-        if kv is None:
-            return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
-        keys_resp = await kv.list(prefix="session:")
-        keys = [k.name for k in keys_resp.keys]
-        for key in keys:
-            await kv.delete(key)
-        return json_response({"ok": True, "deleted": len(keys)})
-    # GET: mirror FastAPI's can_read_session policy so the fleet listing matches
-    # what individual session reads would allow.
-    # - admin/owner: see all sessions
-    # - operator role: see public + operator-visibility + own sessions
-    # - viewer/unauthenticated (None principal): see public sessions only
+        return await delete_sessions(request, env, await _decode_jwt_principal(request, config))
+    # GET: what the listing has is what the caller may read one by one.
     principal = await _decode_jwt_principal(request, config)
     kv_configured = getattr(env, "SESSION_REGISTRY", None) is not None
     sessions = await _entry_attr("list_kv_sessions")(env)
-    if principal is not None and "admin" not in principal.roles:
-        is_operator = "operator" in principal.roles
-        subject_id = principal.subject_id
-
-        def _can_read(s: dict[str, object]) -> bool:
-            if s.get("owner") == subject_id:
-                return True
-            vis = s.get("visibility", "public")
-            if vis == "public":
-                return True
-            return bool(vis == "operator" and is_operator)
-
-        sessions = [s for s in sessions if _can_read(s)]
-    elif principal is None:
-        # No JWT (open/dev mode) — return all sessions as-is.
-        pass
+    if not _runs_the_deployment(principal, config):
+        sessions = [s for s in sessions if not is_a_shell(str(s.get("session_id") or ""))]
+    if principal is not None:
+        named = [(str(s.get("session_id") or ""), s) for s in sessions]
+        sessions = [
+            session_record(s, within=belongs(principal, s, name)) for name, s in named if may_read(principal, s, name)
+        ]
     scope = "fleet" if kv_configured else "local"
     return json_response(sessions, headers={"X-Sessions-Scope": scope})
 
@@ -102,23 +99,37 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
     method = str(getattr(request, "method", "GET")).upper()
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
-    try:
-        raw = await request.json()  # type: ignore[attr-defined]  # request is a Pyodide proxy  # ty:ignore[missing-attribute]
-        body = raw.to_py() if hasattr(raw, "to_py") else raw
-    except Exception as exc:
-        logger.debug("connect_body_parse_failed: %s", exc)
-        body = {}
-    connector_type = str(body.get("connector_type", "shell"))
+    body = await read_json_or_default(request)
+    problem = body_problem(
+        body, {"connector_type": "string", "display_name": "string", "input_mode": "string", "tags": "strings"}
+    )
+    if problem is not None:
+        return json_response({"error": problem}, status=422)
+    from provide.uterm.cloudflare.turns import FIELDS
+    from provide.uterm.cloudflare.turns import problem as turn_problem
+
+    if issue := turn_problem(body):
+        return json_response({"error": issue}, status=422)
+    connector_type = body.get("connector_type") or "shell"
+    principal = await _decode_jwt_principal(request, config)
+    if principal is not None and not may_make_sessions(principal):
+        return json_response({"error": "forbidden"}, status=403)
+    if connector_type == "ushell" and not _runs_the_deployment(principal, config):
+        return json_response({"error": "forbidden"}, status=403)
     prefix = "ushell" if connector_type == "ushell" else "connect"
     session_id = f"{prefix}-{uuid.uuid4().hex[:12]}"
-    display_name = str(body.get("display_name") or session_id)
-    input_mode = str(body.get("input_mode", "open"))
-    tags = list(body.get("tags") or [])
+    display_name = body.get("display_name") or session_id
+    input_mode = body.get("input_mode")
+    if input_mode is None:
+        input_mode = "open"
+    if input_mode not in ("hijack", "open"):
+        return json_response({"error": "input_mode must be 'hijack' or 'open'"}, status=422)
+    tags = body.get("tags") or []
     created_at = time.time()
-    principal = await _decode_jwt_principal(request, config)
     owner = principal.subject_id if principal is not None else None
     visibility = "private" if principal is not None else "public"
     entry = {
+        **{key: body[key] for key in FIELDS if key in body},
         "session_id": session_id,
         "display_name": display_name,
         "created_at": created_at,
@@ -131,6 +142,7 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
         "recording_enabled": True,
         "recording_available": False,
         "owner": owner,
+        "tenant_id": principal.tenant_id if principal is not None else None,
         "visibility": visibility,
         "last_error": None,
     }
@@ -145,7 +157,12 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
     """Route an incoming request to the appropriate handler."""
     from provide.uterm.cloudflare.entry.registry import _extract_worker_id
 
-    path = urlparse(str(request.url)).path  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+    path = path_of(request)
+
+    # Every route that changes something takes the cookie somebody signed in with.
+    url = str(request.url)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+    if changes_state(str(getattr(request, "method", "GET"))) and is_cross_site(request, url):
+        return json_response({"error": "cross_site_blocked"}, status=403)
 
     # Public routes (no auth).
     if path == "/api/health":
@@ -203,10 +220,12 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
             # /s/{id}?invite=... consumes a one-time invite, stamps an HttpOnly
             # cookie, then redirects to a clean /app URL.
             sid = str(spa[1]["session_id"])
-            invite_context = await _consume_tunnel_invite(request, env, sid)
+            # Not for HEAD: who only looks whether a link is there does not take it from the guest.
+            follows = str(getattr(request, "method", "GET")).upper() == "GET"
+            invite_context = await _consume_tunnel_invite(request, env, sid) if follows else None
             if invite_context is not None:
                 page, _share_role, token = invite_context
-                target = f"/app/{page}/{sid}"
+                target = f"/app/{page}/{quote(sid)}"
                 headers = {"location": target}
                 cookie = _share_token_cookie_header(request, sid, token)
                 if cookie is not None:
@@ -216,7 +235,7 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
             if share_context is None:
                 return json_response({"error": "not_found", "session_id": sid}, status=404)
             page, _share_role = share_context
-            target = f"/app/{page}/{sid}"
+            target = f"/app/{page}/{quote(sid)}"
             return Response(None, status=302, headers={"location": target})  # ty:ignore[not-callable]
 
         share_context = await _resolve_share_context(request, env, str(spa[1]["session_id"]), config)
@@ -251,6 +270,9 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
         namespace = getattr(env, "SESSION_RUNTIME", None)
         if namespace is None:
             return json_response({"error": "SESSION_RUNTIME binding missing"}, status=500)
+        refusal = await turn_away(request, env, config, path, worker_id)
+        if refusal is not None:
+            return refusal
         return await namespace.get(namespace.idFromName(worker_id)).fetch(request)  # pragma: no cover
 
     return json_response({"error": "not_found", "path": path}, status=404)
@@ -274,7 +296,7 @@ async def _api_tunnels(request: object, env: object, config: CloudflareConfig) -
             from api._tunnel_api import handle_tunnels
 
     principal = await _decode_jwt_principal(request, config)
-    return await handle_tunnels(request, env, principal)
+    return await handle_tunnels(request, env, principal, usual_ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[missing-attribute]
 
 
 async def _api_tunnel_revoke(request: object, env: object, config: CloudflareConfig, tunnel_id: str) -> Response:
@@ -303,23 +325,25 @@ async def _api_tunnel_rotate(request: object, env: object, config: CloudflareCon
     return await handle_tunnel_rotate_tokens(request, env, tunnel_id, principal, ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[missing-attribute]
 
 
-async def _api_pam_events(request: object, env: object, _config: CloudflareConfig) -> Response:
+async def _api_pam_events(request: object, env: object, config: CloudflareConfig) -> Response:
     try:
         from provide.uterm.cloudflare.api._pam import handle_pam_event
     except ImportError:  # pragma: no cover
         from api._pam import handle_pam_event  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
 
-    return await handle_pam_event(request, env)
+    return await handle_pam_event(request, env, await _decode_jwt_principal(request, config))
 
 
 async def _api_profiles(request: object, env: object, config: CloudflareConfig) -> Response:
     from provide.uterm.cloudflare.api._profiles import route_profiles
 
-    path = urlparse(str(getattr(request, "url", ""))).path
+    path = path_of(request)
     method = str(getattr(request, "method", "GET")).upper()
-    # In dev mode, use a fixed principal. In JWT mode, resolve from token.
-    principal_id = "dev-user" if config.jwt.mode == "dev" else await _resolve_principal_id(request, config)  # ty:ignore[missing-attribute]
-    return await route_profiles(request, env, path, method, principal_id)
+    principal = await _decode_jwt_principal(request, config) or _WHERE_NOBODY_SIGNS_IN
+    try:
+        return await route_profiles(request, env, path, method, principal)
+    except BodyTooLongError:
+        return json_response({"detail": TOO_LONG}, status=413)
 
 
 __all__ = [

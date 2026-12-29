@@ -26,14 +26,18 @@ from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
 from provide.uterm.server.tunnel_invites import sweep_expired_tunnel_invites
+from provide.uterm.server.withdrawal_judge import AGENT
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
+
     from provide.uterm.control.plane import ControlPlane as SharedControlPlane
     from provide.uterm.server.audit_chain import AuditChain
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.capture_state import CaptureStateStore
     from provide.uterm.server.models import ServerConfig
     from provide.uterm.server.registry import SessionRegistry
+    from provide.uterm.server.withdrawal import Visits
 
 logger = get_logger(__name__)
 
@@ -91,18 +95,14 @@ async def sweep_idle_sessions(*, config: ServerConfig, hub: TermHub) -> None:
         await asyncio.sleep(60)
         if timeout_s <= 0:
             continue
-        now = time.time()
         candidates = await hub.get_idle_candidates(timeout_s)
+        now = time.monotonic()
         for worker_id, last_at in candidates:
             try:
-                logger.info(
-                    "session_idle_timeout worker_id=%s idle_s=%d",
-                    worker_id,
-                    int(now - last_at),
-                )
+                logger.info("session_idle_timeout", idle_s=int(now - last_at))
                 await hub.disconnect_worker(worker_id)
             except Exception:
-                logger.exception("session_idle_timeout_error worker_id=%s", worker_id)
+                logger.error("session_idle_timeout_error")
 
 
 async def sweep_expired_sessions(*, config: ServerConfig, registry: SessionRegistry) -> None:
@@ -122,17 +122,24 @@ async def sweep_expired_sessions(*, config: ServerConfig, registry: SessionRegis
             if (now - sess_status.stopped_at) >= retention_s:
                 try:
                     await registry.delete_session(sess_status.session_id)
-                    logger.info(
-                        "session_retention_sweep session_id=%s age_s=%d",
-                        sess_status.session_id,
-                        int(now - sess_status.stopped_at),
-                    )
+                    logger.info("session_retention_sweep", age_s=int(now - sess_status.stopped_at))
                 except Exception:
-                    logger.exception("session_retention_sweep_error session_id=%s", sess_status.session_id)
+                    logger.error("session_retention_sweep_error")
 
 
-async def sweep_expired_recordings(*, config: ServerConfig) -> None:
-    """Delete local recording files older than recording.retention_s."""
+def expired_recordings(files: Mapping[str, float], *, retention_s: float, alive: Collection[str]) -> list[str]:
+    """Which of *files*, the name of each with its age, retention has done with.
+
+    The recording of a session that is alive is not among them, however long the
+    session has been silent: its recorder holds the file open and would go on
+    writing into one that nobody can open any more.
+    """
+    kept = {f"{session_id}.jsonl" for session_id in alive}
+    return [name for name, age_s in files.items() if age_s >= retention_s and name not in kept]
+
+
+async def sweep_expired_recordings(*, config: ServerConfig, registry: SessionRegistry) -> None:
+    """Delete local recording files older than recording.retention_s, but for those still written."""
     retention_s = config.recording.retention_s
     if retention_s <= 0 or config.recording.store_type != "local":
         while True:
@@ -141,19 +148,25 @@ async def sweep_expired_recordings(*, config: ServerConfig) -> None:
     directory = config.recording.directory
     while True:
         await asyncio.sleep(300)
+        # "error" is alive too: the session is between two attempts to connect.
+        alive = {
+            status.session_id
+            for status, _definition in await registry.list_sessions_with_definitions()
+            if status.lifecycle_state != "stopped"
+        }
+        # Nothing is awaited from here on, so no session begins to record meanwhile.
         now = time.time()
+        ages: dict[str, float] = {}
         for path in directory.glob("*.jsonl"):
+            with contextlib.suppress(OSError):  # it went meanwhile
+                ages[path.name] = now - path.stat().st_mtime
+        for name in expired_recordings(ages, retention_s=retention_s, alive=alive):
+            path = directory / name
             try:
-                age_s = now - path.stat().st_mtime
-                if age_s >= retention_s:
-                    path.unlink(missing_ok=True)
-                    logger.info(
-                        "recording_retention_sweep path=%s age_s=%d",
-                        str(path),
-                        int(age_s),
-                    )
+                path.unlink(missing_ok=True)
+                logger.info("recording_retention_sweep", age_s=int(ages[name]))
             except Exception:
-                logger.exception("recording_retention_sweep_error path=%s", str(path))
+                logger.error("recording_retention_sweep_error")
 
 
 async def sweep_previous_sessions(*, store: CaptureStateStore | None) -> None:
@@ -170,24 +183,33 @@ async def sweep_previous_sessions(*, store: CaptureStateStore | None) -> None:
             store.prune()
 
 
+def sweep_tunnel_tokens(tunnel_tokens: dict[str, dict[str, object]], visits: Visits, *, now: float) -> None:
+    """Remove the tokens that expired, but not those of a tunnel whose agent is there.
+
+    It stays until its token is taken back, and that is seen by the token being gone.
+    """
+    for sid, state in list(tunnel_tokens.items()):
+        expires_at = state.get("expires_at")
+        if not isinstance(expires_at, (int, float)) or now <= float(expires_at):
+            continue
+        if any(visit.door == AGENT for visit in visits.of(sid)):
+            continue
+        del tunnel_tokens[sid]
+        logger.info("tunnel_token_expired", swept=True)
+
+
 async def sweep_expired_tunnel_tokens(
     *,
     tunnel_tokens: dict[str, dict[str, object]],
     tunnel_invites: dict[str, dict[str, object]],
+    visits: Visits,
 ) -> None:
     """Periodically remove expired tunnel tokens and pending invites."""
     while True:
         await asyncio.sleep(60)
         now = time.time()
         sweep_expired_tunnel_invites(tunnel_invites, now=now)
-        expired: list[str] = []
-        for sid, state in tunnel_tokens.items():
-            expires_at = state.get("expires_at")
-            if isinstance(expires_at, (int, float)) and now > float(expires_at):
-                expired.append(sid)
-        for sid in expired:
-            tunnel_tokens.pop(sid, None)
-            logger.info("tunnel_token_expired session_id=%s swept=true", sid)
+        sweep_tunnel_tokens(tunnel_tokens, visits, now=now)
 
 
 async def sweep_expired_approvals(*, hub: TermHub) -> None:
@@ -199,7 +221,7 @@ async def sweep_expired_approvals(*, hub: TermHub) -> None:
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("approval_sweep_error")
+            logger.error("approval_sweep_error")
 
 
 async def sweep_control_plane_reap(*, config: ServerConfig, control_plane: SharedControlPlane) -> None:
@@ -213,7 +235,7 @@ async def sweep_control_plane_reap(*, config: ServerConfig, control_plane: Share
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("control_plane_reap_error")
+            logger.error("control_plane_reap_error")
 
 
 async def checkpoint_audit_head(
@@ -236,7 +258,7 @@ async def checkpoint_audit_head(
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("audit_head_checkpoint_error")
+            logger.error("audit_head_checkpoint_error")
 
 
 async def node_registry_heartbeat(*, config: ServerConfig, hub: TermHub) -> None:
@@ -253,6 +275,7 @@ async def node_registry_heartbeat(*, config: ServerConfig, hub: TermHub) -> None
         discovery_provider = WebhookDiscoveryProvider(
             url=config.governance.registry_webhook_url,
             secret=config.governance.registry_webhook_secret,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     else:
         discovery_provider = NoOpDiscoveryProvider()

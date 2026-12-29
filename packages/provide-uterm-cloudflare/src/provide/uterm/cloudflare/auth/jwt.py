@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import base64
-import json
+import math
+import re
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+
+from provide.uterm.json_nesting import loads
+from provide.uterm.server.api_keys import canonical_tenant_id
+from provide.uterm.server.bridge.identity import Principal
 
 # Module-level JWKS cache: url → (fetched_at, jwks_dict).
 # Avoids a network round-trip on every authenticated request within the same
@@ -12,10 +17,16 @@ from typing import TYPE_CHECKING, Any, cast
 # in different isolates), so the TTL only matters within a single long-lived isolate.
 _JWKS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _JWKS_CACHE_TTL_S: float = 60.0
-# After a refresh failure, keep serving the stale cached JWKS for this long
-# before attempting another network fetch — so a transient or flapping JWKS
-# endpoint cannot take down all authentication, and a known-bad endpoint is not
-# re-hit on every request.
+# How long a set is still served when it cannot be refreshed, counted from its
+# fetch: a flapping endpoint does not take down authentication, and a withdrawn
+# key does not outlive this however long the endpoint is down. The server
+# believes a set for as long.
+_JWKS_STALE_MAX_S: float = 300.0
+# How long a fetch may take in all, and how long its answer may be.
+_JWKS_FETCH_TIMEOUT_S: float = 10.0
+_JWKS_MAX_BYTES = 1 << 20
+# How long after a failed fetch no other is attempted, so that a known-bad
+# endpoint is not re-hit on every request.
 _JWKS_NEGATIVE_TTL_S: float = 5.0
 # url → monotonic deadline before which a failed refresh will not be retried.
 _JWKS_RETRY_AFTER: dict[str, float] = {}
@@ -49,10 +60,11 @@ class JwtValidationError(ValueError):
     pass
 
 
-@dataclass(slots=True)
-class Principal:
-    subject_id: str
-    roles: tuple[str, ...]
+# What a number of JSON is exact up to.
+_MAX_SAFE_INTEGER = (1 << 53) - 1
+_ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# No claim, which is something else than one of null.
+_NOT_SAID = object()
 
 
 def _b64url_decode(data: str) -> bytes:
@@ -68,71 +80,98 @@ def _parse_jwt_parts(token: str) -> tuple[dict[str, Any], dict[str, Any], bytes,
     parts = token.split(".")
     if len(parts) != 3:
         raise JwtValidationError("malformed JWT: expected 3 parts")
-    header = json.loads(_b64url_decode(parts[0]))
-    payload = json.loads(_b64url_decode(parts[1]))
+    header = loads(_b64url_decode(parts[0]))
+    payload = loads(_b64url_decode(parts[1]))
     signature = _b64url_decode(parts[2])
     signing_input = f"{parts[0]}.{parts[1]}".encode()
     return header, payload, signature, signing_input
 
 
 async def _request_jwks(url: str) -> dict[str, Any]:
-    """Perform the JWKS network fetch (no caching).
+    """Fetch the key set at *url*, without a cache.
 
-    In Cloudflare Workers, uses the native ``js.fetch`` (async, non-blocking).
-    Outside CF (tests / local dev), falls back to ``urllib`` as a last resort.
+    Whoever answers signs tokens for anybody, so the answer counts only if it
+    comes from the URL that is configured: no redirect is followed. It has to be
+    a 200, and it is limited in time and length.
     """
+    # The URL is the operator's; this holds urllib to what it is meant for.
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("JWKS URL must be http(s)")
     try:
-        from js import (  # ty:ignore[import-not-found]
-            fetch as _js_fetch,  # CF Workers native async fetch  # pragma: no cover
-        )
-
-        response = await _js_fetch(url)  # pragma: no cover
-        result: dict[str, Any] = (await response.json()).to_py()  # pragma: no cover
-        return result  # pragma: no cover
+        import js  # ty:ignore[import-not-found]
     except ImportError:
-        import urllib.request
+        # Outside a Worker: tests and local development.
+        answer = await asyncio.wait_for(asyncio.to_thread(_read_with_urllib, url), _JWKS_FETCH_TIMEOUT_S)
+    else:
+        answer = await _read_with_js(js, url)
+    result = loads(answer)
+    if not isinstance(result, dict):
+        raise ConnectionError("the JWKS endpoint answered no key set")
+    return result
 
-        # Reject non-http(s) schemes before opening the URL. The JWKS URL
-        # comes from server config and should always be http/https; this
-        # gate makes the assumption explicit and turns a bandit B310 false
-        # positive into a real preflight check.
-        if not (url.startswith(("http://", "https://"))):
-            raise ValueError(f"JWKS URL must be http(s), got: {url!r}") from None
-        _req = urllib.request.Request(url, headers={"User-Agent": "provide-uterm/1.0"})  # noqa: S310
-        with urllib.request.urlopen(_req, timeout=5) as resp:  # noqa: S310  # nosec B310  # scheme validated above
-            data: dict[str, Any] = json.loads(resp.read())
-            return data
+
+async def _read_with_js(js: Any, url: str) -> bytes:
+    # Not redirect="error", which a Worker does not know.
+    signal = js.AbortSignal.timeout(_JWKS_FETCH_TIMEOUT_S * 1000)
+    response = await js.fetch(url, redirect="manual", signal=signal)
+    if response.status != 200:
+        raise ConnectionError(f"the JWKS endpoint answered {response.status}")
+    answer = b""
+    if response.body is None:
+        return answer
+    reader = response.body.getReader()
+    while not (part := await reader.read()).done:
+        answer += bytes(part.value.to_py())
+        if len(answer) > _JWKS_MAX_BYTES:
+            await reader.cancel()
+            raise ConnectionError(f"the JWKS endpoint's answer is longer than {_JWKS_MAX_BYTES} bytes")
+    return answer
+
+
+def _read_with_urllib(url: str) -> bytes:
+    import urllib.request  # here, for a Worker has no use for it
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+    request = urllib.request.Request(url, headers={"User-Agent": "provide-uterm/1.0"})  # noqa: S310  # scheme checked by the caller
+    opener = urllib.request.build_opener(NoRedirect)
+    with opener.open(request, timeout=_JWKS_FETCH_TIMEOUT_S) as response:
+        if response.status != 200:
+            raise ConnectionError(f"the JWKS endpoint answered {response.status}")
+        answer: bytes = response.read(_JWKS_MAX_BYTES + 1)
+    if len(answer) > _JWKS_MAX_BYTES:
+        raise ConnectionError(f"the JWKS endpoint's answer is longer than {_JWKS_MAX_BYTES} bytes")
+    return answer
 
 
 async def _fetch_jwks(url: str) -> dict[str, Any]:
     """Fetch JWKS with a per-isolate TTL cache and stale-on-error fallback.
 
     On a cache miss or TTL expiry we attempt a refresh. If that refresh fails
-    but a previously-fetched copy is still held, the stale copy is served and
-    further refresh attempts are suppressed for ``_JWKS_NEGATIVE_TTL_S`` — so a
-    transient or flapping JWKS endpoint cannot take down all authentication. A
-    first-ever fetch with no cached fallback still propagates the error.
+    but a previously-fetched copy is still held, the stale copy is served, until
+    it is ``_JWKS_STALE_MAX_S`` old — so a transient or flapping JWKS endpoint
+    cannot take down all authentication. Without such a copy the error propagates.
+    Either way no other attempt is made for ``_JWKS_NEGATIVE_TTL_S``.
     """
     now = time.monotonic()
-    cached = _JWKS_CACHE.get(url)
-    if cached is not None:
-        fetched_at, jwks_dict = cached
-        if now - fetched_at < _JWKS_CACHE_TTL_S:
-            return jwks_dict
-        # TTL expired: while a recent refresh is still backed off, keep serving
-        # the stale copy rather than re-hitting a known-bad endpoint.
-        if now < _JWKS_RETRY_AFTER.get(url, 0.0):
-            return jwks_dict
-
-    try:
-        result = await _request_jwks(url)
-    except Exception:
-        if cached is not None:
-            # Transient refresh failure, but a usable copy is cached: serve it
-            # and back off before the next attempt.
+    fetched_at, held = _JWKS_CACHE.get(url, (-math.inf, None))
+    if held is not None and now - fetched_at < _JWKS_CACHE_TTL_S:
+        return held
+    if now >= _JWKS_RETRY_AFTER.get(url, -math.inf):
+        try:
+            result = await _request_jwks(url)
+        except Exception:
+            now = time.monotonic()  # a fetch that hung has taken its time
             _JWKS_RETRY_AFTER[url] = now + _JWKS_NEGATIVE_TTL_S
-            return cached[1]
-        raise
+            if held is None or now - fetched_at >= _JWKS_STALE_MAX_S:
+                raise
+            return held
+    elif held is not None and now - fetched_at < _JWKS_STALE_MAX_S:
+        return held
+    else:
+        raise ConnectionError("the signing keys could not be fetched a moment ago")
 
     _JWKS_CACHE[url] = (time.monotonic(), result)
     _JWKS_RETRY_AFTER.pop(url, None)
@@ -201,10 +240,15 @@ async def _verify_web_crypto(
     return payload
 
 
+def _leeway(config: JwtConfig) -> int:
+    """By how many seconds the clocks may differ."""
+    return max(0, int(config.clock_skew_seconds))
+
+
 def _validate_claims(payload: dict[str, Any], config: JwtConfig) -> None:
     """Validate standard JWT claims (exp, nbf, iss, aud)."""
     now = time.time()
-    leeway = max(0, int(config.clock_skew_seconds))
+    leeway = _leeway(config)
     _check_exp(payload, now, leeway)
     _check_nbf(payload, now, leeway)
     _check_issuer(payload, config)
@@ -215,8 +259,23 @@ def _check_exp(payload: dict[str, Any], now: float, leeway: int) -> None:
     exp = payload.get("exp")
     if exp is None:
         raise JwtValidationError("missing exp claim")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)) or not math.isfinite(exp):
+        raise JwtValidationError("invalid exp claim")
     if now > exp + leeway:
         raise JwtValidationError("token has expired")
+
+
+def _signed_in_until(claims: dict[str, Any], leeway: int) -> int | None:
+    """When whatever was opened with a token ends, in seconds since 1970.
+
+    To the whole second, in every implementation, and ``None`` if a number of
+    JSON cannot say it. That there is an ``exp``, and a number, is looked at
+    where the token is.
+    """
+    if "exp" not in claims:
+        return None
+    end = int(claims["exp"]) + leeway
+    return end if end <= _MAX_SAFE_INTEGER else None
 
 
 def _check_nbf(payload: dict[str, Any], now: float, leeway: int) -> None:
@@ -275,8 +334,12 @@ async def _resolve_signing_key(token: str, config: JwtConfig) -> Any:
 
 async def _verify_pyjwt(token: str, config: JwtConfig) -> dict[str, Any]:
     """Verify and decode a JWT using PyJWT (tests / local dev)."""
+    # PyJWT parses the parts itself, so their nesting is checked first.
+    _parse_jwt_parts(token)
     import jwt
     from jwt import InvalidTokenError
+
+    from provide.uterm.server.public_key_text import algorithms_for_key
 
     key = await _resolve_signing_key(token, config)
 
@@ -289,11 +352,11 @@ async def _verify_pyjwt(token: str, config: JwtConfig) -> dict[str, Any]:
         claims: dict[str, Any] = jwt.decode(
             token,
             key,
-            algorithms=list(config.algorithms),
+            algorithms=algorithms_for_key(key, config.algorithms),
             issuer=config.issuer,
             audience=config.audience,
             options=cast("Any", options),  # PyJWT Options stub is narrower than accepted runtime dict.
-            leeway=max(0, int(config.clock_skew_seconds)),
+            leeway=_leeway(config),
         )
     except InvalidTokenError as exc:
         raise JwtValidationError(str(exc)) from exc
@@ -316,7 +379,11 @@ async def decode_jwt(token: str, config: JwtConfig) -> Principal:
         raise
     except Exception as exc:
         raise JwtValidationError(f"failed to verify token: {exc}") from exc
+    return _principal_from_claims(claims, config)
 
+
+def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Principal:
+    """Whom a verified token is about, and what they may do."""
     sub = str(claims.get("sub") or "")
     common_name = str(claims.get("common_name") or "")
     # CF Access service-token JWTs carry a ``common_name`` claim and no human
@@ -337,7 +404,81 @@ async def decode_jwt(token: str, config: JwtConfig) -> Principal:
         roles: tuple[str, ...] = ("admin",)
     else:
         roles = _extract_roles(claims, config)
-    return Principal(subject_id=sub, roles=roles)
+        if _is_an_admin_by_address(claims, config):
+            roles = (*roles, "admin")
+    scope = _admin_session_scope(claims, config)
+    # What somebody is everywhere. Whoever is an admin of one session only is none there.
+    everywhere = frozenset(roles) - ({"admin"} if scope is not None else set())
+    issuer = claims.get("iss")
+    return Principal(
+        subject_id=sub,
+        tenant_id=_tenant(claims, config),
+        roles=everywhere,
+        admin_session_scope=scope if "admin" in roles else None,
+        # Two issuers may each have somebody of one name.
+        claims={"iss": issuer} if isinstance(issuer, str) else {},
+        signed_in_until=_signed_in_until(claims, _leeway(config)),
+    )
+
+
+def _is_an_admin_by_address(claims: dict[str, Any], config: JwtConfig) -> bool:
+    """Whether a person's token has one of the addresses that ``JWT_ADMIN_EMAILS`` lists.
+
+    Whole addresses are compared, in lower case. One that the identity provider
+    says it did not verify is anybody's, and a service has none.
+    """
+    email = claims.get("email")
+    if not isinstance(email, str) or not email.isascii() or claims.get("common_name"):
+        return False
+    verified = (_claim(claims, "email_verified"), _claim(claims, "custom.email_verified"))
+    return all(said is None or said is True or said == "true" for said in verified) and (
+        email.strip().lower() in config.jwt_admin_emails
+    )
+
+
+def _claim(claims: object, name: str, *, missing: Any = None) -> Any:
+    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``, or *missing*.
+
+    Cloudflare Access puts what an identity provider says below ``custom``. A
+    name may have dots of its own, as that of ``https://example.com/roles``: a
+    claim whose name is all that is left of the path comes first.
+    """
+    if not isinstance(claims, dict):
+        return missing
+    if name in claims:
+        return claims[name]
+    first, dot, below = name.partition(".")
+    return _claim(claims.get(first), below, missing=missing) if dot else missing
+
+
+def _tenant(claims: dict[str, Any], config: JwtConfig) -> str | None:
+    """The tenant that the token says, ``None`` if it says none.
+
+    As on the hosted server. One that cannot be was meant to confine whoever
+    holds the token, so the token is refused.
+    """
+    raw = _claim(claims, config.jwt_tenant_claim)
+    said = "" if raw is None else str(raw).strip()
+    tenant = canonical_tenant_id(said)
+    if said and tenant is None:
+        raise JwtValidationError(f"invalid {config.jwt_tenant_claim} claim")
+    return tenant
+
+
+def _admin_session_scope(claims: dict[str, Any], config: JwtConfig) -> str | None:
+    """The only session that a token's admin role is for, or ``None`` if it is for all.
+
+    As on the hosted server. A claim that cannot be read was meant to confine
+    the role too, so the token is refused, also if it is null.
+    """
+    name = config.jwt_admin_session_scope_claim
+    raw = _claim(claims, name, missing=_NOT_SAID)
+    if raw is _NOT_SAID:
+        return None
+    scope = raw.strip() if isinstance(raw, str) else ""
+    if not _ADMIN_SESSION_SCOPE.fullmatch(scope):
+        raise JwtValidationError(f"invalid {name} claim")
+    return scope
 
 
 def _parse_roles_claim(raw: object) -> tuple[str, ...]:
@@ -361,15 +502,16 @@ def _apply_role_map(roles: tuple[str, ...], config: JwtConfig) -> tuple[str, ...
 
 def _extract_roles(claims: dict[str, Any], config: JwtConfig) -> tuple[str, ...]:
     """Extract roles from JWT claims with fallback to scopes."""
-    roles = _parse_roles_claim(claims.get(getattr(config, "jwt_roles_claim", "roles"), []))
+    roles = _parse_roles_claim(_claim(claims, config.jwt_roles_claim))
     if not roles:
-        raw_scope = claims.get(getattr(config, "jwt_scopes_claim", "scope"), "")
+        raw_scope = _claim(claims, config.jwt_scopes_claim)
         if isinstance(raw_scope, str) and raw_scope:
             roles = tuple(part.strip() for part in raw_scope.split() if part.strip())
     return _apply_role_map(roles, config)
 
 
 def resolve_role(principal: Principal) -> str:
+    """The highest role that a principal has everywhere."""
     role_set = set(principal.roles)
     if "admin" in role_set:
         return "admin"

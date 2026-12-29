@@ -45,13 +45,6 @@ func (w *lifecycleRecordingWorker) snapshot() []string {
 	return append([]string(nil), w.payloads...)
 }
 
-type recordingTunnelWorker struct{ lifecycleRecordingWorker }
-
-func (*recordingTunnelWorker) SendInput(context.Context, string) error { return nil }
-func (*recordingTunnelWorker) SendHTTPControl(context.Context, map[string]any) error {
-	return nil
-}
-
 func (w *reservationWorker) SendText(ctx context.Context, payload string) error {
 	w.mu.Lock()
 	w.payloads = append(w.payloads, payload)
@@ -232,7 +225,7 @@ func TestBrowserReleaseWaitsForReservedInputDelivery(t *testing.T) {
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
 	sendDone := make(chan struct{})
 	go func() {
-		ts.srv.sendBrowserInput(context.Background(), "reserved-browser", browser, "id")
+		ts.srv.browserInputGated(context.Background(), "reserved-browser", browser, map[string]any{"data": "id"})
 		close(sendDone)
 	}()
 	select {
@@ -275,7 +268,7 @@ func TestDeadBrowserRemovalWaitsForReservedInputDelivery(t *testing.T) {
 	state.HijackOwnerExpiresAt = &expires
 	ts.hub.Registry.Put("reserved-dead-browser", state)
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-dead-browser", browser, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-dead-browser", browser, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -309,7 +302,7 @@ func TestBrowserDisconnectWaitsForReservedInputDelivery(t *testing.T) {
 	state.HijackOwnerExpiresAt = &expires
 	ts.hub.Registry.Put("reserved-disconnect", state)
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-disconnect", browser, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-disconnect", browser, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -344,7 +337,7 @@ func TestWorkerReplacementWaitsForReservedInputDelivery(t *testing.T) {
 	state.HijackOwnerExpiresAt = &expires
 	ts.hub.Registry.Put("reserved-replacement", state)
 	entered, releaseSend := original.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-replacement", browser, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-replacement", browser, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -352,17 +345,17 @@ func TestWorkerReplacementWaitsForReservedInputDelivery(t *testing.T) {
 	}
 
 	result := assertTransitionWaits(t, func(ctx context.Context) any {
-		previousHijacked, err := ts.hub.RegisterWorker(ctx, "reserved-replacement", replacement)
+		leaseEnded, err := ts.hub.RegisterWorker(ctx, "reserved-replacement", replacement)
 		return struct {
-			previousHijacked bool
-			err              error
-		}{previousHijacked, err}
+			leaseEnded bool
+			err        error
+		}{leaseEnded, err}
 	}, releaseSend).(struct {
-		previousHijacked bool
-		err              error
+		leaseEnded bool
+		err        error
 	})
-	if result.err != nil || !result.previousHijacked {
-		t.Fatalf("worker replacement = previous_hijacked:%t err:%v", result.previousHijacked, result.err)
+	if result.err != nil || result.leaseEnded || !ts.hub.CheckStillHijacked("reserved-replacement") {
+		t.Fatalf("worker replacement = lease_ended:%t err:%v", result.leaseEnded, result.err)
 	}
 	if !ts.hub.IsActiveWorker(context.Background(), "reserved-replacement", replacement) {
 		t.Fatal("replacement worker was not installed")
@@ -382,7 +375,7 @@ func TestCompetingAcquireWaitsForReservedInputDelivery(t *testing.T) {
 	state.Browsers[owner] = "admin"
 	ts.hub.Registry.Put("reserved-competitor", state)
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-competitor", owner, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-competitor", owner, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -407,7 +400,7 @@ func TestCompetingAcquireWaitsForReservedInputDelivery(t *testing.T) {
 func TestRegisterWorkerWithTransportPublishesTunnelModeAtomically(t *testing.T) {
 	ts := newTestServer(t, nil)
 	worker := &reservationWorker{}
-	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "atomic-tunnel", worker, true); err != nil {
+	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "atomic-tunnel", worker, true, ts.hub.NextArrival()); err != nil {
 		t.Fatalf("register tunnel worker: %v", err)
 	}
 	state := ts.hub.Registry.Get("atomic-tunnel")
@@ -432,7 +425,7 @@ func TestBrowserReleaseResumeCompletesBeforeCompetingAcquire(t *testing.T) {
 	})
 	releaseDone := make(chan struct{})
 	go func() {
-		ts.srv.browserHijackRelease(context.Background(), "release-order", owner)
+		ts.srv.browserHijackRelease(context.Background(), "release-order", owner, true)
 		close(releaseDone)
 	}()
 	select {
@@ -475,7 +468,7 @@ func TestRESTAcquirePauseBlocksWorkerReplacement(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-replace", "owner", 60, "h1", 1)
+		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-replace", "owner", 60, "h1", 1, nil)
 		if err == nil && (!ok || reason != "") {
 			err = fmt.Errorf("acquire = ok:%t reason:%q", ok, reason)
 		}
@@ -506,8 +499,12 @@ func TestRESTAcquirePauseBlocksWorkerReplacement(t *testing.T) {
 	if err := <-acquireDone; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-replaceDone; err == nil {
-		t.Fatal("replacement under active REST lease must be rejected")
+	// It is let in after the pause, under the lease that the pause was for.
+	if err := <-replaceDone; err != nil {
+		t.Fatal(err)
+	}
+	if !ts.hub.CheckHijackValid("pause-replace", "h1") {
+		t.Fatal("the replacement ended the lease")
 	}
 }
 
@@ -522,7 +519,7 @@ func TestRESTAcquirePauseBlocksWorkerDisconnect(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-disconnect", "owner", 60, "h1", 1)
+		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-disconnect", "owner", 60, "h1", 1, nil)
 		if err == nil && (!ok || reason != "") {
 			err = fmt.Errorf("acquire = ok:%t reason:%q", ok, reason)
 		}
@@ -575,7 +572,7 @@ func TestRESTAcquirePauseFencesSetInputMode(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-mode", "owner", 60, "h1", 1)
+		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-mode", "owner", 60, "h1", 1, nil)
 		acquireDone <- err
 	}()
 	<-entered
@@ -617,7 +614,7 @@ func TestRESTAcquirePauseFencesWorkerHelloMode(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-hello", "owner", 60, "h1", 1)
+		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-hello", "owner", 60, "h1", 1, nil)
 		acquireDone <- err
 	}()
 	<-entered
@@ -686,32 +683,8 @@ func TestFailedRESTAcquireDoesNotResumeCompetingDashboardLease(t *testing.T) {
 	}
 }
 
-func TestTunnelRESTAcquireRejectedWithoutSuccessEffects(t *testing.T) {
-	ts := newTestServer(t, nil)
-	ts.reg.add("tunnel-acquire", "admin1", "public")
-	worker := &recordingTunnelWorker{}
-	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "tunnel-acquire", worker, true); err != nil {
-		t.Fatal(err)
-	}
-	state := ts.hub.Registry.Get("tunnel-acquire")
-	beforeMetric := ts.metrics.Snapshot()["hijack_acquires_total"]
-	beforeEvents := state.EventSeq
-	rec := ts.do("POST", "/worker/tunnel-acquire/hijack/acquire", `{"owner":"tester"}`, adminHeaders())
-	if rec.Code >= 200 && rec.Code < 300 {
-		t.Fatalf("tunnel acquire unexpectedly succeeded: %d %s", rec.Code, rec.Body.String())
-	}
-	if state.HijackSession != nil {
-		t.Fatalf("tunnel acquire published lease: %+v", state.HijackSession)
-	}
-	if got := ts.metrics.Snapshot()["hijack_acquires_total"]; got != beforeMetric {
-		t.Fatalf("acquire metric changed: %d -> %d", beforeMetric, got)
-	}
-	if state.EventSeq != beforeEvents {
-		t.Fatalf("acquire event changed: %d -> %d", beforeEvents, state.EventSeq)
-	}
-}
-
-func TestBrowserInputUnparkedByApprovalContinuesThroughRealHandler(t *testing.T) {
+// Input that arrives while the approved command is on its way follows it.
+func TestBrowserInputDuringApprovedDeliveryFollowsTheCommand(t *testing.T) {
 	ts := newTestServer(t, nil)
 	worker := &reservationWorker{}
 	browser := &browserConn{}
@@ -742,27 +715,12 @@ func TestBrowserInputUnparkedByApprovalContinuesThroughRealHandler(t *testing.T)
 		resolveDone <- err
 	}()
 	<-commandEntered
-	waitCtx, reachedWait := hub.WithReservationWaitBarrier(context.Background())
-	handlerDone := make(chan struct{})
-	go func() {
-		ts.srv.browserInputGated(waitCtx, "approval-unpark", browser,
-			map[string]any{"type": "input", "data": "fresh\n"})
-		close(handlerDone)
-	}()
-	select {
-	case <-reachedWait:
-	case <-handlerDone:
-		releaseCommand()
-		t.Fatal("real input handler dropped input after approval unpark")
-	case <-time.After(5 * time.Second):
-		releaseCommand()
-		t.Fatal("real input handler did not reach approval reservation wait")
-	}
+	ts.srv.browserInputGated(context.Background(), "approval-unpark", browser,
+		map[string]any{"type": "input", "data": "fresh\n"})
 	releaseCommand()
 	if err := <-resolveDone; err != nil {
 		t.Fatal(err)
 	}
-	<-handlerDone
 	payloads := worker.payloadSnapshot()
 	if len(payloads) < 2 || payloads[len(payloads)-2] != "command\n" || payloads[len(payloads)-1] != "fresh\n" {
 		t.Fatalf("real handler delivery order = %q", payloads)

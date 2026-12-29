@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {
+      "asked": 0,
+      "mode": "keep",
+      "warned": false
+    },
+    {
+      "asked": 1,
+      "mode": "retry",
+      "warned": false
+    },
+    {
+      "asked": 0,
+      "mode": "warn",
+      "warned": true
+    }
+  ],
+  "seconds": 5,
+  "warning": {
+    "message": "The worker has not sent its current screen.",
+    "type": "error"
+  }
+}

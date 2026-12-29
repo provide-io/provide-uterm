@@ -18,6 +18,18 @@ public static class InputModes
 public interface IWorkerWs
 {
     Task SendTextAsync(string payload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether this is a tunnel, which has no agent: nobody there can pause, resume or step,
+    /// and a control message is not sent.
+    /// </summary>
+    bool IsTunnel => false;
+
+    /// <summary>End it, for another connection of the session's worker stands now.</summary>
+    void Replaced()
+    {
+        if (this is IAbortableBrowserWs connection) connection.Abort();
+    }
 }
 
 /// <summary>Browser transport that the hub can actively terminate after a failed send.</summary>
@@ -36,6 +48,15 @@ public sealed class HijackSession
     public double AcquiredAt { get; set; }
     public double LastHeartbeat { get; set; }
     public string? AcquiredBy { get; set; }
+
+    /// <summary>The line typed a part of so far, while a policy waits for its end.</summary>
+    public string InputLine { get; set; } = "";
+
+    /// <summary>The approval that input under this lease waits for, if any.</summary>
+    public string? AwaitingApproval { get; set; }
+
+    /// <summary>The event of the last screen read under this lease; a screen read next is newer.</summary>
+    public int LastServedEventSeq { get; set; }
 }
 
 /// <summary>View over dashboard-WS and REST hijack fields.</summary>
@@ -74,6 +95,9 @@ public sealed class HijackLease
 public sealed class WorkerTermState
 {
     public IWorkerWs? WorkerWs { get; set; }
+
+    /// <summary>When <see cref="WorkerWs"/> arrived, by <see cref="ConnectionManager.NextArrival"/>.</summary>
+    internal long WorkerArrival { get; set; }
     public Dictionary<object, string> Browsers { get; } = new();
     public object? HijackOwner { get; set; }
     public double? HijackOwnerExpiresAt { get; set; }
@@ -114,12 +138,22 @@ public sealed class WorkerTermState
     /// </remarks>
     public bool InputModeSetByOperator { get; set; }
     public Dictionary<string, object?>? LastSnapshot { get; set; }
+
+    /// <summary>The browsers for which the worker was asked for its present screen; see <see cref="ScreenForOne"/>.</summary>
+    internal HashSet<object> AwaitingScreen { get; } = [];
+
+    /// <summary>When (monotonic) it was asked last, if it has not answered yet.</summary>
+    internal double? ScreenAskedAt { get; set; }
+    internal CancellationTokenSource? ScreenDeadline { get; set; }
+    internal Task ScreenTimeoutTask { get; set; } = Task.CompletedTask;
     public List<Dictionary<string, object?>> Events { get; } = new();
     public int EventSeq { get; set; }
     public int MinEventSeq { get; set; }
     public double LastActivityAt { get; set; }
     public int? ProtocolVersion { get; set; }
-    public bool IsTunnelWorker { get; set; }
+
+    /// <summary>Whether a tunnel stands here, and not a worker with an agent.</summary>
+    public bool IsTunnelWorker => WorkerWs is { IsTunnel: true };
 
     /// <summary>Optional remote GUI session (memory fixture or RFB client).</summary>
     public IGraphicalSession? GraphicalSession { get; set; }

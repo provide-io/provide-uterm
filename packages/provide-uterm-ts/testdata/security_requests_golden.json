@@ -1,0 +1,4152 @@
+{
+  "cloudflare_tunnel": [
+    {
+      "body": "{\"tags\": [\"ops\"]}",
+      "error": null,
+      "name": "an object",
+      "status": 200,
+      "tags": [
+        "ops"
+      ]
+    },
+    {
+      "body": "",
+      "error": null,
+      "name": "nothing",
+      "status": 200,
+      "tags": []
+    },
+    {
+      "body": "{",
+      "error": "request body must be a JSON object",
+      "name": "not JSON",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "[]",
+      "error": "request body must be a JSON object",
+      "name": "a list",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "null",
+      "error": "request body must be a JSON object",
+      "name": "null",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "\"x\"",
+      "error": "request body must be a JSON object",
+      "name": "text",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "5",
+      "error": "request body must be a JSON object",
+      "name": "a number",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": null}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are null",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": \"ops\"}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are text",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": 5}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are a number",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": [1]}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are a list of numbers",
+      "status": 422,
+      "tags": null
+    }
+  ],
+  "hijack_send_policy": [
+    {
+      "name": "allowed",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\r"
+          },
+          "keys": "ls\r",
+          "status": 200,
+          "typed": "ls\r"
+        }
+      ]
+    },
+    {
+      "name": "denied",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm -rf /\n"
+          },
+          "keys": "rm -rf /\n",
+          "status": 403,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "one part of it denied",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm x"
+          },
+          "keys": "ls; rm x\n",
+          "status": 403,
+          "typed": ""
+        }
+      ]
+    },
+    {
+      "name": "denied before the line is complete",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm"
+          },
+          "keys": "rm",
+          "status": 403,
+          "typed": ""
+        }
+      ]
+    },
+    {
+      "name": "a command in pieces",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "r",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "m",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm x\n"
+          },
+          "keys": " x\n",
+          "status": 403,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "l",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "s\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "approved",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "ls; sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "error": "Earlier input is waiting for approval."
+          },
+          "keys": "ls\n",
+          "status": 409,
+          "typed": ""
+        },
+        {
+          "action": "approve",
+          "delivered": true,
+          "detail": null,
+          "typed": "ls; sudo id\n"
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls; sudo id\nls\n"
+        }
+      ]
+    },
+    {
+      "name": "rejected",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "reject",
+          "delivered": true,
+          "detail": null,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "approved for a lease that is gone",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "retake",
+          "typed": ""
+        },
+        {
+          "action": "approve",
+          "delivered": false,
+          "detail": "invalid_owner",
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    }
+  ],
+  "mode_changes": [
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": true,
+      "hub": "open",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": false,
+      "hub": "open",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": true,
+      "hub": "open",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": false,
+      "hub": "open",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": false
+    }
+  ],
+  "quick_connect": [
+    {
+      "connector_config": {
+        "host": "93.184.216.34",
+        "password": "hunter2",
+        "username": "alice"
+      },
+      "name": "an ssh password",
+      "payload": {
+        "connector_type": "ssh",
+        "host": "93.184.216.34",
+        "password": "hunter2",
+        "username": "alice"
+      },
+      "shown": {
+        "host": "93.184.216.34",
+        "password": "***",
+        "username": "alice"
+      }
+    },
+    {
+      "connector_config": {
+        "client_key": "d",
+        "client_key_data": "g",
+        "client_keys": [
+          "e",
+          "f"
+        ],
+        "host": "93.184.216.34",
+        "passphrase": "a",
+        "secret": "b",
+        "token": "c"
+      },
+      "name": "every ssh credential",
+      "payload": {
+        "client_key": "d",
+        "client_key_data": "g",
+        "client_keys": [
+          "e",
+          "f"
+        ],
+        "connector_type": "ssh",
+        "host": "93.184.216.34",
+        "passphrase": "a",
+        "secret": "b",
+        "token": "c"
+      },
+      "shown": {
+        "client_key": "***",
+        "client_key_data": "***",
+        "client_keys": "***",
+        "host": "93.184.216.34",
+        "passphrase": "***",
+        "secret": "***",
+        "token": "***"
+      }
+    },
+    {
+      "connector_config": {
+        "url": "wss://user:pw@93.184.216.34:8443/feed?token=x#frag"
+      },
+      "name": "a websocket url with credentials in it",
+      "payload": {
+        "connector_type": "websocket",
+        "url": "wss://user:pw@93.184.216.34:8443/feed?token=x#frag"
+      },
+      "shown": {
+        "url": "wss://***@93.184.216.34:8443/feed?***#***"
+      }
+    },
+    {
+      "connector_config": {
+        "url": "wss://93.184.216.34/feed"
+      },
+      "name": "a websocket url without any",
+      "payload": {
+        "connector_type": "websocket",
+        "url": "wss://93.184.216.34/feed"
+      },
+      "shown": {
+        "url": "wss://93.184.216.34/feed"
+      }
+    }
+  ],
+  "shown_urls": [
+    {
+      "shown": "https://example.com/hook",
+      "url": "https://example.com/hook"
+    },
+    {
+      "shown": "https://example.com:8443/hook",
+      "url": "https://example.com:8443/hook"
+    },
+    {
+      "shown": "https://***@example.com/hook",
+      "url": "https://@example.com/hook"
+    },
+    {
+      "shown": "https://***@example.com/hook",
+      "url": "https://user:hunter2@example.com/hook"
+    },
+    {
+      "shown": "https://***@example.com:8443/hook",
+      "url": "https://hunter2@example.com:8443/hook"
+    },
+    {
+      "shown": "https://***@example.com/hook",
+      "url": "https://user@hunter2@example.com/hook"
+    },
+    {
+      "shown": "https://example.com/hook?***",
+      "url": "https://example.com/hook?key=hunter2"
+    },
+    {
+      "shown": "https://example.com/hook#***",
+      "url": "https://example.com/hook#hunter2"
+    },
+    {
+      "shown": "wss://***@[::1]:9/s?***#***",
+      "url": "wss://user:hunter2@[::1]:9/s?key=hunter2#hunter2"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:hunter2/2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:hunter2@example.com:99999/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:hunter2@[::1/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:12/hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:12?hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:12#hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:/hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://hunter2/x:y@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:x@hunter2/y@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://[::1]:8080/hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://example.com/@channel"
+    },
+    {
+      "shown": "https://example.com/%40channel",
+      "url": "https://example.com/%40channel"
+    }
+  ],
+  "tunnel_links": {
+    "cases": [
+      {
+        "link": "share",
+        "role": "viewer",
+        "statuses": [
+          200,
+          200,
+          200,
+          403,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": "share",
+        "role": "viewer",
+        "statuses": [
+          200,
+          200,
+          200,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": "share",
+        "role": "viewer",
+        "statuses": [
+          200,
+          200,
+          200,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "share",
+        "role": "operator",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          403,
+          403,
+          200,
+          403,
+          403,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "share",
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      },
+      {
+        "link": "control",
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          401,
+          200,
+          200,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": "control",
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          403,
+          200,
+          200,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": "control",
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          403,
+          200,
+          200,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "control",
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          403,
+          403,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "control",
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      },
+      {
+        "link": null,
+        "role": null,
+        "statuses": [
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": null,
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": null,
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": null,
+        "role": "operator",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          403,
+          403,
+          200,
+          403,
+          403,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": null,
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      }
+    ],
+    "requests": [
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/snapshot"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/events"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/recording"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s2"
+      },
+      {
+        "body": {
+          "input_mode": "open"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/mode"
+      },
+      {
+        "body": {
+          "owner": "me"
+        },
+        "method": "POST",
+        "path": "/worker/s1/hijack/acquire"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/release"
+      },
+      {
+        "body": {
+          "visibility": "public"
+        },
+        "method": "PATCH",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": {
+          "owner": "bob"
+        },
+        "method": "PATCH",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/connect"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/disconnect"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/restart"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/clear"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/analyze"
+      },
+      {
+        "body": {
+          "label": "x"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/annotate"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/webhooks"
+      },
+      {
+        "body": {
+          "url": "https://8.8.8.8/hook"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/webhooks"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/sessions/s1/webhooks/w1"
+      },
+      {
+        "body": null,
+        "method": "POST",
+        "path": "/api/sessions/s1/viewers/revoke"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/tunnels/s1/tokens/rotate"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/tunnels/s1/tokens"
+      }
+    ]
+  },
+  "tunnel_ttl": [
+    {
+      "body": "{}",
+      "detail": null,
+      "lifetime_s": 3600.0,
+      "name": "absent",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": null}",
+      "detail": null,
+      "lifetime_s": 3600.0,
+      "name": "null",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 900}",
+      "detail": null,
+      "lifetime_s": 900.0,
+      "name": "in range",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 1}",
+      "detail": null,
+      "lifetime_s": 60.0,
+      "name": "below the floor",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": -900}",
+      "detail": null,
+      "lifetime_s": 60.0,
+      "name": "negative",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 1000000000}",
+      "detail": null,
+      "lifetime_s": 86400.0,
+      "name": "above the ceiling",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 900.9}",
+      "detail": null,
+      "lifetime_s": 900.0,
+      "name": "a fraction",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": \"900\"}",
+      "detail": null,
+      "lifetime_s": 900.0,
+      "name": "a number as text",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": \"soon\"}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "words",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": \"\"}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "empty text",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": \"900.9\"}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "a fraction as text",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": true}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "a boolean",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": [900]}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "a list",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": {}}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "an object",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": 1e999}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "past the largest double",
+      "status": 422
+    }
+  ],
+  "unanswerable": [
+    {
+      "body": "{\"label\": \"deploy\"}",
+      "detail": null,
+      "method": "POST",
+      "path": "/api/sessions/s1/annotate",
+      "state": "plain",
+      "status": 200
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/api/sessions/s1/snapshot",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/api/sessions/s1/events",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/worker/s1/hijack/{lease}/snapshot",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/worker/s1/hijack/{lease}/events",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "too many watchers of this session",
+      "method": "GET",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100",
+      "state": "watched by all",
+      "status": 429
+    },
+    {
+      "body": null,
+      "detail": "too many watchers of this session",
+      "method": "GET",
+      "path": "/api/sessions/s1/events/stream",
+      "state": "watched by all",
+      "status": 429
+    },
+    {
+      "body": "{\"url\": \"https://8.8.8.8/hook\"}",
+      "detail": "too many watchers of this session",
+      "method": "POST",
+      "path": "/api/sessions/s1/webhooks",
+      "state": "watched by all",
+      "status": 429
+    }
+  ],
+  "unusable": [
+    {
+      "body": null,
+      "detail": null,
+      "method": "GET",
+      "name": "a watch pattern",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=a%7Cb",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": null,
+      "detail": "invalid pattern: not a valid regex",
+      "method": "GET",
+      "name": "a watch pattern with an open group",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=(",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "invalid pattern: not a valid regex",
+      "method": "GET",
+      "name": "a watch pattern with an open class",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=%5B",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "invalid pattern: may take too long",
+      "method": "GET",
+      "name": "a watch pattern that backtracks forever",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=(a%2B)%2B%24",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "invalid pattern: not a valid regex",
+      "method": "GET",
+      "name": "a stream pattern with an open group",
+      "path": "/api/sessions/s1/events/stream?pattern=(",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "invalid pattern: may take too long",
+      "method": "GET",
+      "name": "a stream pattern that backtracks forever",
+      "path": "/api/sessions/s1/events/stream?pattern=(a%2B)%2B%24",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "[]",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "null",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "\"x\"",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is not JSON",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": []}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with an empty list for a filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": [\"stopped\"]}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with a list for a filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": null}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with a null filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": \"stopped\"}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with text for a filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"error\"}}",
+      "detail": null,
+      "method": "DELETE",
+      "name": "a bulk delete that matches nothing",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{}",
+      "detail": "session_id is required",
+      "method": "POST",
+      "name": "a session with nothing in it",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": null}",
+      "detail": "session_id is required",
+      "method": "POST",
+      "name": "a session with a null id",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\\n\"}",
+      "detail": "session_id must match ^[\\w\\-]+$, got: 's2\\n'",
+      "method": "POST",
+      "name": "a session id with a newline after it",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\\ns3\"}",
+      "detail": "session_id must match ^[\\w\\-]+$, got: 's2\\ns3'",
+      "method": "POST",
+      "name": "a session id with a newline in it",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": \"ssh\"}",
+      "detail": "port must be a whole number",
+      "method": "POST",
+      "name": "a profile port in words",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": [22]}",
+      "detail": "port must be a whole number",
+      "method": "POST",
+      "name": "a profile port that is a list",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": true}",
+      "detail": "port must be a whole number",
+      "method": "POST",
+      "name": "a profile port that is a boolean",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": \"22\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a profile port as text",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"visibility\": \"public\"}",
+      "detail": "Input should be 'private' or 'shared'",
+      "method": "POST",
+      "name": "a profile visibility that does not exist",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": \"soon\"}",
+      "detail": "expires_in_s must be a whole number",
+      "method": "POST",
+      "name": "a key lifetime in words",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": []}",
+      "detail": "expires_in_s must be a whole number",
+      "method": "POST",
+      "name": "a key lifetime that is a list",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": true}",
+      "detail": "expires_in_s must be a whole number",
+      "method": "POST",
+      "name": "a key lifetime that is a boolean",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": 59}",
+      "detail": "expires_in_s must be >= 60",
+      "method": "POST",
+      "name": "a key lifetime too short",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": \"60\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a key lifetime as text",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"connector_config\": null}",
+      "detail": "connector_config must be an object",
+      "method": "POST",
+      "name": "a connector config that is null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"connector_config\": null}",
+      "detail": "connector_config must be an object",
+      "method": "PATCH",
+      "name": "a connector config changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"connector_config\": [[\"host\", \"x\"]]}",
+      "detail": "connector_config must be an object",
+      "method": "POST",
+      "name": "a connector config that is a list of pairs",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"connector_config\": [[\"host\", \"x\"]]}",
+      "detail": "connector_config must be an object",
+      "method": "PATCH",
+      "name": "a connector config changed to a list of pairs",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": [\"open\"]}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is a list",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": [\"open\"]}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to a list",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": {}}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is an object",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": {}}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to an object",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": null}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": null}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": 1}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is a number",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": 1}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to a number",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": \"none\"}",
+      "detail": "input_mode must be 'open' or 'hijack', got: 'none'",
+      "method": "POST",
+      "name": "a session whose input mode is a word it does not have",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": \"none\"}",
+      "detail": "Value error, invalid input_mode for s1: none",
+      "method": "PATCH",
+      "name": "input mode changed to a word it does not have",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": [\"private\"]}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is a list",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": [\"private\"]}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to a list",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": {}}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is an object",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": {}}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to an object",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": null}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": null}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": 1}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is a number",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": 1}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to a number",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": \"none\"}",
+      "detail": "visibility must be 'public', 'operator', or 'private', got: 'none'",
+      "method": "POST",
+      "name": "a session whose visibility is a word it does not have",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": \"none\"}",
+      "detail": "Value error, invalid visibility for s1: 'none'",
+      "method": "PATCH",
+      "name": "visibility changed to a word it does not have",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"connector_config\": \"x\"}",
+      "detail": "connector_config must be an object",
+      "method": "POST",
+      "name": "a connector config that is text",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"connector_config\": \"x\"}",
+      "detail": "connector_config must be an object",
+      "method": "PATCH",
+      "name": "a connector config changed to text",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": null}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": null}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": \"ops\"}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are text",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": \"ops\"}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to text",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": [1]}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are a list of numbers",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": [1]}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to a list of numbers",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": {\"ops\": 1}}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are an object",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": {\"ops\": 1}}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to an object",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": NaN}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is NaN",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"nan\"}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is NaN as text",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": Infinity}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is infinite",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": 1e999}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is past the largest double",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"old\"}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is in words",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": [60]}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is a list",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": true}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is a boolean",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": null}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": \"s1\"}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": {\"s1\": 1}}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [1]}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are a list of numbers",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [[\"s1\"]]}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are a list of lists",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": null}",
+      "detail": "data must be a string",
+      "method": "POST",
+      "name": "fan-out input that is null",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": 5}",
+      "detail": "data must be a string",
+      "method": "POST",
+      "name": "fan-out input that is a number",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": [\"ls\"]}",
+      "detail": "data must be a string",
+      "method": "POST",
+      "name": "fan-out input that is a list",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "fan-out input that is text",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": null}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": 5}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": [\"x\"]}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": {}}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": null}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": 5}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": [\"x\"]}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": {}}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"mode\": \"both\"}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is no mode",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"stop_on_first_error\": null}",
+      "detail": "stop_on_first_error must be true or false",
+      "method": "POST",
+      "name": "a fan-out stop_on_first_error that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"stop_on_first_error\": 1}",
+      "detail": "stop_on_first_error must be true or false",
+      "method": "POST",
+      "name": "a fan-out stop_on_first_error that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"stop_on_first_error\": \"yes\"}",
+      "detail": "stop_on_first_error must be true or false",
+      "method": "POST",
+      "name": "a fan-out stop_on_first_error that is text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": 5}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": true}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": [\"x\"]}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"error_pattern\": {}}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": \"soon\"}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is words",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": []}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": true}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": NaN}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is not a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 1e999}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is infinite",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 9223372036854775808}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is past 64 bits",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": \"soon\"}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is words",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": []}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": true}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": NaN}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is not a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 1e999}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is infinite",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 9223372036854775808}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is past 64 bits",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": \"soon\"}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is words",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": []}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": true}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": NaN}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is not a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 1e999}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is infinite",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": -Infinity}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is negative infinity",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": \"soon\"}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is words",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": []}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is a list",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": true}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is a boolean",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": NaN}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is not a number",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": 1e999}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is infinite",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": \"soon\"}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is words",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": []}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is a list",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": true}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is a boolean",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": NaN}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is not a number",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": 1e999}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is infinite",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": null}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is null",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": 5}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is a number",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": [\"x\"]}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is a list",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": {}}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is an object",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": -1}",
+      "detail": "quiesce_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms of -1",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 0}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out quiesce_ms of 0",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 600000}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out quiesce_ms of 600000",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"quiesce_ms\": 600001}",
+      "detail": "quiesce_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms of 600001",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": -1}",
+      "detail": "max_response_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "a fan-out max_response_ms of -1",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 0}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out max_response_ms of 0",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 600000}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out max_response_ms of 600000",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"max_response_ms\": 600001}",
+      "detail": "max_response_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "a fan-out max_response_ms of 600001",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": -0.01}",
+      "detail": "divergence_threshold must be a number from 0 to 1",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold of -0.01",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 0}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out divergence_threshold of 0",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 1}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out divergence_threshold of 1",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"g\", \"divergence_threshold\": 1.01}",
+      "detail": "divergence_threshold must be a number from 0 to 1",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold of 1.01",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out name of 200 characters",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"}",
+      "detail": "name must be a string of at most 200 characters",
+      "method": "POST",
+      "name": "a fan-out name of 201 characters",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [], \"name\": \"g\"}",
+      "detail": "worker_ids is required",
+      "method": "POST",
+      "name": "a fan-out worker_ids of a list of nothing",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"\"], \"name\": \"g\"}",
+      "detail": "worker_ids must be a list of session ids",
+      "method": "POST",
+      "name": "a fan-out worker_ids of a list of \"\"",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\", \"../s1\"], \"name\": \"g\"}",
+      "detail": "worker_ids must be a list of session ids",
+      "method": "POST",
+      "name": "a fan-out worker_ids of a list of \"s1\", \"../s1\"",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\\n\"], \"name\": \"g\"}",
+      "detail": "worker_ids must be a list of session ids",
+      "method": "POST",
+      "name": "a fan-out worker_ids of a list of \"s1\\n\"",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"], \"name\": \"g\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out worker_ids of a list of 100 characters",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 400
+    },
+    {
+      "body": "{\"worker_ids\": [\"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"], \"name\": \"g\"}",
+      "detail": "worker_ids must be a list of session ids",
+      "method": "POST",
+      "name": "a fan-out worker_ids of a list of 101 characters",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": -1}",
+      "detail": "quiesce_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms of -1",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": 600001}",
+      "detail": "quiesce_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms of 600001",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": -1}",
+      "detail": "max_response_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms of -1",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": 600001}",
+      "detail": "max_response_ms must be a whole number from 0 to 600000",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms of 600001",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out grantee of 1024 characters",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 204
+    },
+    {
+      "body": "{\"grantee\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"}",
+      "detail": "grantee must be a string of at most 1024 characters",
+      "method": "POST",
+      "name": "a fan-out grantee of 1025 characters",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"x\", \"mode\": \"sequential\", \"stop_on_first_error\": true, \"error_pattern\": \"E\", \"quiesce_ms\": 1, \"max_response_ms\": 2, \"divergence_threshold\": 0.5}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out group with every field",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"name\": \"g\", \"worker_ids\": [\"s1\"], \"error_pattern\": null, \"quiesce_ms\": null, \"max_response_ms\": null, \"divergence_threshold\": null}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out group with null for what is optional",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"name\": \"g\", \"worker_ids\": [\"s1\"], \"quiesce_ms\": \"1\", \"max_response_ms\": \"2\", \"divergence_threshold\": \"0.5\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out group with numbers as text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"60\"}}",
+      "detail": null,
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is a number as text",
+      "path": "/api/sessions",
+      "sessions": [],
+      "status": 200
+    }
+  ],
+  "ushell": {
+    "cases": [
+      {
+        "link": "share",
+        "listed": null,
+        "profiles": null,
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": "share",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": "share",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "share",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "share",
+        "listed": [
+          "s1",
+          "s2"
+        ],
+        "profiles": [
+          "p1"
+        ],
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          422,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      },
+      {
+        "link": "control",
+        "listed": null,
+        "profiles": null,
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": "control",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": "control",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "control",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "control",
+        "listed": [
+          "s1",
+          "s2"
+        ],
+        "profiles": [
+          "p1"
+        ],
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          422,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      },
+      {
+        "link": null,
+        "listed": null,
+        "profiles": null,
+        "role": null,
+        "statuses": [
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": null,
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": null,
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": null,
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": null,
+        "listed": [
+          "s1",
+          "s2"
+        ],
+        "profiles": [
+          "p1"
+        ],
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          422,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      }
+    ],
+    "requests": [
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/snapshot"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/events"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/recording"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s2"
+      },
+      {
+        "body": {
+          "input_mode": "open"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/mode"
+      },
+      {
+        "body": {
+          "owner": "me"
+        },
+        "method": "POST",
+        "path": "/worker/s1/hijack/acquire"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/release"
+      },
+      {
+        "body": {
+          "visibility": "public"
+        },
+        "method": "PATCH",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": {
+          "owner": "bob"
+        },
+        "method": "PATCH",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/connect"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/disconnect"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/restart"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/clear"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/analyze"
+      },
+      {
+        "body": {
+          "label": "x"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/annotate"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/webhooks"
+      },
+      {
+        "body": {
+          "url": "https://8.8.8.8/hook"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/webhooks"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/sessions/s1/webhooks/w1"
+      },
+      {
+        "body": null,
+        "method": "POST",
+        "path": "/api/sessions/s1/viewers/revoke"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/tunnels/s1/tokens/rotate"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/tunnels/s1/tokens"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/events/watch?timeout_ms=100"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/worker/s1/hijack/{lease}/snapshot"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/worker/s1/hijack/{lease}/events"
+      },
+      {
+        "body": {
+          "keys": "help\r"
+        },
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/send"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/step"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/heartbeat"
+      },
+      {
+        "body": {
+          "input_mode": "open"
+        },
+        "method": "POST",
+        "path": "/worker/s1/input_mode"
+      },
+      {
+        "body": {
+          "name": "g",
+          "worker_ids": [
+            "s1"
+          ]
+        },
+        "method": "POST",
+        "path": "/api/fanout/groups"
+      },
+      {
+        "body": {
+          "connector_type": "ushell",
+          "session_id": "s3"
+        },
+        "method": "POST",
+        "path": "/api/sessions"
+      },
+      {
+        "body": {
+          "connector_type": "ushell"
+        },
+        "method": "POST",
+        "path": "/api/connect"
+      },
+      {
+        "body": {
+          "connector_type": " ushell "
+        },
+        "method": "POST",
+        "path": "/api/connect"
+      },
+      {
+        "body": {
+          "connector_type": "ushell",
+          "name": "x"
+        },
+        "method": "POST",
+        "path": "/api/profiles"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/profiles/p1"
+      },
+      {
+        "body": {
+          "name": "y"
+        },
+        "method": "PUT",
+        "path": "/api/profiles/p1"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/profiles/p1/connect"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/profiles/p1"
+      }
+    ]
+  }
+}

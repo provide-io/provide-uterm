@@ -193,7 +193,7 @@ public sealed class ConformanceLiveDriverServerTests : IClassFixture<LiveDriverS
     public async Task A_body_no_parser_accepts_is_recorded_as_non_json()
     {
         var result = await RunAsync(
-            """{"id": "prom", "action": "http_get", "path": "/app/index.html"}""",
+            """{"id": "prom", "action": "http_get", "path": "/app/connect"}""",
             """{"id": "html", "action": "http_get", "path": "/app/"}""");
 
         // The bytes differ in every language; "no parser accepts this" does not.
@@ -448,11 +448,8 @@ public sealed class ConformanceLiveDriverServerTests : IClassFixture<LiveDriverS
 
     private static string ClosedBaseUrl()
     {
-        // Take a port and give it straight back, so nothing is listening on it.
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        // Nothing is listening on it.
+        var port = FreePort();
         return $"http://{IPAddress.Loopback}:{port}";
     }
 

@@ -27,9 +27,14 @@ import json
 from dataclasses import fields
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
+from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
+from provide.uterm.server.bridge.hub import EventBus, TermHub
+from provide.uterm.server.bridge.hub.ext import PolicyContext, RedactionRule
+from provide.uterm.server.bridge.identity import Principal
 
 OUT = Path(__file__).with_name("fanout_golden.json")
 
@@ -96,6 +101,91 @@ async def _store_record() -> dict[str, Any]:
     }
 
 
+TOKEN_RULE = {"pattern": "tok-[a-z]+", "replacement": "[TOKEN]"}
+# (name, the sender's role, the group's own fields, what each member prints).
+OUTPUTS: list[tuple[str, str, dict[str, Any], dict[str, str]]] = [
+    ("a role with a rule", "operator", {}, {"w1": "a tok-abc z", "w2": "nothing"}),
+    ("a role with none", "admin", {}, {"w1": "a tok-abc z", "w2": "nothing"}),
+    (
+        "outputs that differ in what is hidden",
+        "operator",
+        {"divergence_threshold": 0.9},
+        {"w1": "tok-aaaaaaaa", "w2": "tok-bbbbbbbb", "w3": "tok-cccccccc"},
+    ),
+    (
+        "outputs that differ in what is shown",
+        "admin",
+        {"divergence_threshold": 0.9},
+        {"w1": "tok-aaaaaaaa", "w2": "tok-bbbbbbbb", "w3": "tok-cccccccc"},
+    ),
+    (
+        "an error pattern that matches what is hidden",
+        "operator",
+        {"mode": "sequential", "stop_on_first_error": True, "error_pattern": "tok-a"},
+        {"w1": "tok-abc", "w2": "tok-xyz"},
+    ),
+    (
+        "an error pattern that matches what is shown",
+        "admin",
+        {"mode": "sequential", "stop_on_first_error": True, "error_pattern": "tok-a"},
+        {"w1": "tok-abc", "w2": "tok-xyz"},
+    ),
+    (
+        "an error pattern that matches the replacement",
+        "operator",
+        {"mode": "sequential", "stop_on_first_error": True, "error_pattern": "TOKEN"},
+        {"w1": "tok-abc", "w2": "tok-xyz"},
+    ),
+]
+
+
+class _TokenPolicy:
+    """Hides a token from everybody but an admin."""
+
+    async def get_redaction_rules(self, context: PolicyContext) -> list[RedactionRule]:
+        return [] if context.role == "admin" else [RedactionRule(**TOKEN_RULE)]
+
+
+async def _output_case(name: str, role: str, fields: dict[str, Any], outputs: dict[str, str]) -> dict[str, Any]:
+    hub = TermHub(event_bus=EventBus(), output_policy_gate=_TokenPolicy())
+    for worker_id in outputs:
+        await hub.register_worker(worker_id, mock.AsyncMock())
+
+    async def send_worker(worker_id: str, _frame: dict[str, Any]) -> bool:
+        await hub.append_event(worker_id, "term", {"data": outputs[worker_id]})
+        return True
+
+    async def is_global_admin(_principal: Any) -> bool:
+        return True
+
+    async def can_read_session(_principal: Any, _session: Any) -> bool:
+        return True
+
+    async def resolve_session(worker_id: str) -> Any:
+        return worker_id
+
+    controller = FanOutController(
+        hub, can_read_session=can_read_session, resolve_session=resolve_session, is_global_admin=is_global_admin
+    )
+    group = FanOutGroup("g1", "g", list(outputs), "/bob", NOW, **{"quiesce_ms": 20, **fields})
+    bob = Principal(subject_id="bob", roles=frozenset({role}))
+    await controller.create_group(group, principal=bob)
+    with mock.patch.object(hub, "send_worker", send_worker):
+        result = await controller.send("g1", "id\r", principal=bob)
+    return {
+        "name": name,
+        "role": role,
+        "group": {"mode": "parallel", **fields},
+        "outputs": outputs,
+        "divergent_sessions": result.divergent_sessions,
+        "failed_sessions": result.failed_sessions,
+        "results": [
+            {"worker_id": one.worker_id, "ok": one.ok, "output_delta": one.output_delta, "divergent": one.divergent}
+            for one in result.results
+        ],
+    }
+
+
 def main() -> int:
     """Write the golden corpus and report what was recorded."""
     group = FanOutGroup(
@@ -135,6 +225,10 @@ def main() -> int:
         "result_fields": [field.name for field in fields(FanOutResult)],
         "session_result_fields": [field.name for field in fields(SessionFanOutResult)],
         "store": asyncio.run(_store_record()),
+        # What the sender of a command reads of the answers, when the output
+        # policy has ``rule`` for everybody but an admin. The error pattern and
+        # the comparison between members see the same text the sender does.
+        "output_policy": {"rule": TOKEN_RULE, "cases": [asyncio.run(_output_case(*case)) for case in OUTPUTS]},
     }
     OUT.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {OUT} ({len(payload['group_fields'])} group fields)")

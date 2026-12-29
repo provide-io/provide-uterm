@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import time
 from types import SimpleNamespace
@@ -15,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import jwt
 import pytest
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt
 from provide.uterm.cloudflare.config import JwtConfig
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
@@ -33,9 +33,6 @@ def _decode_control_frames(messages: list[str]) -> list[dict]:
     return result
 
 
-_KEY = "test-secret-key-32-bytes-minimum!"
-
-
 # ---------------------------------------------------------------------------
 # Shared helpers (mirrors test_session_runtime_unit.py)
 # ---------------------------------------------------------------------------
@@ -48,7 +45,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -56,8 +53,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -77,7 +73,7 @@ def _make_token(sub: str = "user", roles: list[str] | None = None) -> str:
     payload: dict = {"sub": sub, "iat": now, "exp": now + 600}
     if roles:
         payload["roles"] = roles
-    return jwt.encode(payload, _KEY, algorithm="HS256")
+    return signed(payload)
 
 
 class _MockWs:
@@ -95,29 +91,6 @@ class _MockWs:
 class _AsyncWs(_MockWs):
     async def send(self, data: str) -> None:  # type: ignore[override]
         self.sent.append(data)
-
-
-# ---------------------------------------------------------------------------
-# auth/jwt.py — _fetch_jwks urllib fallback (lines 37-42)
-# ---------------------------------------------------------------------------
-
-
-async def test_fetch_jwks_urllib_fallback() -> None:
-    """_fetch_jwks falls back to urllib when js.fetch is unavailable."""
-    from provide.uterm.cloudflare.auth.jwt import _fetch_jwks
-
-    fake_keys: dict = {"keys": []}
-    encoded = json.dumps(fake_keys).encode()
-
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = encoded
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
-        result = await _fetch_jwks("https://example.com/.well-known/jwks.json")
-
-    assert result == fake_keys
 
 
 # ---------------------------------------------------------------------------
@@ -327,24 +300,24 @@ async def test_browser_role_for_request_network_error_propagates() -> None:
 
 
 # ---------------------------------------------------------------------------
-# do/session_runtime.py — browser_subject_for_request
+# do/session_runtime.py — identity_for_request
 # ---------------------------------------------------------------------------
 
 
-async def test_browser_subject_for_request_returns_none_in_dev_mode() -> None:
-    """In dev/none mode, browser_subject_for_request returns None (no ownership enforcement)."""
+async def test_identity_for_request_returns_none_in_dev_mode() -> None:
+    """In dev/none mode, identity_for_request returns None (no ownership enforcement)."""
     rt = _make_runtime(mode="dev")
 
     class _Req:
         headers = SimpleNamespace(get=lambda name, default=None: None)
         url = "http://localhost/"
 
-    result = await rt.browser_subject_for_request(_Req())
+    result = await rt.identity_for_request(_Req())
     assert result is None
 
 
-async def test_browser_subject_for_request_returns_subject_in_jwt_mode() -> None:
-    """In jwt mode, browser_subject_for_request returns the JWT subject_id."""
+async def test_identity_for_request_returns_subject_in_jwt_mode() -> None:
+    """In jwt mode, identity_for_request returns the JWT subject_id."""
     from provide.uterm.cloudflare.auth.jwt import Principal
 
     rt = _make_runtime(mode="jwt")
@@ -356,14 +329,14 @@ async def test_browser_subject_for_request_returns_subject_in_jwt_mode() -> None
 
     with patch(
         "provide.uterm.cloudflare.do.session_runtime.auth.decode_jwt",
-        new=AsyncMock(return_value=Principal(subject_id="alice", roles=("viewer",))),
+        new=AsyncMock(return_value=Principal(subject_id="alice", roles=frozenset({"viewer"}))),
     ):
-        result = await rt.browser_subject_for_request(_Req())
+        result = await rt.identity_for_request(_Req())
 
-    assert result == "alice"
+    assert result == "/alice"
 
 
-async def test_browser_subject_for_request_returns_none_without_token() -> None:
+async def test_identity_for_request_returns_none_without_token() -> None:
     """Missing token in JWT mode returns None."""
     rt = _make_runtime(mode="jwt")
 
@@ -371,11 +344,11 @@ async def test_browser_subject_for_request_returns_none_without_token() -> None:
         headers = SimpleNamespace(get=lambda name, default=None: None)
         url = "http://localhost/"
 
-    result = await rt.browser_subject_for_request(_Req())
+    result = await rt.identity_for_request(_Req())
     assert result is None
 
 
-async def test_browser_subject_for_request_returns_none_on_jwt_error() -> None:
+async def test_identity_for_request_returns_none_on_jwt_error() -> None:
     """JwtValidationError returns None instead of propagating."""
     from provide.uterm.cloudflare.auth.jwt import JwtValidationError
 
@@ -390,52 +363,26 @@ async def test_browser_subject_for_request_returns_none_on_jwt_error() -> None:
         "provide.uterm.cloudflare.do.session_runtime.auth.decode_jwt",
         new=AsyncMock(side_effect=JwtValidationError("bad")),
     ):
-        result = await rt.browser_subject_for_request(_Req())
+        result = await rt.identity_for_request(_Req())
 
     assert result is None
 
 
 # ---------------------------------------------------------------------------
-# do/session_runtime.py — webSocketOpen browser with existing last_snapshot (line 308)
+# do/session_runtime.py — join of a browser with existing last_snapshot (line 308)
 # ---------------------------------------------------------------------------
 
 
 async def test_websocket_open_browser_sends_last_snapshot() -> None:
-    """webSocketOpen sends last_snapshot to browser when one exists."""
+    """join sends last_snapshot to browser when one exists."""
     rt = _make_runtime()
     snapshot = {"type": "snapshot", "screen": "hello", "ts": time.time()}
     rt.last_snapshot = snapshot
 
     ws = _AsyncWs(attachment="browser:admin:test-worker")
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
 
     sent = _decode_control_frames(ws.sent)
     types = [m["type"] for m in sent]
     assert "hello" in types
     assert "snapshot" in types
-
-
-# ---------------------------------------------------------------------------
-# do/session_runtime.py — webSocketOpen skips hello when fetch() already sent it
-# ---------------------------------------------------------------------------
-
-
-async def test_websocket_open_skips_hello_when_already_initialized() -> None:
-    """webSocketOpen emits exactly one hello per connection.
-
-    When the socket was registered by fetch() before the 101 upgrade (the normal
-    non-hibernation path), webSocketOpen() must not send a second hello frame.
-    """
-    rt = _make_runtime()
-    ws = _AsyncWs(attachment="browser:admin:test-worker")
-
-    # Simulate fetch() registering the socket in browser_sockets (and sending the first hello).
-    ws_id = rt.ws_key(ws)
-    rt.browser_sockets[ws_id] = ws  # type: ignore[assignment]
-
-    await rt.webSocketOpen(ws)
-
-    sent = _decode_control_frames(ws.sent)
-    hello_frames = [m for m in sent if m.get("type") == "hello"]
-    # webSocketOpen must NOT add a second hello — fetch() already sent one.
-    assert len(hello_frames) == 0

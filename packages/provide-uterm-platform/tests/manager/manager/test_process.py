@@ -280,13 +280,13 @@ class TestKillAgent:
         with patch.object(pm, "_stop_process_tree", new_callable=AsyncMock) as mock_stop:
             await pm.kill_agent("agent_000")
         mock_stop.assert_awaited_once_with(
-            agent_id="agent_000", process=mock_proc, pid=None, timeout_s=process_module._STOP_TIMEOUT_S
+            agent_id="agent_000", process=mock_proc, timeout_s=process_module._STOP_TIMEOUT_S
         )
         assert manager.agents["agent_000"].state == "stopped"
         assert "agent_000" not in manager.processes
 
     @pytest.mark.asyncio
-    async def test_kill_uses_pid_fallback_when_process_not_tracked(self, pm, manager):
+    async def test_kill_ignores_the_reported_pid_when_process_not_tracked(self, pm, manager):
         agent = AgentStatusBase(agent_id="agent_000", state="running")
         agent.pid = 9876  # type: ignore[attr-defined]
         manager.agents["agent_000"] = agent
@@ -295,9 +295,7 @@ class TestKillAgent:
 
         with patch.object(pm, "_stop_process_tree", new_callable=AsyncMock) as mock_stop:
             await pm.kill_agent("agent_000")
-        mock_stop.assert_awaited_once_with(
-            agent_id="agent_000", process=None, pid=9876, timeout_s=process_module._STOP_TIMEOUT_S
-        )
+        mock_stop.assert_awaited_once_with(agent_id="agent_000", process=None, timeout_s=process_module._STOP_TIMEOUT_S)
         assert manager.agents["agent_000"].state == "stopped"
 
     @pytest.mark.asyncio
@@ -310,7 +308,7 @@ class TestKillAgent:
         with patch.object(pm, "_stop_process_tree", new_callable=AsyncMock) as mock_stop:
             await pm.kill_agent("agent_000")
         mock_stop.assert_awaited_once_with(
-            agent_id="agent_000", process=mock_proc, pid=None, timeout_s=process_module._STOP_TIMEOUT_S
+            agent_id="agent_000", process=mock_proc, timeout_s=process_module._STOP_TIMEOUT_S
         )
 
 
@@ -409,13 +407,6 @@ class TestProcessTreeHelpers:
         proc.terminate.assert_not_called()
         mock_taskkill.assert_awaited_once_with(987)
 
-    @pytest.mark.asyncio
-    async def test_stop_process_tree_ignores_non_int_mock_pid(self, pm):
-        proc = MagicMock()
-        with patch.object(pm, "_signal_posix_process_group") as mock_signal:
-            await pm._stop_process_tree(agent_id="agent_000", process=proc)
-        mock_signal.assert_not_called()
-
     def test_try_set_subreaper_linux(self, pm):
         """_try_set_subreaper calls prctl(PR_SET_CHILD_SUBREAPER) on Linux."""
         mock_libc = MagicMock()
@@ -441,7 +432,7 @@ class TestProcessTreeHelpers:
             pm._try_set_subreaper()  # must not raise
 
     @pytest.mark.asyncio
-    async def test_kill_agent_terminates_spawned_child_process_tree(self, pm, manager, tmp_path):
+    async def test_kill_agent_terminates_spawned_child_process_tree(self, pm, manager, tmp_path, real_groups):
         parent_script = tmp_path / "parent.py"
         child_script = tmp_path / "child.py"
         child_pid_file = tmp_path / "child.pid"

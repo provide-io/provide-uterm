@@ -50,7 +50,7 @@ public sealed class Coverage100ServerRestTests
     public async Task Api_key_creation_validates_scopes_and_expiry()
     {
         await using var s = await C100Server.StartAsync();
-        using var admin = s.Http(s.AdminToken);
+        using var admin = s.Http(s.TokenFor("admin", "acme", "admin"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsync("/api/keys", C100Server.Json(new { name = "k" }))).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsync("/api/keys", C100Server.Json(new { name = "k", scopes = new[] { "", " " } }))).StatusCode);
         var ok = await admin.PostAsync("/api/keys", C100Server.Json(new { name = "k", scopes = new[] { "viewer" }, expires_in_s = 120 }));
@@ -108,22 +108,23 @@ public sealed class Coverage100ServerRestTests
         using var admin = s.Http(s.AdminToken);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/sessions/{C100Server.Session}/analyze", null)).StatusCode);
 
-        Assert.Null(inner.PatchSession("ghost", "x", null, null));
-        Assert.Equal("private", inner.PatchSession(C100Server.Session, null, "private", null)!.Visibility);
+        Assert.Null(inner.PatchSession("ghost", _ => { }));
+        Assert.Equal("private", inner.PatchSession(C100Server.Session, def => def.Visibility = "private")!.Visibility);
     }
 
     [Fact]
-    public async Task Legacy_registry_still_handles_metadata_and_refuses_unsupported_changes_atomically()
+    public async Task A_registry_applies_metadata_and_leaves_a_replacement_session_untouched()
     {
+        var registry = new StatuslessRegistry(new InMemorySessionRegistry());
         await using var server = await C100Server.StartAsync(new C100Server.Options
         {
             Deps = (cfg, hub) =>
             {
                 var deps = C100Server.Default(cfg, hub);
+                foreach (var session in cfg.Sessions) registry.Upsert(session);
                 return new ServerDeps
                 {
-                    Config = cfg, Hub = hub, Auth = deps.Auth, Authz = deps.Authz,
-                    Registry = new StatuslessRegistry(new InMemorySessionRegistry(cfg.Sessions)),
+                    Config = cfg, Hub = hub, Auth = deps.Auth, Authz = deps.Authz, Registry = registry,
                 };
             },
         });
@@ -138,10 +139,12 @@ public sealed class Coverage100ServerRestTests
         Assert.Equal("private", status.GetProperty("visibility").GetString());
         Assert.Equal("one", Assert.Single(status.GetProperty("tags").EnumerateArray()).GetString());
 
-        var before = await admin.GetStringAsync(path);
-        using var refused = await admin.PatchAsync(path, C100Server.Json(new { display_name = "Ignored", owner = "other" }));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
-        Assert.Equal(before, await admin.GetStringAsync(path));
+        var replacement = new SessionDefinition { SessionId = C100Server.Session, DisplayName = "Replacement", Owner = "admin" };
+        registry.ReplaceOnPatch = replacement;
+        using var refused = await admin.PatchAsync(path, C100Server.Json(new { display_name = "Ignored", owner = "other", input_mode = "hijack" }));
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        Assert.Equal(("Replacement", "admin", "open"), (replacement.DisplayName, replacement.Owner, replacement.InputMode));
+        Assert.Equal("open", server.Hub.Registry.Get(C100Server.Session)!.InputMode);
     }
 
     [Fact]
@@ -288,12 +291,16 @@ public sealed class Coverage100ServerRestTests
         public IReadOnlyList<SessionItem> ListWithDefinitions() => inner.ListWithDefinitions();
         public SessionDefinition Upsert(SessionDefinition def) => inner.Upsert(def);
         public bool Delete(string sessionId) => inner.Delete(sessionId);
-        public SessionStatus? StartSession(string sessionId) => inner.StartSession(sessionId);
+        public SessionStatus? Report(string sessionId, Action<SessionStatus> change) => inner.Report(sessionId, change);
         public SessionStatus? StopSession(string sessionId) => inner.StopSession(sessionId);
-        public SessionStatus? RestartSession(string sessionId) => inner.RestartSession(sessionId);
         public SessionStatus? ClearSession(string sessionId) => inner.ClearSession(sessionId);
         public SessionStatus? SetMode(string sessionId, string inputMode) => inner.SetMode(sessionId, inputMode);
-        public SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags) =>
-            inner.PatchSession(sessionId, displayName, visibility, tags);
+        public SessionDefinition? ReplaceOnPatch { get; set; }
+
+        public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change)
+        {
+            if (ReplaceOnPatch is { } replacement) inner.Upsert(replacement);
+            return inner.PatchSession(sessionId, change);
+        }
     }
 }

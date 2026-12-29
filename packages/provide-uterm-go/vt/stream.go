@@ -217,7 +217,9 @@ func (st *Stream) csi(r rune) {
 		// XTerm-specific sequences are not supported: skip one char.
 		st.state = stCSIDollar
 	default:
-		st.csiParams = append(st.csiParams, min(st.csiCurrent, 9999))
+		if len(st.csiParams) < maxCSIParams {
+			st.csiParams = append(st.csiParams, min(st.csiCurrent, 9999))
+		}
 		if r == ';' {
 			st.csiCurrent = 0
 		} else {
@@ -248,8 +250,7 @@ func (st *Stream) osc(r rune) {
 			st.oscDispatch()
 			return
 		}
-		st.oscParam.WriteRune(ctrlESC)
-		st.oscParam.WriteRune(r)
+		st.oscCollect(string(rune(ctrlESC)) + string(r))
 		return
 	}
 	switch r {
@@ -258,7 +259,14 @@ func (st *Stream) osc(r rune) {
 	case ctrlSTC1, ctrlBEL:
 		st.oscDispatch()
 	default:
-		st.oscParam.WriteRune(r)
+		st.oscCollect(string(r))
+	}
+}
+
+// oscCollect appends text to the OSC parameter unless it does not fit.
+func (st *Stream) oscCollect(text string) {
+	if st.oscParam.Len()+len(text) <= maxOSCBytes {
+		st.oscParam.WriteString(text)
 	}
 }
 
@@ -336,8 +344,13 @@ func (st *Stream) dispatchEscape(r rune) {
 
 // dispatchCSI executes a CSI sequence; unknown final characters are
 // ignored (pyte routes them to a debug noop). Surplus parameters are
-// discarded, missing ones default to 0.
+// discarded, missing ones default to 0. A private sequence ("?") reaches only
+// the handlers that know the marker: ESC [ ? 4 m is a key-modifier query, not
+// an underline.
 func (st *Stream) dispatchCSI(final rune, params []int, private bool) {
+	if private && !strings.ContainsRune("JKchl", final) {
+		return
+	}
 	p := func(i int) int {
 		if i < len(params) {
 			return params[i]

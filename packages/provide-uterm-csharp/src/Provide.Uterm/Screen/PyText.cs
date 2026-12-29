@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Globalization;
 using System.Text;
 
 namespace Provide.Uterm.Screen;
@@ -57,6 +58,36 @@ internal static class PyText
 
         return string.Concat(runes.Skip(start).Take(end - start).Select(r => r.ToString()));
     }
+
+    /// <summary>The text as Python's <c>repr</c> shows it: quoted, on one line, with nothing a terminal obeys.</summary>
+    internal static string PyRepr(string s)
+    {
+        var quote = s.Contains('\'') && !s.Contains('"') ? '"' : '\'';
+        var sb = new StringBuilder().Append(quote);
+        foreach (var rune in s.EnumerateRunes())
+        {
+            var r = rune.Value;
+            _ = r switch
+            {
+                '\n' => sb.Append("\\n"),
+                '\r' => sb.Append("\\r"),
+                '\t' => sb.Append("\\t"),
+                '\\' => sb.Append("\\\\"),
+                _ when r == quote => sb.Append('\\').Append(quote),
+                _ when r == ' ' || !IsUnprintable(rune) => sb.Append(rune.ToString()),
+                <= 0xff => sb.Append($"\\x{r:x2}"),
+                <= 0xffff => sb.Append($"\\u{r:x4}"),
+                _ => sb.Append($"\\U{r:x8}"),
+            };
+        }
+
+        return sb.Append(quote).ToString();
+    }
+
+    private static bool IsUnprintable(Rune rune) => Rune.GetUnicodeCategory(rune) is
+        UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.Surrogate or UnicodeCategory.PrivateUse
+        or UnicodeCategory.OtherNotAssigned or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+        or UnicodeCategory.SpaceSeparator;
 
     private static bool IsPyLineTerminator(int r) =>
         r is '\n' or '\r' or '\v' or '\f' or 0x1c or 0x1d or 0x1e or 0x85 or 0x2028 or 0x2029;

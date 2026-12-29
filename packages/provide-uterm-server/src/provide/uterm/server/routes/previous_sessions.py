@@ -35,7 +35,6 @@ neither of.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -43,8 +42,10 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
 from provide.uterm.server.audit import audit_event
+from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.capture_record import RecordError
 from provide.uterm.server.config_schema_session import SessionDefinition
+from provide.uterm.server.json_bodies import NoJsonObjectError, json_object
 from provide.uterm.server.models import validation_error_message
 from provide.uterm.server.routes._helpers import SessionId, authz, principal, source_ip
 
@@ -108,6 +109,11 @@ async def caller_standing(p: Principal, az: AuthorizationService) -> Standing:
     )
 
 
+async def _was_theirs(p: Principal, az: AuthorizationService, record: CaptureRecord) -> bool:
+    """Whether the session was of the caller's tenant. That it was public then is for those who watched."""
+    return await az.belongs(p, record.definition)
+
+
 async def may_read_previous(p: Principal, az: AuthorizationService, standing: Standing, record: CaptureRecord) -> bool:
     """Whether *p* may read an ended session: its owner, its admin, or an operator of one not private.
 
@@ -117,7 +123,9 @@ async def may_read_previous(p: Principal, az: AuthorizationService, standing: St
     *standing* (:func:`caller_standing`).
     """
     definition = record.definition
-    if p.subject_id.startswith("share:") or not await az.can_read_session(p, definition):
+    if p.subject_id.startswith("share:") or not await _was_theirs(p, az, record):
+        return False
+    if not await az.can_read_session(p, definition):
         return False
     if await az.is_owner(p, definition):
         return True
@@ -142,7 +150,7 @@ async def get_previous_session(request: Request, session_id: SessionId) -> dict[
     az = authz(request)
     store = _store(request)
     kept = store.previous_summary(session_id) if store is not None else None
-    if store is None or kept is None:
+    if store is None or kept is None or not await _was_theirs(p, az, kept):
         raise _unknown(session_id)
     # Decided on the listing's copy, before the file with the screen is read.
     if not await may_read_previous(p, az, await caller_standing(p, az), kept):
@@ -151,13 +159,10 @@ async def get_previous_session(request: Request, session_id: SessionId) -> dict[
     record = await store.previous_session(session_id)
     if record is None:
         raise _unknown(session_id)
-    try:
+    with refusals_answered():
         screen, *scrollback = await request.app.state.uterm_hub.redact_texts_for_recipient(
             session_id, [str(record.screen), *record.scrollback], request
         )
-    except Exception:
-        # Fail closed: the unredacted screen is never the fallback.
-        raise HTTPException(status_code=503, detail="output policy unavailable") from None
     return {**record.summary(), "screen": screen, "scrollback": scrollback}
 
 
@@ -198,13 +203,9 @@ async def may_update_previous(p: Principal, az: AuthorizationService, record: Ca
 async def _body_object(request: Request) -> dict[str, Any]:
     """The request body as a JSON object, or 422: read here, after the caller and the session are known."""
     try:
-        payload = json.loads(await request.body())
-    except ValueError:
-        # Malformed JSON, bytes that are not UTF-8, and no body at all.
+        return await json_object(request)
+    except NoJsonObjectError:
         raise _invalid_body() from None
-    if not isinstance(payload, dict):
-        raise _invalid_body()
-    return payload
 
 
 async def update_previous_session(request: Request, session_id: SessionId) -> dict[str, Any]:
@@ -215,7 +216,7 @@ async def update_previous_session(request: Request, session_id: SessionId) -> di
     az = authz(request)
     store = _store(request)
     kept = store.previous_summary(session_id) if store is not None else None
-    if store is None or kept is None:
+    if store is None or kept is None or not await _was_theirs(p, az, kept):
         raise _unknown(session_id)
     if not await may_update_previous(p, az, kept):
         raise HTTPException(status_code=403, detail="admin privileges required")
@@ -230,7 +231,9 @@ async def update_previous_session(request: Request, session_id: SessionId) -> di
     audit_event(
         "previous_session.update",
         principal=p.subject_id,
+        tenant_id=p.tenant_id,
         session_id=session_id,
+        session_tenant_id=kept.definition.tenant_id,
         source_ip=source_ip(request),
         detail=changes,
     )

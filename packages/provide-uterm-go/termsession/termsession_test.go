@@ -166,6 +166,26 @@ func TestWatchersSeeRawBytesBeforeEmulator(t *testing.T) {
 	}
 }
 
+// Whoever takes the screen in step has all on it that the watchers were given.
+func TestInStepTheScreenShowsWhatTheWatchersWereGiven(t *testing.T) {
+	ft := &fakeTransport{}
+	s := newFakeSession(t, ft, Options{})
+	shown := make(chan string, 1)
+	s.AddWatch(func(map[string]any, []byte) {
+		asked := make(chan struct{})
+		go func() {
+			close(asked)
+			s.InStep(func() { shown <- s.Snapshot().Screen })
+		}()
+		<-asked
+		time.Sleep(20 * time.Millisecond) // for it to look too early
+	})
+	ft.queue([]byte("hello"))
+	if got := <-shown; !strings.Contains(got, "hello") {
+		t.Fatalf("the screen shows %q", got)
+	}
+}
+
 func TestSendEncodings(t *testing.T) {
 	ft := &fakeTransport{}
 	s := newFakeSession(t, ft, Options{SendEncoding: EncodingCP437})
@@ -722,8 +742,7 @@ func TestReceiveEncodingUTF8JoinsACharacterSplitBetweenReads(t *testing.T) {
 	waitForScreen(t, s, "中é!")
 }
 
-// With control frames on, a UTF-8 session's data chunks are decoded and
-// re-encoded as UTF-8, not CP437: each read on its own, as in the reference.
+// A UTF-8 session keeps its encoding after an inline control frame.
 func TestReceiveEncodingUTF8WithControlFrames(t *testing.T) {
 	frame := controlFrameBytes(t, map[string]any{"type": "render_speed", "cps": float64(2400)})
 	ft := &fakeTransport{}

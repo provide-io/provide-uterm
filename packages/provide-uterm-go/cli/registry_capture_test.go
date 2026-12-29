@@ -40,10 +40,7 @@ func shortCaptureDir(t *testing.T) string {
 // [1B channel][4B big-endian length][payload] — to the capture socket.
 func writeCaptureFrame(t *testing.T, path string, channel byte, payload string) {
 	t.Helper()
-	conn, err := net.Dial("unix", path)
-	if err != nil {
-		t.Fatalf("dial capture socket: %v", err)
-	}
+	conn := dialSocket(t, path)
 	defer func() { _ = conn.Close() }()
 	hdr := make([]byte, 5)
 	hdr[0] = channel
@@ -51,6 +48,18 @@ func writeCaptureFrame(t *testing.T, path string, channel byte, payload string) 
 	if _, err := conn.Write(append(hdr, payload...)); err != nil {
 		t.Fatalf("write capture frame: %v", err)
 	}
+}
+
+// dialSocket connects to a socket whose file is there: there is a moment before somebody
+// listens on it.
+func dialSocket(t *testing.T, path string) (conn net.Conn) {
+	t.Helper()
+	waitFor(t, "a listener on "+path, func() (there bool) {
+		var err error
+		conn, err = net.Dial("unix", path)
+		return err == nil
+	})
+	return conn
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -80,7 +89,7 @@ func TestPamCaptureSessionStartsThroughRegistry(t *testing.T) {
 	reg := NewSessionRegistry(serverconfig.DefaultServerConfig())
 	pi := server.NewPamIntegration(serverconfig.PamConfig{
 		NotifySocket: &notify, Mode: "capture",
-	}, reg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, reg, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -110,7 +119,7 @@ func TestPamCaptureSessionStartsThroughRegistry(t *testing.T) {
 		return false
 	})
 
-	st, err := reg.StartSession(ctx, id)
+	st, err := startSession(ctx, reg, id)
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
@@ -124,9 +133,7 @@ func TestPamCaptureSessionStartsThroughRegistry(t *testing.T) {
 
 	writeCaptureFrame(t, capture, 0x01, "captured-hello\n")
 	waitFor(t, "captured output on the screen", func() bool {
-		snap, _ := reg.LastSnapshot(ctx, id)
-		screen, _ := snap["screen"].(string)
-		return strings.Contains(screen, "captured-hello")
+		return strings.Contains(screenOf(reg, id), "captured-hello")
 	})
 
 	cancel()

@@ -29,8 +29,8 @@ interface EgressGolden {
   malformed: {
     peer_error: string;
     peer_is_block: boolean;
-    webhook_no_scheme: string | null;
-    webhook_empty: string | null;
+    webhook_no_scheme: string;
+    webhook_empty: string;
   };
   metadata_ips: string[];
   nat64_prefix: string;
@@ -79,7 +79,7 @@ function blocked(call: () => void): string | null {
 }
 
 /** Await and return the block message, or nothing when allowed. */
-async function blockedAsync(call: () => Promise<void>): Promise<string | null> {
+async function blockedAsync(call: () => Promise<unknown>): Promise<string | null> {
   try {
     await call();
   } catch (error) {
@@ -339,8 +339,17 @@ describe("assertConnectorTargetAllowed", () => {
     // Every other case injects one; without this the real path could be
     // broken and the suite would not notice. `localhost` comes from the hosts
     // file, so it needs no network.
-    await expect(assertConnectorTargetAllowed("localhost", { blockPrivate: false })).resolves.toBeUndefined();
+    const addresses = await assertConnectorTargetAllowed("localhost", { blockPrivate: false });
+    expect(addresses.map((address) => classifyEgressAddress(ipAddress(address) as IpAddress))).toContain("loopback");
     await expect(assertConnectorTargetAllowed("localhost", { blockPrivate: true })).rejects.toThrow(EgressBlockedError);
+  });
+
+  it("answers with what it checked, for the caller to dial", async () => {
+    const { resolve } = resolver();
+    const checked = (host: string) => assertConnectorTargetAllowed(host, { blockPrivate: false, resolve });
+    expect(await checked("example.org")).toEqual(["93.184.216.34"]);
+    expect(await checked(" [2001:4860:4860::8888] ")).toEqual(["2001:4860:4860::8888"]);
+    expect(await checked("fe80::1%eth0")).toEqual(["fe80::1%eth0"]);
   });
 
   it("raises the shared error type", async () => {
@@ -380,33 +389,43 @@ describe("assertWebhookTargetAllowed", () => {
     expect(record?.blocked).toContain("metadata");
   });
 
-  it("allows a url with no host to check", async () => {
-    // There is nothing to resolve, and refusing would break a caller that
-    // never meant to reach the network.
-    const record = golden.webhooks.find((entry) => entry.name === "a url with no host at all");
-    expect(record?.blocked).toBeNull();
-  });
-
   it("fails closed on a resolution failure", async () => {
     const record = golden.webhooks.find((entry) => entry.name === "a name that will not resolve");
     expect(record?.blocked).toContain("could not be resolved");
   });
 
-  it("allows a url it cannot parse at all", async () => {
-    // There is no host to check, and refusing would break a caller that never
-    // meant to reach the network.
-    expect(golden.malformed.webhook_no_scheme).toBeNull();
-    expect(golden.malformed.webhook_empty).toBeNull();
-    const { resolve } = resolver();
-    expect(await blockedAsync(() => assertWebhookTargetAllowed("not a url", { resolve }))).toBeNull();
-    expect(await blockedAsync(() => assertWebhookTargetAllowed("", { resolve }))).toBeNull();
+  it("refuses a url that names no host", async () => {
+    // Nothing was checked, so nothing may be sent. A WHATWG parser makes a host
+    // of the path when the authority is missing, and drops the one in the last.
+    const { calls, resolve } = resolver();
+    for (const [url, shown] of [
+      ["not a url", "not a url"],
+      ["https:/decide", "https:/decide"],
+      ["https:/decide?next=https://policy.example.org/", "https:/decide?***"],
+      ["https://?a=b", "https://?***"],
+      ["https://user@/decide", "https://***@/decide"],
+      ["file://localhost/etc/passwd", "file://localhost/etc/passwd"],
+    ] as const) {
+      expect(await blockedAsync(() => assertWebhookTargetAllowed(url, { resolve }))).toBe(
+        `webhook target '${shown}' has no host`,
+      );
+    }
+    expect(calls).toStrictEqual([]);
+    for (const [url, recorded] of [
+      ["not a url", golden.malformed.webhook_no_scheme],
+      ["", golden.malformed.webhook_empty],
+    ] as const) {
+      expect(await blockedAsync(() => assertWebhookTargetAllowed(url, { resolve }))).toBe(recorded);
+    }
   });
 
   it("resolves through the platform when given no resolver", async () => {
     // The webhook path has its own resolver call, behind the cache, and it
     // needs the same real-path check the connector guard gets.
     clearEgressCache();
-    await expect(assertWebhookTargetAllowed("https://localhost/decide")).resolves.toBeUndefined();
+    await expect(assertWebhookTargetAllowed("https://localhost/decide")).resolves.toMatchObject({
+      addresses: expect.arrayContaining([expect.stringMatching(/^(127\.0\.0\.1|::1)$/)]),
+    });
   });
 
   it("caches a resolution for the recorded window", async () => {
@@ -477,5 +496,31 @@ describe("assertWebhookTargetAllowed", () => {
     await blockedAsync(() => assertWebhookTargetAllowed("https://broken.example/decide", options));
     await blockedAsync(() => assertWebhookTargetAllowed("https://broken.example/decide", options));
     expect(calls).toStrictEqual(["broken.example", "broken.example"]);
+  });
+});
+
+describe("an IPv6 address that names the interface to leave by", () => {
+  const { egress_zone_ids: cases } = loadGolden<{
+    egress_zone_ids: { address: string; permissive_blocked: boolean; strict_blocked: boolean }[];
+  }>("security_connectors_golden.json");
+
+  it.each(cases)("$address", async ({ address, permissive_blocked, strict_blocked }) => {
+    for (const [blockPrivate, blocked] of [
+      [false, permissive_blocked],
+      [true, strict_blocked],
+    ] as const) {
+      const verdict = expect(() => assertIpAllowed(address, { blockPrivate }));
+      if (blocked) {
+        verdict.toThrow(EgressBlockedError);
+      } else {
+        verdict.not.toThrow();
+      }
+      const target = assertConnectorTargetAllowed(address, { blockPrivate });
+      await (blocked ? expect(target).rejects.toThrow(EgressBlockedError) : target);
+    }
+    // A name that resolves to it is judged the same.
+    clearEgressCache();
+    const webhook = assertWebhookTargetAllowed("https://policy.example/", { resolve: async () => [address] });
+    await (permissive_blocked ? expect(webhook).rejects.toThrow(EgressBlockedError) : webhook);
   });
 });

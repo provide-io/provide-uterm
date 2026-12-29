@@ -12,10 +12,12 @@ inject messages) — same semantics as the Go ``ServeHumanRelay`` path.
 
 from __future__ import annotations
 
+import contextlib
 import io
+import socket
 import struct
 import threading
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, Protocol
 
 from provide.telemetry import get_logger
 from provide.uterm.vnc.rfb_filter import CanInjectFn, filter_rfb_client_input
@@ -25,8 +27,17 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+
+class SupportsFileno(Protocol):
+    """What has a descriptor: a socket, or a stream over one."""
+
+    def fileno(self) -> int: ...
+
+
 _PUMP_CHUNK = 65_536
 _JOIN_TIMEOUT_S = 5.0
+# How long a console may take to close its end once nobody watches it any more.
+_CONSOLE_CLOSE_S = 1.0
 
 # Default cadence for the update-driver (see run_human_relay_streams'
 # drive_update_interval_s). ~25 requests/s keeps motion smooth without flooding
@@ -39,19 +50,37 @@ _DRIVE_FBUR = struct.pack(">BBHHHH", 3, 1, 0, 0, 0xFFFF, 0xFFFF)
 _DRIVE_HANDSHAKE_WAIT_S = 10.0
 
 
-def _unblock_fd_stream(stream: BinaryIO) -> None:
-    """Close *stream* only when it has a real FD (socket/pipe), not BytesIO."""
+def shut_down(stream: SupportsFileno, *ways: int) -> bool:
+    """Shut down the socket behind *stream*; false without a descriptor, as a ``BytesIO`` has none.
+
+    Each way for itself: macOS refuses to shut down both of a socket that has
+    been shut down in one, and a thread that is writing to it sleeps on.
+    """
     try:
-        stream.fileno()
+        fd = stream.fileno()
     except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
-        return
-    close = getattr(stream, "close", None)
-    if callable(close):
-        try:
-            close()
-        except OSError:
-            # Best-effort close to unblock the peer thread; an already-closed stream is fine.
-            pass
+        return False
+    for way in ways:
+        # Best-effort: a pipe has no such call, and a socket may be closed already.
+        with contextlib.suppress(OSError):
+            same = socket.socket(fileno=fd)
+            try:
+                same.shutdown(way)
+            finally:
+                same.detach()
+    return True
+
+
+def hang_up(stream: BinaryIO) -> None:
+    """End the connection behind *stream* and wake whoever is reading from it.
+
+    Closing a socket does not wake a thread that reads from it, and a console
+    with a picture that stands still sends nothing. A stream without a
+    descriptor, such as a ``BytesIO``, is left alone.
+    """
+    if shut_down(stream, socket.SHUT_RD, socket.SHUT_WR):
+        with contextlib.suppress(OSError):
+            stream.close()
 
 
 def run_human_relay_streams(
@@ -66,6 +95,7 @@ def run_human_relay_streams(
     principal_id: str,
     principal_role: str,
     on_upstream_eof: Callable[[], None] | None = None,
+    on_client_gone: Callable[[], None] | None = None,
     drive_update_interval_s: float | None = None,
 ) -> None:
     """Relay RFB between browser and upstream streams until either side EOFs.
@@ -94,8 +124,22 @@ def run_human_relay_streams(
     down the browser side — otherwise the browser→upstream filter stays parked
     reading an idle browser forever, hanging the relay after the VNC server has
     already gone away.
+
+    *on_client_gone*, if given, is invoked once nothing of the client comes any
+    more, while *upstream_w* can still be written to. The upstream is then told
+    that nothing more comes, and read until it closes too: a connection that is
+    closed with something still to read is reset, and a reset takes with it what
+    was written last. One that has not closed within a second is cut off.
     """
     pump_errors: list[BaseException] = []
+
+    def _signal_eof() -> None:
+        if on_upstream_eof is not None:
+            try:
+                on_upstream_eof()
+            except Exception as cb_exc:
+                # Callback must never kill the pump thread.
+                logger.debug("vnc_upstream_eof_callback_error error=%s", type(cb_exc).__name__)
 
     def _pump_upstream() -> None:
         # Chunked read + flush-per-write: live RFB peers send ProtocolVersion
@@ -103,28 +147,23 @@ def run_human_relay_streams(
         # write buffers unflushed until the upstream closes, so the browser
         # never sees the banner. Flush after every successful write.
         try:
-            while True:
-                chunk = upstream_r.read(_PUMP_CHUNK)
-                if not chunk:
-                    break
+            while chunk := upstream_r.read(_PUMP_CHUNK):
                 browser_w.write(chunk)
                 flush = getattr(browser_w, "flush", None)
                 if callable(flush):
                     flush()
         except BaseException as exc:
             pump_errors.append(exc)
-            logger.debug("vnc_upstream_pump_error error=%s", exc)
-        finally:
-            # Upstream is done (EOF or error): the relay session is over. Signal
-            # the owner so it can tear down the browser side, which is otherwise
-            # parked reading browser input forever when the browser sits idle.
-            # Fires only after the pump has drained all upstream bytes.
-            if on_upstream_eof is not None:
-                try:
-                    on_upstream_eof()
-                except Exception as cb_exc:
-                    # Callback must never kill the pump thread.
-                    logger.debug("vnc_upstream_eof_callback_error error=%s", cb_exc)
+            logger.debug("vnc_upstream_pump_error error=%s", type(exc).__name__)
+        # The relay session is over: the upstream is done, or the browser takes
+        # nothing more. Signal the owner so it can tear down the browser side,
+        # which is otherwise parked reading browser input forever when the
+        # browser sits idle. Fires only after the browser got all it could get.
+        _signal_eof()
+        # Whatever the upstream still sends is read and dropped, see above.
+        with contextlib.suppress(Exception):
+            while upstream_r.read(_PUMP_CHUNK):
+                pass
 
     write_lock = threading.Lock()
     client_ready = threading.Event()
@@ -143,7 +182,7 @@ def run_human_relay_streams(
                 with write_lock:
                     upstream_w.write(_DRIVE_FBUR)
             except BaseException as exc:  # upstream closed / shutdown race
-                logger.debug("vnc_update_driver_stopped error=%s", exc)
+                logger.debug("vnc_update_driver_stopped error=%s", type(exc).__name__)
                 return
             stop_driver.wait(interval)
 
@@ -177,17 +216,23 @@ def run_human_relay_streams(
     finally:
         # Stop the driver first so it can't write to a stream we're tearing down.
         stop_driver.set()
+        # It may still be waiting for a client that never asked for anything.
+        client_ready.set()
         if driver is not None:
             driver.join(timeout=_JOIN_TIMEOUT_S)
+        if on_client_gone is not None:
+            on_client_gone()
         # Unblock a stuck FD-backed pump without clobbering BytesIO fixtures.
-        _unblock_fd_stream(upstream_r)
-        _unblock_fd_stream(browser_w)
+        hang_up(browser_w)
+        shut_down(upstream_w, socket.SHUT_WR)
+        pump.join(timeout=_CONSOLE_CLOSE_S)
+        hang_up(upstream_r)
         pump.join(timeout=_JOIN_TIMEOUT_S)
 
     # Upstream pump errors are almost always shutdown races (closed pipe).
     # Log them; the filter path is the authoritative result.
     for exc in pump_errors:
         if isinstance(exc, (OSError, ValueError)):
-            logger.debug("vnc_upstream_pump_shutdown error=%s", exc)
+            logger.debug("vnc_upstream_pump_shutdown error=%s", type(exc).__name__)
             continue
         raise exc

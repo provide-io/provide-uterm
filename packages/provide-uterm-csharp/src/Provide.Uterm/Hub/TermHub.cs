@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Defaults;
+
 namespace Provide.Uterm.Hub;
 
 /// <summary>Configuration for <see cref="TermHub"/>.</summary>
@@ -12,7 +14,7 @@ public sealed class TermHubConfig
     public int MaxWsMessageBytes { get; set; } = 1_048_576;
     public int MaxInputChars { get; set; } = 10000;
     public int MaxBufferChars { get; set; } = 40000;
-    public int MaxEventDataChars { get; set; } = 8192;
+    public int MaxEventDataChars { get; set; } = TerminalDefaults.MaxEventDataChars;
     public double BrowserRateLimitPerSec { get; set; } = 30;
 
     /// <summary>
@@ -30,10 +32,24 @@ public sealed class TermHubConfig
     public double RestAcquireRateLimitPerSec { get; set; } = 5;
     public double RestSendRateLimitPerSec { get; set; } = 20;
     public string? WorkerToken { get; set; }
+
+    /// <summary>
+    /// Admit every worker when there is no <see cref="WorkerToken"/>, or a blank one.
+    /// Otherwise such a hub admits none.
+    /// </summary>
+    public bool AllowWorkersWithoutToken { get; set; }
     public int EventDequeMaxlen { get; set; } = 2000;
+
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    public string WorkerFrameOnInvalid { get; set; } = "drop";
+    public string JoinScreenTimeout { get; set; } = "keep";
     public int MaxWorkers { get; set; } = 10000;
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public TimeSpan BrowserSendTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>After what time a browser that sends nothing is closed, and one that reads nothing of what waits for it.</summary>
+    public TimeSpan WsIdleTimeout { get; set; } = DefaultWsIdleTimeout;
+    internal static readonly TimeSpan DefaultWsIdleTimeout = TimeSpan.FromHours(4);
     public Action<string, int>? OnMetric { get; set; }
     public Action<string, bool, string?>? OnHijackChanged { get; set; }
 
@@ -70,6 +86,14 @@ public sealed class TermHubConfig
     /// </summary>
     public IInputPolicyGate? PolicyGate { get; set; }
 
+    /// <summary>
+    /// What to hide of a terminal, by the role of whoever reads it. Null hides
+    /// nothing from a live viewer; what is stored as events is redacted by the
+    /// default rules in any case. As in the reference, an embedder's to set: no
+    /// configuration key does.
+    /// </summary>
+    public IOutputPolicyGate? OutputPolicyGate { get; set; }
+
     public IClock? Clock { get; set; }
 }
 
@@ -87,8 +111,17 @@ public sealed partial class TermHub : ILeaseHub
     public MessageRouter Router { get; }
     public ConnectionManager Conn { get; }
     public PresenceManager Presence { get; }
+    internal ScreenForOne Screens { get; }
     /// <summary>Live event fanout for SSE/watch long-poll (Python/Go EventBus).</summary>
     public EventBus EventBus { get; }
+
+    /// <summary>
+    /// The same events as they came, neither redacted nor cut, for the server's own
+    /// use: a fan-out compares what its members printed. Never for a reader.
+    /// </summary>
+    internal EventBus OperationBus { get; } = new();
+
+    internal PollingCoordinator Polling { get; }
 
     private readonly Action<string, string>? _onLog;
     private readonly Action<string, string, string?, string?, Dictionary<string, object?>?>? _onTelemetry;
@@ -126,29 +159,37 @@ public sealed partial class TermHub : ILeaseHub
     internal Dictionary<string, int> PrincipalBrowserCounts { get; } = new(StringComparer.Ordinal);
     internal Dictionary<object, string> BrowserPrincipals { get; } = new();
     internal HashSet<object> StartupPendingBrowsers { get; } = new();
-    // Frames that arrived while a browser was still inside its startup
-    // window, in arrival order. See SurvivesStartupWindow for which frames
-    // are held and why the rest are still dropped.
-    internal Dictionary<object, List<Dictionary<string, object?>>> StartupPendingFrames { get; } = new();
+    internal Dictionary<object, StartupBacklog> StartupPendingFrames { get; } = new();
     internal Dictionary<object, long> PendingBrowserOwnershipVersions { get; } = new();
     internal TimeSpan BrowserSendTimeout { get; }
+    internal TimeSpan WsIdleTimeout { get; }
 
     public string? WorkerToken { get; }
+
+    /// <summary>See <see cref="TermHubConfig.AllowWorkersWithoutToken"/>.</summary>
+    public bool AllowWorkersWithoutToken { get; }
+
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    internal string WorkerFrameOnInvalid { get; }
 
     public TermHub(TermHubConfig? config = null)
     {
         config ??= new TermHubConfig();
         Clock = ClockUtil.OrDefault(config.Clock);
         Registry = new WorkerRegistry();
-        MaxEventDataChars = Math.Max(256, config.MaxEventDataChars <= 0 ? 8192 : config.MaxEventDataChars);
+        MaxEventDataChars = Math.Max(
+            256, config.MaxEventDataChars <= 0 ? TerminalDefaults.MaxEventDataChars : config.MaxEventDataChars);
         MaxWorkers = Math.Max(1, config.MaxWorkers <= 0 ? 10000 : config.MaxWorkers);
         MaxConnectionsPerPrincipal = Math.Max(1,
             config.MaxConnectionsPerPrincipal <= 0 ? 25 : config.MaxConnectionsPerPrincipal);
         BrowserSendTimeout = config.BrowserSendTimeout > TimeSpan.Zero
             ? config.BrowserSendTimeout
             : TimeSpan.FromSeconds(5);
+        WsIdleTimeout = config.WsIdleTimeout > TimeSpan.Zero ? config.WsIdleTimeout : TermHubConfig.DefaultWsIdleTimeout;
         MaxWsMessageBytes = Math.Max(1024, config.MaxWsMessageBytes <= 0 ? 1_048_576 : config.MaxWsMessageBytes);
         WorkerToken = config.WorkerToken;
+        AllowWorkersWithoutToken = config.AllowWorkersWithoutToken;
+        WorkerFrameOnInvalid = config.WorkerFrameOnInvalid;
         _onLog = config.OnLog;
         _onTelemetry = config.OnTelemetryEvent;
         // Floored the way the reference floors them (`core_impl`: max(0.1, ...)),
@@ -165,17 +206,18 @@ public sealed partial class TermHub : ILeaseHub
             Clock);
 
         PolicyGate = config.PolicyGate ?? new NoOpPolicyGate();
+        OutputPolicyGate = config.OutputPolicyGate;
         MaxInputChars = Math.Max(100, config.MaxInputChars <= 0 ? 10000 : config.MaxInputChars);
         MaxBufferChars = Math.Max(
             MaxInputChars,
             Math.Max(100, config.MaxBufferChars <= 0 ? 40000 : config.MaxBufferChars));
 
         Approvals = new InMemoryApprovalStore(Clock);
-        // A timed-out request must let its parked browser type again. Nothing
+        // A timed-out request must let its submitter type again. Nothing
         // else ever unparks it: the browser is held until an approve, a reject,
         // or this. The store retires deadlines inline on every read and write,
         // so the release lands whether or not a sweep is running.
-        Approvals.OnExpired = ReleaseBrowserParkedFor;
+        Approvals.OnExpired = SettleExpired;
         State = new StateStore(
             Registry,
             SharedLock,
@@ -195,6 +237,8 @@ public sealed partial class TermHub : ILeaseHub
         Router = new MessageRouter(this, config.EventDequeMaxlen <= 0 ? 2000 : config.EventDequeMaxlen);
         Conn = new ConnectionManager(this);
         Presence = new PresenceManager(this);
+        Screens = new ScreenForOne(this, config.JoinScreenTimeout);
+        Polling = new PollingCoordinator(this);
     }
 
     // -- ILeaseHub ------------------------------------------------------------
@@ -255,9 +299,15 @@ public sealed partial class TermHub : ILeaseHub
     public bool AllowRestAcquireFor(string clientId) => Conn.AllowRestAcquireFor(clientId);
     public bool AllowRestSendFor(string clientId) => Conn.AllowRestSendFor(clientId);
 
+    /// <summary>
+    /// Take a REST lease. <paramref name="acquiredBy"/> is the authenticated
+    /// subject it belongs to, part of it from the moment it exists: until it had
+    /// an owner, anybody who learned its id could release it.
+    /// </summary>
     public Task<(bool Ok, string Reason)> TryAcquireRestHijackAsync(
-        string workerId, string owner, int leaseS, string hijackId, double monoNow, CancellationToken ct = default) =>
-        Lease.TryAcquireRestAsync(workerId, owner, leaseS, hijackId, monoNow, ct);
+        string workerId, string owner, int leaseS, string hijackId, double monoNow,
+        string? acquiredBy = null, CancellationToken ct = default) =>
+        Lease.TryAcquireRestAsync(workerId, owner, leaseS, hijackId, monoNow, acquiredBy, ct);
 
     public double? ExtendHijackLease(string workerId, string hijackId, string owner, int leaseS, double monoNow) =>
         Lease.ExtendLease(workerId, hijackId, owner, leaseS, monoNow);

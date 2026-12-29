@@ -3,195 +3,50 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using Provide.Uterm.Connectors;
 using Provide.Uterm.Shell;
 
 namespace Provide.Uterm.Tests.Shell;
 
-/// <summary>Drives real <see cref="UshellConnector"/> public methods (Go connector parity).</summary>
+/// <summary>The shell as a session's connector, beside what the corpora of its screen and its animations hold.</summary>
 public class UshellConnectorTests
 {
-    private static UshellConnector NewConn(string id = "s1", Dictionary<string, object?>? extra = null) =>
-        new(id, new UshellConnectorConfig
-        {
-            ExtraCtx = extra,
-            PollSleep = _ => { }, // no idle sleep in tests
-        });
-
-    private static string FrameData(IReadOnlyList<Dictionary<string, object?>> frames) =>
-        string.Join(" ", frames.Select(f => f.TryGetValue("data", out var d) ? d?.ToString() ?? "" : ""));
-
     [Fact]
-    public void Lifecycle_Start_Stop_IsConnected()
+    public async Task It_greets_once_and_only_while_somebody_can_follow()
     {
-        var c = NewConn();
+        var c = new UshellConnector("s1");
         Assert.False(c.IsConnected());
-        c.Start();
+        Assert.Empty(c.Poll());
+        await c.OpenAsync(default);
         Assert.True(c.IsConnected());
-        c.Stop();
-        Assert.False(c.IsConnected());
-    }
-
-    [Fact]
-    public async Task Poll_Welcome_Then_FlowPause_Withholds_Pending()
-    {
-        var c = NewConn();
-        Assert.Empty(c.PollMessages()); // not connected
-        c.Start();
-        var welcome = c.PollMessages();
-        Assert.Equal(2, welcome.Count);
-        Assert.Equal("worker_hello", welcome[0]["type"]);
-        Assert.Equal("open", welcome[0]["input_mode"]);
-        Assert.Equal("term", welcome[1]["type"]);
-        Assert.Contains("ushell", welcome[1]["data"]?.ToString() ?? "", StringComparison.Ordinal);
-
-        // inject pending via HandleInput then pause
-        c.HandleInput("help\r");
-        Assert.Empty(c.HandleControl("flow_pause"));
-        Assert.Empty(c.PollMessages()); // withheld
+        c.HandleControl("flow_pause");
+        Assert.Empty(c.Poll());
+        Assert.False(c.WaitForOutputAsync(default).IsCompleted);
         Assert.Empty(c.HandleControl("flow_resume"));
-        // help output was returned from HandleInput, not pending — seed pending via IConnector path
-        var ic = (IConnector)c;
-        await ic.HandleInputAsync("clear\r");
-        var polled = c.PollMessages();
-        Assert.NotEmpty(polled);
-        Assert.Contains("2J", FrameData(polled), StringComparison.Ordinal);
+        Assert.True(c.WaitForOutputAsync(default).IsCompleted);
+
+        var welcome = c.Poll();
+        Assert.Equal(["worker_hello", "term"], welcome.Select(one => one["type"]));
+        Assert.Equal("open", welcome[0]["input_mode"]);
+        Assert.Equal(ShellOutput.Banner + ShellOutput.Prompt, welcome[1]["data"]);
+        Assert.False(c.WaitForOutputAsync(default).IsCompleted);
+        Assert.Empty(c.Poll());
+
+        await c.EndAsync();
+        Assert.False(c.IsConnected());
+        Assert.True(c.WaitForOutputAsync(default).IsCompleted);
     }
 
     [Fact]
-    public void HandleInput_Echo_And_Dispatch_Help()
+    public async Task It_has_a_picture_for_whoever_asks_and_obeys_no_hijack()
     {
-        var c = NewConn();
-        c.Start();
-        var echo = c.HandleInput("ab");
-        Assert.Single(echo);
-        Assert.Equal("ab", echo[0]["data"]);
-
-        var dispatched = c.HandleInput("c\r");
-        // echo "c\r\n" + help text frames
-        Assert.True(dispatched.Count >= 1);
-        Assert.Contains("c", FrameData(dispatched), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void HandleControl_Snapshot_And_HijackNoops()
-    {
-        var c = NewConn("snap");
-        c.Start();
-        c.HandleInput("xy");
-        var snap = c.HandleControl("snapshot_request");
-        Assert.Single(snap);
-        Assert.Equal("snapshot", snap[0]["type"]);
-        Assert.Contains("ushell snap", snap[0]["screen"]?.ToString() ?? "", StringComparison.Ordinal);
-        Assert.Contains("xy", snap[0]["screen"]?.ToString() ?? "", StringComparison.Ordinal);
-
-        foreach (var a in new[] { "pause", "resume", "step" })
-        {
-            Assert.Empty(c.HandleControl(a));
-        }
-    }
-
-    [Fact]
-    public void GetAnalysis_Clear_SetMode()
-    {
-        var c = NewConn("ana", new Dictionary<string, object?> { ["alpha"] = 1, ["__hid"] = 2 });
-        c.Start();
-        c.HandleInput("z");
-        var analysis = c.GetAnalysis();
-        Assert.Contains("session: ana", analysis, StringComparison.Ordinal);
-        Assert.Contains("connected: true", analysis, StringComparison.Ordinal);
-        Assert.Contains("current_line: \"z\"", analysis, StringComparison.Ordinal);
-        Assert.Contains("alpha", analysis, StringComparison.Ordinal);
-        Assert.DoesNotContain("__hid", analysis, StringComparison.Ordinal);
-
-        var cleared = c.ClearScreen();
-        Assert.Contains("2J", FrameData(cleared), StringComparison.Ordinal);
-        Assert.DoesNotContain("z", c.GetSnapshot()["screen"]?.ToString() ?? "z", StringComparison.Ordinal);
-
-        var mode = c.SetMode("hijack");
-        Assert.Equal("worker_hello", mode[0]["type"]);
-        Assert.Equal("hijack", mode[0]["input_mode"]);
-    }
-
-    [Fact]
-    public async Task IConnector_Registry_Ushell_And_Events()
-    {
-        var reg = new ConnectorRegistry();
-        Assert.Contains("ushell", reg.Types());
-        var conn = reg.Create("ushell", new Dictionary<string, object?>
-        {
-            ["session_id"] = "reg1",
-            ["display_name"] = "Pretty",
-        });
-        Assert.IsType<UshellConnector>(conn);
-        var ush = (UshellConnector)conn;
-        Assert.Equal("Pretty", ush.DisplayName);
-        await conn.StartAsync();
-        Assert.True(conn.IsConnected());
-        var welcome = conn.Events();
-        Assert.Equal(2, welcome.Count);
-        Assert.Equal("worker_hello", welcome[0]["type"]);
-        await conn.HandleInputAsync("help\r");
-        var more = conn.Events();
-        Assert.NotEmpty(more);
-        Assert.Contains("ushell commands", FrameData(more), StringComparison.OrdinalIgnoreCase);
-        conn.HandleControl("flow_pause");
-        Assert.Empty(conn.Events());
-        conn.HandleControl("flow_resume");
-        var snap = conn.Snapshot();
-        Assert.Contains("ushell", snap.Screen, StringComparison.Ordinal);
-        Assert.Contains("analysis", conn.Analysis(), StringComparison.Ordinal);
-        conn.Clear();
-        var afterClear = conn.Events();
-        Assert.NotEmpty(afterClear);
-        Assert.Contains("2J", FrameData(afterClear), StringComparison.Ordinal);
-        Assert.Contains(ShellOutput.Prompt.Trim(), FrameData(afterClear), StringComparison.Ordinal);
-        conn.SetMode("open");
-        var afterMode = conn.Events();
-        Assert.Contains(afterMode, f => f.TryGetValue("type", out var t) && t is "worker_hello");
-        Assert.Null(conn.Session());
-        await conn.StopAsync();
-        Assert.False(conn.IsConnected());
-    }
-
-    [Fact]
-    public async Task Animated_Render_Queues_Frames_On_Poll()
-    {
-        var c = new UshellConnector("anim", new UshellConnectorConfig
-        {
-            PollSleep = _ => { },
-            RenderImage = (_, _, _, _) => (new[] { "F1", "F2" }, 100.0),
-        });
-        c.Start();
-        _ = c.PollMessages(); // welcome
-        // write temp image file for render
-        var path = Path.Combine(Path.GetTempPath(), "ush-anim-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
-        try
-        {
-            _ = c.HandleInput("render --loop file://" + path + "\r");
-            // animation streams into pending
-            var deadline = DateTime.UtcNow.AddSeconds(2);
-            var saw = new List<string>();
-            while (DateTime.UtcNow < deadline && saw.Count < 2)
-            {
-                foreach (var f in c.PollMessages())
-                {
-                    if (f.TryGetValue("data", out var d) && d is string s)
-                    {
-                        saw.Add(s);
-                    }
-                }
-
-                await Task.Delay(5);
-            }
-
-            Assert.Contains(saw, s => s.Contains("F1", StringComparison.Ordinal) || s.Contains("F2", StringComparison.Ordinal));
-        }
-        finally
-        {
-            File.Delete(path);
-            c.Stop();
-        }
+        var c = new UshellConnector("s1", new UshellConnectorConfig { DisplayName = "Pretty" });
+        Assert.Equal(("s1", "Pretty"), (c.SessionId, c.DisplayName));
+        await c.OpenAsync(default);
+        c.Poll();
+        await c.AnswerInputAsync("it's", default);
+        Assert.Equal(ShellOutput.Banner + ShellOutput.Prompt + "it's", Assert.Single(c.HandleControl("snapshot_request"))["screen"]);
+        foreach (var action in new[] { "pause", "resume", "step" }) Assert.Empty(c.HandleControl(action));
+        Assert.Equal("hijack", Assert.Single(c.SetMode("hijack"))["input_mode"]);
+        Assert.Equal("[ushell analysis — session: s1]\nconnected: True\ncurrent_line: \"it's\"", c.GetAnalysis());
     }
 }

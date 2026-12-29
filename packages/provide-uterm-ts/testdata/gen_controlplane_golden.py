@@ -23,6 +23,11 @@ have the later commit silently undo the earlier one.
 same rows. The audit head only ever moves forward: a lower sequence is a
 no-op, which is what stops a rollback being accepted as an update.
 
+**The database URL.** § ``database_url`` records which file a
+``control_plane.database_url`` names. A null path is a refusal, made before any
+file or directory is: a URL of another database taken for a path would make
+directories named after its password. The message never quotes the URL.
+
 Usage (from the repository root)::
 
     uv run python packages/provide-uterm-ts/testdata/gen_controlplane_golden.py
@@ -43,12 +48,59 @@ from provide.uterm.control.plane.errors import ControlPlaneConflictError
 from provide.uterm.control.plane.lease.types import LeaseRecord
 from provide.uterm.control.plane.memory.engine import MemoryControlPlane
 from provide.uterm.control.plane.session.types import SessionRecord
+from provide.uterm.control.plane.sqlite.connection import SqliteConnectionError, resolve_database_path
 from provide.uterm.control.plane.token.types import ResumeTokenRecord, SessionTokenRecord
 from provide.uterm.control.plane.types import ControlPlaneConfig
 
 OUT = Path(__file__).with_name("controlplane_golden.json")
 
 NOW = 1_000.0
+
+
+# "hunter2" stands for a password wherever it appears; no message repeats it.
+DATABASE_URLS = [
+    ":memory:",
+    "file::memory:",
+    "sqlite://",
+    "sqlite://:memory:",
+    "sqlite:///:memory:",
+    "sqlite:///srv/cp.db",
+    "sqlite+aiosqlite:///srv/cp.db",
+    "SQLITE:///srv/cp.db",
+    "sqlite:///srv/with%20space.db",
+    "sqlite:///srv/cp.db?mode=ro#x",
+    "sqlite:///C:/db/cp.db",
+    "sqlite://C:/db/cp.db",
+    "/srv/cp.db",
+    "cp.db",
+    "a:b.db",
+    "C://db/cp.db",
+    "C:\\db\\cp.db",
+    "/srv/a://b.db",
+    "dir/a://b.db",
+    "dir\\a://b.db",
+    "sqlite://hunter2/cp.db",
+    "sqlite://user:hunter2@host/cp.db",  # pragma: allowlist secret
+    "sqlite://[hunter2/cp.db",
+    "postgres://user:hunter2@host/db",  # pragma: allowlist secret
+    "postgresql+asyncpg://user:hunter2@host/db",  # pragma: allowlist secret
+    "MYSQL://hunter2",
+    "file:///hunter2.db",
+    "sqlite3:///hunter2.db",
+    " sqlite:///hunter2.db",
+    "://hunter2",
+]
+
+
+def _record_database_urls() -> list[dict[str, str | None]]:
+    cases: list[dict[str, str | None]] = []
+    for url in DATABASE_URLS:
+        try:
+            cases.append({"url": url, "path": resolve_database_path(url), "error": None})
+        except SqliteConnectionError as exc:
+            assert "hunter2" not in str(exc)
+            cases.append({"url": url, "path": None, "error": str(exc)})
+    return cases
 
 
 def _session(session_id: str, *, state: str = "running", deleted_at: float | None = None) -> SessionRecord:
@@ -318,6 +370,7 @@ async def _main() -> int:
         "reap": await _record_reap(),
         "audit_head": await _record_audit_head(),
         "stores": await _record_stores(),
+        "database_url": _record_database_urls(),
         "bootstrap": await _record_bootstrap(),
         "capabilities": asdict(EngineCapabilities()),
         "default_config": {

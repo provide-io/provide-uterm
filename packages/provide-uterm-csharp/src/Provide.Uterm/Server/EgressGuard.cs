@@ -7,6 +7,7 @@ using System;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
@@ -49,7 +50,22 @@ public static class EgressGuard
     internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHostAsync { get; set; } =
         Dns.GetHostAddressesAsync;
 
-    public static async Task AssertConnectorTargetAllowedAsync(
+    /// <summary>How long a name may take to resolve: the reference's <c>_EGRESS_RESOLVE_TIMEOUT_S</c>.</summary>
+    internal static readonly TimeSpan DefaultResolveTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>The bound in force; a test seam, like <see cref="ResolveHostAsync"/>.</summary>
+    internal static TimeSpan ResolveTimeout { get; set; } = DefaultResolveTimeout;
+
+    private static Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellationToken = default) =>
+        HardTimeout.RunAsync(ct => ResolveHostAsync(host, ct), ResolveTimeout, cancellationToken);
+
+    /// <summary>
+    /// Refuse a connector host that is, or resolves to, a blocked address.
+    /// Returns the addresses that were checked: a caller that dials those rather
+    /// than <paramref name="host"/> cannot be sent anywhere else by a second DNS
+    /// answer.
+    /// </summary>
+    public static async Task<IPAddress[]> AssertConnectorTargetAllowedAsync(
         string host,
         bool blockPrivate = true,
         CancellationToken cancellationToken = default)
@@ -62,14 +78,14 @@ public static class EgressGuard
         host = host.Trim().Trim('[', ']');
         if (IPAddress.TryParse(host, out var literal))
         {
-            CheckIp(literal, host, blockPrivate);
-            return;
+            CheckIp(literal, $"connector target '{host}' resolves to", blockPrivate);
+            return [literal];
         }
 
         IPAddress[] addrs;
         try
         {
-            addrs = await ResolveHostAsync(host, cancellationToken).ConfigureAwait(false);
+            addrs = await ResolveAsync(host, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -83,21 +99,113 @@ public static class EgressGuard
 
         foreach (var ip in addrs)
         {
-            CheckIp(ip, host, blockPrivate);
+            CheckIp(ip, $"connector target '{host}' resolves to", blockPrivate);
         }
+
+        return addrs;
     }
 
-    private static void CheckIp(IPAddress ip, string host, bool blockPrivate)
+    /// <summary>
+    /// Refuse the address that a connector reached. It dials only what was judged before, so
+    /// this finds something only where that was gone around.
+    /// </summary>
+    internal static void AssertPeerAllowed(IPAddress peer, bool blockPrivate) =>
+        CheckIp(peer, $"connector peer '{peer}' is", blockPrivate);
+
+    /// <summary>
+    /// Refuse a webhook the operator configured (a policy engine) unless its URL
+    /// names a host that is safe to reach. Cloud metadata never is; an internal
+    /// host may be, since a policy engine is often one. Returns the only route the
+    /// request may take, through <paramref name="proxy"/> if there is one.
+    /// </summary>
+    internal static async Task<EgressRoute> AssertWebhookTargetAllowedAsync(string url, EgressProxy? proxy = null)
+    {
+        var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.DnsSafeHost : "";
+        if (host.Length == 0)
+        {
+            throw new InvalidOperationException($"webhook target '{ConnectorSecrets.DisplayUrl(url)}' has no host");
+        }
+
+        if (proxy is not null)
+        {
+            var written = WrittenHost.Addresses(WrittenHost.Of(url));
+            return written is null || written.Any(IsMetadata)
+                ? throw new InvalidOperationException($"webhook host '{host}' is not allowed")
+                : written.Any(IsThisMachine)
+                    ? new EgressRoute(written)
+                    : await RouteToProxyAsync(proxy).ConfigureAwait(false);
+        }
+
+        IPAddress[] addresses;
+        try
+        {
+            addresses = IPAddress.TryParse(host, out var literal)
+                ? [literal]
+                : await ResolveAsync(host).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            addresses = [];
+        }
+
+        if (addresses.Length == 0)
+        {
+            throw new InvalidOperationException($"webhook target '{ConnectorSecrets.DisplayUrl(url)}' could not be resolved");
+        }
+
+        if (addresses.Any(IsMetadata))
+        {
+            throw new InvalidOperationException($"webhook target '{ConnectorSecrets.DisplayUrl(url)}' resolves to a blocked metadata address");
+        }
+
+        return new EgressRoute(addresses);
+    }
+
+    /// <summary>
+    /// The route through <paramref name="proxy"/>. Without an address to use it leads
+    /// nowhere: that is an unreachable proxy, not a refused target, so it is left to
+    /// the connection to fail.
+    /// </summary>
+    internal static async Task<EgressRoute> RouteToProxyAsync(EgressProxy proxy)
+    {
+        IPAddress[] addresses;
+        try
+        {
+            addresses = IPAddress.TryParse(proxy.Url.DnsSafeHost, out var literal)
+                ? [literal]
+                : await ResolveAsync(proxy.Url.DnsSafeHost).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            addresses = [];
+        }
+
+        return new EgressRoute(addresses.Any(IsMetadata) ? [] : addresses, ViaProxy: true);
+    }
+
+    private static bool IsMetadata(IPAddress address) =>
+        EgressAddressPolicy.IsMetadata(EgressAddressPolicy.PolicyAddress(address));
+
+    /// <summary>
+    /// Whether <paramref name="address"/> means this machine, which it would not to
+    /// a proxy. Connecting to the unspecified address reaches loopback.
+    /// </summary>
+    private static bool IsThisMachine(IPAddress address)
+    {
+        var ip = EgressAddressPolicy.PolicyAddress(address);
+        return EgressAddressPolicy.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any);
+    }
+
+    private static void CheckIp(IPAddress ip, string what, bool blockPrivate)
     {
         // Decode first, classify second: an IPv6 wrapper carrying a metadata or
         // private IPv4 has to be judged on what it actually reaches, not on the
         // family of the literal it was written as.
-        var target = EgressAddressPolicy.DecodeEmbeddedIPv4(ip) ?? ip;
+        var target = EgressAddressPolicy.PolicyAddress(ip);
 
         if (EgressAddressPolicy.IsMetadata(target))
         {
-            throw new InvalidOperationException(
-                $"connector target '{host}' resolves to a blocked metadata address");
+            throw new EgressBlockedException($"{what} a blocked metadata address");
         }
 
         if (!blockPrivate)
@@ -113,8 +221,7 @@ public static class EgressGuard
         if (EgressAddressPolicy.IsLoopback(target)
             || EgressAddressPolicy.IsBlockedPrivate(target))
         {
-            throw new InvalidOperationException(
-                $"connector target '{host}' resolves to a blocked internal address");
+            throw new EgressBlockedException($"{what} a blocked internal address");
         }
     }
 
@@ -126,3 +233,6 @@ public static class EgressGuard
     // what makes the webhook path refuse it too. Keeping a private copy here
     // would have left the two paths disagreeing again, one range at a time.
 }
+
+/// <summary>A target that a session may not go to, however often it asks.</summary>
+internal sealed class EgressBlockedException(string message) : InvalidOperationException(message);

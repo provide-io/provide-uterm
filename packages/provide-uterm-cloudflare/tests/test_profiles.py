@@ -11,7 +11,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.api._profiles import route_profiles
+
+from provide.uterm.server.bridge.identity import Principal
 
 # ---------------------------------------------------------------------------
 # Fake KV store (in-memory dict)
@@ -22,8 +25,8 @@ class _FakeKV:
     def __init__(self) -> None:
         self._data: dict[str, str] = {}
 
-    async def get(self, key: str) -> str | None:
-        return self._data.get(key)
+    async def get(self, key: str) -> str | JsNull:
+        return self._data.get(key, JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self._data[key] = value
@@ -31,8 +34,8 @@ class _FakeKV:
     async def delete(self, key: str) -> None:
         self._data.pop(key, None)
 
-    async def list(self, prefix: str = "") -> list[dict[str, str]]:
-        return [{"name": k} for k in self._data if k.startswith(prefix)]
+    async def list(self, prefix: str = "") -> SimpleNamespace:
+        return SimpleNamespace(keys=[SimpleNamespace(name=k) for k in self._data if k.startswith(prefix)])
 
 
 # ---------------------------------------------------------------------------
@@ -45,10 +48,14 @@ def _env(kv: _FakeKV | None = None) -> SimpleNamespace:
 
 
 def _req(method: str = "GET", body: dict | None = None) -> SimpleNamespace:
-    async def _json() -> dict:
-        return body or {}
+    async def _text() -> str:
+        return json.dumps(body or {})
 
-    return SimpleNamespace(method=method, url="http://localhost/api/profiles", json=_json)
+    return SimpleNamespace(method=method, url="http://localhost/api/profiles", text=_text)
+
+
+def _somebody(name: str) -> Principal:
+    return Principal(name, roles=frozenset({"operator"}))
 
 
 async def _call(
@@ -60,7 +67,7 @@ async def _call(
 ) -> tuple[int, Any]:
     req = _req(method, body)
     env = _env(kv)
-    resp = await route_profiles(req, env, path, method, principal)
+    resp = await route_profiles(req, env, path, method, _somebody(principal))
     status = getattr(resp, "status", 200)
     raw = getattr(resp, "body", "")
     if isinstance(raw, bytes):
@@ -323,7 +330,7 @@ async def test_connect_from_shared_profile() -> None:
 async def test_profiles_no_kv() -> None:
     env = SimpleNamespace()  # no SESSION_REGISTRY
     req = _req()
-    resp = await route_profiles(req, env, "/api/profiles", "GET", "alice")
+    resp = await route_profiles(req, env, "/api/profiles", "GET", _somebody("alice"))
     assert getattr(resp, "status", 200) == 500
 
 
@@ -354,11 +361,11 @@ async def test_connect_without_session_kv() -> None:
     # Call _connect with an env that has no SESSION_REGISTRY attr
     env_no_kv = SimpleNamespace()
 
-    async def _json() -> dict:
-        return {}
+    async def _text() -> str:
+        return json.dumps({})
 
-    req = SimpleNamespace(json=_json)
-    resp = await _connect(req, env_no_kv, kv, "p1", "alice")
+    req = SimpleNamespace(text=_text)
+    resp = await _connect(req, env_no_kv, kv, "p1", _somebody("alice"))
     assert resp.status == 500
 
 
@@ -381,51 +388,51 @@ async def test_profiles_unknown_sub_path() -> None:
 
 @pytest.mark.asyncio
 async def test_create_profile_bad_json() -> None:
-    """POST with unparsable body uses defaults."""
+    """A body that is not JSON was to say something, so it is refused."""
     kv = _FakeKV()
 
-    async def _bad_json() -> dict:
-        raise ValueError("bad json")
+    async def _bad_text() -> str:
+        return '{"name": '
 
     env = _env(kv)
-    req = SimpleNamespace(method="POST", url="http://localhost/api/profiles", json=_bad_json)
-    resp = await route_profiles(req, env, "/api/profiles", "POST", "alice")
-    status = getattr(resp, "status", 200)
-    assert status == 200  # falls back to empty body → defaults
+    req = SimpleNamespace(method="POST", url="http://localhost/api/profiles", text=_bad_text)
+    resp = await route_profiles(req, env, "/api/profiles", "POST", _somebody("alice"))
+    assert resp.status == 422
+    assert not kv._data
 
 
 @pytest.mark.asyncio
 async def test_update_profile_bad_json() -> None:
-    """PUT with unparsable body keeps existing values."""
+    """A body that is not JSON changes nothing."""
     kv = _FakeKV()
     _, created = await _call(kv, "POST", "/api/profiles", {"name": "Original"})
     pid = created["profile_id"]
 
-    async def _bad_json() -> dict:
-        raise ValueError("bad json")
+    async def _bad_text() -> str:
+        return '{"name": '
 
     env = _env(kv)
-    req = SimpleNamespace(method="PUT", url=f"http://localhost/api/profiles/{pid}", json=_bad_json)
-    resp = await route_profiles(req, env, f"/api/profiles/{pid}", "PUT", "alice")
-    body = json.loads(getattr(resp, "body", b""))
-    assert body["name"] == "Original"  # unchanged
+    req = SimpleNamespace(method="PUT", url=f"http://localhost/api/profiles/{pid}", text=_bad_text)
+    resp = await route_profiles(req, env, f"/api/profiles/{pid}", "PUT", _somebody("alice"))
+    assert resp.status == 422
+    assert json.loads(kv._data[f"profile:{pid}"]) == created
 
 
 @pytest.mark.asyncio
 async def test_connect_bad_json() -> None:
-    """POST connect with unparsable body still works (no password)."""
+    """A body that is not JSON makes no session."""
     kv = _FakeKV()
     _, created = await _call(kv, "POST", "/api/profiles", {"name": "x", "connector_type": "ssh"})
     pid = created["profile_id"]
 
-    async def _bad_json() -> dict:
-        raise ValueError("bad json")
+    async def _bad_text() -> str:
+        return '{"name": '
 
     env = _env(kv)
-    req = SimpleNamespace(method="POST", url=f"http://localhost/api/profiles/{pid}/connect", json=_bad_json)
-    resp = await route_profiles(req, env, f"/api/profiles/{pid}/connect", "POST", "alice")
-    status = getattr(resp, "status", 200)
-    assert status == 200
+    req = SimpleNamespace(method="POST", url=f"http://localhost/api/profiles/{pid}/connect", text=_bad_text)
+    resp = await route_profiles(req, env, f"/api/profiles/{pid}/connect", "POST", _somebody("alice"))
+    assert resp.status == 422
+    assert list(kv._data) == [f"profile:{pid}"]
 
 
 @pytest.mark.asyncio
@@ -440,9 +447,9 @@ async def test_list_profiles_skips_deleted_kv_entries() -> None:
     # Also simulate a key in list that returns None from get (race condition)
     original_get = kv.get
 
-    async def _get_with_ghost(key: str) -> str | None:
+    async def _get_with_ghost(key: str) -> str | JsNull:
         if key == "profile:ghost":
-            return None
+            return JsNull()
         return await original_get(key)
 
     kv.get = _get_with_ghost

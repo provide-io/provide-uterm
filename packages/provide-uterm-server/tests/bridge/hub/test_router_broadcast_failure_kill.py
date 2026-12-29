@@ -93,7 +93,7 @@ async def test_a_failed_send_says_which_worker_failed_and_why(monkeypatch: pytes
 
     await hub.broadcast(_WORKER, dict(_TERM))
 
-    recorder.debug.assert_called_once_with("broadcast_send_failed worker_id=%s: %s", _WORKER, failure)
+    recorder.debug.assert_called_once_with("broadcast_send_failed worker_id=%s: %s", _WORKER, "RuntimeError")
 
 
 async def test_a_failed_snapshot_send_is_counted_once_against_its_worker(
@@ -110,15 +110,10 @@ async def test_a_failed_snapshot_send_is_counted_once_against_its_worker(
     counter.add.assert_called_once_with(1, {"worker_id": _WORKER})
 
 
-async def test_a_failed_snapshot_send_warns_with_the_frame_and_a_bounded_error(
+async def test_a_failed_snapshot_send_warns_with_the_frame_and_error_class(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The screen hash says which frame was lost; the bound keeps the line readable.
-
-    The error here is 300 characters, so the assertion distinguishes the real
-    200-character bound from one that is off by a character -- a difference no
-    short error message can show.
-    """
+    """Identify the lost frame without quoting the transport exception."""
     hub, (browser,) = await _hub()
     browser.send_text.side_effect = RuntimeError(_LONG_ERROR)
     recorder = MagicMock()
@@ -130,7 +125,7 @@ async def test_a_failed_snapshot_send_warns_with_the_frame_and_a_bounded_error(
         "snapshot_broadcast_send_failed",
         worker_id=_WORKER,
         screen_hash="sha256:abc",
-        error="x" * 200,
+        error="RuntimeError",
     )
 
 

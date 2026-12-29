@@ -9,8 +9,16 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { FakeController, golden, harness, OTHER, PRINCIPAL, request } from "../testing/fanout-routes-harness.ts";
-import { must } from "../testing/golden.ts";
+import {
+  FakeController,
+  golden,
+  harness,
+  OTHER,
+  PERSON,
+  PRINCIPAL,
+  request,
+} from "../testing/fanout-routes-harness.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { createFanoutRoutes, FANOUT_ROUTE_PATHS, type FanoutRoutesController, fanOutGroup } from "./index.ts";
 
 describe("the route table", () => {
@@ -26,6 +34,7 @@ describe("the global-admin boundary", () => {
       controller: new FakeController(),
       registry: { getDefinition: async () => undefined },
       authz: {
+        canKnowOf: async () => true,
         isAdmin: async () => {
           throw new Error("authorizer unavailable");
         },
@@ -42,12 +51,13 @@ describe("the global-admin boundary", () => {
     const controller = new FakeController();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: [], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: [], createdBy: PERSON, createdAt: 1 }),
     );
     const routes = createFanoutRoutes({
       controller,
       registry: { getDefinition: async () => undefined },
       authz: {
+        canKnowOf: async () => true,
         isAdmin: async () => false,
         canReadSession: async () => true,
       },
@@ -55,10 +65,10 @@ describe("the global-admin boundary", () => {
     const viewer = {
       subjectId: PRINCIPAL,
       subject_id: PRINCIPAL,
+      tenant_id: "acme",
       roles: new Set(["viewer"]),
       scopes: new Set<string>(),
       claims: {},
-      tenant_id: null,
     };
     const request = { principal: viewer, body: { data: "id", grantee: OTHER } };
 
@@ -93,6 +103,7 @@ describe("the global-admin boundary", () => {
       controller,
       registry: { getDefinition: async () => undefined },
       authz: {
+        canKnowOf: async () => true,
         isAdmin: async (candidate) => candidate.roles.has("admin") && (candidate.admin_session_scope ?? null) === null,
         canReadSession: async () => true,
       },
@@ -112,7 +123,7 @@ describe("when the feature is off", () => {
     const { routes } = harness({ controller: undefined as unknown as FanoutRoutesController });
     const off = createFanoutRoutes({
       registry: { getDefinition: async () => undefined },
-      authz: { isAdmin: async () => true, canReadSession: async () => true },
+      authz: { canKnowOf: async () => true, isAdmin: async () => true, canReadSession: async () => true },
     });
     void routes;
     const responses = [
@@ -130,26 +141,66 @@ describe("when the feature is off", () => {
 });
 
 describe("a body that is not an object", () => {
-  it("fails rather than applying every default", async () => {
-    // The reference reaches for `.get` on whatever arrives, so a list raises
-    // there. Reading it as an empty object would accept a request the
-    // reference rejects — with an empty group, or an empty command.
+  it("is refused on every route that reads one, and nothing is done", async () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
-    expect(Object.keys(golden.malformed_body).every((key) => golden.malformed_body[key] !== null)).toBe(true);
-    await expect(routes.createGroup(request(PRINCIPAL, ["not", "an", "object"]))).rejects.toThrow(TypeError);
-    await expect(routes.sendToGroup(request(PRINCIPAL, "a string"), "g1")).rejects.toThrow(TypeError);
-    await expect(routes.grantAccess(request(PRINCIPAL, 42), "g1")).rejects.toThrow(TypeError);
+    // What is not JSON at all reaches a route as no body.
+    for (const body of [["not", "an", "object"], "a string", 42, null, undefined]) {
+      expect({
+        create: await routes.createGroup(request(PRINCIPAL, body)),
+        send: await routes.sendToGroup(request(PRINCIPAL, body), "g1"),
+        grant: await routes.grantAccess(request(PRINCIPAL, body), "g1"),
+      }).toStrictEqual(golden.malformed_body);
+    }
+    expect(new Set(controller.calls.map(([call]) => call))).toStrictEqual(new Set(["get_group"]));
+  });
+
+  const unusable = loadGolden<{
+    unusable: { name: string; path: string; body: string; status: number; detail: string | null }[];
+  }>("security_requests_golden.json").unusable.filter(({ path }) => path.startsWith("/api/fanout/"));
+
+  /** What a body is to a parser that reads the two words JSON does not have, or nothing if it is not JSON. */
+  function parsed(body: string): unknown {
+    try {
+      return JSON.parse(body.replace(/(NaN|-Infinity)(?=\})/, '"<$1>"'), (_key, value: unknown) => {
+        const word = /^<(.*)>$/.exec(String(value))?.[1];
+        return word === undefined ? value : Number(word);
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  it("is recorded this many ways", () => expect(unusable).toHaveLength(90));
+
+  it.each(unusable)("$name", async ({ path, body, status, detail }) => {
+    const { routes, controller } = harness({ readable: ["w1", "s1"] });
+    controller.groups.set(
+      "g1",
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
+    );
+    const asked = request(PRINCIPAL, parsed(body));
+    const served = {
+      groups: () => routes.createGroup(asked),
+      send: () => routes.sendToGroup(asked, "g1"),
+      grants: () => routes.grantAccess(asked, "g1"),
+    };
+    const response = await served[path.split("/").at(-1) as keyof typeof served]();
+    expect(response.status).toBe(status);
+    if (detail !== null) {
+      expect(response.body).toStrictEqual({ detail });
+      expect(controller.calls.map(([call]) => call).filter((call) => call !== "get_group")).toStrictEqual([]);
+    }
   });
 
   it("does not affect the routes that take no body", async () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PERSON, createdAt: 1 }),
     );
     expect((await routes.listGroups(request(PRINCIPAL))).status).toBe(200);
     expect((await routes.deleteGroup(request(PRINCIPAL), "g1")).status).toBe(204);
@@ -163,7 +214,7 @@ describe("listing groups", () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1", "w2"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1", "w2"], createdBy: PERSON, createdAt: 1 }),
     );
     const response = await routes.listGroups(request(PRINCIPAL));
     expect(response.status).toBe(golden.list.status);
@@ -173,7 +224,7 @@ describe("listing groups", () => {
   it("asks the controller for the caller's groups", async () => {
     const { routes, controller } = harness();
     await routes.listGroups(request(PRINCIPAL));
-    expect(controller.calls.at(-1)).toStrictEqual(["list_groups", PRINCIPAL]);
+    expect(controller.calls.at(-1)).toStrictEqual(["list_groups", PERSON]);
   });
 
   it("is empty when there are none", async () => {
@@ -213,12 +264,12 @@ describe("a group that is not there", () => {
       groupId: "g1",
       name: "",
       workerIds: [],
-      createdBy: PRINCIPAL,
+      createdBy: PERSON,
       createdAt: 1,
     });
     controller.groups.set("g1", hidden);
     controller.getGroup = async (groupId: string, principal: string) =>
-      principal === PRINCIPAL ? controller.groups.get(groupId) : undefined;
+      principal === PERSON ? controller.groups.get(groupId) : undefined;
     const { routes } = harness({ controller });
     expect(await routes.deleteGroup(request(OTHER), "g1")).toStrictEqual(golden.missing.delete);
     expect(await routes.sendToGroup(request(OTHER, { data: "ls" }), "g1")).toStrictEqual(golden.missing.send);
@@ -231,7 +282,7 @@ describe("a group the caller did not create", () => {
   function existing(controller: FakeController): string {
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "fleet", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     return "g1";
   }
@@ -269,7 +320,7 @@ describe("sending to a group", () => {
     const harnessed = harness();
     harnessed.controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1", "w2"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1", "w2"], createdBy: PERSON, createdAt: 1 }),
     );
     return harnessed;
   }
@@ -325,14 +376,43 @@ describe("sending to a group", () => {
     expect(controller.calls.at(-1)).toStrictEqual(["send", "g1", "x", PRINCIPAL, 50, 900]);
   });
 
+  it.each([
+    [{ quiesce_ms: "50", max_response_ms: " 9_00 " }, [50, 900]],
+    [{ quiesce_ms: 50.9, max_response_ms: 0 }, [50, 0]],
+    [{ quiesce_ms: null, max_response_ms: null }, [null, null]],
+    [{ quiesce_ms: 0, max_response_ms: 600_000 }, [0, 600_000]],
+  ])("reads the timings of %j as the reference does", async (timings, read) => {
+    const { routes, controller } = withGroup();
+    await routes.sendToGroup(request(PRINCIPAL, { data: "x", ...timings }), "g1");
+    expect(controller.calls.at(-1)?.slice(4)).toStrictEqual(read);
+  });
+
+  it.each([
+    [2 ** 62, "quiesce_ms must be a whole number from 0 to 600000"],
+    [-(2 ** 62), "quiesce_ms must be a whole number from 0 to 600000"],
+    // No clock can count to it.
+    [2 ** 63, "quiesce_ms must be a whole number"],
+    [-(2 ** 63), "quiesce_ms must be a whole number"],
+  ])("refuses to wait %d ms", async (wait, detail) => {
+    const { routes } = withGroup();
+    const response = await routes.sendToGroup(request(PRINCIPAL, { data: "x", quiesce_ms: wait }), "g1");
+    expect(response).toStrictEqual({ status: 422, body: { detail } });
+  });
+
+  it("lets a failure that is not the caller's through", async () => {
+    const { routes, controller } = withGroup();
+    controller.send = () => Promise.reject(new Error("the store is down"));
+    await expect(routes.sendToGroup(request(PRINCIPAL, { data: "x" }), "g1")).rejects.toThrow("the store is down");
+  });
+
   it("leaves the timings unset when the caller gives none", async () => {
     // Unset means "use the group's own", which is not the same as zero.
     const { routes, controller } = withGroup();
-    await routes.sendToGroup(request(PRINCIPAL, {}), "g1");
+    await routes.sendToGroup(request(PRINCIPAL, { data: "x" }), "g1");
     expect(controller.calls.at(-1)).toStrictEqual([
       "send",
       "g1",
-      golden.send_defaults_call[2],
+      "x",
       PRINCIPAL,
       golden.send_defaults_call[4],
       golden.send_defaults_call[5],
@@ -347,7 +427,7 @@ describe("sending to a group", () => {
         groupId: "g1",
         name: "private-member",
         workerIds: ["w1", "secret"],
-        createdBy: PRINCIPAL,
+        createdBy: PERSON,
         createdAt: 1000,
       }),
     );
@@ -364,7 +444,7 @@ describe("granting access", () => {
     const harnessed = harness();
     harnessed.controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     return harnessed;
   }
@@ -377,13 +457,14 @@ describe("granting access", () => {
   it("passes the grantee through", async () => {
     const { routes, controller } = withGroup();
     await routes.grantAccess(request(PRINCIPAL, { grantee: OTHER }), "g1");
-    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", OTHER, PRINCIPAL]);
+    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", `acme/${OTHER}`, PERSON]);
   });
 
-  it("defaults an absent grantee to nobody rather than everybody", async () => {
+  it.each([{}, { grantee: "" }])("needs somebody to grant it to: %j", async (body) => {
     const { routes, controller } = withGroup();
-    await routes.grantAccess(request(PRINCIPAL, {}), "g1");
-    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", golden.grant_default_call[2], PRINCIPAL]);
+    const refused = { status: 422, body: { detail: "grantee is required" } };
+    expect(await routes.grantAccess(request(PRINCIPAL, body), "g1")).toStrictEqual(refused);
+    expect(controller.calls.filter(([name]) => name === "grant_access")).toEqual([]);
   });
 });
 
@@ -392,7 +473,7 @@ describe("deleting a group", () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: [], createdBy: PERSON, createdAt: 1 }),
     );
     expect(await routes.deleteGroup(request(PRINCIPAL), "g1")).toStrictEqual(golden.delete);
     expect(controller.groups.has("g1")).toBe(!golden.delete_removed_it);
@@ -420,9 +501,21 @@ describe("the audit trail", () => {
     void controller;
   });
 
+  it("has a row for each command to log", () => expect(golden.audit_commands).toHaveLength(6));
+
+  it.each(golden.audit_commands)("logs $data without its secrets, and not all of it", async ({ data, command }) => {
+    const { routes, controller, audited } = harness();
+    controller.groups.set(
+      "g1",
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
+    );
+    await routes.sendToGroup(request(PRINCIPAL, { data }), "g1");
+    expect(audited.map((record) => record.detail)).toStrictEqual([{ group_id: "g1", send_id: "send-1", command }]);
+  });
+
   it("records nothing for a request it refused", async () => {
     const { routes, audited } = harness();
-    await routes.createGroup(request(PRINCIPAL, { worker_ids: ["secret"] }));
+    await routes.createGroup(request(PRINCIPAL, { name: "fleet", worker_ids: ["secret"] }));
     await routes.deleteGroup(request(PRINCIPAL), "nope");
     expect(audited).toStrictEqual([]);
   });
@@ -433,7 +526,7 @@ describe("the audit trail", () => {
     const { routes, controller, audited } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     await routes.sendToGroup(request(PRINCIPAL, { data: "x".repeat(300) }), "g1");
     expect((must(audited.at(-1), "the last audit entry").detail.command as string).length).toBe(
@@ -445,7 +538,7 @@ describe("the audit trail", () => {
     const { routes, controller, audited } = harness();
     controller.groups.set(
       "g1",
-      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PERSON, createdAt: 1 }),
     );
     await routes.grantAccess(request(PRINCIPAL, { grantee: OTHER }), "g1");
     const recorded = golden.audit.find((record) => record.event === "fanout.grant_access");
@@ -457,9 +550,12 @@ describe("the audit trail", () => {
     // write.
     const routes = createFanoutRoutes({
       controller: new FakeController(),
-      registry: { getDefinition: async () => undefined },
-      authz: { isAdmin: async () => true, canReadSession: async () => true },
+      registry: { getDefinition: async () => "one" },
+      authz: { canKnowOf: async () => true, isAdmin: async () => true, canReadSession: async () => true },
     });
-    expect((await routes.createGroup(request(PRINCIPAL, {}))).status).toBe(200);
+    const { status, body } = await routes.createGroup(request(PRINCIPAL, { name: "fleet", worker_ids: ["w1"] }));
+    expect(status).toBe(200);
+    // An id nobody can guess, as `uuid4().hex` is: its version and variant say so.
+    expect((body as { group_id: string }).group_id).toMatch(/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/);
   });
 });

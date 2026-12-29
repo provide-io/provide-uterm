@@ -25,6 +25,7 @@
  * before it reaches an operating system, which is where that check belongs.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { pyInt } from "../pycompat/index.ts";
 
 /** The two events a PAM module sends. */
@@ -45,27 +46,23 @@ export interface PamEvent {
   mode: PamMode;
   /** Where to reach the captured terminal, when there is one. */
   captureSocket: string | undefined;
+  /** The public keys that sshd took, as `publickey <type> <blob>`, when it says. */
+  sshAuthInfo: string[] | undefined;
+  /** When the process of the login began, in clock ticks since the system did: a pid is used again. */
+  startTicks: number | undefined;
 }
 
 /**
  * How long a line may be before it is dropped.
  *
  * A runaway sender is cut off at the line rather than at the connection: the
- * next line may be a real login.
+ * next line may be a real login. It has room for the keys a capture `open`
+ * carries: up to four, about 8 KB of base64 for an RSA one.
  */
 export const MAX_PAM_LINE = 16384;
 
 /** The mode the notify socket is created with, and nothing wider. */
 export const PAM_SOCKET_MODE = 0o600;
-
-/**
- * The umask the socket is bound under.
- *
- * Bound under it rather than chmod'd after: a post-bind `chmod` leaves a
- * window in which the socket exists at the default mode and any local user can
- * connect to it.
- */
-export const PAM_BIND_UMASK = 0o177;
 
 /**
  * Read one notification line, or nothing when it cannot be believed.
@@ -83,9 +80,9 @@ export function parsePamEvent(line: Uint8Array): PamEvent | undefined {
     // Decoded leniently on purpose: bytes that are not valid text still have
     // to be *read* before they can be refused, and a decoder that threw would
     // make a malformed line indistinguishable from a closed socket.
-    // Not trimmed first: `JSON.parse` already ignores surrounding
+    // Not trimmed first: `parseJson` already ignores surrounding
     // whitespace, which is what the reference's `strip()` was for.
-    data = JSON.parse(new TextDecoder().decode(line));
+    data = parseJson(new TextDecoder().decode(line));
   } catch {
     return undefined;
   }
@@ -115,6 +112,9 @@ export function parsePamEvent(line: Uint8Array): PamEvent | undefined {
     // Narrowed rather than trusted: only this exact word reaches capture.
     mode: (data as Record<string, unknown>).mode === "capture" ? "capture" : "notify",
     captureSocket: pyTruthyString((data as Record<string, unknown>).capture_socket),
+    sshAuthInfo: textsOf((data as Record<string, unknown>).ssh_auth_info),
+    // Zero is what a sender writes that could not read it.
+    startTicks: pyInt((data as Record<string, unknown>).start_ticks ?? 0) || undefined,
   };
 }
 
@@ -148,6 +148,12 @@ export function pamPeerAllowed(peerUid: number | undefined, allowed?: readonly n
  */
 export function pamLineAcceptable(line: Uint8Array): boolean {
   return line.length <= MAX_PAM_LINE;
+}
+
+/** The texts in a list, or nothing when there are none. */
+function textsOf(value: unknown): string[] | undefined {
+  const texts = Array.isArray(value) ? value.filter((one): one is string => typeof one === "string" && one !== "") : [];
+  return texts.length > 0 ? texts : undefined;
 }
 
 /** A value as `str(x or "")` gives it: a null or a false becomes empty. */

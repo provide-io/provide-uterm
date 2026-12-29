@@ -35,6 +35,21 @@ internal sealed class EmptyFanoutOutputSubscription : IFanoutOutputSubscription
 
 internal static class OutputCollector
 {
+    /// <summary>What is kept of a member's output, in bytes of UTF-8: the newest.</summary>
+    internal const int MaxOutputBytes = 1024 * 1024;
+
+    /// <summary>The end of a text, as many bytes of UTF-8 as may be and no part of a character.</summary>
+    private static string Newest(string text)
+    {
+        // No char is more than three bytes, so most output need not be encoded to know.
+        if (text.Length <= MaxOutputBytes / 3) return text;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length <= MaxOutputBytes) return text;
+        var from = bytes.Length - MaxOutputBytes;
+        while ((bytes[from] & 0xC0) == 0x80) from++;
+        return Encoding.UTF8.GetString(bytes, from, bytes.Length - from);
+    }
+
     internal static async Task<(string Output, int ElapsedMs, bool DeadlineExceeded)> CollectAsync(
         IFanoutOutputSubscription subscription,
         int quiesceMs,
@@ -70,26 +85,9 @@ internal static class OutputCollector
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                // Which of the two bounds cut the read decides what the silence
-                // meant, and the timers cannot answer that: when the budget is
-                // the tighter one this linked source and ct are set for the same
-                // instant, so whichever fired first used to decide whether the
-                // member was reported as collected or as failed. Read off the
-                // bounds themselves instead.
-                //
-                // A read that got its full quiesce window and heard nothing has
-                // quiesced, which is a collected — if empty — response. One cut
-                // short by what was left of the response budget has not: the
-                // caller is owed the cancellation, because a member starved of
-                // budget by the members ahead of it did not answer.
-                //
-                // Only when it said nothing at all, though. A member that
-                // answered and then went quiet HAS answered, whatever the
-                // budget did to a window it no longer needed. A group whose
-                // quiesce is longer than its cap cuts every window short by
-                // construction, and throwing there reported every one of its
-                // members as failed. Go's collector pins exactly that case.
-                if (remaining < quiesceMs && term.Length == 0 && snapshot.Length == 0) throw;
+                // Quiet, or the cap cut a quiesce window short. Which of the two it
+                // was does not matter: what is still queued at exit tells whether
+                // the member had finished.
                 break;
             }
 
@@ -97,6 +95,11 @@ internal static class OutputCollector
             if (string.Equals(item.Type, "term", StringComparison.Ordinal))
             {
                 term.Append(item.Text);
+                if (term.Length > 2 * MaxOutputBytes)
+                {
+                    var newest = Newest(term.ToString());
+                    term.Clear().Append(newest);
+                }
             }
             else if (string.Equals(item.Type, "snapshot", StringComparison.Ordinal))
             {
@@ -112,6 +115,6 @@ internal static class OutputCollector
         // stalled near the end.
         var deadlineExceeded = subscription.Pending > 0;
 
-        return (term.Length > 0 ? term.ToString() : snapshot, (int)clock.ElapsedMilliseconds, deadlineExceeded);
+        return (Newest(term.Length > 0 ? term.ToString() : snapshot), (int)clock.ElapsedMilliseconds, deadlineExceeded);
     }
 }

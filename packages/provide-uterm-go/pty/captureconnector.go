@@ -9,17 +9,17 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
-// captureBufferCap bounds the CaptureConnector rendered buffer. Port of
+// captureBufferCap bounds the CaptureConnector rendered buffer, in characters. Port of
 // capture_connector.py's 65536 cap.
 const captureBufferCap = 65536
 
@@ -60,48 +60,31 @@ func expectedStdinSocketPath(captureSocket string) string {
 	return captureSocket + ".stdin.sock"
 }
 
-// readProcessStat lets tests provide a process tree on hosts without /proc.
-var readProcessStat = os.ReadFile
+// maxAncestors bounds how far up from a process its ancestors are looked for.
+const maxAncestors = 64
 
-// isDescendantOf reports whether pid is ancestor or a descendant of it, walking
-// /proc/<pid>/stat parent links (field 4 is ppid), at most 64 steps. Returns
-// false when /proc is unavailable (e.g. macOS). Port of
-// capture_connector._is_descendant_of. A variable so a test can stub it.
+// procStat is processgroup.ProcStat, swappable in tests: not every host has /proc.
+var procStat = processgroup.ProcStat
+
+// isDescendantOf reports whether pid is ancestor or a descendant of it, by the
+// parent (field 4) that /proc gives each process; never on a host without /proc.
+// Port of capture_connector._is_descendant_of. A variable so a test can stub it.
 var isDescendantOf = func(pid, ancestor int) bool {
-	if pid == ancestor {
-		return true
-	}
-	current := pid
-	for i := 0; i < 64; i++ {
-		data, err := readProcessStat(fmt.Sprintf("/proc/%d/stat", current))
-		if err != nil {
-			return false
-		}
-		// Field 2 (comm) is in parens and may contain spaces, so split on the
-		// last ')' and parse the rest. rest[0] is state (field 3), rest[1] is
-		// ppid (field 4).
-		s := string(data)
-		idx := strings.LastIndex(s, ")")
-		if idx < 0 {
-			return false
-		}
-		rest := strings.Fields(s[idx+1:])
-		if len(rest) < 2 {
-			return false
-		}
-		ppid, err := strconv.Atoi(rest[1])
-		if err != nil {
-			return false
-		}
-		if ppid == ancestor {
+	for range maxAncestors {
+		if pid == ancestor {
 			return true
 		}
-		if ppid <= 1 {
+		fields, ok := procStat(pid)
+		if !ok || len(fields) < 2 {
 			return false
 		}
-		current = ppid
+		parent, err := strconv.Atoi(fields[1])
+		if err != nil {
+			return false
+		}
+		pid = parent
 	}
-	return false
+	return pid == ancestor
 }
 
 // CaptureConnector observes an LD_PRELOAD/DYLD-captured shell over a Unix socket
@@ -125,6 +108,12 @@ type CaptureConnector struct {
 	// via reconfigure). An admin-set path wins over a 0x06 announcement: if
 	// this is non-empty, 0x06 frames are a no-op. (Decision 2.)
 	configStdinSocketPath string
+	// configCols and configRows are the size the config last named, which the
+	// producer's own (cols, rows) may have replaced since.
+	configCols, configRows int
+	// repaint is that Reconfigure changed the size: the next poll returns a
+	// snapshot, as for a geometry frame.
+	repaint bool
 
 	mu          sync.Mutex
 	capture     *CaptureSocket
@@ -144,44 +133,22 @@ type CaptureConnector struct {
 // NewCaptureConnector validates config and builds a capture connector. Port of
 // CaptureConnector.__init__.
 func NewCaptureConnector(sessionID, displayName string, config map[string]any) (*CaptureConnector, error) {
-	if err := checkUnknownKeys("CaptureConnector", config, captureConnectorKeys); err != nil {
+	set, err := parseCaptureConfig(config, captureConfig{cols: 80, rows: 24, connectTimeout: 5})
+	if err != nil {
 		return nil, err
 	}
-	if _, ok := config["socket_path"]; !ok {
-		return nil, fmt.Errorf("CaptureConnector requires 'socket_path' in connector_config")
-	}
-	socketPath := fmt.Sprintf("%v", config["socket_path"])
-	stdinPath, _ := optString(config, "stdin_socket_path")
-	// The permissions the socket is bound with. The server sets it from
-	// pam.capture_socket_mode on every capture session, over anything the
-	// stored config says.
-	socketMode := OwnerOnlySocketMode
-	if v, ok := config["socket_mode"]; ok {
-		m, err := CheckSocketMode(v)
-		if err != nil {
-			return nil, err
-		}
-		socketMode = m
-	}
-
-	timeout := 5.0
-	switch t := config["connect_timeout_s"].(type) {
-	case float64:
-		timeout = t
-	case int:
-		timeout = float64(t)
-	}
-
 	return &CaptureConnector{
 		sessionID:             sessionID,
 		displayName:           displayName,
-		socketPath:            socketPath,
-		socketMode:            socketMode,
-		cols:                  coerceIntOr(config["cols"], 80),
-		rows:                  coerceIntOr(config["rows"], 24),
-		connectTimeout:        timeout,
-		stdinSocketPath:       stdinPath,
-		configStdinSocketPath: stdinPath,
+		socketPath:            set.socketPath,
+		socketMode:            set.socketMode,
+		cols:                  set.cols,
+		rows:                  set.rows,
+		configCols:            set.cols,
+		configRows:            set.rows,
+		connectTimeout:        set.connectTimeout,
+		stdinSocketPath:       set.stdinSocketPath,
+		configStdinSocketPath: set.stdinSocketPath,
 	}, nil
 }
 
@@ -250,10 +217,7 @@ func (c *CaptureConnector) PollMessages() []Frame {
 			text := c.decoder.Decode(frame.Data)
 			text = strings.ReplaceAll(text, "\r\n", "\n")
 			text = strings.ReplaceAll(text, "\n", "\r\n")
-			c.buffer += text
-			if len(c.buffer) > captureBufferCap {
-				c.buffer = c.buffer[len(c.buffer)-captureBufferCap:]
-			}
+			c.buffer = screen.LastChars(c.buffer+text, captureBufferCap)
 			c.pending += text
 			changed = true
 		case ChannelStdin:
@@ -293,20 +257,20 @@ func (c *CaptureConnector) PollMessages() []Frame {
 			// replaced by .stdin.sock.
 			expected := expectedStdinSocketPath(c.socketPath)
 			if announced != expected {
-				ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+				diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 					"capture_input_refused", "reason", "path",
 					"announced", announced, "expected", expected)
 				continue
 			}
 			if frame.PeerPid == 0 {
 				// Platform without SO_PEERCRED (macOS) or getsockopt failed.
-				ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+				diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 					"capture_input_refused", "reason", "peer_unverifiable")
 				continue
 			}
 			loginPid, found := loginPidFromSessionID(c.sessionID)
 			if !found || !isDescendantOf(frame.PeerPid, loginPid) {
-				ptel.GetLogger(context.Background(), "provide.uterm.pty").Warn(
+				diagnostics.GetLogger(context.Background(), "provide.uterm.pty").Warn(
 					"capture_input_refused", "reason", "peer_mismatch",
 					"peer_pid", frame.PeerPid, "login_pid", loginPid)
 				continue
@@ -317,23 +281,11 @@ func (c *CaptureConnector) PollMessages() []Frame {
 	}
 	// The last valid size of the drain, as Python applies it: once, and only
 	// if it differs from the size the drain started at.
-	resized := wantCols != c.cols || wantRows != c.rows
-	c.cols, c.rows = wantCols, wantRows
+	resized := c.repaint || wantCols != c.cols || wantRows != c.rows
+	c.cols, c.rows, c.repaint = wantCols, wantRows, false
 	// Apply the 0x06 announcement, if one arrived and changed the path.
 	if newStdinPath != nil {
-		c.stdinSocketPath = *newStdinPath
-		// The next keystroke connects to the new socket (or no socket, if the
-		// path was withdrawn). Close any open writer so it reconnects. Inlined
-		// (not c.closeStdinWriter()) because we already hold c.mu — calling
-		// closeStdinWriter here would deadlock on the re-entrant Lock.
-		if c.stdinWriter != nil {
-			w := c.stdinWriter
-			c.stdinWriter = nil
-			// Close outside the critical section would need an unlock/relock
-			// dance; Close on a Unix conn is cheap and non-blocking enough to
-			// do under the lock, matching the Python path.
-			_ = w.Close()
-		}
+		c.setStdinPathLocked(*newStdinPath)
 	}
 	var frames []Frame
 	if changed && c.pending != "" {
@@ -352,9 +304,7 @@ func (c *CaptureConnector) PollMessages() []Frame {
 // HandleInput forwards keystrokes to the stdin socket when configured. Port of
 // CaptureConnector.handle_input.
 func (c *CaptureConnector) HandleInput(ctx context.Context, data string) []Frame {
-	if c.stdinSocketPath != "" {
-		c.forwardStdin([]byte(data))
-	}
+	c.forwardStdin([]byte(data))
 	return nil
 }
 
@@ -363,6 +313,10 @@ func (c *CaptureConnector) HandleInput(ctx context.Context, data string) []Frame
 func (c *CaptureConnector) forwardStdin(data []byte) {
 	for attempt := 0; attempt < 2; attempt++ {
 		c.mu.Lock()
+		if c.stdinSocketPath == "" {
+			c.mu.Unlock()
+			return
+		}
 		if c.stdinWriter == nil {
 			conn, err := net.Dial("unix", c.stdinSocketPath)
 			if err != nil {
@@ -390,6 +344,17 @@ func (c *CaptureConnector) closeStdinWriter() {
 	c.mu.Unlock()
 	if w != nil {
 		_ = w.Close()
+	}
+}
+
+// setStdinPathLocked has the next keystroke connect to path, or go nowhere when
+// it is empty. Close on a Unix conn is cheap and non-blocking enough to do
+// under c.mu, which the caller holds.
+func (c *CaptureConnector) setStdinPathLocked(path string) {
+	c.stdinSocketPath = path
+	if c.stdinWriter != nil {
+		_ = c.stdinWriter.Close()
+		c.stdinWriter = nil
 	}
 }
 
@@ -465,7 +430,7 @@ func (c *CaptureConnector) snapshotLocked() Frame {
 		"screen_hash":        md5Hex(screen),
 		"cursor_at_end":      true,
 		"has_trailing_space": false,
-		"prompt_detected":    false,
+		"prompt_detected":    nil,
 		"ts":                 nowTS(),
 	}
 }

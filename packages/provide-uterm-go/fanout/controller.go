@@ -7,14 +7,6 @@
 // multiplexes one operator's input to a GROUP of worker sessions and collects /
 // compares their output (divergence detection). Port of
 // provide.uterm.server.bridge.fanout.
-//
-// Deviation: the Python controller's fan-out policy gate (deny/hold/approval
-// path) and the approval-store pruning subscription are NOT ported here — this
-// port implements the standard-execution path (parallel + sequential broadcast,
-// output collection, divergence flagging) that the REST + browser-WS + MCP
-// surfaces exercise. Go's regexp is RE2 (linear time), so the Python ReDoS
-// pattern-safety scanner is unnecessary for error_pattern validation; a length
-// bound plus a compile check is retained.
 package fanout
 
 import (
@@ -23,16 +15,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"sync"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
-
-// maxErrorPatternLen bounds a group's error_pattern. Port of
-// rest_helpers.MAX_EXPECT_REGEX_LEN.
-const maxErrorPatternLen = 200
 
 var (
 	// ErrPrincipalRequired means dispatch was attempted without a resolved,
@@ -46,7 +34,7 @@ var (
 )
 
 // GroupRejectedError is a group [Controller.CreateGroup] refuses to create: too
-// many members, or an error_pattern that is too long or does not compile. Its
+// many members, or an error_pattern that cannot be searched for. Its
 // message is written for the caller and is safe to return to it, which is what
 // distinguishes it from any other error that reaches the route — those are
 // server faults and are not echoed. Port of FanOutGroupRejectedError (the
@@ -71,6 +59,17 @@ type Hub interface {
 	SendWorker(ctx context.Context, workerID string, msg map[string]any) (bool, error)
 	// Broadcast delivers msg to all browser observers of workerID.
 	Broadcast(ctx context.Context, workerID string, msg map[string]any) error
+	// AppendEventData appends an event to those of workerID.
+	AppendEventData(ctx context.Context, workerID, eventType string, data map[string]any) (map[string]any, error)
+	// AnnounceFanoutHold tells who can decide about request that it waits, and
+	// AnnounceFanoutOutcome its sessions what became of it.
+	AnnounceFanoutHold(ctx context.Context, request *hub.ApprovalRequest)
+	AnnounceFanoutOutcome(ctx context.Context, request *hub.ApprovalRequest, outcome, detail string)
+	// RedactTextForPrincipal returns text as the output policy lets principal
+	// read it.
+	RedactTextForPrincipal(ctx context.Context, workerID, text string, principal *hub.Principal) (string, error)
+	// SessionTenant is the tenant that a session is of.
+	SessionTenant(workerID string) *string
 	// EventBus returns the hub's event bus (nil when unconfigured).
 	EventBus() *hub.EventBus
 }
@@ -81,6 +80,8 @@ type Controller struct {
 	hub          Hub
 	store        Store
 	authorizer   Authorizer
+	policy       PolicyGate
+	approvals    *hub.InMemoryApprovalStore
 	clock        hub.Clock
 	maxGroupSize int
 	newID        func() string
@@ -94,6 +95,11 @@ type Config struct {
 	// Authorizer resolves current session membership and access. It is mandatory
 	// for Send; nil controllers fail closed.
 	Authorizer Authorizer
+	// Policy judges each command before it is sent. nil allows every one.
+	Policy PolicyGate
+	// Approvals keeps the commands Policy holds. Without it a held command is
+	// refused.
+	Approvals *hub.InMemoryApprovalStore
 	// Clock supplies wall time for send_id timestamps. nil → real clock.
 	Clock hub.Clock
 	// MaxGroupSize bounds a group's worker count. 0 → 50.
@@ -123,6 +129,7 @@ func NewController(h Hub, cfg Config) *Controller {
 	}
 	return &Controller{
 		hub: h, store: store, authorizer: cfg.Authorizer, clock: clock,
+		policy: cfg.Policy, approvals: cfg.Approvals,
 		maxGroupSize: maxSize, newID: idGen, openCapture: OpenCapture,
 	}
 }
@@ -146,13 +153,13 @@ func newHexID() string {
 // -- Group CRUD --------------------------------------------------------------
 
 // CreateGroup validates and persists a new group, returning its GroupID. It
-// enforces the max group size and validates error_pattern (bounded length +
-// compilable) exactly like the Python create_group. Port of create_group.
+// enforces the max group size and refuses an error_pattern that cannot be
+// searched for, like the Python create_group. Port of create_group.
 func (c *Controller) CreateGroup(group *Group, principal string) (string, error) {
 	if len(group.WorkerIDs) > c.maxGroupSize {
 		return "", &GroupRejectedError{fmt.Sprintf("Group size %d exceeds max %d", len(group.WorkerIDs), c.maxGroupSize)}
 	}
-	if _, err := validateErrorPattern(group.ErrorPattern); err != nil {
+	if _, err := hub.CompileErrorPattern(group.ErrorPattern); err != nil {
 		return "", &GroupRejectedError{err.Error()}
 	}
 	group.CreatedBy = principal
@@ -201,64 +208,125 @@ func (c *Controller) authorizedGroup(groupID, principal string) *Group {
 
 // -- Send --------------------------------------------------------------------
 
-// Send reauthorizes the global-admin principal against every current stored
-// member, dispatches only to allowed members, and reports all others failed.
-// quiesceMS / maxResponseMS <= 0 fall back to the group defaults.
+// Send puts data to the policy and, when that allows it, dispatches it to the
+// members principal may reach, reporting all others failed. A command the policy
+// holds comes back with an ApprovalID and is sent when [Controller.Resolve]
+// approves it. A nil quiesceMS or maxResponseMS stands for the group's own.
+// Port of send.
 func (c *Controller) Send(
 	ctx context.Context,
 	groupID, data string,
 	principal *serverauth.Principal,
-	quiesceMS, maxResponseMS int,
+	quiesceMS, maxResponseMS *int,
 ) (Result, error) {
-	empty := func() Result {
-		return Result{
-			GroupID: groupID, SendID: c.newID(), Command: data, SentAt: c.clock.Wall(),
-			Results: []SessionResult{}, DivergentSessions: []string{}, FailedSessions: []string{},
-		}
+	d, err := c.authorize(ctx, groupID, data, principal, quiesceMS, maxResponseMS)
+	if err != nil || d == nil {
+		return c.emptyResult(groupID, data), err
 	}
+	switch decision := c.ask(ctx, d); decision.Action {
+	case "allow":
+		return c.dispatch(ctx, d), nil
+	case "hold":
+		return c.hold(ctx, d), nil
+	default:
+		return c.refusedResult(groupID, data, refusal(decision)), nil
+	}
+}
+
+// dispatch is a command that principal may send now: to group, whose members are
+// the ones they may reach, and not to refused.
+type dispatch struct {
+	group                    Group
+	refused                  []string
+	command                  string
+	principal                *serverauth.Principal
+	quiesceMS, maxResponseMS *int
+}
+
+// authorize checks principal against every current stored member, and returns nil
+// when they have no such group. Port of _authorized_dispatch_snapshot.
+func (c *Controller) authorize(
+	ctx context.Context, groupID, command string, principal *serverauth.Principal, quiesceMS, maxResponseMS *int,
+) (*dispatch, error) {
 	if principal == nil || principal.SubjectID == "" || principal.SubjectID == "anonymous" {
-		return empty(), ErrPrincipalRequired
+		return nil, ErrPrincipalRequired
 	}
 	if c.authorizer == nil {
-		return empty(), ErrAuthorizerUnavailable
+		return nil, ErrAuthorizerUnavailable
 	}
 	if !c.authorizer.IsGlobalAdmin(principal) {
-		return empty(), ErrAdminRequired
+		return nil, ErrAdminRequired
 	}
-	group := c.authorizedGroup(groupID, principal.SubjectID)
+	group := c.authorizedGroup(groupID, identity.In(principal.TenantID, principal.SubjectID))
 	if group == nil {
-		return empty(), nil
+		return nil, nil
 	}
-	allowed := make([]string, 0, len(group.WorkerIDs))
-	refused := make([]string, 0)
+	d := &dispatch{
+		group: *group, command: command, principal: principal,
+		quiesceMS: quiesceMS, maxResponseMS: maxResponseMS,
+	}
+	d.group.WorkerIDs = make([]string, 0, len(group.WorkerIDs))
 	for _, workerID := range group.WorkerIDs {
 		if c.authorizer.CanReadMember(ctx, principal, workerID) {
-			allowed = append(allowed, workerID)
+			d.group.WorkerIDs = append(d.group.WorkerIDs, workerID)
 		} else {
-			refused = append(refused, workerID)
+			d.refused = append(d.refused, workerID)
 		}
 	}
-	dispatchGroup := *group
-	dispatchGroup.WorkerIDs = append([]string(nil), allowed...)
-	qMS := quiesceMS
-	if qMS <= 0 {
-		qMS = group.QuiesceMS
+	return d, nil
+}
+
+// dispatch sends d and collects what its members answer.
+func (c *Controller) dispatch(ctx context.Context, d *dispatch) Result {
+	quiesceMS, maxResponseMS := d.group.QuiesceMS, d.group.MaxResponseMS
+	if d.quiesceMS != nil {
+		quiesceMS = *d.quiesceMS
 	}
-	mMS := maxResponseMS
-	if mMS <= 0 {
-		mMS = group.MaxResponseMS
+	if d.maxResponseMS != nil {
+		maxResponseMS = *d.maxResponseMS
 	}
-	var result Result
-	if group.Mode == "sequential" {
-		result = c.sendSequential(ctx, &dispatchGroup, data, qMS, mMS, principal.SubjectID)
-	} else {
-		result = c.sendParallel(ctx, &dispatchGroup, data, qMS, mMS, principal.SubjectID)
+	send := c.sendParallel
+	if d.group.Mode == "sequential" {
+		send = c.sendSequential
 	}
-	for _, wid := range refused {
-		result.Results = append(result.Results, SessionResult{WorkerID: wid, OK: false})
-		result.FailedSessions = append(result.FailedSessions, wid)
+	result := send(ctx, &d.group, d.command, quiesceMS, maxResponseMS, d.principal)
+	for _, workerID := range d.refused {
+		result.Results = append(result.Results, SessionResult{WorkerID: workerID, OK: false})
+		result.FailedSessions = append(result.FailedSessions, workerID)
 	}
-	return result, nil
+	return result
+}
+
+// emptyResult is a send that reached nobody.
+func (c *Controller) emptyResult(groupID, command string) Result {
+	return Result{
+		GroupID: groupID, SendID: c.newID(), Command: command, SentAt: c.clock.Wall(),
+		Results: []SessionResult{}, DivergentSessions: []string{}, FailedSessions: []string{},
+	}
+}
+
+func (c *Controller) refusedResult(groupID, command, reason string) Result {
+	result := c.emptyResult(groupID, command)
+	result.Error = reason
+	return result
+}
+
+// answer is what workerID answers to a command it was sent, as principal may
+// read it, or that it failed, if the output policy cannot be asked. Divergence
+// and the error pattern are judged by this text too: judged by the output itself
+// they would tell the sender what their copy hides. Port of _collect.
+func (c *Controller) answer(
+	ctx context.Context, capture *Capture, workerID string, quiesceMS, maxMS int, principal *serverauth.Principal,
+) SessionResult {
+	output, elapsed := capture.Collect(ctx, quiesceMS, maxMS)
+	delta, err := c.hub.RedactTextForPrincipal(ctx, workerID, output,
+		&hub.Principal{SubjectID: principal.SubjectID, TenantID: principal.TenantID, Roles: principal.Roles.Flags(), Claims: principal.Claims})
+	if err != nil {
+		return SessionResult{WorkerID: workerID}
+	}
+	// One that was still talking when the time ran out is reported, partial
+	// output and all, so the caller cannot take it for a complete answer.
+	return SessionResult{WorkerID: workerID, OK: !capture.DeadlineExceeded, OutputDelta: &delta, ElapsedMS: elapsed}
 }
 
 // notifyObservers tells each target session's observers that this input is
@@ -284,141 +352,104 @@ func inputFrame(data string, ts float64) map[string]any {
 
 // sendParallel broadcasts to every worker concurrently then collects output
 // concurrently. Port of _send_parallel.
-func (c *Controller) sendParallel(ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal string) Result {
+func (c *Controller) sendParallel(
+	ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal *serverauth.Principal,
+) Result {
 	sendID := c.newID()
 	sentAt := c.clock.Wall()
 	frame := inputFrame(data, sentAt)
 
 	n := len(group.WorkerIDs)
 	captures := make([]*Capture, n)
-	captureOK := make([]bool, n)
+	results := make([]SessionResult, n)
 	readyGroup := *group
 	readyGroup.WorkerIDs = make([]string, 0, n)
 	for i, wid := range group.WorkerIDs {
+		results[i].WorkerID = wid
 		capture, err := c.openCapture(c.hub.EventBus(), wid)
 		if err != nil {
 			continue
 		}
 		captures[i] = capture
-		captureOK[i] = true
 		readyGroup.WorkerIDs = append(readyGroup.WorkerIDs, wid)
 	}
-	c.notifyObservers(ctx, &readyGroup, data, sendID, principal)
+	c.notifyObservers(ctx, &readyGroup, data, sendID, principal.SubjectID)
 
-	sendOK := make([]bool, n)
-	deltas := make([]string, n)
-	elapsed := make([]int, n)
 	var workers sync.WaitGroup
 	for i, wid := range group.WorkerIDs {
-		if !captureOK[i] {
+		if captures[i] == nil {
 			continue
 		}
 		workers.Add(1)
 		go func(i int, wid string) {
 			defer workers.Done()
 			defer captures[i].Close()
-			ok, _ := c.hub.SendWorker(ctx, wid, frame)
-			sendOK[i] = ok
-			if ok {
-				deltas[i], elapsed[i] = captures[i].Collect(ctx, quiesceMS, maxMS)
+			if ok, _ := c.hub.SendWorker(ctx, wid, frame); ok {
+				results[i] = c.answer(ctx, captures[i], wid, quiesceMS, maxMS, principal)
 			}
 		}(i, wid)
 	}
 	workers.Wait()
 
-	results := make([]SessionResult, 0, n)
-	failed := []string{}
-	var successOutputs []string
-	var successIdx []int
-	for i, wid := range group.WorkerIDs {
-		switch {
-		case sendOK[i] && !captures[i].DeadlineExceeded:
-			d := deltas[i]
-			results = append(results, SessionResult{WorkerID: wid, OK: true, OutputDelta: &d, ElapsedMS: elapsed[i]})
-			successOutputs = append(successOutputs, d)
-			successIdx = append(successIdx, len(results)-1)
-		case sendOK[i]:
-			// Delivered to, but still talking when the budget ran out. Keep the
-			// partial output on the row and report the member, so the caller
-			// cannot read a truncated response as a complete one.
-			d := deltas[i]
-			results = append(results, SessionResult{WorkerID: wid, OK: false, OutputDelta: &d, ElapsedMS: elapsed[i]})
-			failed = append(failed, wid)
-		default:
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
-		}
-	}
-
-	divergent := applyDivergence(results, successOutputs, successIdx, group.DivergenceThreshold)
-	return Result{
-		GroupID:           group.GroupID,
-		SendID:            sendID,
-		Command:           data,
-		SentAt:            sentAt,
-		Results:           results,
-		DivergentSessions: divergent,
-		FailedSessions:    failed,
-	}
+	return c.result(group, data, sendID, sentAt, results)
 }
 
 // sendSequential broadcasts to workers one at a time, optionally stopping on
 // the first error-pattern match. Port of _send_sequential.
-func (c *Controller) sendSequential(ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal string) Result {
+func (c *Controller) sendSequential(
+	ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal *serverauth.Principal,
+) Result {
 	sendID := c.newID()
 	sentAt := c.clock.Wall()
 	frame := inputFrame(data, sentAt)
 	// error_pattern is validated at create time; a compile failure here is
 	// impossible for a persisted group, so a nil re disables the stop check.
-	errRe, _ := validateErrorPattern(group.ErrorPattern)
+	errRe, _ := hub.CompileErrorPattern(group.ErrorPattern)
 
-	results := make([]SessionResult, 0, len(group.WorkerIDs))
-	failed := []string{}
-	var successOutputs []string
-	var successIdx []int
+	results := make([]SessionResult, len(group.WorkerIDs))
 	stopped := false
-
-	for _, wid := range group.WorkerIDs {
+	for i, wid := range group.WorkerIDs {
+		results[i].WorkerID = wid
 		if stopped {
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
 			continue
 		}
 		capture, err := c.openCapture(c.hub.EventBus(), wid)
 		if err != nil {
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
 			continue
 		}
 		memberGroup := *group
 		memberGroup.WorkerIDs = []string{wid}
-		c.notifyObservers(ctx, &memberGroup, data, sendID, principal)
-		ok, _ := c.hub.SendWorker(ctx, wid, frame)
-		if !ok {
-			capture.Close()
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
-			continue
+		c.notifyObservers(ctx, &memberGroup, data, sendID, principal.SubjectID)
+		if ok, _ := c.hub.SendWorker(ctx, wid, frame); ok {
+			results[i] = c.answer(ctx, capture, wid, quiesceMS, maxMS, principal)
 		}
-		delta, elapsed := capture.Collect(ctx, quiesceMS, maxMS)
-		cutShort := capture.DeadlineExceeded
 		capture.Close()
-		d := delta
-		results = append(results, SessionResult{WorkerID: wid, OK: !cutShort, OutputDelta: &d, ElapsedMS: elapsed})
-		if cutShort {
-			// Same rule as the parallel path: still talking when the budget
-			// ran out is not a complete response.
-			failed = append(failed, wid)
+		stopped = group.StopOnFirstError && errRe != nil && results[i].OutputDelta != nil &&
+			errRe.MatchString(*results[i].OutputDelta)
+	}
+	return c.result(group, data, sendID, sentAt, results)
+}
+
+// result sums up what the members of group answered, in their order, and flags
+// those whose answers diverge.
+func (c *Controller) result(group *Group, data, sendID string, sentAt float64, results []SessionResult) Result {
+	divergent, failed := []string{}, []string{}
+	var outputs []string
+	var answered []*SessionResult
+	for i := range results {
+		if results[i].OK {
+			outputs = append(outputs, *results[i].OutputDelta)
+			answered = append(answered, &results[i])
 		} else {
-			successOutputs = append(successOutputs, delta)
-			successIdx = append(successIdx, len(results)-1)
-		}
-		if group.StopOnFirstError && errRe != nil && errRe.MatchString(delta) {
-			stopped = true
+			failed = append(failed, results[i].WorkerID)
 		}
 	}
-
-	divergent := applyDivergence(results, successOutputs, successIdx, group.DivergenceThreshold)
+	for i, diverges := range ComputeDivergence(outputs, group.DivergenceThreshold) {
+		if diverges {
+			answered[i].Divergent = true
+			divergent = append(divergent, answered[i].WorkerID)
+		}
+	}
 	return Result{
 		GroupID:           group.GroupID,
 		SendID:            sendID,
@@ -428,38 +459,4 @@ func (c *Controller) sendSequential(ctx context.Context, group *Group, data stri
 		DivergentSessions: divergent,
 		FailedSessions:    failed,
 	}
-}
-
-// applyDivergence flags divergent successful results in place and returns the
-// list of divergent worker ids. Shared by both send modes.
-func applyDivergence(results []SessionResult, successOutputs []string, successIdx []int, threshold float64) []string {
-	divergent := []string{}
-	if len(successOutputs) == 0 {
-		return divergent
-	}
-	flags := ComputeDivergence(successOutputs, threshold)
-	for k, idx := range successIdx {
-		if flags[k] {
-			results[idx].Divergent = true
-			divergent = append(divergent, results[idx].WorkerID)
-		}
-	}
-	return divergent
-}
-
-// validateErrorPattern bounds and compiles a group's error_pattern. An empty
-// pattern is valid and returns (nil, nil). Port of the compile_expect_regex
-// bound applied by create_group (Go RE2 makes the ReDoS scanner unnecessary).
-func validateErrorPattern(pattern string) (*regexp.Regexp, error) {
-	if pattern == "" {
-		return nil, nil
-	}
-	if len(pattern) > maxErrorPatternLen {
-		return nil, fmt.Errorf("error_pattern too long: %d > %d", len(pattern), maxErrorPatternLen)
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return nil, fmt.Errorf("invalid error_pattern: %w", err)
-	}
-	return re, nil
 }

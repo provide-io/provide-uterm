@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from provide.telemetry import get_logger
 
 from provide.uterm.file_io import secure_open_append
+from provide.uterm.json_nesting import loads
 from provide.uterm.recording import RECORDING_INSTANCE_KEY
 from provide.uterm.redaction import redact_structure, redact_text
 
@@ -118,7 +119,7 @@ class SessionLogger:
                     with self._path.open(encoding="utf-8") as f:
                         for line in f:
                             try:
-                                item = json.loads(line)
+                                item = loads(line)
                             except json.JSONDecodeError:
                                 continue
                             if event and item.get("event") != event:
@@ -332,7 +333,7 @@ class SessionLogger:
                 logger.warning(
                     "session_logger_periodic_flush_failed",
                     session_id=self._session_id,
-                    error=str(exc),
+                    error=type(exc).__name__,
                 )
 
     def _redact_text(self, value: str) -> str:

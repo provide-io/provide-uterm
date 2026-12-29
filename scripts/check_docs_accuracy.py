@@ -182,8 +182,11 @@ def _link_violations(path: Path, content: str, anchor_map: dict[Path, set[str]])
             violations.append(f"{path}: missing link target {link}")
             continue
         if anchor:
-            anchors = anchor_map.get(target_path, set())
-            if unquote(anchor) not in anchors:
+            # A page may link to a heading of a file outside DOC_PATHS, such as a
+            # package's README, whose headings nobody has collected yet.
+            if target_path not in anchor_map and target_path.suffix == ".md":
+                anchor_map[target_path] = _extract_anchors(target_path.read_text(encoding="utf-8"))
+            if unquote(anchor) not in anchor_map.get(target_path, set()):
                 violations.append(f"{path}: missing anchor #{anchor} in {target_path}")
     return violations
 
@@ -272,31 +275,47 @@ def _tool_count_violations(root: Path) -> list[str]:
 
 
 def _typescript_route_violations(root: Path) -> list[str]:
-    """Compare the Node server's mounted operations and verbs to the matrix."""
+    """Check shared operation names and the complete runtime-tested Node route list."""
     source = root / "packages/provide-uterm-ts/src"
-    matrix = root / "docs/protocol-matrix.md"
-    app = (source / "server/app.ts").read_text(encoding="utf-8")
-    registry = (source / "api-routes/routes.ts").read_text(encoding="utf-8")
-    section = matrix.read_text(encoding="utf-8").partition("## TypeScript runtime status")[2].split("\n## ")[0]
-    declaration = re.search(r"SERVED_CAPABILITIES[^=]*=\s*\[([^]]+)\]", app)
-    if not declaration:
-        return [f"{matrix}: cannot locate SERVED_CAPABILITIES in app.ts"]
-    mounted = set(re.findall(r'"([^"]+)"', declaration[1]))
-    routes = {
-        name: f"{method} {path}"
-        for name, method, path in re.findall(
-            r'operation: "([^"]+)",\s*method: "([^"]+)",\s*template: "([^"]+)"', registry
-        )
-    }
-    rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \|", section, re.MULTILINE)
+    page = root / "docs/protocol/typescript.md"
+    registry_path = source / "api-routes/routes.ts"
+    access_path = source / "server/route-access.test.ts"
+    missing = [path for path in (registry_path, access_path, page) if not path.is_file()]
+    if missing:
+        return [f"{path}: missing Node route input" for path in missing]
+
+    registry = registry_path.read_text(encoding="utf-8")
+    operations = re.findall(r'operation: "([^"]+)",\s*method: "([^"]+)",\s*template: "([^"]+)"', registry)
+    routes = {f"{method} {path}": name for name, method, path in operations}
+    if not routes or len(routes) != len(operations) or len(set(routes.values())) != len(routes):
+        return [f"{page}: empty or duplicate shared operation declarations"]
+
+    # The runtime tests compare these independent lists with app.routes, including
+    # optional gateway routes, asset mounts and upgrades. Do not infer mounts from
+    # the shared API alone. It excludes Node-specific handlers and WebSockets.
+    access = access_path.read_text(encoding="utf-8")
+    mounted: set[str] = set()
+    for group in ("PUBLIC", "SHORT_LINK", "FILES", "GUARDED", "OF_GATEWAYS", "SOCKETS"):
+        match = re.search(rf"^const {group}\s*=\s*\[([^\]]*)\];", access, re.MULTILINE)
+        entries = re.findall(r'"([A-Z]+ /[^"]+)"', match[1]) if match else []
+        if not entries or len(entries) != len(set(entries)) or mounted.intersection(entries):
+            return [f"{page}: missing or duplicate Node routes in {group}"]
+        mounted.update(entries)
+
+    text = _visible_markdown(page.read_text(encoding="utf-8"))
+    section = text.partition("## Node route inventory\n")[2].split("\n## ")[0]
+    rows = re.findall(r"^\| `([^`]+)` \| (?:`([^`]+)`|—) \|$", section, re.MULTILINE)
     documented = dict(rows)
-    if not mounted or not rows or len(documented) != len(rows):
-        return [f"{matrix}: empty or duplicate TypeScript runtime entries"]
+    if not rows or len(documented) != len(rows):
+        return [f"{page}: empty or duplicate Node route entries"]
     violations = []
-    for name in sorted(mounted | documented.keys()):
-        if name not in mounted or name not in routes or routes[name] != documented.get(name):
-            expected = routes.get(name, "missing route definition") if name in mounted else "unmounted"
-            violations.append(f"{matrix}: {name} expected {expected}, found {documented.get(name)}")
+    for route in sorted(mounted | routes.keys() | documented.keys()):
+        if route not in mounted:
+            violations.append(f"{page}: {route} is not mounted")
+        elif route not in documented:
+            violations.append(f"{page}: missing {route}")
+        elif documented[route] != routes.get(route, ""):
+            violations.append(f"{page}: {route} expected operation {routes.get(route, '—')}")
     return violations
 
 
@@ -339,7 +358,7 @@ def _structural_claim_violations(root: Path) -> list[str]:
     readme = root / "README.md"
 
     # --- 3. Package count ---
-    # Count packages/ subdirectories and compare to CLAUDE.md's "N packages under packages/" claim.
+    # Count packages/ subdirectories and compare to AGENTS.md's "N packages under packages/" claim.
     #
     # Submodules under packages/ are NOT this repo's packages. provide-telemetry
     # is vendored there as a git submodule -- a dependency that happens to live
@@ -347,19 +366,21 @@ def _structural_claim_violations(root: Path) -> list[str]:
     # the submodule was added, about a package the sentence was never claiming
     # and the table beneath it does not list. Read .gitmodules rather than
     # hardcoding the name, so the next vendored submodule needs no edit here.
-    claude_md = root / "CLAUDE.md"
-    if claude_md.exists():
+    agents_md = root / "AGENTS.md"
+    if not agents_md.exists():
+        violations.append(f"{agents_md}: missing, so its package count and auth modes cannot be checked")
+    else:
         submodules = submodule_dirs(root)
         actual_pkg_count = sum(1 for p in (root / "packages").iterdir() if p.is_dir() and p.resolve() not in submodules)
-        claude_text = claude_md.read_text(encoding="utf-8")
-        pkg_count_match = re.search(r"(\d+)\s+packages?\s+under\s+[`']?packages/[`']?", claude_text)
+        agents_text = agents_md.read_text(encoding="utf-8")
+        pkg_count_match = re.search(r"(\d+)\s+packages?\s+under\s+[`']?packages/[`']?", agents_text)
         if pkg_count_match:
             doc_pkg_count = int(pkg_count_match.group(1))
             if doc_pkg_count != actual_pkg_count:
-                for line_no, line in enumerate(claude_text.splitlines(), start=1):
+                for line_no, line in enumerate(agents_text.splitlines(), start=1):
                     if pkg_count_match.group(0) in line:
                         violations.append(
-                            f"{claude_md}:{line_no}: says {doc_pkg_count} packages under packages/,"
+                            f"{agents_md}:{line_no}: says {doc_pkg_count} packages under packages/,"
                             f" found {actual_pkg_count} directories"
                         )
                         break
@@ -397,19 +418,19 @@ def _structural_claim_violations(root: Path) -> list[str]:
 
     # --- 6. Auth modes documented AND implemented ---
     # The supported auth modes are a security contract. Catch drift in EITHER
-    # direction: each canonical mode must be both documented on CLAUDE.md's
+    # direction: each canonical mode must be both documented on AGENTS.md's
     # "Auth modes" line and referenced (as a quoted literal) in the server auth
     # source. Complements check #5 (which guards against the removed `dev`/`none`
     # modes reappearing).
     auth_modes = ("dev_token", "jwt", "header", "api_key", "webhook")
     server_auth_src = root / "packages/provide-uterm-server/src/provide/uterm/server"
-    if claude_md.exists() and server_auth_src.is_dir():
-        claude_text = claude_md.read_text(encoding="utf-8")
-        auth_line = next((ln for ln in claude_text.splitlines() if "Auth modes:" in ln), "")
+    if agents_md.exists() and server_auth_src.is_dir():
+        agents_text = agents_md.read_text(encoding="utf-8")
+        auth_line = next((ln for ln in agents_text.splitlines() if "Auth modes:" in ln), "")
         src_blob = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in server_auth_src.rglob("*.py"))
         for mode in auth_modes:
             if f"`{mode}`" not in auth_line:
-                violations.append(f"{claude_md}: 'Auth modes' line does not document the '{mode}' auth mode")
+                violations.append(f"{agents_md}: 'Auth modes' line does not document the '{mode}' auth mode")
             if f'"{mode}"' not in src_blob and f"'{mode}'" not in src_blob:
                 violations.append(
                     f"{server_auth_src}: auth mode '{mode}' is documented but not referenced in the server auth source"

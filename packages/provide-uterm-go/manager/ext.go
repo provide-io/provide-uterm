@@ -12,9 +12,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
+	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // Standardized DAS events for the agent lifecycle. The Python side builds these
@@ -44,21 +48,26 @@ func (NoOpAgentSpawnPolicyGate) InterceptSpawn(_ context.Context, _, _ string, _
 // WebhookAgentSpawnPolicyGate delegates spawn decisions to an external webhook,
 // mirroring WebhookAgentSpawnPolicyGate in manager/ext.py.
 type WebhookAgentSpawnPolicyGate struct {
-	URL     string
-	Secret  string
-	Timeout time.Duration
-	client  *http.Client
+	url    string
+	secret string
+	client *egress.WebhookClient
+	logger *slog.Logger
+	now    func() float64 // the wall clock that signatures are judged by
 }
 
-// NewWebhookAgentSpawnPolicyGate constructs a webhook gate.
-func NewWebhookAgentSpawnPolicyGate(url, secret string, timeoutS float64) *WebhookAgentSpawnPolicyGate {
+// NewWebhookAgentSpawnPolicyGate constructs a webhook gate. The answer that
+// allows a spawn has to come from the URL configured, at an address that guard
+// allows; nil is a guard with the defaults. With a secret it has to be signed.
+func NewWebhookAgentSpawnPolicyGate(url, secret string, timeoutS float64, guard *egress.Guard) *WebhookAgentSpawnPolicyGate {
 	if timeoutS <= 0 {
 		timeoutS = 2.0
 	}
 	return &WebhookAgentSpawnPolicyGate{
-		URL:     url,
-		Secret:  secret,
-		Timeout: time.Duration(timeoutS * float64(time.Second)),
+		url:    url,
+		secret: secret,
+		client: guard.WebhookClient(time.Duration(timeoutS * float64(time.Second))),
+		logger: getLogger("provide.uterm.manager.ext"),
+		now:    func() float64 { return float64(time.Now().UnixNano()) / 1e9 },
 	}
 }
 
@@ -71,8 +80,8 @@ func canonicalJSON(payload map[string]any) []byte {
 	return b
 }
 
-// InterceptSpawn posts the signed request to the webhook and returns the
-// "allow" decision.
+// InterceptSpawn posts the signed request to the webhook. Only a 200 whose body
+// says "allow": true allows a spawn.
 func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentID, configPath string, rawConfig map[string]any) bool {
 	if rawConfig == nil {
 		rawConfig = map[string]any{}
@@ -83,36 +92,42 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 		"raw_config":  rawConfig,
 	}
 	body := canonicalJSON(payload)
-	client := g.client
-	if client == nil {
-		client = &http.Client{Timeout: g.Timeout}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(body))
 	if err != nil {
+		g.failed()
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if g.Secret != "" {
-		mac := hmac.New(sha256.New, []byte(g.Secret))
+	if g.secret != "" {
+		mac := hmac.New(sha256.New, []byte(g.secret))
 		mac.Write(body)
 		req.Header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
-	resp, err := client.Do(req)
+	answer, err := g.client.Exchange(req)
 	if err != nil {
+		g.failed()
 		return false
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
+	if answer.Status != http.StatusOK || !g.verifies(answer) {
 		return false
 	}
 	var decoded map[string]any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := boundedjson.Unmarshal(answer.Body, &decoded); err != nil {
+		g.failed()
 		return false
 	}
 	allow, _ := decoded["allow"].(bool)
 	return allow
+}
+
+// verifies reports whether the webhook gave the answer, as far as can be told:
+// with no secret it cannot.
+func (g *WebhookAgentSpawnPolicyGate) verifies(answer egress.Answer) bool {
+	now := g.now()
+	return g.secret == "" || serverauth.VerifyWebhookSignature(g.secret, answer.Body,
+		answer.Header.Get("X-Uterm-Signature"), answer.Header.Get("X-Uterm-Timestamp"), serverauth.DefaultMaxAgeS, &now)
+}
+
+func (g *WebhookAgentSpawnPolicyGate) failed() {
+	g.logger.Warn("spawn_policy_webhook_failed")
 }

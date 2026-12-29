@@ -6,134 +6,146 @@
 using System.Security.Cryptography;
 using System.Text;
 using Provide.Uterm.Connectors;
-using Provide.Uterm.Session;
-using Provide.Uterm.TermSession;
+using Provide.Uterm.Screen;
+using Provide.Uterm.Hub;
 
 namespace Provide.Uterm.Shell;
 
 /// <summary>Config for <see cref="UshellConnector"/>. Port of Go shell.ConnectorConfig.</summary>
 public sealed class UshellConnectorConfig
 {
+    public string InputMode { get; init; } = InputModes.Open;
     public string DisplayName { get; init; } = "";
     public ShellContext? Context { get; init; }
     public Dictionary<string, object?>? ExtraCtx { get; init; }
     public HttpClient? HttpClient { get; init; }
     public Func<byte[], int, int, string, (IReadOnlyList<string> Frames, double Fps)>? RenderImage { get; init; }
-
-    /// <summary>Test hook: replace idle poll sleep (Go pollSleep).</summary>
-    public Action<TimeSpan>? PollSleep { get; init; }
-
-    public TimeSpan PollDelay { get; init; } = TimeSpan.FromMilliseconds(50);
 }
 
 /// <summary>
-/// Interactive REPL connector (no external process). Port of Go shell.UshellConnector
-/// and Python UshellConnector: Start/Stop/IsConnected, PollMessages, HandleInput,
-/// HandleControl, GetSnapshot, GetAnalysis, Clear, SetMode.
-/// Also implements <see cref="IConnector"/> for registry/session wiring.
+/// A small command shell that needs no program. Port of the reference's
+/// <c>UshellConnector</c>. What it says by itself, the welcome and the frames of an
+/// animation, waits to be polled; what is typed is answered at once.
 /// </summary>
-public sealed class UshellConnector : IConnector
+public sealed class UshellConnector : IPolledConnector
 {
     private readonly object _gate = new();
     private readonly string _sessionId;
-    private readonly string _displayName;
     private readonly LineBuffer _buf = new();
     private readonly CommandDispatcher _dispatcher;
-    private readonly Dictionary<string, object?> _ctxValues;
-    private readonly Action<TimeSpan> _pollSleep;
-    private readonly TimeSpan _pollDelay;
-    private readonly List<Dictionary<string, object?>> _pending = new();
+    private readonly List<Dictionary<string, object?>> _pending = [];
 
+    /// <summary>
+    /// What was handed out so far, for whoever comes late. Not what still waits: nobody has
+    /// seen that, and everybody is going to.
+    /// </summary>
+    private readonly KeptScreen _shown = new();
+
+    /// <summary>The most frames that wait to be polled before what moves waits for them.</summary>
+    internal const int MaxPending = 256;
+
+    private string _inputMode;
     private bool _connected;
     private bool _welcomed;
     private bool _flowPaused;
-    private CancellationTokenSource? _animCts;
-    private Task? _animTask;
+    private CancellationTokenSource? _animation;
+    private TaskCompletionSource _due = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public UshellConnector(string sessionId, UshellConnectorConfig? config = null)
     {
         config ??= new UshellConnectorConfig();
         _sessionId = sessionId;
-        _displayName = string.IsNullOrEmpty(config.DisplayName) ? sessionId : config.DisplayName;
+        _inputMode = ValidMode(config.InputMode);
+        DisplayName = string.IsNullOrEmpty(config.DisplayName) ? sessionId : config.DisplayName;
         var ctx = config.Context ?? new ShellContext
         {
             Values = config.ExtraCtx is null
                 ? new Dictionary<string, object?>()
                 : new Dictionary<string, object?>(config.ExtraCtx),
         };
-        _ctxValues = ctx.Values;
         _dispatcher = new CommandDispatcher(ctx, config.HttpClient, config.RenderImage);
-        // _pollDelay is normalized to a positive span below, so a plain sleep suffices.
-        _pollSleep = config.PollSleep ?? Thread.Sleep;
-        _pollDelay = config.PollDelay <= TimeSpan.Zero ? TimeSpan.FromMilliseconds(50) : config.PollDelay;
     }
 
     public string SessionId => _sessionId;
-    public string DisplayName => _displayName;
+    public string DisplayName { get; }
 
-    public void Start()
+    public Task OpenAsync(CancellationToken ct)
     {
         lock (_gate)
         {
             _connected = true;
+            NoteWhatIsDue();
         }
+
+        return Task.CompletedTask;
     }
 
-    public void Stop()
+    public Task EndAsync()
     {
-        CancellationTokenSource? cts;
         lock (_gate)
         {
             _connected = false;
-            cts = _animCts;
-            _animCts = null;
+            StopAnimation();
+            NoteWhatIsDue();
         }
 
-        cts?.Cancel();
-        cts?.Dispose();
+        return Task.CompletedTask;
     }
 
     public bool IsConnected()
     {
-        lock (_gate)
-        {
-            return _connected;
-        }
+        lock (_gate) return _connected;
     }
 
-    /// <summary>Welcome frames then pending; idle poll sleeps then returns empty.</summary>
-    public IReadOnlyList<Dictionary<string, object?>> PollMessages()
+    /// <inheritdoc/>
+    public Task WaitForOutputAsync(CancellationToken ct)
+    {
+        lock (_gate) return _due.Task.WaitAsync(ct);
+    }
+
+    /// <summary>To be called with the lock held, after whatever may change what <see cref="Poll"/> would give.</summary>
+    private void NoteWhatIsDue()
+    {
+        if (!_connected || (!_flowPaused && (!_welcomed || _pending.Count > 0))) _due.TrySetResult();
+        else if (_due.Task.IsCompleted) _due = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>The welcome reflects the latest input mode, including a change before the first poll.</summary>
+    public IReadOnlyList<Dictionary<string, object?>> Poll()
     {
         lock (_gate)
         {
-            if (!_connected || _flowPaused)
-            {
-                return Array.Empty<Dictionary<string, object?>>();
-            }
-
+            if (!_connected || _flowPaused) return [];
             if (!_welcomed)
             {
                 _welcomed = true;
-                return new[]
-                {
-                    ShellFrames.WorkerHello("open"),
-                    ShellFrames.Term(ShellOutput.Banner + ShellOutput.Prompt),
-                };
+                NoteWhatIsDue();
+                return [ShellFrames.WorkerHello(_inputMode), .. HandOut([ShellFrames.Term(ShellOutput.Banner + ShellOutput.Prompt)])];
             }
 
-            if (_pending.Count > 0)
-            {
-                var frames = _pending.ToList();
-                _pending.Clear();
-                return frames;
-            }
+            var frames = _pending.ToList();
+            _pending.Clear();
+            NoteWhatIsDue();
+            return HandOut(frames);
         }
-
-        _pollSleep(_pollDelay);
-        return Array.Empty<Dictionary<string, object?>>();
     }
 
-    public IReadOnlyList<Dictionary<string, object?>> HandleInput(string data)
+    /// <summary>Give frames to whoever asked, and keep them for whoever comes late.</summary>
+    private List<Dictionary<string, object?>> HandOut(List<Dictionary<string, object?>> frames)
+    {
+        lock (_gate)
+        {
+            foreach (var frame in frames) _shown.Add((string)frame["data"]!);
+        }
+
+        return frames;
+    }
+
+    /// <summary>
+    /// Take what was typed and do the lines it completes, one after the other. A line may
+    /// ask the web, which takes its time: <paramref name="ct"/> ends the wait.
+    /// </summary>
+    public async Task<IReadOnlyList<Dictionary<string, object?>>> AnswerInputAsync(string data, CancellationToken ct)
     {
         string echo;
         IReadOnlyList<string> completed;
@@ -145,71 +157,55 @@ public sealed class UshellConnector : IConnector
         }
 
         var frames = new List<Dictionary<string, object?>>();
-        if (echo.Length > 0)
-        {
-            frames.Add(ShellFrames.Term(echo));
-        }
-
+        if (echo.Length > 0) frames.Add(ShellFrames.Term(echo));
         foreach (var line in completed)
         {
-            var result = _dispatcher.Dispatch(line);
-            if (result.Animated is not null)
+            if (line == LineBuffer.CtrlC)
             {
-                StartAnimation(result.Animated);
-                continue;
+                lock (_gate) StopAnimation();
             }
 
-            foreach (var s in result.Text)
-            {
-                frames.Add(ShellFrames.Term(s));
-            }
+            var result = await _dispatcher.DispatchAsync(line, ct).ConfigureAwait(false);
+            if (result.Animated is null) frames.AddRange(result.Text.Select(ShellFrames.Term));
+            else if (!StartAnimation(result.Animated)) break;
         }
 
-        return frames;
+        return HandOut(frames);
     }
 
     public IReadOnlyList<Dictionary<string, object?>> HandleControl(string action)
     {
-        switch (action)
+        if (action == "snapshot_request") return [GetSnapshot()];
+        if (action is "flow_pause" or "flow_resume")
         {
-            case "flow_pause":
-                lock (_gate)
-                {
-                    _flowPaused = true;
-                }
-
-                return Array.Empty<Dictionary<string, object?>>();
-            case "flow_resume":
-                lock (_gate)
-                {
-                    _flowPaused = false;
-                }
-
-                return Array.Empty<Dictionary<string, object?>>();
-            case "snapshot_request":
-                return new[] { GetSnapshot() };
-            default:
-                return Array.Empty<Dictionary<string, object?>>();
+            lock (_gate)
+            {
+                _flowPaused = action == "flow_pause";
+                NoteWhatIsDue();
+            }
         }
+
+        return [];
     }
 
     public Dictionary<string, object?> GetSnapshot()
     {
-        string current;
-        string sid;
+        string screen;
+        int typed;
         lock (_gate)
         {
-            current = _buf.CurrentLine();
-            sid = _sessionId;
+            screen = _shown.Text;
+            typed = _buf.Length;
         }
 
-        var screen = "ushell " + sid + "\r\n" + ShellOutput.Prompt + current;
-        var x = ShellOutput.Prompt.Length + current.Length; // ASCII-aligned like Go rune count for ASCII prompt
         return new Dictionary<string, object?>
         {
             ["type"] = "snapshot",
             ["screen"] = screen,
-            ["cursor"] = new Dictionary<string, object?> { ["x"] = x, ["y"] = 1 },
+            // Of an empty screen a viewer takes it as it is, and the welcome comes next.
+            ["cursor"] = screen.Length == 0
+                ? new Dictionary<string, object?> { ["x"] = 0, ["y"] = 0 }
+                : new Dictionary<string, object?> { ["x"] = ShellOutput.Prompt.Length + typed, ["y"] = 1 },
             ["cols"] = 80,
             ["rows"] = 24,
             ["screen_hash"] = ScreenHash(screen),
@@ -222,24 +218,14 @@ public sealed class UshellConnector : IConnector
 
     public string GetAnalysis()
     {
-        bool connected;
-        string current;
-        string sid;
-        List<string> names;
         lock (_gate)
         {
-            connected = _connected;
-            current = _buf.CurrentLine();
-            sid = _sessionId;
-            names = _ctxValues.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+            return string.Join(
+                '\n',
+                $"[ushell analysis — session: {_sessionId}]",
+                $"connected: {_connected}",
+                $"current_line: {PyText.PyRepr(_buf.CurrentLine())}");
         }
-
-        return string.Join(
-            "\n",
-            $"[ushell analysis — session: {sid}]",
-            $"connected: {connected.ToString().ToLowerInvariant()}",
-            $"current_line: \"{current}\"",
-            $"context_names: [{string.Join(' ', names)}]");
     }
 
     public IReadOnlyList<Dictionary<string, object?>> ClearScreen()
@@ -247,162 +233,85 @@ public sealed class UshellConnector : IConnector
         lock (_gate)
         {
             _buf.Clear();
-        }
-
-        return new[] { ShellFrames.Term(ShellOutput.ClearScreen + ShellOutput.Prompt) };
-    }
-
-    public IReadOnlyList<Dictionary<string, object?>> SetMode(string mode) =>
-        new[] { ShellFrames.WorkerHello(mode) };
-
-    // --- IConnector surface (session registry / hosted runtime) ---
-
-    public Task StartAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Start();
-        return Task.CompletedTask;
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Stop();
-        return Task.CompletedTask;
-    }
-
-    public Task HandleInputAsync(string data, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var frames = HandleInput(data);
-        lock (_gate)
-        {
-            _pending.AddRange(frames);
-        }
-
-        return Task.CompletedTask;
-    }
-
-    void IConnector.HandleControl(string action) => _ = HandleControl(action);
-
-    void IConnector.SetMode(string mode)
-    {
-        if (mode is not ("open" or "hijack"))
-        {
-            throw new ArgumentException($"invalid mode: {mode}");
-        }
-
-        lock (_gate)
-        {
-            _pending.AddRange(SetMode(mode));
+            return HandOut([ShellFrames.Term(ShellOutput.ClearScreen + ShellOutput.Prompt)]);
         }
     }
 
-    void IConnector.Clear()
+    public IReadOnlyList<Dictionary<string, object?>> SetMode(string mode)
     {
         lock (_gate)
         {
-            _pending.AddRange(ClearScreen());
+            _inputMode = ValidMode(mode);
+            return [ShellFrames.WorkerHello(_inputMode)];
         }
     }
 
-    Snapshot IConnector.Snapshot()
-    {
-        var f = GetSnapshot();
-        return new Snapshot
-        {
-            Screen = f.TryGetValue("screen", out var s) ? s?.ToString() ?? "" : "",
-            Cols = 80,
-            Rows = 24,
-        };
-    }
+    private static string ValidMode(string mode) => mode is InputModes.Open or InputModes.Hijack
+        ? mode : throw new ArgumentException($"invalid mode: {mode}");
 
-    string IConnector.Analysis() => GetAnalysis();
-
-    IReadOnlyList<Dictionary<string, object?>> IConnector.Events()
+    /// <summary>Begin to show what moves, in place of what did. False when the session is over: nobody would end it.</summary>
+    private bool StartAnimation(AnimatedResult result)
     {
-        // Hosted runtime drains frames via Events(); reuse PollMessages without idle sleep.
         lock (_gate)
         {
-            if (!_connected || _flowPaused)
-            {
-                return Array.Empty<Dictionary<string, object?>>();
-            }
-
-            if (!_welcomed)
-            {
-                _welcomed = true;
-                return new List<Dictionary<string, object?>>
-                {
-                    ShellFrames.WorkerHello("open"),
-                    ShellFrames.Term(ShellOutput.Banner + ShellOutput.Prompt),
-                };
-            }
-
-            if (_pending.Count == 0)
-            {
-                return Array.Empty<Dictionary<string, object?>>();
-            }
-
-            var copy = _pending.ToList();
-            _pending.Clear();
-            return copy;
+            if (!_connected) return false;
+            StopAnimation();
+            var mine = _animation = new CancellationTokenSource();
+            _ = Task.Run(() => StreamAnimationAsync(result, mine), CancellationToken.None);
+            return true;
         }
     }
 
-    TransportSession? IConnector.Session() => null;
-
-    private void StartAnimation(AnimatedResult result)
+    /// <summary>
+    /// End the animation, if there is one, with what it drew and nobody has seen yet. Whoever
+    /// ends it has the prompt or the next frames to show. To be called with the lock held.
+    /// </summary>
+    private void StopAnimation()
     {
-        CancellationTokenSource? old;
-        lock (_gate)
-        {
-            old = _animCts;
-            _animCts = new CancellationTokenSource();
-            var ct = _animCts.Token;
-            _animTask = Task.Run(() => StreamAnimationAsync(result, ct), CancellationToken.None);
-        }
-
-        // Cancel cannot throw here: old is disposed only on the next line, and
-        // its only registration is the animation's Task.Delay.
-        old?.Cancel();
-        old?.Dispose();
+        // Not at once: what waits for this may go on in this very call, and the lock is held.
+        _ = _animation?.CancelAsync();
+        _animation = null;
+        _pending.Clear();
+        NoteWhatIsDue();
     }
 
-    private async Task StreamAnimationAsync(AnimatedResult result, CancellationToken ct)
+    private async Task StreamAnimationAsync(AnimatedResult result, CancellationTokenSource mine)
     {
-        var delay = result.Fps > 0
-            ? TimeSpan.FromSeconds(1.0 / result.Fps)
-            : TimeSpan.FromMilliseconds(100);
+        var delay = result.Fps > 0 ? TimeSpan.FromSeconds(1.0 / result.Fps) : TimeSpan.FromMilliseconds(100);
         try
         {
-            while (true)
+            do
             {
                 foreach (var frame in result.Frames)
                 {
-                    await Task.Delay(delay, ct).ConfigureAwait(false);
-                    AppendPending(ShellFrames.Term(frame));
-                }
-
-                if (!result.Loop)
-                {
-                    break;
+                    do await Task.Delay(delay, mine.Token).ConfigureAwait(false);
+                    while (!TryAdd(frame, mine));
                 }
             }
+            while (result.Loop);
 
-            AppendPending(ShellFrames.Term(ShellOutput.Prompt));
+            while (!TryAdd(ShellOutput.Prompt, mine)) await Task.Delay(delay, mine.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            AppendPending(ShellFrames.Term(ShellOutput.Prompt));
+            // It was stopped.
         }
     }
 
-    private void AppendPending(Dictionary<string, object?> frame)
+    /// <summary>
+    /// Leave a frame for the next poll. False when nobody can follow: then the animation
+    /// stands still, and is no film of the past afterwards.
+    /// </summary>
+    private bool TryAdd(string text, CancellationTokenSource mine)
     {
         lock (_gate)
         {
-            _pending.Add(frame);
+            mine.Token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(_animation, mine)) throw new OperationCanceledException();
+            if (_flowPaused || _pending.Count >= MaxPending) return false;
+            _pending.Add(ShellFrames.Term(text));
+            NoteWhatIsDue();
+            return true;
         }
     }
 

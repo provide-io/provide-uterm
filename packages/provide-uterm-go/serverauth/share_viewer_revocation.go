@@ -92,13 +92,12 @@ func (r *shareViewerRevocations) dropLocked(sessionID string) {
 
 // IsShareViewer reports whether p is a read-only share grant for sessionID: a
 // "share:{sessionID}:..." subject holding nothing beyond the viewer role and no
-// session-scoped admin grant (port of is_share_viewer). A tunnel share
-// operator uses the same subject prefix but holds a scoped admin grant, so it
-// is not one.
+// session-scoped admin grant (port of is_share_viewer). An owner, an operator or
+// an admin is not one, and neither is whoever holds a tunnel link.
 func IsShareViewer(p *Principal, sessionID string) bool {
-	// A tunnel share viewer is revoked by rotating the tunnel's tokens; the
-	// viewer cutoff would also refuse the links a rotation hands out.
-	if p == nil || p.TunnelShare || p.AdminSessionScope != nil || !strings.HasPrefix(p.SubjectID, "share:"+sessionID+":") {
+	// A tunnel link is revoked by rotating the tunnel's tokens; the viewer
+	// cutoff would also refuse the links a rotation hands out.
+	if p == nil || p.TunnelShare || p.Link != nil || p.AdminSessionScope != nil || !strings.HasPrefix(p.SubjectID, "share:"+sessionID+":") {
 		return false
 	}
 	for role := range p.Roles {
@@ -146,7 +145,7 @@ func (s *AuthorizationService) RevokeShareViewersBy(sessionID string, now float6
 
 // revoke records sessionID's cutoff, counted against revoker when capped.
 func (s *AuthorizationService) revoke(sessionID string, now float64, revoker string, capped bool) (cutoff float64, evicted string, err error) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.cutoffs == nil {
@@ -183,10 +182,25 @@ func (s *AuthorizationService) revoke(sessionID string, now float64, revoker str
 	return now, evicted, nil
 }
 
+// ShareViewerRevokedSessions names the sessions holding a cutoff of either
+// kind, each once.
+func (s *AuthorizationService) ShareViewerRevokedSessions() []string {
+	r := s.revocations
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	held := slices.Clone(r.order)
+	for id := range r.subjectsBySession {
+		if _, listed := r.cutoffs[id]; !listed {
+			held = append(held, id)
+		}
+	}
+	return held
+}
+
 // ForgetShareViewers drops sessionID's cutoffs, its subjects' included: the
 // session was deleted.
 func (s *AuthorizationService) ForgetShareViewers(sessionID string) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.dropLocked(sessionID)
@@ -197,7 +211,7 @@ func (s *AuthorizationService) ForgetShareViewers(sessionID string) {
 
 // ShareViewerRevocation returns the cutoff recorded for sessionID, if any.
 func (s *AuthorizationService) ShareViewerRevocation(sessionID string) (float64, bool) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cutoff, ok := r.cutoffs[sessionID]

@@ -7,8 +7,11 @@ package bridge
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // minInt is the smallest int, used as an "unbounded" floor for safeInt.
@@ -51,8 +54,8 @@ func safeInt(val any, def, minVal int) int {
 			result = 1
 		}
 	case string:
-		parsed, err := strconv.Atoi(v)
-		if err != nil {
+		parsed, err := pynumber.Int(v)
+		if err != nil && !errors.Is(err, strconv.ErrRange) { // too large stays too large
 			return def
 		}
 		result = parsed

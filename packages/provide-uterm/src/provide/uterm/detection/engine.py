@@ -4,8 +4,9 @@
 #
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.detection.buffer import BufferManager
 from provide.uterm.detection.detector import PromptDetector
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from provide.uterm.detection.rules import RuleSet
     from provide.uterm.detection.saver import ScreenSaver
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class DetectionEngine:
@@ -139,7 +140,7 @@ class DetectionEngine:
                 prompt_id = detection.prompt_id if detection else None
                 self._screen_saver.save_screen(snapshot, prompt_id=prompt_id)
             except Exception:
-                logger.warning("Screen saver failed; detection continues", exc_info=True)
+                logger.warning("screen_saver_failed")
 
         if detection is not None:
             detection.is_idle = is_idle
@@ -149,7 +150,7 @@ class DetectionEngine:
             try:
                 await hook(snapshot, detection, buffer, is_idle)
             except Exception:
-                logger.warning("Hook %r raised; continuing", hook, exc_info=True)
+                logger.warning("detection_hook_failed")
 
         return detection
 

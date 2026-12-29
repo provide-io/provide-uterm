@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -213,12 +215,48 @@ func TestOpenShareSourceSpawn(t *testing.T) {
 	_ = src.Close()
 }
 
+// A program that is not there is an error of the command, in the words of the
+// reference.
+func TestAProgramThatCannotBeSharedIsNamed(t *testing.T) {
+	plain := filepath.Join(t.TempDir(), "plain")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for program, reason := range map[string]string{
+		"/no/such/program": "No such file or directory",
+		"no-such-program":  "No such file or directory",
+		plain:              "Permission denied",
+	} {
+		_, err := openShareSource(shareOptions{Cmd: []string{program}})
+		if want := "cannot start " + program + ": " + reason; err == nil || err.Error() != want {
+			t.Errorf("%v, want %s", err, want)
+		}
+	}
+	if err := cannotStart(io.ErrUnexpectedEOF); err.Error() != "cannot start the program: unexpected EOF" {
+		t.Error(err)
+	}
+}
+
 func TestShareDisplayName(t *testing.T) {
 	if got := shareDisplayName("custom"); got != "custom" {
 		t.Fatalf("override = %q", got)
 	}
-	if got := shareDisplayName(""); !strings.Contains(got, "@") {
-		t.Fatalf("auto display name should contain @, got %q", got)
+	originalUser, originalHost := shareUser, osHostname
+	t.Cleanup(func() { shareUser, osHostname = originalUser, originalHost })
+	osHostname = func() (string, error) { return "test-host", nil }
+	for _, tc := range []struct {
+		account *user.User
+		err     error
+		want    string
+	}{
+		{&user.User{Username: "operator"}, nil, "operator@test-host"},
+		{&user.User{}, nil, "unknown@test-host"},
+		{nil, user.UnknownUserIdError(1001), "unknown@test-host"},
+	} {
+		shareUser = func() (*user.User, error) { return tc.account, tc.err }
+		if got := shareDisplayName(""); got != tc.want {
+			t.Errorf("shareDisplayName() = %q, want %q", got, tc.want)
+		}
 	}
 }
 

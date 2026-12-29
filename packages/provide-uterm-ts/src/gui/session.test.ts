@@ -177,6 +177,7 @@ describe("the in-memory console", () => {
     const session = new MemoryGraphicalSession(2, 2);
     for (const [x, y] of [
       [-1, 0],
+      [-1, 1],
       [0, -1],
       [2, 0],
       [0, 2],

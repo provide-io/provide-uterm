@@ -13,6 +13,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { PyFloat, pySplitLines } from "../pycompat/index.ts";
 import type { WorkerMessage } from "./base.ts";
 
 /** The screen the overlay is drawn for. */
@@ -39,20 +40,6 @@ export interface OverlayState {
 }
 
 /**
- * Split as Python's `str.splitlines()` does, which drops a trailing break.
- *
- * Nothing splits to nothing rather than to one empty line, which falls out of
- * dropping that trailing break.
- */
-export function splitLines(text: string): string[] {
-  const lines = text.split(/\r\n|\r|\n/);
-  if (lines[lines.length - 1] === "") {
-    lines.pop();
-  }
-  return lines;
-}
-
-/**
  * The overlay, then whatever the endpoint has sent, cut to the screen.
  *
  * The last screenful wins, overlay included: once the endpoint has sent more
@@ -74,7 +61,7 @@ export function overlayScreen(state: OverlayState): string {
     `\x1b[33m${state.banner}\x1b[0m`,
     "",
   ];
-  return [...header, ...splitLines(state.buffer)].slice(-OVERLAY_ROWS).join("\n");
+  return [...header, ...pySplitLines(state.buffer)].slice(-OVERLAY_ROWS).join("\n");
 }
 
 /**
@@ -84,13 +71,13 @@ export function overlayScreen(state: OverlayState): string {
  * column or row would put a caret somewhere the browser's grid does not have.
  */
 export function overlaySnapshot(screen: string, promptId: string, ts: number): WorkerMessage {
-  const lines = splitLines(screen);
+  const lines = pySplitLines(screen);
   const shown = lines.length > 0 ? lines : [""];
   const last = shown[shown.length - 1] as string;
   return {
     type: "snapshot",
     screen,
-    cursor: { x: Math.min(last.length, OVERLAY_COLS - 1), y: Math.min(shown.length - 1, OVERLAY_ROWS - 1) },
+    cursor: { x: Math.min([...last].length, OVERLAY_COLS - 1), y: Math.min(shown.length - 1, OVERLAY_ROWS - 1) },
     cols: OVERLAY_COLS,
     rows: OVERLAY_ROWS,
     screen_hash: createHash("sha256").update(screen, "utf8").digest("hex").slice(0, 16),
@@ -140,8 +127,11 @@ export function modeBanner(mode: string): string {
  * host-key check.
  */
 export function pyTruthy(value: unknown): boolean {
-  // Only containers need saying: JavaScript and Python already agree that a
+  // Only containers and marked floats need saying: JavaScript and Python already agree that a
   // zero, an empty string, a false and a nothing are all false.
+  if (value instanceof PyFloat) {
+    return value.value !== 0;
+  }
   if (typeof value === "object" && value !== null) {
     return Object.keys(value).length > 0;
   }

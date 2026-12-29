@@ -8,11 +8,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -80,35 +82,15 @@ func TestSnapshotEdgeCases(t *testing.T) {
 	}
 }
 
-func TestSessionIDValidDirect(t *testing.T) {
-	if sessionIDValid("") {
-		t.Fatal("empty id must be invalid")
-	}
-	if sessionIDValid("bad id") {
-		t.Fatal("space must be invalid")
-	}
-	if !sessionIDValid("ok-1_2") {
-		t.Fatal("valid id rejected")
-	}
-}
-
-func TestLastSnapshotMissing(t *testing.T) {
-	r := NewSessionRegistry(serverconfig.DefaultServerConfig())
-	if snap, err := r.LastSnapshot(context.Background(), "missing"); err != nil || snap != nil {
-		t.Fatalf("missing snapshot: %v %v", snap, err)
-	}
-}
-
 func TestBuildAuthenticatorWebhookSecret(t *testing.T) {
-	cfg := serverconfig.DefaultServerConfig()
-	cfg.Auth.Mode = "jwt"
+	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "webhook"
 	url := "https://idp.example.com/verify"
 	secret := "s3cr3t-value" // pragma: allowlist secret
 	cfg.Auth.WebhookIDPURL = &url
 	cfg.Auth.WebhookIDPSecret = &secret
 	cfg.Auth.WebhookIDPRequireSignedResponse = false
-	if _, _, err := buildAuthenticator(cfg, nil); err != nil {
+	if _, _, err := buildAuthenticator(cfg, nil, server.NewEgressGuard(nil, nil), nil); err != nil {
 		t.Fatalf("webhook w/ secret: %v", err)
 	}
 }
@@ -127,6 +109,7 @@ identity_provider = "webhook"
 webhook_idp_url = "https://idp.example.com/verify"
 webhook_idp_secret = "webhook-idp-secret-abcdefghij0123456789"  # pragma: allowlist secret
 worker_bearer_token = "worker-token-abcdefghij0123456789"  # pragma: allowlist secret
+jwt_algorithms = ["RS256"]
 jwt_public_key_pem = "-----BEGIN PUBLIC KEY-----\nMFkwabc\n-----END PUBLIC KEY-----"
 `
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -155,8 +138,8 @@ func TestRunProxyLifecycle(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		cancel()
 	}()
-	opts := proxyOptions{Bind: "127.0.0.1", Port: 0, Path: "/ws/terminal", Transport: "telnet"}
-	if err := runProxy(ctx, opts); err != nil {
+	opts := proxyOptions{Bind: "127.0.0.1", Port: 0, Path: "/ws/terminal"}
+	if err := runProxy(ctx, io.Discard, opts); err != nil {
 		t.Fatalf("runProxy: %v", err)
 	}
 }

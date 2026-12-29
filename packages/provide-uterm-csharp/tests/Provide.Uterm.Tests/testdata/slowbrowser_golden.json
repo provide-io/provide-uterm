@@ -1,0 +1,3253 @@
+{
+  "blocked_close": [
+    [
+      1000,
+      "bye"
+    ],
+    [
+      4410,
+      "revoked"
+    ]
+  ],
+  "connecting": [
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        0
+      ],
+      "name": "nothing is said",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "term",
+          100
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        0,
+        1,
+        2
+      ],
+      "name": "output",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "term",
+          100
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        0,
+        1,
+        2
+      ],
+      "name": "output of a session that never had a screen",
+      "screen": false
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "term",
+          100
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "snapshot",
+          200
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        2,
+        3,
+        4
+      ],
+      "name": "a screen stands for the output before it",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "snapshot",
+          200
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "snapshot",
+          200
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        2,
+        3
+      ],
+      "name": "only the last screen",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "http_req",
+          200
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "http_req",
+          200
+        ],
+        [
+          "snapshot",
+          200
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "http_req",
+          200
+        ]
+      ],
+      "got": [
+        0,
+        2,
+        3,
+        4,
+        5
+      ],
+      "name": "requests stay where they are",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "status",
+          200
+        ],
+        [
+          "analysis",
+          200
+        ],
+        [
+          "worker_connected",
+          200
+        ],
+        [
+          "worker_disconnected",
+          200
+        ],
+        [
+          "input_mode_changed",
+          200
+        ],
+        [
+          "presence_sync",
+          200
+        ],
+        [
+          "presence_leave",
+          200
+        ],
+        [
+          "control_transfer",
+          200
+        ]
+      ],
+      "got": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "name": "what else is said",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "presence_update",
+          200
+        ],
+        [
+          "term",
+          100
+        ]
+      ],
+      "got": [
+        1
+      ],
+      "name": "where a cursor is",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "hijack_state",
+          0
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "hijack_state",
+          0
+        ],
+        [
+          "term",
+          100
+        ]
+      ],
+      "got": [
+        1,
+        "hijack_state",
+        3
+      ],
+      "name": "the hijack, once",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "term",
+          524288
+        ],
+        [
+          "term",
+          524288
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        0,
+        1,
+        2
+      ],
+      "name": "as much output as may wait",
+      "screen": true
+    },
+    {
+      "asked": 1,
+      "closed": null,
+      "frames": [
+        [
+          "term",
+          524288
+        ],
+        [
+          "term",
+          524288
+        ],
+        [
+          "term",
+          1
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        "last screen",
+        3
+      ],
+      "name": "one character more",
+      "screen": true
+    },
+    {
+      "asked": 1,
+      "closed": null,
+      "frames": [
+        [
+          "term",
+          524288
+        ],
+        [
+          "term",
+          524288
+        ],
+        [
+          "term",
+          1
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        3
+      ],
+      "name": "dropped output, and no screen",
+      "screen": false
+    },
+    {
+      "asked": 1,
+      "closed": null,
+      "frames": [
+        [
+          "http_req",
+          200
+        ],
+        [
+          "term",
+          524288
+        ],
+        [
+          "term",
+          524288
+        ],
+        [
+          "http_req",
+          200
+        ],
+        [
+          "term",
+          100
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        "last screen",
+        0,
+        3,
+        5
+      ],
+      "name": "requests outlast dropped output",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "term",
+          524288
+        ],
+        [
+          "term",
+          524288
+        ],
+        [
+          "snapshot",
+          200
+        ],
+        [
+          "term",
+          524288
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        2,
+        3,
+        4
+      ],
+      "name": "a screen makes room",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": null,
+      "frames": [
+        [
+          "http_req",
+          524288
+        ],
+        [
+          "http_req",
+          524288
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [
+        0,
+        1,
+        2
+      ],
+      "name": "as many requests as may wait",
+      "screen": true
+    },
+    {
+      "asked": 0,
+      "closed": [
+        1013,
+        "reading too slowly"
+      ],
+      "frames": [
+        [
+          "http_req",
+          524288
+        ],
+        [
+          "http_req",
+          524288
+        ],
+        [
+          "http_req",
+          200
+        ],
+        [
+          "live",
+          10
+        ]
+      ],
+      "got": [],
+      "name": "too many requests",
+      "screen": true
+    }
+  ],
+  "connecting_policy": [
+    {
+      "ended": false,
+      "fail": false,
+      "frames": [
+        {
+          "screen": "a SECRET",
+          "type": "snapshot"
+        },
+        {
+          "data": " and a SECRET",
+          "type": "term"
+        },
+        {
+          "formatted": "the SECRET",
+          "type": "analysis"
+        },
+        {
+          "_channel": "http",
+          "type": "http_req",
+          "url": "/SECRET"
+        }
+      ],
+      "got": [
+        {
+          "screen": "a [X]",
+          "type": "snapshot"
+        },
+        " and a [X]",
+        {
+          "formatted": "the [X]",
+          "type": "analysis"
+        },
+        {
+          "_channel": "http",
+          "type": "http_req",
+          "url": "/SECRET"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "ended": false,
+      "fail": false,
+      "frames": [
+        {
+          "screen": "a SECRET",
+          "type": "snapshot"
+        },
+        {
+          "data": " and a SECRET",
+          "type": "term"
+        },
+        {
+          "formatted": "the SECRET",
+          "type": "analysis"
+        },
+        {
+          "_channel": "http",
+          "type": "http_req",
+          "url": "/SECRET"
+        }
+      ],
+      "got": [
+        {
+          "screen": "a SECRET",
+          "type": "snapshot"
+        },
+        " and a SECRET",
+        {
+          "formatted": "the SECRET",
+          "type": "analysis"
+        },
+        {
+          "_channel": "http",
+          "type": "http_req",
+          "url": "/SECRET"
+        }
+      ],
+      "role": "admin"
+    },
+    {
+      "ended": true,
+      "fail": true,
+      "frames": [
+        {
+          "screen": "a SECRET",
+          "type": "snapshot"
+        },
+        {
+          "data": " and a SECRET",
+          "type": "term"
+        },
+        {
+          "formatted": "the SECRET",
+          "type": "analysis"
+        },
+        {
+          "_channel": "http",
+          "type": "http_req",
+          "url": "/SECRET"
+        }
+      ],
+      "got": [],
+      "role": "viewer"
+    },
+    {
+      "ended": false,
+      "fail": true,
+      "frames": [
+        {
+          "_channel": "http",
+          "type": "http_req",
+          "url": "/SECRET"
+        }
+      ],
+      "got": [
+        {
+          "_channel": "http",
+          "type": "http_req",
+          "url": "/SECRET"
+        }
+      ],
+      "role": "viewer"
+    }
+  ],
+  "limits": {
+    "far_behind": 262144,
+    "waiting": 1048576
+  },
+  "rows": [
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "name": "one that keeps up",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2
+          ]
+        }
+      },
+      "name": "a little behind",
+      "steps": [
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "name": "frame by frame",
+      "steps": [
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": 1,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "snapshot",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      },
+      "name": "alone and far behind",
+      "steps": [
+        {
+          "held_up": true,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": 3,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39
+          ]
+        }
+      },
+      "name": "alone and far behind, and reads on",
+      "steps": [
+        {
+          "held_up": true,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        }
+      },
+      "name": "one far behind, and one that keeps up",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
+      },
+      "name": "both far behind",
+      "steps": [
+        {
+          "held_up": true,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": 4,
+          "reads": "b"
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "frames": null,
+          "reads": "b"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        }
+      },
+      "name": "as much as may wait",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen"
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ]
+        }
+      },
+      "name": "one character more",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              1
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            "last screen"
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19
+          ]
+        }
+      },
+      "name": "what was read makes room",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": 2,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              1
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            18
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18
+          ]
+        }
+      },
+      "name": "as much as may wait of what is kept",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "term",
+              1
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            30
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30
+          ]
+        }
+      },
+      "name": "dropped output, and the last screen",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            1,
+            22,
+            23
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ]
+        }
+      },
+      "name": "what is no output is kept",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              10
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            30
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30
+          ]
+        }
+      },
+      "name": "screens are dropped too, but for the last",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ],
+            [
+              "snapshot",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "snapshot",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 2,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            20,
+            21,
+            "last screen"
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39
+          ]
+        }
+      },
+      "name": "dropped twice",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": 3,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "name": "behind for a moment",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            18
+          ]
+        }
+      },
+      "name": "dropped output within a moment",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            1,
+            18
+          ]
+        }
+      },
+      "name": "dropped output within a moment, but for the rest",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": [
+            1013,
+            "reading too slowly"
+          ],
+          "got": [
+            0
+          ]
+        }
+      },
+      "name": "too much that is kept within a moment",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": [
+            1013,
+            "reading too slowly"
+          ],
+          "got": [
+            0
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18
+          ]
+        }
+      },
+      "name": "too much that is kept",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            27
+          ]
+        }
+      },
+      "name": "one that reads nothing",
+      "steps": [
+        {
+          "held_up": true,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "silent": true
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": [
+            1013,
+            "reading too slowly"
+          ],
+          "got": []
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2
+          ]
+        }
+      },
+      "name": "reads nothing until it is idle",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "idle": true
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

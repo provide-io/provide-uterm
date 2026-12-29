@@ -124,6 +124,8 @@ type ResumeTokenRecord struct {
 	ExpiresAt      float64
 	WasHijackOwner bool // stored as INTEGER 0/1 in SQLite
 	RevokedAt      NullFloat
+	// Holder is who the token was given to, and alone may use it.
+	Holder NullString
 }
 
 // ApprovalRecord mirrors control.plane.approval.types.ApprovalRecord.
@@ -175,6 +177,26 @@ type GraphicalTargetRecord struct {
 	CreatedAt           float64
 	UpdatedBy           NullString
 	UpdatedAt           NullFloat
+}
+
+// SSHKeyRecord is a public SSH key and the person or program it stands for. Port of
+// control.plane.ssh_key.types.SshKeyRecord.
+type SSHKeyRecord struct {
+	Fingerprint string
+	PublicKey   string
+	KeyType     string
+	Name        string
+	SubjectID   string
+	TenantID    NullString
+	Role        string
+	CreatedAt   float64
+	CreatedBy   string
+	// LastSeenAt is when the subject last signed in in the ordinary way.
+	LastSeenAt float64
+	LastUsedAt NullFloat
+	// ExpiresAt is set for a key that an admin added for somebody, and for no other;
+	// only such a key goes without the idle limit.
+	ExpiresAt NullFloat
 }
 
 // AuditHead is the persisted audit-chain head “(seq, record_hash)“.

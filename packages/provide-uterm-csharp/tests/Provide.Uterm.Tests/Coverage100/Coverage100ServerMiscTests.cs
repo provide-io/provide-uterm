@@ -38,11 +38,11 @@ public sealed class Coverage100ServerMiscTests
         var stranger = new RecordingWorker();
 
         TunnelFrame Frame(byte channel, byte[] payload) => new() { Channel = channel, Payload = payload };
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelHttp, "{nope"u8.ToArray())));
-        Assert.False(await s.Server.ProcessTunnelFrameAsync("tw", stranger, Frame(TunnelProtocol.ChannelHttp, Json(new { type = "request" }))));
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelData, Array.Empty<byte>())));
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, "{nope"u8.ToArray())));
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, Json(new { type = "other" }))));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelHttp, "{nope"u8.ToArray()), new TunnelText()));
+        Assert.False(await s.Server.ProcessTunnelFrameAsync("tw", stranger, Frame(TunnelProtocol.ChannelHttp, Json(new { type = "http_req" })), new TunnelText()));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelData, Array.Empty<byte>()), new TunnelText()));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, "{nope"u8.ToArray()), new TunnelText()));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, Json(new { type = "other" })), new TunnelText()));
 
         Assert.True(await s.Server.ProcessWorkerChunkAsync("tw", worker, new ControlChunk(new Dictionary<string, object?> { ["type"] = "other" })));
         Assert.True(await s.Server.ProcessWorkerChunkAsync("tw", worker, new DataChunk("")));
@@ -50,7 +50,7 @@ public sealed class Coverage100ServerMiscTests
         {
             ["type"] = "worker_hello",
             ["input_mode"] = "hijack",
-            ["protocol_version"] = "2",
+            ["protocol_version"] = "1",
         })));
         Assert.Equal("hijack", s.Hub.Registry.Get("tw")!.InputMode);
     }
@@ -126,60 +126,27 @@ public sealed class Coverage100ServerMiscTests
             connector_config = new { inner = new { a = 1 }, list = new[] { 1 }, nothing = (string?)null },
         }));
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var cfg = (await C100Server.ReadJsonAsync(resp)).GetProperty("connector_config");
-        // Non-scalar nested values are kept as their JSON text.
-        Assert.Equal("{\"a\":1}", cfg.GetProperty("inner").GetString());
-        Assert.Equal("[1]", cfg.GetProperty("list").GetString());
+        var id = (await C100Server.ReadJsonAsync(resp)).GetProperty("session_id").GetString()!;
+        Assert.True(s.Deps.Registry.TryGetDefinition(id, out var def));
+        Assert.Equal("""{"inner":{"a":1},"list":[1],"nothing":null}""", JsonSerializer.Serialize(def.ConnectorConfig));
     }
 
     [Fact]
-    public async Task Static_ui_serves_terminal_html_then_the_built_in_shell()
+    public async Task Prometheus_metrics_name_each_counter_once()
     {
-        // Two frontend dirs rather than deleting terminal.html between requests:
-        // Kestrel can still hold the file it just streamed, and Windows refuses
-        // to delete an open file.
-        var withTerminal = Directory.CreateTempSubdirectory("fe-");
-        var empty = Directory.CreateTempSubdirectory("fe-");
-        try
-        {
-            await File.WriteAllTextAsync(Path.Combine(withTerminal.FullName, "terminal.html"), "<p>terminal</p>");
-            await using (var s = await StartWithFrontend(withTerminal.FullName))
-            {
-                using var admin = s.Http(s.AdminToken);
-                Assert.Contains("terminal", await admin.GetStringAsync("/app/x"), StringComparison.Ordinal);
-
-                var prom = await admin.GetStringAsync("/api/metrics/prometheus");
-                Assert.Contains("# TYPE c100_counter counter\nc100_counter 3\n", prom, StringComparison.Ordinal);
-            }
-
-            await using (var s = await StartWithFrontend(empty.FullName))
-            {
-                using var admin = s.Http(s.AdminToken);
-                Assert.Contains("<html", await admin.GetStringAsync("/app/x"), StringComparison.OrdinalIgnoreCase);
-            }
-        }
-        finally
-        {
-            withTerminal.Delete(recursive: true);
-            empty.Delete(recursive: true);
-        }
-    }
-
-    private static Task<C100Server> StartWithFrontend(string frontendDir) =>
-        C100Server.StartAsync(new C100Server.Options
+        await using var s = await C100Server.StartAsync(new C100Server.Options
         {
             Deps = (cfg, hub) =>
             {
                 var d = C100Server.Default(cfg, hub);
                 d.Metrics.Increment("c100_counter", 3);
-                return new ServerDeps
-                {
-                    Hub = d.Hub, Auth = d.Auth, Authz = d.Authz, Config = d.Config, Registry = d.Registry,
-                    ApiKeys = d.ApiKeys, Profiles = d.Profiles, Version = d.Version, FrontendDir = frontendDir,
-                    Metrics = d.Metrics,
-                };
+                return d;
             },
         });
+        using var admin = s.Http(s.AdminToken);
+        var prom = await admin.GetStringAsync("/api/metrics/prometheus");
+        Assert.Contains("# TYPE c100_counter counter\nc100_counter 3\n", prom, StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task Lazy_webhooks_stamp_deliveries_and_refuse_loopback_while_a_share_is_live()
@@ -229,9 +196,10 @@ public sealed class Coverage100ServerMiscTests
         await using var target = new TinyHttpServer(n => n == 1 ? 500 : 200);
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";
-        cfg.Server.Port = C100Server.FreePort();
+        cfg.Server.Port = FreePort();
         cfg.Auth.Mode = "jwt";
         cfg.Auth.JwtPublicKeyPem = "factory-secret-factory-secret-factory-secret";
+        cfg.Auth.WorkerBearerToken = "factory-worker";
         cfg.Sessions.Add(new SessionDefinition { SessionId = "fs", ConnectorType = "shell" });
         var (server, _) = ServerFactory.CreateFromConfig(cfg);
         await using (server)

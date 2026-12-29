@@ -22,8 +22,7 @@ func (NoOpOutputPolicyGate) GetRedactionRules(_ context.Context, _ PolicyContext
 // DefaultRulesOutputPolicyGate is an output-policy gate that returns the built-in
 // [DefaultRules] for every recipient (fail-closed default redaction). It mirrors
 // the fallback the Python WebhookOutputPolicyGate uses when its webhook is
-// unreachable — the secrets keep getting redacted. Pair it with
-// TermHubConfig.Redactor = RedactFrameFields to redact real output.
+// unreachable — the secrets keep getting redacted.
 type DefaultRulesOutputPolicyGate struct{}
 
 // GetRedactionRules returns the built-in default redaction rules.

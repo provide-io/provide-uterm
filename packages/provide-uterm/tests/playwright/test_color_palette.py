@@ -16,14 +16,17 @@ from __future__ import annotations
 
 import socket
 import socketserver
-import tempfile
 import threading
 import time
-import urllib.request
+from pathlib import Path
 
+import pytest
 import uvicorn
 from fastapi import FastAPI
+from PIL import Image
 from playwright.sync_api import Page, expect
+
+from provide.uterm.render.sgr import ColorMode
 
 from ._ansi_palettes import (
     build_16_color_palette,
@@ -42,21 +45,16 @@ from .conftest import (
     wait_for_color_data,
 )
 
-# Classic colorful Nyan Cat GIF — 240x152, 8 frames, 135+ colors
-_NYAN_CAT_URL = "https://media.giphy.com/media/sIIhZliB2McAo/giphy.gif"
-
 
 def _uid() -> str:
     return str(int(time.time() * 1000) % 100000)
 
 
 def _color_navigate(page: Page, color_server: str, worker_id: str) -> None:
-    """Open color-test page; multi-backend serves HTML via page.route."""
-    from .ui_routes import install_multi_backend_routes, multi_backend_env
+    """Open the color test page on the server origin."""
+    from .ui_routes import open_fixture_page
 
-    if multi_backend_env():
-        install_multi_backend_routes(page)
-    page.goto(f"{color_server}/color-test/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, color_server, worker_id, surface="color")
 
 
 def _screenshot(page: Page, name: str) -> None:
@@ -176,74 +174,44 @@ class TestAnsiAnimation:
             worker.stop()
 
 
-class TestGifToAnsi:
-    """Download a popular GIF, convert to ANSI art, play as animated video."""
+@pytest.fixture
+def palette_gif(tmp_path: Path) -> Path:
+    """Eight frames of moving color bars, with no dependencies outside the test."""
+    path = tmp_path / "palette.gif"
+    frames = []
+    for offset in range(8):
+        colors = [
+            ((col + offset) % 16 * 17, row * 17, (col + row + offset) % 16 * 17)
+            for row in range(16)
+            for col in range(16)
+        ]
+        frame = Image.new("RGB", (16, 16))
+        frame.putdata(colors)
+        frames.append(frame.resize((240, 152), Image.Resampling.NEAREST))
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=100, loop=0)
+    return path
 
-    def test_nyan_cat_gif_video(self, page: Page, color_server: str) -> None:
-        """Download Nyan Cat GIF from Giphy, convert to truecolor ANSI, stream as video."""
-        # Download the GIF
-        with tempfile.NamedTemporaryFile(suffix=".gif", delete=False) as f:
-            gif_path = f.name
-        urllib.request.urlretrieve(_NYAN_CAT_URL, gif_path)
 
-        # Convert to ANSI frames at truecolor (24-bit)
-        frames, fps = gif_to_ansi_frames(gif_path, cols=80, rows=25, mode="truecolor")
-        assert len(frames) > 1, "GIF should have multiple frames"
-
-        worker_id = f"nyancat-{_uid()}"
-        worker = AnimatedWorker(color_server, worker_id, frames, fps=fps).start()
-
-        try:
-            _color_navigate(page, color_server, worker_id)
-            wait_for_color_data(page)
-            assert_has_colored_spans(page)
-
-            SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
-            for i in range(8):
+@pytest.mark.parametrize("mode", ["truecolor", "256", "16"])
+def test_animated_palette_gif(page: Page, color_server: str, palette_gif: Path, mode: ColorMode) -> None:
+    """Render the same animation with truecolor, 256-color and classic ANSI palettes."""
+    frames, fps = gif_to_ansi_frames(palette_gif, cols=80, rows=25, mode=mode)
+    assert len(frames) == 8 and fps > 0
+    assert len(set(frames)) > 1
+    worker_id = f"gif-{mode}-{_uid()}"
+    worker = AnimatedWorker(color_server, worker_id, frames, fps=fps).start()
+    try:
+        _color_navigate(page, color_server, worker_id)
+        wait_for_color_data(page)
+        assert_has_colored_spans(page)
+        SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+        if mode == "truecolor":
+            for i in range(len(frames)):
                 page.wait_for_timeout(int(1000 / fps))
-                _screenshot(page, f"nyancat-frame-{i:02d}.png")
-
-            _screenshot(page, "nyancat-final.png")
-        finally:
-            worker.stop()
-
-    def test_nyan_cat_256_color(self, page: Page, color_server: str) -> None:
-        """Same GIF quantized to 256-color palette (ESC[38;5;N)."""
-        with tempfile.NamedTemporaryFile(suffix=".gif", delete=False) as f:
-            gif_path = f.name
-        urllib.request.urlretrieve(_NYAN_CAT_URL, gif_path)
-
-        frames, fps = gif_to_ansi_frames(gif_path, cols=80, rows=25, mode="256")
-        worker_id = f"nyan256-{_uid()}"
-        worker = AnimatedWorker(color_server, worker_id, frames, fps=fps).start()
-
-        try:
-            _color_navigate(page, color_server, worker_id)
-            wait_for_color_data(page)
-            assert_has_colored_spans(page)
-            SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
-            _screenshot(page, "nyancat-256color.png")
-        finally:
-            worker.stop()
-
-    def test_nyan_cat_16_color(self, page: Page, color_server: str) -> None:
-        """Same GIF quantized to 16-color palette (classic ANSI)."""
-        with tempfile.NamedTemporaryFile(suffix=".gif", delete=False) as f:
-            gif_path = f.name
-        urllib.request.urlretrieve(_NYAN_CAT_URL, gif_path)
-
-        frames, fps = gif_to_ansi_frames(gif_path, cols=80, rows=25, mode="16")
-        worker_id = f"nyan16-{_uid()}"
-        worker = AnimatedWorker(color_server, worker_id, frames, fps=fps).start()
-
-        try:
-            _color_navigate(page, color_server, worker_id)
-            wait_for_color_data(page)
-            assert_has_colored_spans(page)
-            SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
-            _screenshot(page, "nyancat-16color.png")
-        finally:
-            worker.stop()
+                _screenshot(page, f"palette-frame-{i:02d}.png")
+        _screenshot(page, f"palette-{mode}.png")
+    finally:
+        worker.stop()
 
 
 # ---------------------------------------------------------------------------

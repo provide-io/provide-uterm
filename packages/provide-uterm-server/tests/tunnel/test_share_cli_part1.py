@@ -170,7 +170,7 @@ class TestCreateTunnel:
         mock_resp.__enter__ = MagicMock(return_value=mock_resp)
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("provide.uterm.cli.share.urllib.request.urlopen", return_value=mock_resp) as mock_open:
+        with patch("provide.uterm.cli._opener.open_named", return_value=mock_resp) as mock_open:
             result = _create_tunnel("https://warp.example.com", "me@box", "tok-123")
 
         assert result == _TUNNEL_RESPONSE
@@ -186,7 +186,7 @@ class TestCreateTunnel:
         mock_resp.__enter__ = MagicMock(return_value=mock_resp)
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("provide.uterm.cli.share.urllib.request.urlopen", return_value=mock_resp) as mock_open:
+        with patch("provide.uterm.cli._opener.open_named", return_value=mock_resp) as mock_open:
             _create_tunnel("https://warp.example.com/", "me@box", None)
 
         call_req = mock_open.call_args[0][0]
@@ -202,7 +202,7 @@ class TestCreateTunnel:
             BytesIO(b"bad token"),
         )
         with (
-            patch("provide.uterm.cli.share.urllib.request.urlopen", side_effect=exc),
+            patch("provide.uterm.cli._opener.open_named", side_effect=exc),
             pytest.raises(SystemExit),
         ):
             _create_tunnel("https://x.com", "me@box", "bad")
@@ -210,7 +210,7 @@ class TestCreateTunnel:
     def test_url_error(self) -> None:
         exc = urllib.error.URLError("Connection refused")
         with (
-            patch("provide.uterm.cli.share.urllib.request.urlopen", side_effect=exc),
+            patch("provide.uterm.cli._opener.open_named", side_effect=exc),
             pytest.raises(SystemExit),
         ):
             _create_tunnel("https://x.com", "me@box", None)
@@ -222,7 +222,7 @@ class TestCreateTunnel:
         mock_resp.__enter__ = MagicMock(return_value=mock_resp)
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("provide.uterm.cli.share.urllib.request.urlopen", return_value=mock_resp) as mock_open:
+        with patch("provide.uterm.cli._opener.open_named", return_value=mock_resp) as mock_open:
             _create_tunnel("https://warp.example.com///", "me@box", None)
 
         call_req = mock_open.call_args[0][0]
@@ -318,6 +318,17 @@ class TestCmdShare:
             _cmd_share(args)
 
         mock_spawn.assert_called_once_with(None)
+
+    @skip_no_pty_capture
+    def test_a_program_that_is_not_there_is_named(self, capsys: pytest.CaptureFixture[str]) -> None:
+        with (
+            self._mock_create_tunnel(),
+            patch("provide.uterm.cli.share._read_token", return_value=None),
+            pytest.raises(SystemExit) as ended,
+        ):
+            _cmd_share(_make_args(cmd=["/no/such/program"]))
+        assert ended.value.code == 1
+        assert capsys.readouterr().err == "error: cannot start /no/such/program: No such file or directory\n"
 
     @skip_no_pty_capture
     def test_keyboard_interrupt_clean_shutdown(self) -> None:

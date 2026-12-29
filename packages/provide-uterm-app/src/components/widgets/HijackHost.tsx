@@ -68,6 +68,9 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
         const type = msg.type as string;
 
         if (type === "presence_sync") {
+          // The roster a browser gets as it connects says who it is. Its last
+          // user need not be: a second tab adds nobody to it.
+          if (typeof msg.your_id === "string") myUserId = msg.your_id;
           if (!deckMux) {
             const termDiv = widget.terminalElement;
             if (!termDiv) return;
@@ -83,11 +86,7 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
             requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
           }
           const users = (msg.users as Array<Record<string, unknown>> | undefined) ?? [];
-          const myUser = users[users.length - 1];
-          if (myUser && !myUserId) {
-            myUserId = myUser.user_id as string;
-            deckMux.handleMessage({ type: "dm_hello", user_id: myUser.user_id });
-          }
+          if (myUserId) deckMux.handleMessage({ type: "dm_hello", user_id: myUserId });
           for (const u of users) {
             const uid = u.user_id as string | undefined;
             if (uid) presenceUsers.set(uid, { name: String(u.name ?? uid), color: String(u.color ?? "#888") });
@@ -118,6 +117,13 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
           deckMux?.handleMessage({ ...msg, type: "dm_presence" });
         } else if (type === "presence_leave") {
           deckMux?.handleMessage({ ...msg, type: "dm_leave" });
+        } else if (type === "auto_transfer_warning") {
+          const toId = String(msg.to_user_id ?? "");
+          deckMux?.handleMessage({
+            type: "dm_auto_transfer_warning",
+            to_name: presenceUsers.get(toId)?.name ?? toId,
+            seconds_remaining: msg.seconds_remaining,
+          });
         } else if (type === "control_transfer") {
           const toId = msg.to_user_id as string | undefined;
           const fromId = msg.from_user_id as string | undefined;

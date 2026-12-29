@@ -7,27 +7,28 @@ package server
 
 import (
 	"context"
+	"errors"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
+const approvalIDCollision = "Approval request ID collision."
+
 // browserInputGated processes a browser input frame with the input-approval
-// pipeline. Port of browser_handlers._handle_input (frame-level subset):
+// pipeline. Port of browser_handlers._handle_input:
 //
 //   - a parked browser (awaiting an approval decision) has its keystrokes
 //     buffered, not forwarded;
 //   - the no-op policy gate forwards directly (fast path);
-//   - otherwise the policy gate intercepts: "hold" registers a pending approval
-//     and parks the browser (broadcasting approval_pending); "deny" replies with
-//     an error; "allow" forwards to the worker.
+//   - otherwise the line typed so far is kept until it is complete, and each
+//     command of it judged: "hold" registers a pending approval for the line and
+//     parks the browser (broadcasting approval_pending); "deny" replies with an
+//     error; "allow" forwards the line to the worker.
 //
 // The lease/permission gate (prepare_browser_input) runs first: a non-owner or
 // expired-lease browser has its input dropped before any policy work.
-//
-// Deviation: the Python handler buffers partial keystrokes into a full command
-// and splits it before interception; this port intercepts the raw input frame
-// data directly (the frame IS the command). This keeps the interop
-// hold→approve/reject behaviour intact.
 func (s *Server) browserInputGated(ctx context.Context, workerID string, bc *browserConn, msg map[string]any) {
 	data := stringField(msg, "data")
 	if data == "" {
@@ -43,7 +44,7 @@ func (s *Server) browserInputGated(ctx context.Context, workerID string, bc *bro
 		return
 	}
 
-	if len(data) > s.deps.Hub.MaxInputChars() {
+	if utf8.RuneCountInString(data) > s.deps.Hub.MaxInputChars() {
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame("Input too long."))
 		return
 	}
@@ -54,44 +55,39 @@ func (s *Server) browserInputGated(ctx context.Context, workerID string, bc *bro
 
 	// No-op policy gate → forward directly (no interception overhead).
 	if s.deps.Hub.IsNoOpPolicyGate() {
-		_, _ = s.deps.Hub.SendBrowserOwnedInputAtGeneration(ctx, workerID, bc, generation,
-			map[string]any{"type": "input", "data": data, "ts": s.clock.Wall()})
+		s.forwardInput(ctx, workerID, bc, generation, data)
 		return
 	}
 
-	decision, err := s.deps.Hub.InterceptBrowserInput(ctx, workerID, bc, data)
-	if err != nil {
+	verdict, err := s.deps.Hub.JudgeBrowserInput(ctx, workerID, bc, data)
+	switch {
+	case err != nil:
 		s.logger.Debug("intercept_input_failed", "worker_id", workerID, "error", err)
-		return
-	}
-	switch decision.Action {
-	case "hold":
-		if _, perr := s.deps.Hub.ParkBrowserForApproval(ctx, workerID, bc, data, decision, generation); perr != nil {
+	case verdict.Buffered: // no complete line yet
+	case verdict.Allowed():
+		s.forwardInput(ctx, workerID, bc, generation, verdict.Command)
+	case verdict.Decision.Action == "hold":
+		_, perr := s.deps.Hub.ParkBrowserForApproval(ctx, workerID, bc, verdict.Command, verdict.Decision, generation)
+		if errors.Is(perr, hub.ErrApprovalDuplicateID) {
+			s.writeFrame(ctx, bc, frames.MakeErrorFrame(approvalIDCollision))
+		}
+		if perr != nil {
 			s.logger.Debug("park_for_approval_failed", "worker_id", workerID, "error", perr)
 		}
-	case "allow":
-		_, _ = s.deps.Hub.SendBrowserOwnedInputAtGeneration(ctx, workerID, bc, generation,
-			map[string]any{"type": "input", "data": data, "ts": s.clock.Wall()})
 	default: // "deny"
-		s.writeFrame(ctx, bc, frames.MakeErrorFrame("Command blocked by policy: "+data))
+		s.writeFrame(ctx, bc, frames.MakeErrorFrame(verdict.Refusal()))
 	}
 }
 
-// sendBrowserInput forwards keystrokes to the worker, recording the keystroke as
-// this browser's input.
-//
-// The lease/permission gate runs here, at the worker-forward point: a non-owner
-// or expired-lease browser (touch-if-owner lease check + can-send permission
-// fails) has its keystroke dropped and never reaches the worker. Port of
-// prepare_browser_input applied "before forwarding a browser input to the
-// worker" — it also refreshes the dashboard lease when this browser owns it.
-//
-// Deviation from the Python _handle_input, which runs prepare_browser_input
-// before the policy gate (so a denied browser cannot even trigger an approval
-// hold): gating at the forward point keeps the approval-hold pipeline intact
-// (a held command is a policy decision, not a direct worker forward) while still
-// dropping every ungated/approved keystroke a non-owner would push to the worker.
-func (s *Server) sendBrowserInput(ctx context.Context, workerID string, bc *browserConn, data string) {
-	_, _ = s.deps.Hub.SendBrowserOwnedInput(ctx, workerID, bc,
+// forwardInput sends the worker what bc typed, if bc may still type, and writes it
+// into the session's events.
+func (s *Server) forwardInput(ctx context.Context, workerID string, bc *browserConn, generation uint64, data string) {
+	result, _ := s.deps.Hub.SendBrowserOwnedInputAtGeneration(ctx, workerID, bc, generation,
 		map[string]any{"type": "input", "data": data, "ts": s.clock.Wall()})
+	switch {
+	case result.Sent:
+		s.deps.Hub.RecordBrowserInput(ctx, workerID, data)
+	case result.Reason != hub.OwnedInputNotOwner:
+		s.writeFrame(ctx, bc, frames.MakeErrorFrame("Worker connection lost."))
+	}
 }

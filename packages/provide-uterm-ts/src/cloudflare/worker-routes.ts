@@ -16,16 +16,12 @@
  * which is the safe direction. Widening any of these is how a Worker starts
  * handing out pages to nobody in particular.
  *
- * **A Durable Object route bounds its session id.** Sixty-four characters of a
- * closed alphabet, so a proxied path cannot name an object by a string that a
- * filesystem or a KV key would read differently than this does.
+ * **A Durable Object route bounds its session id**, as `session-id.ts` says, so a
+ * proxied path cannot name an object by a string that a filesystem or a KV key
+ * would read differently than this does.
  */
 
-/** The path that answers without asking anything. */
-export const HEALTH_PATH = "/api/health";
-
-/** Everything under here is served as an asset. */
-export const ASSET_PREFIX = "/assets/";
+import { namesASession, SESSION_ID } from "./session-id.ts";
 
 /**
  * A static file this Worker will serve.
@@ -45,22 +41,34 @@ export interface PublicRoute {
 }
 
 /**
+ * Everything served without asking who is calling. The first match wins.
+ *
+ * `route-access.test.ts` names each one again.
+ */
+export const PUBLIC_ROUTES: ReadonlyArray<{
+  kind: PublicRoute["kind"];
+  pattern: RegExp;
+  /** Where in the path the name to load begins, for what loads one. */
+  nameFrom?: number;
+}> = [
+  { kind: "health", pattern: /^\/api\/health$/ },
+  { kind: "asset", pattern: /^\/assets\//, nameFrom: "/assets/".length },
+  { kind: "static", pattern: STATIC_ASSET_PATTERN, nameFrom: 1 },
+];
+
+/**
  * Whether this path is served without asking who is calling.
  *
  * @returns What to serve, or nothing when the path is not public — in which
  *   case the caller goes on to the routes that do ask.
  */
 export function publicRoute(path: string): PublicRoute | undefined {
-  if (path === HEALTH_PATH) {
-    return { kind: "health" };
+  const found = PUBLIC_ROUTES.find(({ pattern }) => pattern.test(path));
+  if (found === undefined) {
+    return undefined;
   }
-  if (path.startsWith(ASSET_PREFIX)) {
-    return { kind: "asset", name: path.slice(ASSET_PREFIX.length) };
-  }
-  if (STATIC_ASSET_PATTERN.test(path)) {
-    return { kind: "static", name: path.slice(1) };
-  }
-  return undefined;
+  const { kind, nameFrom } = found;
+  return nameFrom === undefined ? { kind } : { kind, name: path.slice(nameFrom) };
 }
 
 /** A page the single-page app serves. */
@@ -75,10 +83,10 @@ export interface SpaRoute {
 }
 
 /** `/s/{id}` — a share link, which is how somebody without an account arrives. */
-const SHARE_ROUTE = /^\/s\/(?<sid>[a-zA-Z0-9_-]{1,64})$/;
+const SHARE_ROUTE = new RegExp(`^/s/(?<sid>${SESSION_ID})$`, "u");
 
 /** `/app/{kind}/{id}` for the four session-scoped pages. */
-const SPA_SESSION_ROUTE = /^\/app\/(?<kind>session|inspect|replay|operator)\/(?<sid>[a-zA-Z0-9_-]{1,64})$/;
+const SPA_SESSION_ROUTE = new RegExp(`^/app/(?<kind>session|inspect|replay|operator)/(?<sid>${SESSION_ID})$`, "u");
 
 /**
  * Which single-page route a path names, or nothing.
@@ -94,36 +102,31 @@ export function resolveSpaRoute(path: string): SpaRoute | undefined {
   if (path === "/app/connect" || path === "/app/connect/") {
     return { kind: "connect" };
   }
-  const share = SHARE_ROUTE.exec(path);
-  if (share !== null) {
-    return { kind: "share", sessionId: share.groups?.sid as string, surface: "user" };
+  const share = SHARE_ROUTE.exec(path)?.groups;
+  const { kind = "share", sid = "" } = share ?? SPA_SESSION_ROUTE.exec(path)?.groups ?? {};
+  if (!namesASession(sid)) {
+    return undefined;
   }
-  const session = SPA_SESSION_ROUTE.exec(path);
-  if (session !== null) {
-    const kind = session.groups?.kind as SpaPageKind;
-    return {
-      kind,
-      sessionId: session.groups?.sid as string,
-      surface: kind === "session" ? "user" : "operator",
-    };
-  }
-  return undefined;
+  return {
+    kind: kind as SpaPageKind,
+    sessionId: sid,
+    surface: kind === "share" || kind === "session" ? "user" : "operator",
+  };
 }
 
 /**
  * The routes proxied straight to a session's Durable Object.
  *
- * Each bounds the session id to a closed alphabet and sixty-four characters,
- * because this string becomes an object name.
+ * Each bounds the session id, because this string becomes an object name.
  */
 export const DO_ROUTE_PATTERNS: readonly RegExp[] = [
-  /^\/ws\/browser\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\/term$/,
-  /^\/ws\/worker\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\/term$/,
-  /^\/ws\/raw\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\/term$/,
-  /^\/tunnel\/(?<worker_id>[a-zA-Z0-9_-]{1,64})$/,
-  /^\/worker\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\/hijack(?:\/.*)?$/,
-  /^\/worker\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\/(?:input_mode|disconnect_worker)$/,
-];
+  `^/ws/browser/(?<worker_id>${SESSION_ID})/term$`,
+  `^/ws/worker/(?<worker_id>${SESSION_ID})/term$`,
+  `^/ws/raw/(?<worker_id>${SESSION_ID})/term$`,
+  `^/tunnel/(?<worker_id>${SESSION_ID})$`,
+  `^/worker/(?<worker_id>${SESSION_ID})/hijack(?:/.*)?$`,
+  `^/worker/(?<worker_id>${SESSION_ID})/(?:input_mode|disconnect_worker)$`,
+].map((pattern) => new RegExp(pattern, "u"));
 
 /**
  * The session a Durable Object route names, or nothing.
@@ -133,9 +136,9 @@ export const DO_ROUTE_PATTERNS: readonly RegExp[] = [
  */
 export function extractWorkerId(path: string): string | undefined {
   for (const pattern of DO_ROUTE_PATTERNS) {
-    const match = pattern.exec(path);
-    if (match !== null) {
-      return match.groups?.worker_id as string;
+    const id = pattern.exec(path)?.groups?.worker_id;
+    if (id !== undefined && namesASession(id)) {
+      return id;
     }
   }
   return undefined;

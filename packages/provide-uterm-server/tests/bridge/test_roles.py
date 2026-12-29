@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.client import connect_test_ws
 from provide.uterm.server.bridge.hub import TermHub
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 def _make_app(
     resolver: Callable[..., str | Awaitable[str | None] | None] | None = None,
 ) -> tuple[FastAPI, TermHub]:
-    hub = TermHub(resolve_browser_role=resolver)
+    hub = TermHub(resolve_browser_role=resolver, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub
@@ -84,20 +85,16 @@ class TestDefaultRole:
                 assert hello["role"] == "operator"
                 assert hello["can_hijack"] is False
 
-    def test_resolver_failure_closes_connection(self) -> None:
+    def test_resolver_failure_opens_no_connection(self) -> None:
         def _explode(_ws, _worker_id):
             raise RuntimeError("auth backend unavailable")
 
         app, _hub = _make_app(_explode)
         with TestClient(app) as client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             _read_worker_snapshot_req(worker)
-            with connect_test_ws(client, "/ws/browser/w1/term") as browser:
-                try:
-                    browser.receive_json()
-                except WebSocketDisconnect:
-                    pass
-                else:
-                    raise AssertionError("browser websocket should close when role resolution fails")
+            with pytest.raises(WebSocketDenialResponse) as refused:
+                connect_test_ws(client, "/ws/browser/w1/term").__enter__()
+            assert refused.value.status_code == 503
 
 
 class TestOpenModeInput:

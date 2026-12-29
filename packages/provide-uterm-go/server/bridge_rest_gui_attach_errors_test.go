@@ -8,17 +8,22 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 )
@@ -39,6 +44,7 @@ func attachErrorServer(t *testing.T, targets ...*graphical.Definition) (*testSer
 		deps.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	})
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	return ts, &logs
 }
 
@@ -47,12 +53,66 @@ func attachErrorServer(t *testing.T, targets ...*graphical.Definition) (*testSer
 func assertAttachBody(t *testing.T, body string, want string, leaked ...string) {
 	t.Helper()
 	got := gtJSON(t, []byte(body))
-	if len(got) != 1 || got["detail"] != want {
-		t.Fatalf("body = %s, want {\"detail\": %q}", body, want)
+	if len(got) != 1 || got["error"] != want {
+		t.Fatalf("body = %s, want {\"error\": %q}", body, want)
 	}
 	for _, s := range leaked {
 		if strings.Contains(body, s) {
 			t.Fatalf("body leaks %q: %s", s, body)
+		}
+	}
+}
+
+// A stored target can come from a registry other than the validating in-memory one.
+type storedConsole struct {
+	graphical.Registry
+	target graphical.Definition
+}
+
+func (s storedConsole) Get(scope graphical.Scope, id string) (*graphical.Definition, error) {
+	if id != s.target.TargetID || !scope.Permits(s.target.TenantID) {
+		return nil, nil
+	}
+	return s.target.Clone(), nil
+}
+
+func TestGUIAttachInvalidStoredEndpoint(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(sharedcorpus.RepoRoot(t), "spec", "gui_attach.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		InvalidEndpoint struct {
+			Protocols []string
+			Endpoints []string
+			Status    int
+			Error     string
+		} `json:"invalid_endpoint"`
+	}
+	if err := json.Unmarshal(data, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	want := corpus.InvalidEndpoint
+	if len(want.Protocols) == 0 || len(want.Endpoints) == 0 {
+		t.Fatal("empty GUI attach corpus")
+	}
+	for _, protocol := range want.Protocols {
+		for _, endpoint := range want.Endpoints {
+			t.Run(protocol+"/"+endpoint, func(t *testing.T) {
+				ts, _ := attachErrorServer(t)
+				ts.srv.deps.GraphicalTargets = storedConsole{
+					Registry: ts.srv.deps.GraphicalTargets,
+					target: graphical.Definition{
+						TargetID: "gt", TenantID: "acme", Protocol: protocol, Endpoint: &endpoint,
+						Width: 64, Height: 48, Config: map[string]any{"vm_name": "vm1"},
+					},
+				}
+				rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt"}`, tenantHeaders("admin", "acme"))
+				if rec.Code != want.Status {
+					t.Fatalf("status = %d, want %d", rec.Code, want.Status)
+				}
+				assertAttachBody(t, rec.Body.String(), want.Error)
+			})
 		}
 	}
 }
@@ -71,8 +131,8 @@ func TestGUIAttachRfbDialFailureDoesNotEchoTheSocketError(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "rfb connect failed: the console did not accept a session",
 		"127.0.0.1", ":1", "refused", "dial")
-	if !strings.Contains(logs.String(), "gui_attach_rfb_failed") || !strings.Contains(logs.String(), "gt-rfb") {
-		t.Fatalf("dial failure not logged with the target id: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_rfb_failed") || strings.Contains(logs.String(), "gt-rfb") {
+		t.Fatalf("dial failure missing or leaked a target id: %s", logs.String())
 	}
 }
 
@@ -88,8 +148,8 @@ func TestGUIAttachRfbMetadataRefusalIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "invalid endpoint: the target's host is not an allowed destination",
 		"169.254", "metadata")
-	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || !strings.Contains(logs.String(), "169.254.169.254") {
-		t.Fatalf("egress refusal not logged with the host: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || strings.Contains(logs.String(), "169.254.169.254") {
+		t.Fatalf("egress refusal missing or leaked a host: %s", logs.String())
 	}
 }
 
@@ -110,8 +170,8 @@ func TestGUIAttachRfbEgressErrorDoesNotEchoTheGuardReason(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "invalid endpoint: the target's host is not an allowed destination",
 		"console.internal", "resolv", "exploded")
-	if !strings.Contains(logs.String(), "console.internal.example") {
-		t.Fatalf("egress refusal not logged with the host: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || strings.Contains(logs.String(), "console.internal.example") {
+		t.Fatalf("egress refusal missing or leaked a host: %s", logs.String())
 	}
 }
 
@@ -130,8 +190,8 @@ func TestGUIAttachLitevirtMetadataRefusalIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "invalid endpoint: the target's host is not an allowed destination",
 		"169.254", "metadata")
-	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || !strings.Contains(logs.String(), "gt-meta") {
-		t.Fatalf("egress refusal not logged with the target id: %s", logs.String())
+	if !strings.Contains(logs.String(), "gui_attach_egress_blocked") || strings.Contains(logs.String(), "gt-meta") {
+		t.Fatalf("egress refusal missing or leaked a target id: %s", logs.String())
 	}
 }
 
@@ -167,7 +227,7 @@ func TestGUIAttachLitevirtStreamFailureIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "litevirt connect failed: the console did not accept a session",
 		"127.0.0.1", "Unavailable", "refused", "rpc error")
-	if !strings.Contains(logs.String(), "gui_attach_litevirt_failed") || !strings.Contains(logs.String(), "gt-lv") {
+	if !strings.Contains(logs.String(), "gui_attach_litevirt_failed") || strings.Contains(logs.String(), "gt-lv") {
 		t.Fatalf("litevirt failure not logged: %s", logs.String())
 	}
 }
@@ -189,7 +249,44 @@ func TestGUIAttachLitevirtHandshakeFailureIsFixedText(t *testing.T) {
 	}
 	assertAttachBody(t, rec.Body.String(), "gui handshake failed: the console did not complete the handshake",
 		"HTTP", "10.9.8.7", "RFB")
-	if !strings.Contains(logs.String(), "gui_attach_handshake_failed") || !strings.Contains(logs.String(), "gt-lv") {
+	if !strings.Contains(logs.String(), "gui_attach_handshake_failed") || strings.Contains(logs.String(), "gt-lv") {
 		t.Fatalf("handshake failure not logged: %s", logs.String())
+	}
+}
+
+// A console that takes the connection and then says nothing holds an attach for the
+// limit and no longer, whatever it speaks and however many addresses its host has.
+func TestGUIAttachHasOneLimitForTheWholeHandshake(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	limit := attachLimit
+	attachLimit = 100 * time.Millisecond
+	t.Cleanup(func() { attachLimit = limit })
+	if limit != 15*time.Second {
+		t.Errorf("the limit is %v", limit)
+	}
+
+	rfb := &graphical.Definition{
+		TargetID: "gt-rfb", TenantID: "acme", Protocol: graphical.ProtocolRfb,
+		Endpoint: strPtrLocal(silent.Addr().String()), Width: 64, Height: 48,
+	}
+	ts, logs := attachErrorServer(t, rfb, insecureLitevirtTarget(silent.Addr().String()))
+	for _, target := range []string{"gt-rfb", "gt-lv"} {
+		started := time.Now()
+		rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"`+target+`"}`, tenantHeaders("admin", "acme"))
+		if waited := time.Since(started); waited < 100*time.Millisecond || waited > 5*time.Second {
+			t.Errorf("%s: it waited for %v", target, waited)
+		}
+		if rec.Code != http.StatusBadGateway {
+			t.Errorf("%s: status = %d", target, rec.Code)
+		}
+		assertAttachBody(t, rec.Body.String(), "gui handshake failed: the console did not complete the handshake", "127.0.0.1")
+		if !strings.Contains(logs.String(), "gui_attach_timed_out") {
+			t.Errorf("%s: it is not logged: %s", target, logs)
+		}
+		logs.Reset()
 	}
 }

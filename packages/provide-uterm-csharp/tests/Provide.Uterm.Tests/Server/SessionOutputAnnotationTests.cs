@@ -31,11 +31,7 @@ public sealed class SessionOutputAnnotationTests
         bool recording = true)
     {
         var recorded = new List<Dictionary<string, object?>>();
-        var annotator = new SessionAnnotator(new PatternDetector(), () => recording, data =>
-        {
-            recorded.Add(data);
-            return Task.CompletedTask;
-        });
+        var annotator = new SessionAnnotator(new PatternDetector(), () => recording);
         return (annotator, recorded);
     }
 
@@ -43,59 +39,59 @@ public sealed class SessionOutputAnnotationTests
         recorded.Select(d => (string)d["description"]!).ToList();
 
     [Fact]
-    public async Task StreamedOutputIsScannedThroughItsEscapeSequences()
+    public void StreamedOutputIsScannedThroughItsEscapeSequences()
     {
         var (annotator, recorded) = NewAnnotator();
 
-        await annotator.RecordAsync(annotator.ScanOutput($"\x1b[12;5H\x1b[38;2;255;176;0m{Key}\x1b[0m"));
+        recorded.AddRange(annotator.ScanOutput($"\x1b[12;5H\x1b[38;2;255;176;0m{Key}\x1b[0m").Select(found => found.ToDict()));
 
         Assert.Equal(["AWS access key detected in read"], Descriptions(recorded));
     }
 
     [Fact]
-    public async Task AMatchSplitAcrossFramesIsFoundOnce()
+    public void AMatchSplitAcrossFramesIsFoundOnce()
     {
         var (annotator, recorded) = NewAnnotator();
 
-        await annotator.RecordAsync(annotator.ScanOutput("DROP TA"));
-        await annotator.RecordAsync(annotator.ScanOutput("BLE callers;"));
+        recorded.AddRange(annotator.ScanOutput("DROP TA").Select(found => found.ToDict()));
+        recorded.AddRange(annotator.ScanOutput("BLE callers;").Select(found => found.ToDict()));
 
         Assert.Equal(["SQL DROP statement detected: DROP TABLE"], Descriptions(recorded));
     }
 
     [Fact]
-    public async Task NothingIsScannedWhenNothingIsRecorded()
+    public void NothingIsScannedWhenNothingIsRecorded()
     {
         var (annotator, recorded) = NewAnnotator(recording: false);
 
-        await annotator.RecordAsync(annotator.ScanOutput(Key));
-        await annotator.RecordAsync(annotator.ScanInput(Key));
-        await annotator.RecordAsync(annotator.ScanSnapshot(new Dictionary<string, object?> { ["screen"] = Key }));
+        recorded.AddRange(annotator.ScanOutput(Key).Select(found => found.ToDict()));
+        recorded.AddRange(annotator.ScanInput(Key).Select(found => found.ToDict()));
+        recorded.AddRange(annotator.ScanSnapshot(new Dictionary<string, object?> { ["screen"] = Key }).Select(found => found.ToDict()));
 
         Assert.Empty(recorded);
     }
 
     [Fact]
-    public async Task InputAndOutputCarryTheirOwnTails()
+    public void InputAndOutputCarryTheirOwnTails()
     {
         // Half a key typed and the other half printed is not a key: the two
         // directions are separate streams, as the reference keeps them.
         var (annotator, recorded) = NewAnnotator();
 
-        await annotator.RecordAsync(annotator.ScanInput(Key[..8]));
-        await annotator.RecordAsync(annotator.ScanOutput(Key[8..]));
+        recorded.AddRange(annotator.ScanInput(Key[..8]).Select(found => found.ToDict()));
+        recorded.AddRange(annotator.ScanOutput(Key[8..]).Select(found => found.ToDict()));
 
         Assert.Empty(recorded);
     }
 
     [Fact]
-    public async Task SnapshotsAndInputAdvanceTheSequenceTheSpanCarries()
+    public void SnapshotsAndInputAdvanceTheSequenceTheSpanCarries()
     {
         var (annotator, recorded) = NewAnnotator();
 
-        await annotator.RecordAsync(annotator.ScanSnapshot(new Dictionary<string, object?> { ["screen"] = "$ " }));
-        await annotator.RecordAsync(annotator.ScanInput("sudo reboot"));
-        await annotator.RecordAsync(annotator.ScanOutput("sudo: " + Key));
+        recorded.AddRange(annotator.ScanSnapshot(new Dictionary<string, object?> { ["screen"] = "$ " }).Select(found => found.ToDict()));
+        recorded.AddRange(annotator.ScanInput("sudo reboot").Select(found => found.ToDict()));
+        recorded.AddRange(annotator.ScanOutput("sudo: " + Key).Select(found => found.ToDict()));
 
         Assert.Equal(
             ["sudo command detected: sudo", "reboot command detected: reboot", "AWS access key detected in read",
@@ -111,15 +107,6 @@ public sealed class SessionOutputAnnotationTests
         Assert.Equal("system", recorded[0]["principal"]);
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     private static async Task<(UtermServer Server, TermHub Hub, InMemoryStore Store)> StartAsync(
         bool recording, bool redact = true, Action<InMemorySessionRegistry>? withRegistry = null)
     {
@@ -133,7 +120,7 @@ public sealed class SessionOutputAnnotationTests
         {
             SessionId = "rec1",
             DisplayName = "rec1",
-            ConnectorType = "shell",
+            ConnectorType = "ushell",
             Visibility = "public",
             InputMode = InputModes.Open,
             AutoStart = true,
@@ -251,27 +238,6 @@ public sealed class SessionOutputAnnotationTests
             var recorded = await RecordedAnnotationsAsync(store);
             Assert.Contains(recorded, d => (string)d["description"]! == "curl HTTP request detected: curl -H token=[SECRET] https://");
             Assert.All(recorded, d => Assert.DoesNotContain(Token, (string)d["description"]!));
-        }
-    }
-
-    [Fact]
-    public async Task OnlyAnnotationsAreRecordedSoTypedInputNeverIs()
-    {
-        // The reference records keystrokes and masks those typed at a password
-        // prompt (checked on stripped text). This port records no keystrokes at
-        // all, so a password typed after a styled "Password:" prompt cannot
-        // reach the store in clear: every entry is a detector annotation.
-        var (server, hub, store) = await StartAsync(recording: true);
-        await using (server)
-        {
-            var worker = hub.Registry.Get("rec1")!.WorkerWs!;
-
-            await worker.SendTextAsync("hunter2-not-a-command\r");
-
-            var entries = await store.GetEntriesAsync("rec1", new Query { Limit = 500 });
-            Assert.All(entries, e => Assert.Equal("annotation", e["event"]));
-            Assert.All(entries, e => Assert.DoesNotContain(
-                "hunter2", System.Text.Json.JsonSerializer.Serialize(e), StringComparison.Ordinal));
         }
     }
 

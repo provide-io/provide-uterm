@@ -35,145 +35,42 @@ public class HumanVncRouteTests
         }
     }
 
-    [Fact]
-    public async Task Viewer_Returns_403()
+    /// <summary>Whatever is wrong with the console, the page is told the same, and that it may try again.</summary>
+    [Theory]
+    [InlineData("no target is named", null, null, true, TestTenant)]
+    [InlineData("a target that there is not", "", null, true, TestTenant)]
+    [InlineData("a target of a memory screen", "memory", null, true, TestTenant)]
+    [InlineData("a target of another protocol", "litevirt", "10.0.0.5:7443", true, TestTenant)]
+    [InlineData("an address that no connector may dial", "rfb", "169.254.169.254:5900", true, TestTenant)]
+    [InlineData("a port where nothing listens", "rfb", "127.0.0.1:1", false, TestTenant)]
+    [InlineData("a caller without a tenant", "rfb", "127.0.0.1:1", false, null)]
+    public async Task A_console_that_cannot_be_had_closes_the_socket(
+        string what, string? protocol, string? endpoint, bool blockPrivate, string? tenant)
     {
-        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync(roles: new[] { "viewer" });
+        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync(blockPrivate: blockPrivate, tenant: tenant);
         await using (server)
         {
             using var client = HijackClient.WithBearer(baseUrl, token);
-            // Viewer cannot acquire either — seed hijack via hub isn't needed for capability 403.
-            // Use a ghost id; AuthorizeHub fails first for viewer on mutate.
-            var targetId = await CreateGraphicalTargetAsync(graphicalTargets);
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath("00000000-0000-4000-8000-000000000099", targetId));
-            Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+            var hid = (await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60))["hijack_id"]!.ToString()!;
+            var target = string.IsNullOrEmpty(protocol)
+                ? "no-such-target" : await CreateGraphicalTargetAsync(graphicalTargets, protocol, endpoint);
+            var path = protocol is null ? $"/worker/{WorkerId}/hijack/{hid}/gui/vnc" : VncPath(hid, target);
+            Assert.Equal(
+                (what, (1013, "upstream unavailable")),
+                (what, await VncDoorTests.KnockAsync(baseUrl, path, ("Authorization", "Bearer " + token))));
         }
     }
 
     [Fact]
-    public async Task Missing_Hijack_Returns_404()
-    {
-        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync();
-        await using (server)
-        {
-            var targetId = await CreateGraphicalTargetAsync(graphicalTargets);
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath("00000000-0000-4000-8000-000000000099", targetId));
-            Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task Non_Owner_Returns_403()
-    {
-        var (server, baseUrl, token, graphicalTargets, hub) = await StartServerAsync();
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-            var st = hub.Registry.Get(WorkerId)!;
-            st.HijackSession!.AcquiredBy = "someone-else";
-
-            var targetId = await CreateGraphicalTargetAsync(graphicalTargets);
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath(hid, targetId));
-            Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
-            var body = await resp.Content.ReadAsStringAsync();
-            Assert.Contains("not owned", body, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    [Fact]
-    public async Task Missing_TargetId_Returns_422()
+    public async Task A_request_that_opens_no_socket_is_refused_and_dials_nothing()
     {
         var (server, baseUrl, token, _, _) = await StartServerAsync();
         await using (server)
         {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
+            server.HumanVncUpstreamFactory = _ => throw new InvalidOperationException("dialled");
             using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync($"/worker/{WorkerId}/hijack/{hid}/gui/vnc");
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task Memory_Target_Returns_501()
-    {
-        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync();
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-            var targetId = await CreateGraphicalTargetAsync(graphicalTargets, protocol: "memory");
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath(hid, targetId));
-            Assert.Equal(HttpStatusCode.NotImplemented, resp.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task Litevirt_Target_Returns_501()
-    {
-        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync();
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-            var targetId = await CreateGraphicalTargetAsync(
-                graphicalTargets, protocol: "litevirt", endpoint: "10.0.0.5:7443");
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath(hid, targetId));
-            Assert.Equal(HttpStatusCode.NotImplemented, resp.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task Metadata_Endpoint_Returns_403()
-    {
-        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync(blockPrivate: true);
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-            var targetId = await CreateGraphicalTargetAsync(
-                graphicalTargets, protocol: "rfb", endpoint: "169.254.169.254:5900");
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath(hid, targetId));
-            Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
-            var body = await resp.Content.ReadAsStringAsync();
-            Assert.Equal(
-                "{\"detail\":\"invalid endpoint: the target's host is not an allowed destination\"}", body);
-            Assert.DoesNotContain("169.254", body);
-            Assert.DoesNotContain("metadata", body);
-        }
-    }
-
-    [Fact]
-    public async Task Rfb_Connect_Failure_Returns_502()
-    {
-        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync(blockPrivate: false);
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-            // High port with nothing listening on loopback.
-            var targetId = await CreateGraphicalTargetAsync(
-                graphicalTargets, protocol: "rfb", endpoint: "127.0.0.1:1");
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath(hid, targetId));
-            Assert.Equal(HttpStatusCode.BadGateway, resp.StatusCode);
-            var body = await resp.Content.ReadAsStringAsync();
-            Assert.Equal("{\"detail\":\"rfb connect failed: the console did not accept a session\"}", body);
-            Assert.DoesNotContain("127.0.0.1", body);
-            Assert.DoesNotContain("refused", body, StringComparison.OrdinalIgnoreCase);
+            var resp = await http.GetAsync(VncPath("00000000-0000-4000-8000-000000000001", "gt-x"));
+            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
         }
     }
 
@@ -356,27 +253,6 @@ public class HumanVncRouteTests
     }
 
     [Fact]
-    public async Task Non_WebSocket_Get_Returns_400_After_Authz()
-    {
-        var (server, baseUrl, token, _, _) = await StartServerAsync();
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-
-            // Factory supplies a throwaway stream so dial is skipped.
-            server.HumanVncUpstreamFactory = _ =>
-                Task.FromResult<(Stream, IAsyncDisposable?)>((new MemoryStream(), null));
-
-            using var http = Authed(baseUrl, token);
-            // Plain GET (no Upgrade) → 400 after authz + factory.
-            var resp = await http.GetAsync($"/worker/{WorkerId}/hijack/{hid}/gui/vnc?target_id=x");
-            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-        }
-    }
-
-    [Fact]
     public async Task Invalid_WorkerId_Returns_422()
     {
         var (server, baseUrl, token, _, _) = await StartServerAsync();
@@ -386,38 +262,6 @@ public class HumanVncRouteTests
             var resp = await http.GetAsync(
                 "/worker/bad%20id/hijack/00000000-0000-4000-8000-000000000001/gui/vnc?target_id=x");
             Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task Target_Not_Found_Returns_404()
-    {
-        var (server, baseUrl, token, _, _) = await StartServerAsync();
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath(hid, "no-such-target"));
-            Assert.Equal(HttpStatusCode.NotFound, resp.StatusCode);
-        }
-    }
-
-    [Fact]
-    public async Task No_Tenant_Scope_Returns_403()
-    {
-        var (server, baseUrl, token, graphicalTargets, _) = await StartServerAsync(tenant: null);
-        await using (server)
-        {
-            using var client = HijackClient.WithBearer(baseUrl, token);
-            var acq = await client.AcquireAsync(WorkerId, owner: "operator", leaseS: 60);
-            var hid = acq["hijack_id"]!.ToString()!;
-            // Target exists under acme but principal has no tenant claim.
-            var targetId = await CreateGraphicalTargetAsync(graphicalTargets, protocol: "rfb", endpoint: "127.0.0.1:5900");
-            using var http = Authed(baseUrl, token);
-            var resp = await http.GetAsync(VncPath(hid, targetId));
-            Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
         }
     }
 
@@ -537,10 +381,7 @@ public class HumanVncRouteTests
         bool blockPrivate = true,
         string? tenant = TestTenant)
     {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
+        var port = FreePort();
 
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";
@@ -550,11 +391,13 @@ public class HumanVncRouteTests
         cfg.Security.BlockPrivateConnectorTargets = blockPrivate;
         cfg.Sessions.Add(new SessionDefinition
         {
+            InputMode = "hijack",
             SessionId = WorkerId,
             DisplayName = "Demo",
             ConnectorType = "shell",
             Visibility = "public",
             Owner = "dev-user",
+            TenantId = tenant,
         });
 
         var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options

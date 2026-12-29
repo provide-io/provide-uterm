@@ -100,6 +100,10 @@ export function closeFromSocketError(error: unknown): TransportClose {
 export class TelnetTransport implements ConnectionTransport {
   readonly #connect: TelnetConnect;
   #socket: TelnetSocket | undefined;
+  /** Whether a send has failed. What came in before that can still be read. */
+  #lost = false;
+  /** A read that was given up on: what it brings is for the next one. */
+  #reading: Promise<Uint8Array> | undefined;
   #buffer = new TelnetBuffer();
   #pending = 0;
   #cols: number = TELNET_TRANSPORT_DEFAULTS.cols;
@@ -139,6 +143,8 @@ export class TelnetTransport implements ConnectionTransport {
     } catch (error) {
       throw new TransportConnectionError(`Failed to connect to ${host}:${port}`, { cause: error });
     }
+    this.#lost = false;
+    this.#reading = undefined;
     this.#buffer = new TelnetBuffer();
     this.#pending = 0;
     this.#cols = options.cols ?? TELNET_TRANSPORT_DEFAULTS.cols;
@@ -167,18 +173,22 @@ export class TelnetTransport implements ConnectionTransport {
   /**
    * Send bytes, escaped for the wire.
    *
+   * A send that fails closes the connection. What came in before that is still
+   * handed out by {@link receive}, which then says it is closed.
+   *
    * @throws {TransportConnectionError} If not connected.
    * @throws {TransportClosedError} If the far end went mid-send.
    */
   async send(data: Uint8Array): Promise<void> {
-    const socket = this.#requireSocket();
+    const socket = this.#requireOpen();
     // A browser terminal sends DEL for the backspace key; a BBS deletes with
     // backspace, so a literal DEL prints as a stray character instead.
     const remapped = Uint8Array.from(data, (byte) => (byte === DELETE ? BACKSPACE : byte));
     try {
       await socket.write(escapeTelnetData(remapped));
     } catch (error) {
-      await this.disconnect();
+      this.#lost = true;
+      await socket.close().catch(() => undefined);
       throw new TransportClosedError("Connection lost", closeFromSocketError(error), { cause: error });
     }
   }
@@ -243,7 +253,7 @@ export class TelnetTransport implements ConnectionTransport {
 
   /** Whether the connection is live. */
   isConnected(): boolean {
-    return this.#socket !== undefined && !this.#socket.closing;
+    return this.#socket !== undefined && !this.#lost && !this.#socket.closing;
   }
 
   /**
@@ -263,7 +273,7 @@ export class TelnetTransport implements ConnectionTransport {
    * @throws {TransportConnectionError} If not connected.
    */
   async setSize(cols: number, rows: number): Promise<void> {
-    this.#requireSocket();
+    this.#requireOpen();
     this.#cols = cols;
     this.#rows = rows;
     await this.#sendNaws(cols, rows);
@@ -279,14 +289,27 @@ export class TelnetTransport implements ConnectionTransport {
     const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
       timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
     });
+    this.#reading ??= socket.read(maxBytes);
     try {
-      return await Promise.race([socket.read(maxBytes), timeout]);
+      const chunk = await Promise.race([this.#reading, timeout]);
+      if (chunk !== TIMED_OUT) {
+        this.#reading = undefined;
+      }
+      return chunk;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /** The live socket, or a refusal. */
+  /** The socket to send over, or a refusal. */
+  #requireOpen(): TelnetSocket {
+    if (this.#lost) {
+      throw new TransportConnectionError("Not connected");
+    }
+    return this.#requireSocket();
+  }
+
+  /** The socket to read from, or a refusal. */
   #requireSocket(): TelnetSocket {
     if (this.#socket === undefined) {
       throw new TransportConnectionError("Not connected");

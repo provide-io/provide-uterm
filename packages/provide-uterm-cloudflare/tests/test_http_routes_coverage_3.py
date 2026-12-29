@@ -7,10 +7,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 
@@ -26,7 +28,7 @@ class _Req:
         return self
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(
         self,
         *,
@@ -34,6 +36,7 @@ class _Runtime:
         worker_ws: object | None = None,
         worker_id: str = "w",
     ) -> None:
+        self._entry_lock = asyncio.Lock()
         self.worker_id = worker_id
         self.meta: dict = {
             "display_name": self.worker_id,
@@ -61,7 +64,7 @@ class _Runtime:
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return self._subject
 
     def persist_lease(self, session: object) -> None:
@@ -90,7 +93,7 @@ class _Runtime:
             current_event_seq=lambda *_a, **_k: 0,
             min_event_seq=lambda *_a, **_k: 0,
             save_input_mode=lambda *_a, **_k: None,
-            mark_deleted=lambda *_a, **_k: None,
+            erase=lambda *_a, **_k: None,
         )
 
 
@@ -164,31 +167,6 @@ async def test_session_delete_tombstones_followup_get() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_session_restart_no_worker() -> None:
-    """POST /api/sessions/{id}/restart with no worker returns restarted=True."""
-    runtime = _Runtime(role="admin")
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
-    assert resp.status == 200
-    body = _body(resp)
-    assert body["restarted"] is True
-
-
-async def test_session_restart_with_worker() -> None:
-    """POST /api/sessions/{id}/restart closes the worker WebSocket."""
-
-    class _FakeWS:
-        closed_with: tuple | None = None
-
-        def close(self, code: int, reason: str) -> None:
-            self.closed_with = (code, reason)
-
-    ws = _FakeWS()
-    runtime = _Runtime(role="admin", worker_ws=ws)
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
-    assert resp.status == 200
-    assert ws.closed_with == (1001, "restart requested")
-
-
 async def test_session_restart_operator_non_owner_forbidden() -> None:
     """POST /api/sessions/{id}/restart requires ownership or admin."""
     runtime = _Runtime(role="operator")
@@ -197,12 +175,3 @@ async def test_session_restart_operator_non_owner_forbidden() -> None:
     runtime._subject = "bob"
     resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
     assert resp.status == 403
-
-
-async def test_session_restart_owner_allowed() -> None:
-    runtime = _Runtime(role="viewer")
-    runtime.meta["visibility"] = "operator"
-    runtime.meta["owner"] = "alice"
-    runtime._subject = "alice"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
-    assert resp.status == 200

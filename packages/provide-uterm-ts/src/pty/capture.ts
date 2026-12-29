@@ -134,6 +134,9 @@ export const MAX_CAPTURE_FRAME_BYTES = 16 * 1024 * 1024;
 /** How many frames are held for a reader that has fallen behind. */
 export const CAPTURE_QUEUE_MAXSIZE = 4096;
 
+/** How much payload is held for it, the newest frame excepted, which is kept whatever its size. */
+export const CAPTURE_QUEUE_MAX_BYTES = 64 * 1024 * 1024;
+
 /** The mode the capture socket is created with by default, and nothing wider. */
 export const CAPTURE_SOCKET_MODE = defaults.OWNER_ONLY_CAPTURE_SOCKET_MODE;
 
@@ -144,15 +147,6 @@ export const CAPTURE_SOCKET_MODE = defaults.OWNER_ONLY_CAPTURE_SOCKET_MODE;
  * the terminal to every local user, so no wider mode is ever accepted.
  */
 export const CAPTURE_SOCKET_MODES: readonly number[] = [CAPTURE_SOCKET_MODE, defaults.OWNER_AND_GROUP_CAPTURE_SOCKET_MODE];
-
-/**
- * The umask the socket is bound under.
- *
- * Bound under it rather than chmod'd after: a post-bind `chmod` leaves a
- * window in which the socket exists at the default mode and any local user can
- * connect to it — and this socket carries everything typed and shown.
- */
-export const CAPTURE_BIND_UMASK = 0o177;
 
 /** One frame off the capture socket. */
 export interface CaptureFrame {
@@ -229,10 +223,13 @@ export async function readCaptureFrames(
 export class CaptureQueue {
   readonly #frames: CaptureFrame[] = [];
   readonly #maxsize: number;
+  readonly #maxBytes: number;
+  #bytes = 0;
   #dropped = 0;
 
-  constructor(maxsize: number = CAPTURE_QUEUE_MAXSIZE) {
+  constructor(maxsize: number = CAPTURE_QUEUE_MAXSIZE, maxBytes: number = CAPTURE_QUEUE_MAX_BYTES) {
     this.#maxsize = maxsize;
+    this.#maxBytes = maxBytes;
   }
 
   /** How many frames are waiting. */
@@ -247,15 +244,18 @@ export class CaptureQueue {
 
   /** Add a frame, dropping the oldest if there is no room. */
   push(frame: CaptureFrame): void {
-    if (this.#frames.length >= this.#maxsize) {
-      this.#frames.shift();
+    this.#frames.push(frame);
+    this.#bytes += frame.data.length;
+    while (this.#frames.length > this.#maxsize || (this.#bytes > this.#maxBytes && this.#frames.length > 1)) {
+      this.pop();
       this.#dropped += 1;
     }
-    this.#frames.push(frame);
   }
 
   /** The next frame, or nothing when there is none waiting. */
   pop(): CaptureFrame | undefined {
-    return this.#frames.shift();
+    const frame = this.#frames.shift();
+    this.#bytes -= frame?.data.length ?? 0;
+    return frame;
   }
 }

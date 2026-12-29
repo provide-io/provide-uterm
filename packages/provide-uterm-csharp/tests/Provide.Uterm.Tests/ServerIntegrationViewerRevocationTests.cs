@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
@@ -43,19 +45,14 @@ public sealed class ServerIntegrationViewerRevocationTests
         }
     }
 
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
     internal static async Task<(UtermServer Server, int Port)> BootAsync() =>
         await BootAsync(new AuthorizationService());
 
-    internal static async Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz)
+    internal static Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz, params IEnumerable<string> others) =>
+        BootAsync(authz, new AuditTrail(), others);
+
+    private static async Task<(UtermServer Server, int Port)> BootAsync(
+        AuthorizationService authz, AuditTrail audit, IEnumerable<string> others, Func<Task>? browserSetup = null)
     {
         var port = FreePort();
         var cfg = UtermServerConfig.Default();
@@ -65,13 +62,15 @@ public sealed class ServerIntegrationViewerRevocationTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "bb",
+            InputMode = "hijack",
             DisplayName = "BB",
             ConnectorType = "shell",
             Visibility = "public",
             Owner = "owner1",
         });
+        cfg.Sessions.AddRange(others.Select(id => new SessionDefinition { SessionId = id, AutoStart = false }));
         var clock = new RealClock();
-        var hub = new TermHub(new TermHubConfig { Clock = clock });
+        var hub = new TermHub(new TermHubConfig { Clock = clock, AllowWorkersWithoutToken = true });
         hub.Registry.Put("bb", new WorkerTermState());
         var server = new UtermServer(new ServerDeps
         {
@@ -82,6 +81,8 @@ public sealed class ServerIntegrationViewerRevocationTests
             Registry = new InMemorySessionRegistry(cfg.Sessions),
             Clock = clock,
             Version = "revoke",
+            Audit = audit,
+            BrowserSetupHook = browserSetup,
         });
         server.Build(new[] { $"http://127.0.0.1:{port}" });
         await server.StartAsync();
@@ -101,6 +102,16 @@ public sealed class ServerIntegrationViewerRevocationTests
         Identify(ws.Options.SetRequestHeader, subject, role, iat);
         await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws/browser/bb/term"), CancellationToken.None);
         return ws;
+    }
+
+    /// <summary>The answer to somebody for whom no socket is opened.</summary>
+    internal static async Task<HttpStatusCode> RefusedAsync(int port, string subject, string role, double iat)
+    {
+        using var ws = new ClientWebSocket { Options = { CollectHttpResponseDetails = true } };
+        Identify(ws.Options.SetRequestHeader, subject, role, iat);
+        await Assert.ThrowsAsync<WebSocketException>(
+            () => ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws/browser/bb/term"), CancellationToken.None));
+        return ws.HttpStatusCode;
     }
 
     /// <summary>Read until a text message containing <paramref name="needle"/>, or the close.</summary>
@@ -173,9 +184,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             }
 
             // The revoked token can neither reconnect nor read.
-            var refused = await Assert.ThrowsAsync<WebSocketException>(
-                () => ConnectAsync(port, "share:bb:blackbetty:7", "viewer", 100));
-            Assert.Contains("403", refused.Message, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Forbidden, await RefusedAsync(port, "share:bb:blackbetty:7", "viewer", 100));
 
             // A token issued after the cutoff watches again.
             using var fresh = await ConnectAsync(port, "share:bb:blackbetty:7", "viewer", revokedAt + 1);
@@ -206,11 +215,14 @@ public sealed class ServerIntegrationViewerRevocationTests
     }
 
     [Fact]
-    public async Task A_socket_registered_after_the_revoke_scan_is_closed_on_registration()
+    public async Task A_viewer_who_is_revoked_while_let_in_is_told_nothing_of_the_session()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
-        UtermServer.BrowserPreRegisterHook = id => authz.RevokeShareViewers(id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+        var (server, port) = await BootAsync(authz, new AuditTrail(), [], () =>
+        {
+            authz.RevokeShareViewers("bb", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+            return Task.CompletedTask;
+        });
         try
         {
             using var watcher = await ConnectAsync(port, "share:bb:blackbetty:7", "viewer", 100);
@@ -224,7 +236,6 @@ public sealed class ServerIntegrationViewerRevocationTests
         }
         finally
         {
-            UtermServer.BrowserPreRegisterHook = static _ => { };
             await server.StopAsync();
         }
     }
@@ -250,9 +261,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             var (plainResponse, _) = await OpenStreamAsync(http, port, "alice", "viewer");
             using var _p = plainResponse;
             Assert.Equal(HttpStatusCode.OK, watcherResponse.StatusCode);
-            var deadline = DateTime.UtcNow.AddSeconds(5);
-            while (server.ViewerStreamCount("bb") != 1 && DateTime.UtcNow < deadline) await Task.Delay(20);
-            Assert.Equal(1, server.ViewerStreamCount("bb"));
+            Assert.Equal(2, server.OpenVisits.Of("bb").Count);
 
             var response = await PostRevokeAsync(port, "admin1", "admin");
             using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -262,33 +271,10 @@ public sealed class ServerIntegrationViewerRevocationTests
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var all = await reader.ReadToEndAsync(cts.Token);
             Assert.EndsWith("data: {\"type\":\"viewer_access_revoked\",\"reason\":\"viewer access revoked\"}\n\n", all);
-            Assert.Equal(0, server.ViewerStreamCount("bb"));
+            Assert.Single(server.OpenVisits.Of("bb"));
         }
         finally
         {
-            await server.StopAsync();
-        }
-    }
-
-    [Fact]
-    public async Task A_share_viewer_stream_opened_after_the_cutoff_ends_at_once()
-    {
-        var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
-        UtermServer.SseOpenHook = id => authz.RevokeShareViewers(id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            var (response, stream) = await OpenStreamAsync(http, port, "share:bb:blackbetty:7", "viewer");
-            using var _r = response;
-            using var reader = new StreamReader(stream);
-            Assert.Equal(
-                "data: {\"type\":\"viewer_access_revoked\",\"reason\":\"viewer access revoked\"}\n\n",
-                await reader.ReadToEndAsync());
-        }
-        finally
-        {
-            UtermServer.SseOpenHook = static _ => { };
             await server.StopAsync();
         }
     }
@@ -357,20 +343,24 @@ public sealed class ServerIntegrationViewerRevocationTests
         }
     }
 
+    /// <summary>
+    /// A deleted session keeps its cutoff, which refuses the old viewers of a later one
+    /// of the same name. The next revoke of any session clears those of sessions that
+    /// do not exist, as the reference does.
+    /// </summary>
     [Fact]
-    public async Task Deleting_a_session_forgets_its_cutoff()
+    public async Task A_revoke_clears_the_cutoffs_of_sessions_that_are_gone()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(authz, "kept");
         try
         {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            authz.RevokeShareViewers("gone", now);
+            authz.RevokeShareViewerSubject("gone-too", "share:gone-too:v", now);
+            authz.RevokeShareViewers("kept", now);
             Assert.Equal(HttpStatusCode.OK, (await PostRevokeAsync(port, "admin1", "admin")).StatusCode);
-            Assert.NotNull(authz.ShareViewerRevocation("bb"));
-            using var http = new HttpClient();
-            using var req = new HttpRequestMessage(HttpMethod.Delete, $"http://127.0.0.1:{port}/api/sessions/bb");
-            Identify((k, v) => req.Headers.TryAddWithoutValidation(k, v), "admin1", "admin", 100);
-            Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(req)).StatusCode);
-            Assert.Null(authz.ShareViewerRevocation("bb"));
+            Assert.Equal(["bb", "kept"], authz.ShareViewerRevokedSessions().Order(StringComparer.Ordinal));
         }
         finally
         {
@@ -382,7 +372,8 @@ public sealed class ServerIntegrationViewerRevocationTests
     public async Task A_full_cutoff_table_answers_429()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(
+            authz, Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsMax).Select(i => "other-" + i));
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -404,13 +395,14 @@ public sealed class ServerIntegrationViewerRevocationTests
     public async Task An_owners_revokes_are_capped_per_principal_but_a_global_admins_are_not()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(
+            authz, Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsPerPrincipalMax).Select(i => "mine-" + i));
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             for (var i = 0; i < AuthorizationService.ShareViewerRevocationsPerPrincipalMax; i++)
             {
-                authz.RevokeShareViewers("mine-" + i, now, "owner1");
+                authz.RevokeShareViewers("mine-" + i, now, Principal.IdentityIn(null, "owner1"));
             }
             Assert.Equal(HttpStatusCode.OK, (await PostRevokeAsync(port, "admin1", "admin")).StatusCode);
             Assert.NotNull(authz.ShareViewerRevocation("mine-0"));
@@ -430,29 +422,26 @@ public sealed class ServerIntegrationViewerRevocationTests
     public async Task A_cutoff_the_cap_evicts_is_audited_by_session_and_principal()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
-        var records = new List<IReadOnlyDictionary<string, object?>>();
-        UtermServer.ViewersAudit = fields =>
-        {
-            lock (records) records.Add(fields);
-        };
+        var records = new ConcurrentQueue<IReadOnlyDictionary<string, object?>>();
+        var (server, port) = await BootAsync(
+            authz,
+            new AuditTrail { OnAction = records.Enqueue },
+            Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsPerPrincipalMax).Select(i => "mine-" + i));
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             for (var i = 0; i < AuthorizationService.ShareViewerRevocationsPerPrincipalMax; i++)
             {
-                authz.RevokeShareViewers("mine-" + i, now, "owner1");
+                authz.RevokeShareViewers("mine-" + i, now, Principal.IdentityIn(null, "owner1"));
             }
             Assert.Equal(HttpStatusCode.OK, (await PostRevokeAsync(port, "owner1", "operator")).StatusCode);
-            var record = Assert.Single(records);
-            Assert.Equal("session.viewers.cutoff_evicted", record["action"]);
+            var record = Assert.Single(records, one => (string)one["action"]! == "session.viewers.cutoff_evicted");
             Assert.Equal("owner1", record["principal"]);
             Assert.Equal("mine-0", record["session_id"]);
-            Assert.Equal("bb", record["revoked_session_id"]);
+            Assert.Equal("bb", Assert.IsType<Dictionary<string, object?>>(record["detail"])["revoked_session_id"]);
         }
         finally
         {
-            UtermServer.ViewersAudit = static _ => { };
             await server.StopAsync();
         }
     }

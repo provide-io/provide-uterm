@@ -11,8 +11,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -20,8 +20,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
 // PamIntegration wires pty.PamNotifyListener into the session registry so sshd
@@ -37,20 +42,22 @@ import (
 //     out-of-tree socket is refused (no session created).
 //   - the relay-forward POST is egress-guarded (SSRF) before it leaves.
 //
-// The relay tunnel-provisioning + PamTunnelBridge path (pam_tunnel.py) is ported
-// in server_pam_tunnel.go: when relay is configured, onOpen provisions a CF DO
-// tunnel and, if the session's connector is reachable via the optional
-// connectorLookup surface, starts a PamTunnelBridge (tracked in bridges for
-// onClose teardown).
+// With a relay, the terminal of a login is shown there through a tunnel: see
+// PamTunnelBridge.
 type PamIntegration struct {
 	cfg      serverconfig.PamConfig
 	registry SessionRegistry
-	egress   *EgressGuard
-	client   *http.Client
-	logger   loggerLike
+	hub      *hub.TermHub
+	client   *egress.WebhookClient
+	// owner asks who owns a login, with pam.capture_owner = "hook"; nil without.
+	owner  *serverauth.SignedWebhook
+	logger loggerLike
+	// OnMetric counts what the owner hook answers; nil counts nothing.
+	OnMetric func(name string, value int)
 
 	// bridges tracks the live PamTunnelBridge per session id so onClose can stop
-	// it. Guarded by bridgesMu because PAM events may be dispatched concurrently.
+	// it, nil once Run has ended. Guarded by bridgesMu because PAM events may be
+	// dispatched concurrently.
 	bridgesMu sync.Mutex
 	bridges   map[string]*PamTunnelBridge
 
@@ -62,17 +69,21 @@ type PamIntegration struct {
 	instances   map[pamLoginKey]pamLoginEntry
 	loginSeq    uint64
 
-	// newTunnel, when non-nil, overrides the tunnel-client factory a provisioned
-	// bridge uses (test seam; production leaves it nil → the real client).
+	// newTunnel is the client of a tunnel at wsURL, which the relay names: so it dials
+	// only what the guard allows. Tests replace it.
 	newTunnel func(wsURL, token string) tunnelConn
 }
 
 // loggerLike is the subset of slog.Logger PamIntegration uses (kept narrow so
 // tests can pass the server logger directly).
 type loggerLike interface {
+	Debug(msg string, args ...any)
 	Info(msg string, args ...any)
 	Warn(msg string, args ...any)
 }
+
+// pamRelayTimeout bounds one exchange with the relay.
+const pamRelayTimeout = 5 * time.Second
 
 var pamTTYSlugRe = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 
@@ -84,18 +95,22 @@ type pamLoginKey struct {
 }
 
 // NewPamIntegration builds the integration. A nil egress guard uses a default.
-func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, egress *EgressGuard, logger loggerLike) *PamIntegration {
-	if egress == nil {
-		egress = NewEgressGuard(nil, nil)
+func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, h *hub.TermHub, guard *EgressGuard, logger loggerLike) *PamIntegration {
+	if guard == nil {
+		guard = NewEgressGuard(nil, nil)
 	}
 	return &PamIntegration{
 		cfg:       cfg,
+		owner:     captureOwnerHook(cfg, guard),
 		registry:  registry,
-		egress:    egress,
-		client:    &http.Client{Timeout: 5 * time.Second},
-		logger:    logger,
+		hub:       h,
+		client:    guard.WebhookClient(pamRelayTimeout),
+		logger:    privatePamLogger(logger),
 		bridges:   map[string]*PamTunnelBridge{},
 		instances: map[pamLoginKey]pamLoginEntry{},
+		newTunnel: func(wsURL, token string) tunnelConn {
+			return tunnelclient.NewGuardedClient(wsURL, token, guard.Guard)
+		},
 	}
 }
 
@@ -106,6 +121,7 @@ func (p *PamIntegration) Run(ctx context.Context) error {
 	if p.cfg.NotifySocket == nil || *p.cfg.NotifySocket == "" {
 		return nil
 	}
+	defer p.stopBridges()
 	var uids []int
 	if p.cfg.RequirePeerUIDs != nil {
 		uids = *p.cfg.RequirePeerUIDs
@@ -131,27 +147,38 @@ func (p *PamIntegration) handle(ctx context.Context, ev pty.PamEvent) {
 		"event", ev.Event, "username", ev.Username, "tty", ev.TTY, "pid", ev.PID, "mode", ev.Mode)
 	switch ev.Event {
 	case "open":
-		p.onOpen(ctx, ev)
+		p.onOpen(ctx, ev, false)
 	case "close":
 		p.onClose(ctx, ev)
 	}
 }
 
 // onOpen creates the companion/live session then best-effort relays the event.
-func (p *PamIntegration) onOpen(ctx context.Context, ev pty.PamEvent) {
+// adopted says that the login was found at startup rather than seen to open. It says whether
+// there is a session now.
+func (p *PamIntegration) onOpen(ctx context.Context, ev pty.PamEvent, adopted bool) bool {
 	sessionID := p.beginLogin(ev)
+	made := false
 	switch {
-	case p.cfg.Mode == "capture" && ev.CaptureSocket != "":
-		p.createCaptureSession(ctx, ev, sessionID)
+	case p.isCaptured(ev):
+		made = p.createCaptureSession(ctx, ev, sessionID, adopted)
 	case p.cfg.AutoSession:
-		p.createNotifySession(ctx, ev, sessionID)
+		made = p.createNotifySession(ctx, ev, sessionID)
 	}
 	if p.relayConfigured() {
 		p.forwardToRelay(ctx, map[string]any{
 			"event": "open", "username": ev.Username, "tty": ev.TTY, "pid": ev.PID, "mode": ev.Mode,
 		})
-		p.provisionTunnel(ctx, ev, sessionID)
+		if made { // else nothing is shown that a tunnel could carry
+			p.provisionTunnel(ctx, ev, sessionID)
+		}
 	}
+	return made
+}
+
+// isCaptured is whether the login's own terminal is shown, rather than a shell beside it.
+func (p *PamIntegration) isCaptured(ev pty.PamEvent) bool {
+	return p.cfg.Mode == "capture" && ev.CaptureSocket != ""
 }
 
 // onClose stops the tunnel bridge, best-effort relays the close event, then
@@ -186,13 +213,14 @@ func (p *PamIntegration) relayConfigured() bool {
 
 // createNotifySession auto-creates a companion shell as the authenticated user.
 // Port of _create_notify_session.
-func (p *PamIntegration) createNotifySession(ctx context.Context, ev pty.PamEvent, sessionID string) {
+func (p *PamIntegration) createNotifySession(ctx context.Context, ev pty.PamEvent, sessionID string) bool {
 	command := p.cfg.AutoSessionCommand
 	if command == "" {
 		command = "/bin/bash"
 	}
-	p.safeCreate(ctx, map[string]any{
+	return p.safeCreate(ctx, map[string]any{
 		"session_id":     sessionID,
+		"tenant_id":      nullable(p.cfg.TenantID),
 		"display_name":   ev.Username + " (" + ttyOrPam(ev.TTY) + ")",
 		"connector_type": "pty",
 		"connector_config": map[string]any{
@@ -210,15 +238,13 @@ func (p *PamIntegration) createNotifySession(ctx context.Context, ev pty.PamEven
 // createCaptureSession attaches to the live SSH session's capture socket, after
 // confining the socket path to a trusted directory. Port of
 // _create_capture_session (including the path-confinement guard).
-func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEvent, sessionID string) {
-	if ev.CaptureSocket == "" {
-		return
-	}
+func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEvent, sessionID string, adopted bool) bool {
 	if !p.captureSocketConfined(ev.CaptureSocket) {
-		return
+		return false
 	}
-	p.safeCreate(ctx, map[string]any{
+	payload := map[string]any{
 		"session_id":       sessionID,
+		"tenant_id":        nullable(p.cfg.TenantID),
 		"display_name":     ev.Username + " (" + ttyOrPam(ev.TTY) + ") [live]",
 		"connector_type":   "pty_capture",
 		"connector_config": map[string]any{"socket_path": ev.CaptureSocket},
@@ -232,7 +258,19 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 		"ephemeral":  false,
 		"tags":       []any{"pam", "capture", ev.Username},
 		"visibility": "operator",
-	})
+	}
+	// Who logged in owns the session, unless the operator says otherwise. A
+	// session without an owner waits for an admin to give it one.
+	if p.cfg.CaptureOwner == "pam_user" {
+		payload["owner"] = ev.Username
+	}
+	made := p.safeCreate(ctx, payload)
+	if made && p.cfg.CaptureOwner == "hook" {
+		// Beside the session, which exists without an owner until the hook has
+		// answered: a login waits for nothing that this server does.
+		go p.resolveOwner(ctx, ev, sessionID, adopted)
+	}
+	return made
 }
 
 // filepathAbs / filepathRel are filepath.Abs / filepath.Rel, swappable in
@@ -249,6 +287,18 @@ func (p *PamIntegration) captureSocketConfined(socket string) bool {
 	return CaptureSocketConfined(p.cfg, socket, p.logger)
 }
 
+// captureBase is the directory that PAM's capture sockets and login records are
+// in: capture_socket_dir, else the notify socket's own; empty when neither is set.
+func captureBase(cfg serverconfig.PamConfig) string {
+	switch {
+	case cfg.CaptureSocketDir != nil && *cfg.CaptureSocketDir != "":
+		return *cfg.CaptureSocketDir
+	case cfg.NotifySocket != nil && *cfg.NotifySocket != "":
+		return filepath.Dir(*cfg.NotifySocket)
+	}
+	return ""
+}
+
 // CaptureSocketConfined reports whether a capture socket lives under the
 // trusted base dir (explicit capture_socket_dir, else the notify socket's
 // parent). No configured base → no confinement (returns true), matching
@@ -256,106 +306,86 @@ func (p *PamIntegration) captureSocketConfined(socket string) bool {
 // re-created from its file after a restart: a path read back from disk is
 // trusted no further than one PAM sent.
 func CaptureSocketConfined(cfg serverconfig.PamConfig, socket string, logger interface{ Warn(string, ...any) }) bool {
-	base := ""
-	switch {
-	case cfg.CaptureSocketDir != nil && *cfg.CaptureSocketDir != "":
-		base = *cfg.CaptureSocketDir
-	case cfg.NotifySocket != nil && *cfg.NotifySocket != "":
-		base = filepath.Dir(*cfg.NotifySocket)
-	}
+	base := captureBase(cfg)
 	if base == "" {
 		return true
 	}
 	resolved, err := filepathAbs(socket)
 	if err != nil {
-		logger.Warn("pam_capture_socket_confined_resolve_failed", "socket", socket)
+		logger.Warn("pam_capture_socket_confined_resolve_failed")
 		return false
 	}
 	trusted, err := filepathAbs(base)
 	if err != nil {
-		logger.Warn("pam_capture_socket_confined_resolve_failed", "dir", base)
+		logger.Warn("pam_capture_socket_confined_resolve_failed")
 		return false
 	}
 	if resolved == trusted || strings.HasPrefix(resolved, trusted+string(filepath.Separator)) {
 		return true
 	}
-	logger.Warn("pam_capture_socket_confined", "socket", socket, "dir", base)
+	logger.Warn("pam_capture_socket_confined")
 	return false
 }
 
-// safeCreate creates the session, logging (never raising) on failure. Port of
-// _safe_create.
-func (p *PamIntegration) safeCreate(ctx context.Context, payload map[string]any) {
+// safeCreate creates the session, logging (never raising) on failure, and says
+// whether it did. Port of _safe_create.
+func (p *PamIntegration) safeCreate(ctx context.Context, payload map[string]any) bool {
 	sessionID, _ := payload["session_id"].(string)
 	if _, err := p.registry.CreateSession(ctx, payload); err != nil {
 		p.logger.Warn("pam_session_create_failed", "session_id", sessionID, "error", err)
-		return
+		return false
 	}
 	p.logger.Info("pam_session_created", "session_id", sessionID)
+	return true
 }
 
-// forwardToRelay POSTs a PAM event to the relay /api/pam-events, egress-guarding
-// the URL first. Best-effort — never raises. Port of _forward_to_relay.
+// forwardToRelay POSTs a PAM event to the relay /api/pam-events. Best-effort —
+// never raises. Port of _forward_to_relay.
 func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]any) {
-	relayURL := *p.cfg.RelayURL
-	url := strings.TrimRight(relayURL, "/") + "/api/pam-events"
-	// SSRF guard: refuse to POST (which carries the relay bearer token) to a
-	// metadata IP or rebound internal host. A block is logged and skipped.
-	if err := p.egress.AssertWebhookTargetAllowed(ctx, relayURL); err != nil {
-		p.logger.Warn("pam_relay_forward_blocked", "url", url, "error", err)
-		return
-	}
+	url := strings.TrimRight(*p.cfg.RelayURL, "/") + "/api/pam-events"
 	body, err := json.Marshal(event)
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
 	resp, err := p.client.Do(req)
+	// The request carries the relay's bearer token, so a relay at a metadata
+	// address or a rebound name gets none.
+	var refused *EgressBlockedError
+	if errors.As(err, &refused) {
+		p.logger.Warn("pam_relay_forward_blocked", "url", egress.DisplayURL(url), "error", err)
+		return
+	}
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
 	_ = resp.Body.Close()
 }
 
-// readLoginStat lets tests supply process records on hosts without /proc.
-var readLoginStat = os.ReadFile
+// procStat is processgroup.ProcStat, swappable in tests: not every host has /proc.
+var procStat = processgroup.ProcStat
 
-// procStartTicks returns when pid started, in clock ticks since boot (field 22
-// of /proc/<pid>/stat), or false when /proc will not say. The command name
-// before it is in parentheses and may itself hold spaces and parentheses;
-// every field after the LAST ")" is fixed, which puts the start time at offset
-// 19 there. Port of _process_start_ticks.
+// startTicksField is where the start time (field 22 of /proc/<pid>/stat) is
+// among the fields after the command name.
+const startTicksField = 19
+
+// procStartTicks returns when pid started, in clock ticks since boot, or false
+// when /proc will not say. Port of _process_start_ticks.
 func procStartTicks(pid int) (int64, bool) {
-	if pid <= 0 {
+	fields, ok := procStat(pid)
+	if !ok || len(fields) <= startTicksField {
 		return 0, false
 	}
-	raw, err := readLoginStat("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return 0, false
-	}
-	return statStartTicks(string(raw))
-}
-
-// statStartTicks parses the start time out of a /proc/<pid>/stat line, or
-// reports false for a line too short or malformed to hold one.
-func statStartTicks(text string) (int64, bool) {
-	fields := strings.Fields(text[strings.LastIndex(text, ")")+1:])
-	if len(fields) < 20 {
-		return 0, false
-	}
-	ticks, err := strconv.ParseInt(fields[19], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return ticks, true
+	ticks, err := strconv.ParseInt(fields[startTicksField], 10, 64)
+	return ticks, err == nil
 }
 
 // pamProcessStartTicks is procStartTicks, swappable in tests.
@@ -493,13 +523,25 @@ func (p *PamIntegration) pruneLoginsLocked(keep *pamLoginKey) {
 // make it mint another.
 func (p *PamIntegration) beginLogin(ev pty.PamEvent) string {
 	id := pamSessionID(ev)
+	p.rememberLogin(ev, id)
+	return id
+}
+
+// rememberLogin has the close of ev's login find the session id.
+func (p *PamIntegration) rememberLogin(ev pty.PamEvent, id string) {
 	key := pamLoginKey{ev.Username, ev.PID}
 	p.instancesMu.Lock()
+	defer p.instancesMu.Unlock()
 	p.loginSeq++
 	p.instances[key] = pamLoginEntry{id: id, seq: p.loginSeq}
 	p.pruneLoginsLocked(&key)
-	p.instancesMu.Unlock()
-	return id
+}
+
+// loginOf is the session id of ev's login while that is open, else "".
+func (p *PamIntegration) loginOf(ev pty.PamEvent) string {
+	p.instancesMu.Lock()
+	defer p.instancesMu.Unlock()
+	return p.instances[pamLoginKey{ev.Username, ev.PID}].id
 }
 
 // endLogin forgets a closing login and returns the id its open gave it.

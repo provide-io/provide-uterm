@@ -7,4 +7,8 @@
 
 export * from "./client.ts";
 export * from "./http-proxy.ts";
+export * from "./inspect-proxy.ts";
 export * from "./intercept.ts";
+export * from "./node-socket.ts";
+export * from "./register.ts";
+export * from "./tcp-forward.ts";

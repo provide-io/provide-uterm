@@ -1,0 +1,837 @@
+{
+  "agent_ids": [
+    {
+      "accepted": true,
+      "id": "agent_001"
+    },
+    {
+      "accepted": true,
+      "id": "worker-a"
+    },
+    {
+      "accepted": true,
+      "id": "_"
+    },
+    {
+      "accepted": true,
+      "id": "7"
+    },
+    {
+      "accepted": true,
+      "id": "A"
+    },
+    {
+      "accepted": false,
+      "id": ""
+    },
+    {
+      "accepted": false,
+      "id": ".."
+    },
+    {
+      "accepted": false,
+      "id": "../escape"
+    },
+    {
+      "accepted": false,
+      "id": "a/b"
+    },
+    {
+      "accepted": false,
+      "id": "a\\b"
+    },
+    {
+      "accepted": false,
+      "id": "/abs"
+    },
+    {
+      "accepted": false,
+      "id": " agent_001"
+    },
+    {
+      "accepted": false,
+      "id": "agent_001\n"
+    },
+    {
+      "accepted": false,
+      "id": "agent.001"
+    },
+    {
+      "accepted": false,
+      "id": "-agent"
+    },
+    {
+      "accepted": false,
+      "id": "--config"
+    },
+    {
+      "accepted": false,
+      "id": "a\u0000b"
+    },
+    {
+      "accepted": false,
+      "id": "agent\u00e9"
+    },
+    {
+      "accepted": false,
+      "id": "agent_\u0661"
+    }
+  ],
+  "agent_stop": [
+    {
+      "name": "both agree",
+      "reported_pid": 77,
+      "signalled": [
+        {
+          "pid": 77,
+          "signal": "SIGTERM"
+        }
+      ],
+      "spawned_pid": 77,
+      "state": "stopped"
+    },
+    {
+      "name": "the worker reports another process",
+      "reported_pid": 4242,
+      "signalled": [
+        {
+          "pid": 77,
+          "signal": "SIGTERM"
+        }
+      ],
+      "spawned_pid": 77,
+      "state": "stopped"
+    },
+    {
+      "name": "the worker reports nothing",
+      "reported_pid": 0,
+      "signalled": [
+        {
+          "pid": 77,
+          "signal": "SIGTERM"
+        }
+      ],
+      "spawned_pid": 77,
+      "state": "stopped"
+    },
+    {
+      "name": "nothing spawned, a pid reported",
+      "reported_pid": 4242,
+      "signalled": [],
+      "spawned_pid": null,
+      "state": "stopped"
+    },
+    {
+      "name": "nothing spawned, nothing reported",
+      "reported_pid": 0,
+      "signalled": [],
+      "spawned_pid": null,
+      "state": "stopped"
+    }
+  ],
+  "login_records": [
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "as pam_uterm leaves it",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "2770",
+        "uid": 1000
+      },
+      "name": "the server owns the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "3770",
+        "uid": 0
+      },
+      "name": "the group may write the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 1001
+      },
+      "name": "another user owns the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0777",
+        "uid": 0
+      },
+      "name": "everybody may write the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "1777",
+        "uid": 0
+      },
+      "name": "everybody may write the sticky directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "the server owns the record",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 1000
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "another user owns the record",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 1001
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "the group may write the record",
+      "record": {
+        "kind": "file",
+        "mode": "0660",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "everybody may write the record",
+      "record": {
+        "kind": "file",
+        "mode": "0642",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "everybody may read the record",
+      "record": {
+        "kind": "file",
+        "mode": "0644",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "a symlink to a good record",
+      "record": {
+        "kind": "symlink",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "a directory",
+      "record": {
+        "kind": "directory",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "a fifo",
+      "record": {
+        "kind": "fifo",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "as long as may be",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 16384,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "one byte longer",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 16385,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "the pid of another login",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4243,
+        "size": 0,
+        "uid": 0
+      }
+    }
+  ],
+  "passwd": {
+    "ada": {
+      "gid": 1000,
+      "uid": 1000
+    },
+    "operator": {
+      "gid": 0,
+      "uid": 11
+    },
+    "root": {
+      "gid": 0,
+      "uid": 0
+    }
+  },
+  "pty_spawn": [
+    {
+      "config": {},
+      "error": null,
+      "name": "nobody named",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": null,
+        "run_as_uid": null
+      },
+      "error": null,
+      "name": "everything null",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": "ada"
+      },
+      "error": null,
+      "name": "a run-as name",
+      "user": {
+        "gid": 1000,
+        "name": "ada",
+        "uid": 1000
+      }
+    },
+    {
+      "config": {
+        "run_as": 0
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of integer zero",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": "0"
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of the string zero",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": ""
+      },
+      "error": "no such OS user: ''",
+      "name": "an empty run-as",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as_uid": 0
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as uid of zero",
+      "user": null
+    }
+  ],
+  "spawn_policy": [
+    {
+      "allowed": true,
+      "body": "{\"allow\": true}",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": false}",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": \"true\"}",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": 1}",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "{}",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "[]",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": true}",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 201
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": true}",
+      "headers": {
+        "Location": "https://10.0.0.1/elsewhere"
+      },
+      "padded_to": 0,
+      "requests": 1,
+      "status": 302
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": true}",
+      "headers": {
+        "Location": "https://10.0.0.1/elsewhere"
+      },
+      "padded_to": 0,
+      "requests": 1,
+      "status": 307
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": true}",
+      "headers": {},
+      "padded_to": 0,
+      "requests": 1,
+      "status": 500
+    },
+    {
+      "allowed": true,
+      "body": "{\"allow\": true}",
+      "headers": {},
+      "padded_to": 1048576,
+      "requests": 1,
+      "status": 200
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": true}",
+      "headers": {},
+      "padded_to": 1048577,
+      "requests": 1,
+      "status": 200
+    }
+  ],
+  "spawn_policy_signed": {
+    "cases": [
+      {
+        "allowed": true,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=7f5ec825714c1634abe5430817c4d94206d1fdc8258898582a23b08c5d5f26ff",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {},
+        "name": "unsigned"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=cb374432c89cf496fb87c455702f24c8e8296ea250d82d376fb21a9414becc13",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed under another secret"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=8a5bd10ddf0699087ddb0fae13d63cf5d43442cb5f89eb11e0b648d56ec92088",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "a signature over another body"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=5abc5f6254a788f8612e6fe9c88d67bb6f90f725ab2e7382b3c02de738f2cc5c",
+          "X-Uterm-Timestamp": "1699999699.0"
+        },
+        "name": "signed too long ago"
+      }
+    ],
+    "now": 1700000000.0,
+    "secret": "spawn-policy-secret-of-the-corpus"
+  },
+  "uid_map": [
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 1000
+      },
+      "error": null,
+      "name": "a uid",
+      "user": {
+        "gid": 1000,
+        "name": "ada",
+        "uid": 1000
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 4294967294
+      },
+      "error": null,
+      "name": "the largest id",
+      "user": {
+        "gid": 4294967294,
+        "name": "4294967294",
+        "uid": 4294967294
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 4294967295
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": true,
+      "arguments": {
+        "run_as_uid": 4294967295
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "minus one as a u32, root allowed",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 4294967296
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967296",
+      "name": "one past u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": -1
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got -1",
+      "name": "minus one",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": true
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got True",
+      "name": "a boolean",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": "1000"
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got '1000'",
+      "name": "a string",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_gid": 4294967295,
+        "run_as_uid": 1000
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a gid of minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_gid": -1,
+        "run_as_uid": 1000
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got -1",
+      "name": "a gid of minus one",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "4294967295"
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a spec with minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "1000:4294967295"
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a spec with a group of minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "ada",
+        "run_as_gid": 4294967295
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a named user with a group out of range",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 11
+      },
+      "error": "resolving to privileged 11:0 is not allowed",
+      "name": "a uid whose primary group is root",
+      "user": null
+    },
+    {
+      "allow_root": true,
+      "arguments": {
+        "run_as_uid": 11
+      },
+      "error": null,
+      "name": "a uid whose primary group is root, root allowed",
+      "user": {
+        "gid": 0,
+        "name": "operator",
+        "uid": 11
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_gid": 100,
+        "run_as_uid": 11
+      },
+      "error": null,
+      "name": "a uid whose primary group is root, given another",
+      "user": {
+        "gid": 100,
+        "name": "operator",
+        "uid": 11
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "11"
+      },
+      "error": "resolving to privileged 11:0 is not allowed",
+      "name": "a spec naming a uid whose primary group is root",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "operator"
+      },
+      "error": "resolving to privileged 11:0 is not allowed",
+      "name": "a name whose primary group is root",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": 0
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of integer zero",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "0"
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of the string zero",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": 1000
+      },
+      "error": null,
+      "name": "a run-as of an integer uid",
+      "user": {
+        "gid": 1000,
+        "name": "ada",
+        "uid": 1000
+      }
+    }
+  ]
+}

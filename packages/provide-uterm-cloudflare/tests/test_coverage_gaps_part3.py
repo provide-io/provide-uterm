@@ -6,10 +6,14 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+import pytest
+from cf_js_values import JsNull
+from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -27,16 +31,16 @@ def _req(
     def _get(k: str, default: object = None) -> object:
         return hdr.get(k, default)
 
-    async def _json() -> object:
+    async def _text() -> str:
         if body is None:
             raise ValueError("no body")
-        return body
+        return json.dumps(body)
 
     return SimpleNamespace(
         url=f"https://x{path}",
         method=method,
         headers=SimpleNamespace(get=_get),
-        json=_json,
+        text=_text,
     )
 
 
@@ -51,8 +55,7 @@ def _make_dev_default(**extra: object) -> object:
 
     attrs: dict[str, object] = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     attrs.update(extra)
@@ -96,8 +99,7 @@ class TestEntryDispatchGaps:
         cfg = CloudflareConfig.from_env(
             SimpleNamespace(
                 AUTH_MODE="jwt",
-                JWT_ALGORITHMS="HS256",
-                JWT_PUBLIC_KEY_PEM="k",
+                JWT_JWKS_URL=JWKS_URL,
                 WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             )
         )
@@ -135,6 +137,8 @@ class TestEntryDispatchGaps:
         """Short-share /s/{id} for an HTTP tunnel must redirect to /app/inspect/."""
         import json
 
+        from provide.uterm.tunnel.token_hash import hash_token
+
         stub = SimpleNamespace(
             fetch=AsyncMock(
                 return_value=SimpleNamespace(
@@ -144,7 +148,8 @@ class TestEntryDispatchGaps:
             )
         )
         namespace = SimpleNamespace(idFromName=lambda session_id: f"do:{session_id}", get=lambda _id: stub)
-        d = _make_dev_default(SESSION_RUNTIME=namespace)
+        kv = SimpleNamespace(get=AsyncMock(return_value=json.dumps({"share_invite_hash": hash_token("invite-tok")})))
+        d = _make_dev_default(SESSION_RUNTIME=namespace, SESSION_REGISTRY=kv)
         req = _req("/s/my-http-tunnel?invite=invite-tok")
         resp = await d.fetch(req)
         assert resp.status == 302
@@ -157,7 +162,7 @@ class TestEntryDispatchGaps:
     async def test_share_redirect_kv_returns_none_is_not_found(self) -> None:
         """Short-share KV returning None is not a valid invite."""
         kv = AsyncMock()
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
         d = _make_dev_default(SESSION_REGISTRY=kv)
         req = _req("/s/missing-tunnel")
         resp = await d.fetch(req)
@@ -190,7 +195,6 @@ class TestEntryDispatchGaps:
         ):
             resp = await d.fetch(req)
         assert resp.status == 404
-        kv.get.assert_not_awaited()
 
     async def test_share_redirect_kv_exception_is_not_found(self) -> None:
         """Short-share KV lookup failure must not expose a guessed app URL."""
@@ -201,6 +205,7 @@ class TestEntryDispatchGaps:
         resp = await d.fetch(req)
         assert resp.status == 404
 
+    @pytest.mark.usefixtures("frontend_is_built")
     async def test_share_page_with_context(self) -> None:
         """Lines 344-345: SPA response for share page with context."""
         d = _make_dev_default()

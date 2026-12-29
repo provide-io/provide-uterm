@@ -6,6 +6,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -22,15 +25,14 @@ import (
 const maxGraphicalTargetPage = 200
 
 // registerGraphicalTargetRoutes wires the /api/graphical-targets REST surface.
-// Port of UtermServer.GraphicalTargets.cs. The handlers resolve the principal
-// internally (anonymous allowed) and gate on capability + tenant scope, so a
-// missing tenant yields 403 rather than 401.
-func (s *Server) registerGraphicalTargetRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/graphical-targets", s.handleListGraphicalTargets)
-	mux.HandleFunc("POST /api/graphical-targets", s.handleCreateGraphicalTarget)
-	mux.HandleFunc("GET /api/graphical-targets/{target_id}", s.handleGetGraphicalTarget)
-	mux.HandleFunc("PUT /api/graphical-targets/{target_id}", s.handleUpdateGraphicalTarget)
-	mux.HandleFunc("DELETE /api/graphical-targets/{target_id}", s.handleDeleteGraphicalTarget)
+// The handlers gate on capability + tenant scope: a caller without a tenant gets
+// a 403.
+func (s *Server) registerGraphicalTargetRoutes(mux *routetable.Table) {
+	mux.HandleFunc("GET /api/graphical-targets", s.authenticated(s.handleListGraphicalTargets))
+	mux.HandleFunc("POST /api/graphical-targets", s.authenticated(s.handleCreateGraphicalTarget))
+	mux.HandleFunc("GET /api/graphical-targets/{target_id}", s.authenticated(s.handleGetGraphicalTarget))
+	mux.HandleFunc("PUT /api/graphical-targets/{target_id}", s.authenticated(s.handleUpdateGraphicalTarget))
+	mux.HandleFunc("DELETE /api/graphical-targets/{target_id}", s.authenticated(s.handleDeleteGraphicalTarget))
 }
 
 // resolveGraphicalScope ports TryResolveGraphicalScope: require the capability
@@ -39,7 +41,7 @@ func (s *Server) registerGraphicalTargetRoutes(mux *http.ServeMux) {
 func (s *Server) resolveGraphicalScope(
 	w http.ResponseWriter, r *http.Request, capability string,
 ) (graphical.Scope, *serverauth.Principal, bool) {
-	p := s.resolvePrincipal(r)
+	p := principalOf(r)
 	if !s.deps.Authz.HasCapability(p, capability) {
 		detailError(w, http.StatusForbidden, "graphical target access denied")
 		return graphical.Scope{}, nil, false
@@ -123,15 +125,20 @@ func (s *Server) handleGetGraphicalTarget(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, target.PublicCopy())
 }
 
+func graphicalBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	return objectBody(w, r, func() {
+		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, bodyInvalid)
+	})
+}
+
 func (s *Server) handleCreateGraphicalTarget(w http.ResponseWriter, r *http.Request) {
 	scope, p, ok := s.resolveGraphicalScope(w, r, "graphical.target.manage")
 	if !ok {
 		return
 	}
 
-	body, valid := decodeJSONBody(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {
@@ -181,9 +188,8 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 	}
 	targetID := r.PathValue("target_id")
 
-	body, valid := decodeJSONBody(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {
@@ -215,6 +221,12 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if forgotten := forgottenSecrets(existing, body); len(forgotten) > 0 {
+		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload,
+			strings.Join(forgotten, ", ")+" is set and not in the update: send it again, or null to remove it")
+		return
+	}
+
 	payload.TargetID = targetID
 	payload.TenantID = existing.TenantID
 	payload.IsSystem = existing.IsSystem
@@ -230,6 +242,28 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, updated.PublicCopy())
+}
+
+// forgottenSecrets names what target holds that no answer shows and the update says
+// nothing of. Whoever sends back what they were shown leaves these out without knowing.
+// Dropped, they would lock everybody out of the console; kept, they would go to the
+// address in the update, which may be another.
+func forgottenSecrets(target *graphical.Definition, update map[string]any) []string {
+	var forgotten []string
+	for _, held := range []struct {
+		name  string
+		value *string
+	}{
+		{"secret", target.Secret},
+		{"ca_secret_ref", target.CaSecretRef},
+		{"client_cert_secret_ref", target.ClientCertSecretRef},
+		{"client_key_secret_ref", target.ClientKeySecretRef},
+	} {
+		if _, said := update[held.name]; !said && held.value != nil {
+			forgotten = append(forgotten, held.name)
+		}
+	}
+	return forgotten
 }
 
 func (s *Server) handleDeleteGraphicalTarget(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +303,7 @@ func parseGraphicalTargetBody(body map[string]any) (target *graphical.Definition
 	if t.Protocol, err = getStringField(body, "protocol", graphical.ProtocolRfb); err != nil {
 		return nil, false, false, err
 	}
+	t.Protocol = cmp.Or(t.Protocol, graphical.ProtocolRfb)
 	if t.Endpoint, err = getStringPtrField(body, "endpoint"); err != nil {
 		return nil, false, false, err
 	}
@@ -356,7 +391,7 @@ func getIntField(body map[string]any, key string, fallback int) (int, error) {
 	case int:
 		return v, nil
 	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+		if n, err := pynumber.Int(v); err == nil {
 			return n, nil
 		}
 	}
@@ -469,22 +504,20 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		targetID = generateGraphicalTargetID()
 	}
 
+	config := seedConfig(target)
+	if protocol == graphical.ProtocolRfb {
+		// rfbs:// is no part of the endpoint, but asks for TLS where the config says nothing.
+		plain, secured := graphical.CutTLSScheme(endpoint)
+		if _, said := config["tls"]; secured && !said {
+			config["tls"] = true
+		}
+		endpoint = plain
+	}
+
+	// AddStatic validates and normalizes it.
 	var endpointPtr *string
-	switch protocol {
-	case graphical.ProtocolRfb:
-		host, port, err := graphical.ParseRfbEndpoint(&endpoint)
-		if err != nil {
-			return nil, err
-		}
-		ep := host + ":" + strconv.Itoa(port)
-		endpointPtr = &ep
-	case graphical.ProtocolLitevirt:
-		host, port, err := graphical.ParseLitevirtEndpoint(&endpoint)
-		if err != nil {
-			return nil, err
-		}
-		ep := host + ":" + strconv.Itoa(port)
-		endpointPtr = &ep
+	if protocol != graphical.ProtocolMemory {
+		endpointPtr = &endpoint
 	}
 
 	display := target.Name
@@ -500,7 +533,7 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		Endpoint:    endpointPtr,
 		Width:       clampDimension(target.Width, 640),
 		Height:      clampDimension(target.Height, 480),
-		Config:      seedConfig(target),
+		Config:      config,
 		IsSystem:    true,
 		IsStatic:    true,
 	}

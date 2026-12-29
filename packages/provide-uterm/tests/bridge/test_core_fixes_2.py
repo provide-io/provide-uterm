@@ -328,11 +328,10 @@ class TestDisconnectWorkerCloseException:
 
         mock_logger.debug.assert_called_once()
         call_args = mock_logger.debug.call_args
-        # Positional args: (format_string, worker_id, exc)
-        msg, wid, exc = call_args.args
+        msg, wid, error_type = call_args.args
         assert "disconnect_worker" in msg, f"log format must mention disconnect_worker, got {msg!r}"
         assert wid == "w1", f"worker_id arg must be 'w1', got {wid!r}"
-        assert "close failed" in str(exc), f"exc arg must contain exception text, got {exc!r}"
+        assert error_type == "RuntimeError"
 
 
 # ---------------------------------------------------------------------------

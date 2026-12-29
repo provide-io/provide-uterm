@@ -63,6 +63,22 @@ describe("the event log", () => {
     expect(subject.listEventsSince("w1", 0, 2.9).map((event) => event.seq)).toStrictEqual([1, 2]);
   });
 
+  it("reads no more than it is told to, but always one", () => {
+    // An event may be as long as a message, and what reads them is one object
+    // with a fixed amount of memory.
+    const { subject } = store();
+    for (const text of ["aaaa", "bbbb", "cccc"]) {
+      subject.appendEvent("w1", "output", text);
+    }
+    const seqs = (maxChars: number) => subject.listEventsSince("w1", 0, 10, maxChars).map(({ seq }) => seq);
+    // Each is six characters with its quotes.
+    expect([1, 6, 11, 12, 17, 18].map(seqs)).toStrictEqual([[1], [1], [1], [1, 2], [1, 2], [1, 2, 3]]);
+    const data = (query: object) => subject.listRecordingEntries("w1", query).map((entry) => entry.data);
+    expect(data({ maxChars: 12 })).toStrictEqual(["bbbb", "cccc"]);
+    expect(data({ maxChars: 12, offset: 0 })).toStrictEqual(["aaaa", "bbbb"]);
+    expect(data({})).toHaveLength(3);
+  });
+
   it("stamps each event with a time", () => {
     const { subject } = store();
     expect(subject.appendEvent("w1", "output", {}).ts).toBe(NOW);

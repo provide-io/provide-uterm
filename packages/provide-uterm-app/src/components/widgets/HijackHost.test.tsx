@@ -139,6 +139,7 @@ describe("HijackHost", () => {
     instances[0]?.config?.onPresenceMessage?.({
       type: "presence_sync",
       owner_id: "u1",
+      your_id: "u1",
       config: { auto_transfer_idle_s: 12, keystroke_queue: "replay", ghost_box: false },
       users: [{ user_id: "u1", name: "Alice", color: "#f00" }],
     });
@@ -149,6 +150,10 @@ describe("HijackHost", () => {
     expect(deckMux?.handleMessage).toHaveBeenCalledWith({ type: "dm_owner_change", user_id: "u1" });
 
     instances[0]?.config?.onPresenceMessage?.({ type: "presence_update", user_id: "u1", name: "Alicia", cols: 101 });
+    instances[0]?.config?.onPresenceMessage?.({ type: "auto_transfer_warning", to_user_id: "u1", seconds_remaining: 10 });
+    expect(deckMux?.handleMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "dm_auto_transfer_warning", to_name: "Alicia", seconds_remaining: 10 }),
+    );
     instances[0]?.config?.onPresenceMessage?.({ type: "control_transfer", to_user_id: "u1", from_user_id: "u2" });
     instances[0]?.config?.onPresenceMessage?.({ type: "presence_leave", user_id: "u2" });
     expect(deckMux?.handleMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "dm_presence", user_id: "u1" }));
@@ -161,9 +166,8 @@ describe("HijackHost", () => {
   it("applies a roster that arrives after the startup sync", () => {
     // The server holds frames broadcast while a browser is still starting up
     // and flushes them once it is activated, so a second presence_sync now
-    // lands moments after the browser's own. Its last user is whoever joined,
-    // NOT this browser -- reassigning myUserId from it would make the client
-    // believe it is someone else.
+    // lands moments after the browser's own. It is everybody's and says of
+    // nobody that it is this browser, which stays who it is.
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
       callback(0);
       return 1;
@@ -174,6 +178,7 @@ describe("HijackHost", () => {
     presence?.({
       type: "presence_sync",
       config: {},
+      your_id: "me",
       users: [{ user_id: "me", name: "Me", color: "#f00" }],
     });
     presence?.({
@@ -188,7 +193,6 @@ describe("HijackHost", () => {
     // One DeckMux, not one per sync.
     expect(deckMuxInstances).toHaveLength(1);
     const deckMux = deckMuxInstances[0];
-    // Identity still taken from the browser's OWN sync.
     expect(deckMux?.handleMessage).toHaveBeenCalledWith({ type: "dm_hello", user_id: "me" });
     expect(deckMux?.handleMessage).not.toHaveBeenCalledWith({ type: "dm_hello", user_id: "them" });
     // The user who joined during the window is in the roster.
@@ -205,6 +209,34 @@ describe("HijackHost", () => {
       expect.objectContaining({ type: "dm_control_transfer", to_user_id: "them", to_name: "Them", to_color: "#0f0" }),
     );
     expect(deckMux?.handleMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "dm_leave", user_id: "me" }));
+  });
+
+  it.each([
+    ["the last of the roster is somebody else", [{ user_id: "me" }, { user_id: "them" }]],
+    ["the roster has only the others", [{ user_id: "them" }]],
+  ])("is who the server says, when %s", (_when, users) => {
+    render(<HijackHost sessionId="s1" />);
+    instances[0]?.config?.onPresenceMessage?.({ type: "presence_sync", your_id: "me", users });
+    instances[0]?.config?.onResize?.(90, 20);
+
+    const told = deckMuxInstances[0]?.handleMessage;
+    expect(told).toHaveBeenCalledWith({ type: "dm_hello", user_id: "me" });
+    expect(told).toHaveBeenCalledWith({ type: "dm_presence", user_id: "me", cols: 90, rows: 20 });
+    expect(told).not.toHaveBeenCalledWith(expect.objectContaining({ type: "dm_presence", user_id: "them" }));
+  });
+
+  it("is somebody new after it connected again, if the server says so", () => {
+    render(<HijackHost sessionId="s1" />);
+    for (const id of ["first", "second"]) {
+      instances[0]?.config?.onPresenceMessage?.({ type: "presence_sync", your_id: id, users: [{ user_id: id }] });
+    }
+    expect(deckMuxInstances[0]?.handleMessage).toHaveBeenCalledWith({ type: "dm_hello", user_id: "second" });
+  });
+
+  it("is nobody until the server says who", () => {
+    render(<HijackHost sessionId="s1" />);
+    instances[0]?.config?.onPresenceMessage?.({ type: "presence_sync", users: [{ user_id: "them" }] });
+    expect(deckMuxInstances[0]?.handleMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "dm_hello" }));
   });
 
   it("forwards terminal scroll, control requests, and keepalive dimensions", () => {

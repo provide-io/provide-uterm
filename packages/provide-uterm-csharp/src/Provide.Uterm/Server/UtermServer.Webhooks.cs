@@ -21,12 +21,9 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleRegisterWebhook(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {
@@ -34,7 +31,8 @@ public sealed partial class UtermServer
         }
 
         var mgr = EnsureWebhooks();
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var url = Str(body, "url");
         if (string.IsNullOrEmpty(url))
         {
@@ -42,17 +40,11 @@ public sealed partial class UtermServer
         }
 
         List<string>? eventTypes = null;
-        if (body.TryGetValue("event_types", out var et) && et.ValueKind == JsonValueKind.Array)
+        if (body.TryGetValue("event_types", out var et) && et.ValueKind != JsonValueKind.Null)
         {
-            eventTypes = new List<string>();
-            foreach (var item in et.EnumerateArray())
-            {
-                if (item.ValueKind == JsonValueKind.String)
-                {
-                    var s = item.GetString();
-                    if (!string.IsNullOrEmpty(s)) eventTypes.Add(s);
-                }
-            }
+            // What is no name of a type is none, and the registry refuses it.
+            eventTypes = et.ValueKind != JsonValueKind.Array ? []
+                : [.. et.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String ? item.GetString()! : "")];
         }
 
         var pattern = Str(body, "pattern");
@@ -64,12 +56,22 @@ public sealed partial class UtermServer
                 url,
                 eventTypes,
                 string.IsNullOrEmpty(pattern) ? null : pattern,
-                string.IsNullOrEmpty(secret) ? null : secret);
+                string.IsNullOrEmpty(secret) ? null : secret,
+                // The endpoint reads the session as whoever registered it may.
+                checkedPattern => _deps.Hub.EventViewFor(ReadsOutput(sessionId, p), checkedPattern));
+            // The session may have ended since it was looked up. Its webhooks go after it does,
+            // so one that was too late for that finds it gone here.
+            if (!(_deps.Registry.TryGetDefinition(sessionId, out var held) && ReferenceEquals(held, def)))
+            {
+                mgr.Unregister(cfg.WebhookId);
+                return DetailError(404, "unknown session: " + sessionId);
+            }
+
             return Results.Json(new
             {
                 webhook_id = cfg.WebhookId,
                 session_id = cfg.SessionId,
-                url = cfg.Url,
+                url = cfg.ShownUrl,
                 event_types = cfg.EventTypes,
                 pattern = cfg.Pattern,
                 secret = cfg.Secret,
@@ -83,12 +85,9 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleListWebhooks(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {
@@ -99,7 +98,7 @@ public sealed partial class UtermServer
         {
             webhook_id = w.WebhookId,
             session_id = w.SessionId,
-            url = w.Url,
+            url = w.ShownUrl,
             event_types = w.EventTypes,
             pattern = w.Pattern,
         }).ToList();
@@ -108,13 +107,10 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleUnregisterWebhook(HttpContext ctx, string sessionId, string webhookId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         if (!SafeId.IsMatch(webhookId)) return DetailError(422, "invalid webhook_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {
@@ -156,7 +152,8 @@ public sealed partial class UtermServer
             {
                 EventBus = _deps.Hub.EventBus,
                 Now = () => _clock.Wall(),
-            }));
+            },
+            egressProxy: _deps.Config.Security.EgressProxyUrl));
 
     private WebhookManager? _lazyWebhooks;
 

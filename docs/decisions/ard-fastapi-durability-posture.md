@@ -8,14 +8,16 @@ cannot make their in-memory decisions consistent.
 
 | State in the reference server | Memory backend | SQLite backend |
 | --- | --- | --- |
-| Resume tokens | Lost | Persisted |
+| Resume tokens | Lost | Persisted on disk |
+| Registered SSH keys with gateways enabled | Lost | Persisted on disk |
 | Pending command approvals and hijack leases | Lost | Lost |
 | Tunnel tokens, webhook registrations and fan-out groups | Lost | Lost |
 | Live arbitration and the running session registry | Lost | Lost |
 
 A stored resume token does not recreate a terminal process. The SQLite library
-also provides stores for other kinds of records. The FastAPI factory wires only
-the resume-token store into this control plane. Recording storage has a
+also provides stores for other kinds of records. The [FastAPI server](../../packages/provide-uterm-server/src/provide/uterm/server/app/control_plane.py)
+uses the resume-token store and, with gateways enabled, the registered key store.
+An in-memory SQLite database cannot survive a restart. Recording storage has a
 [separate lifecycle](../operations/recording-data-handling.md).
 
 ## Deployment check

@@ -22,6 +22,8 @@
  *   it to somebody.
  */
 
+import { quoteNoCredentials } from "../egress/display-url.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { hijackPath, previousSessionPath, sanitize, sessionPath, workerPath } from "./hijack-guards.ts";
 
 /** What the client got back. */
@@ -32,7 +34,11 @@ export interface HijackAnswer {
   body: unknown;
 }
 
-/** As much of an HTTP client as this needs. */
+/**
+ * As much of an HTTP client as this needs.
+ *
+ * It must not follow a redirect: the token it sends is for this server.
+ */
 export interface HijackTransport {
   request(
     method: string,
@@ -133,9 +139,19 @@ export class HijackClient {
     try {
       response = await this.#transport.request(method, path, options);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.#logger.requestFailed(method, path, undefined, message);
+      // Not as it was said: a runtime's `fetch` quotes a URL it refuses, with
+      // the credentials that made it refuse.
+      const message = quoteNoCredentials(error instanceof Error ? error.message : String(error));
+      this.#logger.requestFailed(method, path, undefined, diagnosticCode(error));
       return { ok: false, body: { error: message } };
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      // What it says is not handed on: it names where to go instead, and that
+      // is not the server's to choose.
+      const refusal = `redirect refused: HTTP ${response.status}`;
+      this.#logger.requestFailed(method, path, response.status, refusal);
+      return { ok: false, body: { error: refusal } };
     }
 
     let body: unknown;
@@ -176,7 +192,16 @@ export class HijackClient {
     });
   }
 
-  /** Type at a worker, optionally waiting for something to appear. */
+  /**
+   * Type at a worker, optionally waiting for something to appear. It worked
+   * once the keys are typed.
+   *
+   * A server with an input policy may accept keys and not type them. That is
+   * no success, and its body says which it is: `status` is `"approval_required"`
+   * for a command held until somebody approves it (with `request_id` and
+   * `expires_at`), and `"buffered"` for a line that is kept until a later send
+   * ends it.
+   */
   async send(
     workerId: string,
     hijackId: string,
@@ -190,7 +215,7 @@ export class HijackClient {
       pollIntervalMs?: number | undefined;
     },
   ): Promise<HijackAnswer> {
-    return this.request("POST", `${hijackPath(this.#prefix, workerId, hijackId)}/send`, {
+    const answer = await this.request("POST", `${hijackPath(this.#prefix, workerId, hijackId)}/send`, {
       json: present({
         keys: options.keys,
         timeout_ms: options.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
@@ -199,6 +224,8 @@ export class HijackClient {
         expect_regex: options.expectRegex,
       }),
     });
+    const { ok: typed } = Object(answer.body) as { ok?: unknown };
+    return { ...answer, ok: answer.ok && typed !== false };
   }
 
   /** Let a paused worker run one step. */

@@ -3,12 +3,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { closeSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_PALETTE } from "../ansi/index.ts";
-import { loadAns, loadPalette, loadTxt, secureCreate, secureOpenAppend } from "./index.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PALETTE, upgradeTo256 } from "../ansi/index.ts";
+import { loadGolden } from "../testing/golden.ts";
+import { recording } from "../testing/recording-logger.ts";
+import { keepPrivate, loadAns, loadPalette, loadTxt, secureCreate, secureOpenAppend } from "./index.ts";
+
+/** What a file's mode is changed with, which for the file of another user fails. */
+const chmod = vi.hoisted(() => vi.fn());
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, chmodSync: chmod.mockImplementation(fs.chmodSync) };
+});
 
 let workDir: string;
 
@@ -81,6 +104,35 @@ describe("secureCreate", () => {
     expect(() => secureCreate(target)).toThrow(expect.objectContaining({ code: "EISDIR" }));
   });
 
+  it("refuses a fifo with no reader without waiting for one", () => {
+    // A plain write-only open of a fifo blocks until something reads it, so
+    // one planted at a recording path would hang the server before the
+    // regular-file check could refuse it. Opened in a child so that a
+    // regression fails this test rather than hanging the suite.
+    const target = join(workDir, "pipe.jsonl");
+    execFileSync("mkfifo", [target]);
+    const module = new URL("./file-io.ts", import.meta.url).href;
+    const script = `
+      const { secureCreate } = await import(${JSON.stringify(module)});
+      try { secureCreate(${JSON.stringify(target)}); } catch (error) { console.log(error.code); }`;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf-8",
+      timeout: 10_000,
+    });
+    expect({ signal: child.signal, stdout: child.stdout }).toStrictEqual({ signal: null, stdout: "ENXIO\n" });
+  });
+
+  it("refuses a fifo that has a reader", () => {
+    const target = join(workDir, "pipe.jsonl");
+    execFileSync("mkfifo", [target]);
+    const reader = openSync(target, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      expect(() => secureCreate(target)).toThrow(`Refusing to open non-regular recording sink: ${target}`);
+    } finally {
+      closeSync(reader);
+    }
+  });
+
   it("honours a caller-supplied mode", () => {
     const target = join(workDir, "sink.log");
     closeSync(secureCreate(target, { mode: 0o640 }));
@@ -115,6 +167,44 @@ describe("secureOpenAppend", () => {
   });
 });
 
+describe("keepPrivate", () => {
+  it.each([
+    [0o644, 0o600],
+    [0o620, 0o600],
+    [0o601, 0o600],
+    [0o600, 0o600],
+    [0o400, 0o400],
+  ])("makes of %o a %o", (before, after) => {
+    const target = join(workDir, "tokens");
+    writeFileSync(target, "");
+    chmodSync(target, before);
+    keepPrivate(target);
+    expect(mode(target)).toBe(after);
+  });
+
+  it("has nothing to do where there is no file", () => {
+    keepPrivate(join(workDir, "none"));
+    expect(readdirSync(workDir)).toEqual([]);
+  });
+});
+
+describe("a file of somebody else that others may use", () => {
+  it("stays as it is, and the log says so", () => {
+    const { logger, events } = recording();
+    const target = join(workDir, "tokens");
+    writeFileSync(target, "");
+    chmodSync(target, 0o644);
+    const refused = () => {
+      throw Object.assign(new Error("private details"), { code: "EPERM" });
+    };
+    chmod.mockImplementationOnce(refused).mockImplementationOnce(refused);
+    keepPrivate(target, logger);
+    expect(events("others_may_use_private_file")).toEqual([{ error: "EPERM" }]);
+    expect(() => keepPrivate(target)).not.toThrow();
+    expect(mode(target)).toBe(0o644);
+  });
+});
+
 describe("loadAns", () => {
   it("decodes as latin-1 by default, so every byte survives", () => {
     const target = join(workDir, "art.ans");
@@ -135,6 +225,33 @@ describe("loadTxt", () => {
     writeFileSync(target, "你好", "utf-8");
     expect(loadTxt(target)).toBe("你好");
   });
+
+  // Expected values are provide.uterm.file_io.load_txt on the same bytes.
+  it.each([
+    ["a\r\nb\rc\n\r\n\r\rx", "a\nb\nc\n\n\n\nx"],
+    ["\ufeffhi", "\ufeffhi"],
+    ["\ufffd", "\ufffd"],
+  ])("reads %j in text mode", (raw, expected) => {
+    const target = join(workDir, "notes.txt");
+    writeFileSync(target, raw, "utf-8");
+    expect(loadTxt(target)).toBe(expected);
+  });
+
+  it("translates newlines under another encoding too", () => {
+    const target = join(workDir, "notes.txt");
+    writeFileSync(target, Buffer.from([0xe9, 0x0d, 0x0a]));
+    expect(loadTxt(target, "latin1")).toBe("\xe9\n");
+  });
+
+  it.each([[[0xff]], [[0xed, 0xa0, 0x80]], [[0xc0, 0x80]], [[0x61, 0xe2, 0x82]]])(
+    "refuses %j, on which the reference raises UnicodeDecodeError",
+    (bytes) => {
+      const target = join(workDir, "notes.txt");
+      writeFileSync(target, Buffer.from(bytes));
+      expect(() => loadTxt(target)).toThrow(`text file is not valid UTF-8: ${target}`);
+      expect(() => loadTxt(target, "utf8")).toThrow("not valid UTF-8");
+    },
+  );
 });
 
 describe("loadPalette", () => {
@@ -163,10 +280,32 @@ describe("loadPalette", () => {
   it("rejects a non-integer or out-of-range entry", () => {
     const target = join(workDir, "palette.json");
     const base = Array.from({ length: 16 }, () => 0);
-    for (const bad of [1.5, -1, 256, "1", null, true]) {
+    for (const bad of [1.5, -1, 256, "1", null]) {
       writeFileSync(target, JSON.stringify([bad, ...base.slice(1)]));
       expect(() => loadPalette(target)).toThrow("palette map values must be integers in 0..255");
     }
+  });
+
+  const recorded = loadGolden<{
+    palette: Array<{ name: string; text: string; palette: number[] | null; error: string | null; sgr: string | null }>;
+  }>("fileio_golden.json").palette;
+
+  it.each(recorded)("reads $name as the reference does", ({ text, palette, error, sgr }) => {
+    // The literal decides: true is the integer 1, and 1.0 and 1e0 are none.
+    const target = join(workDir, "palette.json");
+    writeFileSync(target, text);
+    if (palette === null) {
+      expect(() => loadPalette(target)).toThrow(error as string);
+      return;
+    }
+    const loaded = loadPalette(target);
+    expect(loaded).toStrictEqual(palette);
+    expect(upgradeTo256("\x1b[30m\x1b[31m", loaded)).toBe(sgr);
+  });
+
+  it("replays both accepted and refused files", () => {
+    expect(recorded).toHaveLength(19);
+    expect(new Set(recorded.map((record) => record.palette === null)).size).toBe(2);
   });
 
   it("accepts the range boundaries", () => {

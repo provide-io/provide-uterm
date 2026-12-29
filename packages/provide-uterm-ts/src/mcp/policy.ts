@@ -26,7 +26,7 @@
  * starts a process.
  */
 
-import { inetAton, ipAddress, isLinkLocal, isLoopback, isPrivate } from "../pycompat/index.ts";
+import { inetAton, ipAddress, isLinkLocal, isLoopback, isPrivate, isReserved } from "../pycompat/index.ts";
 
 /** The ladder, least privileged first. */
 export const ROLES = ["viewer", "operator", "admin"] as const;
@@ -139,8 +139,12 @@ export function isAllowedConnector(connectorType: string): boolean {
   return ALLOWED_CONNECTOR_TYPES.has(connectorType);
 }
 
-/** How long a caller-supplied regex may be before it is refused outright. */
-export const MAX_USER_PATTERN_LEN = 512;
+/**
+ * How long a caller-supplied regex may be before it is refused outright.
+ *
+ * No longer than the server takes: it refuses a longer one itself.
+ */
+export const MAX_USER_PATTERN_LEN = 200;
 
 /** How many bytes of keystrokes one send may carry. */
 export const MAX_KEYSTROKE_BYTES = 4096;
@@ -196,10 +200,6 @@ export function isInternalHost(host: string, allowPrivate: boolean = ALLOW_PRIVA
   if (isLoopback(address) || isLinkLocal(address)) {
     return true;
   }
-  // The reference writes this as private-or-reserved-or-unspecified. Those
-  // last two are subsets of the first in both runtimes — every reserved and
-  // every unspecified address is also private — so one term says it, and the
-  // corpus carries `240.0.0.1`, `255.255.255.255` and `::` to prove the three
-  // still agree.
-  return !allowPrivate && isPrivate(address);
+  // IPv6 includes reserved ranges outside the private address space.
+  return !allowPrivate && (isPrivate(address) || isReserved(address));
 }

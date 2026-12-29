@@ -157,9 +157,9 @@ func TestSendWorkerTunnelRouting(t *testing.T) {
 	mustTrue(t, ok, "http control ok")
 	mustEqual(t, len(tun.httpControl), 1, "one http control")
 
-	// other type -> explicitly unsupported
+	// other type -> nothing that an agent would have to do with
 	ok, _ = h.SendWorker(bg(), "w1", map[string]any{"type": "snapshot_req"})
-	mustFalse(t, ok, "unsupported type returns false")
+	mustTrue(t, ok, "another type is dropped")
 	mustEqual(t, len(tun.inputs), 1, "no new input")
 	mustEqual(t, len(tun.httpControl), 1, "no new http control")
 
@@ -358,22 +358,27 @@ func TestIdleCandidatesAndBrowserRole(t *testing.T) {
 	mustFalse(t, ok, "unknown worker role")
 }
 
-func TestTryReclaimHijack(t *testing.T) {
+func TestReclaimWsHijack(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	worker := &fakeWorkerWS{}
 	ws := newBrowserWS("x")
 	st := registerWorkerState(h, "w1", worker)
 	st.Browsers[ws] = "operator"
 
-	mustTrue(t, h.TryReclaimHijack(bg(), "w1", ws), "reclaim succeeds when idle")
+	reclaimed, competing := h.ReclaimWsHijack(bg(), "w1", ws)
+	mustTrue(t, reclaimed && !competing, "reclaim succeeds when idle")
 	mustEqual(t, st.HijackOwner, BrowserConn(ws), "owner set")
 	// Second reclaim by another ws fails (already owned).
-	mustFalse(t, h.TryReclaimHijack(bg(), "w1", newBrowserWS("y")), "cannot reclaim when owned")
+	reclaimed, competing = h.ReclaimWsHijack(bg(), "w1", newBrowserWS("y"))
+	mustTrue(t, !reclaimed && competing, "cannot reclaim when owned")
 	// Open mode blocks reclaim.
 	st.HijackOwner = nil
 	st.HijackOwnerExpiresAt = nil
 	st.InputMode = InputModeOpen
-	mustFalse(t, h.TryReclaimHijack(bg(), "w1", ws), "open mode blocks reclaim")
+	reclaimed, competing = h.ReclaimWsHijack(bg(), "w1", ws)
+	mustTrue(t, !reclaimed && !competing, "open mode blocks reclaim")
+	acquired, reason := h.AcquireWsHijackAndPause(bg(), "w1", ws)
+	mustTrue(t, !acquired && reason == "open_mode", "open mode has no hijack")
 }
 
 func TestGetLastSnapshotNoGate(t *testing.T) {

@@ -46,7 +46,12 @@ public sealed class DnsHostResolver : IHostResolver
 /// which is precisely the case where <paramref name="Allowed"/> is true.
 /// </param>
 /// <param name="Reason">Why it was refused; empty when allowed.</param>
-public sealed record WebhookEgressDecision(bool Allowed, bool Loopback, string Reason);
+/// <param name="Addresses">
+/// What was checked, and so the only thing a delivery may dial: resolving the
+/// host again could answer differently. Empty when refused.
+/// </param>
+public sealed record WebhookEgressDecision(
+    bool Allowed, bool Loopback, string Reason, IReadOnlyList<IPAddress> Addresses, bool ViaProxy = false);
 
 /// <summary>
 /// The SSRF egress guard for webhook destinations, implementing
@@ -77,6 +82,9 @@ public sealed class WebhookEgressPolicy
     /// </summary>
     public static readonly TimeSpan DefaultResolveTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>The same bound for one delivery: the reference's <c>_DELIVERY_DNS_TIMEOUT_S</c>.</summary>
+    public static readonly TimeSpan DeliveryResolveTimeout = TimeSpan.FromSeconds(5);
+
     private const string ReasonRequired = "url is required";
     private const string ReasonScheme = "url must be absolute http(s)";
     private const string ReasonLoopback = "loopback webhook destinations are not allowed";
@@ -86,11 +94,20 @@ public sealed class WebhookEgressPolicy
     private readonly IHostResolver _resolver;
     private readonly TimeSpan _resolveTimeout;
 
+    /// <summary>
+    /// Deliveries leave through <c>security.egress_proxy_url</c>. An address in the
+    /// URL is checked all the same, but a name is not resolved: the proxy does that,
+    /// and is responsible for refusing internal addresses.
+    /// </summary>
+    private readonly bool _viaProxy;
+
     public WebhookEgressPolicy(
         bool allowLoopbackDestinations,
         IHostResolver? resolver = null,
-        TimeSpan? resolveTimeout = null)
+        TimeSpan? resolveTimeout = null,
+        bool viaProxy = false)
     {
+        _viaProxy = viaProxy;
         AllowLoopbackDestinations = allowLoopbackDestinations;
         _resolver = resolver ?? new DnsHostResolver();
         _resolveTimeout = resolveTimeout ?? DefaultResolveTimeout;
@@ -100,10 +117,19 @@ public sealed class WebhookEgressPolicy
     public bool AllowLoopbackDestinations { get; }
 
     /// <summary>
-    /// Classify a destination URL. Never throws: the caller decides whether a
-    /// refusal is a 422 (registration) or a dropped delivery with a counter.
+    /// Classify a destination URL at registration. Never throws: the caller turns
+    /// a refusal into a 422. It blocks, like the reference's
+    /// <c>validate_webhook_url</c>: registering is an operator-rate REST call, the
+    /// wait is bounded, and ASP.NET Core has no synchronization context to deadlock.
     /// </summary>
-    public WebhookEgressDecision Classify(string? url)
+    public WebhookEgressDecision Classify(string? url) =>
+        ClassifyAsync(url, _resolveTimeout).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Classify a destination URL, giving its resolver <paramref name="resolveTimeout"/>
+    /// to answer. Never throws; at delivery a refusal is a dropped delivery with a counter.
+    /// </summary>
+    internal async Task<WebhookEgressDecision> ClassifyAsync(string? url, TimeSpan resolveTimeout)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -114,6 +140,18 @@ public sealed class WebhookEgressPolicy
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             return Refuse(ReasonScheme);
+        }
+
+        if (_viaProxy)
+        {
+            if (WrittenHost.Addresses(WrittenHost.Of(url)) is not { } written)
+            {
+                return Refuse(ReasonNotAllowed);
+            }
+
+            // Loopback means this machine, not the proxy's, so it is dialled directly.
+            var decision = CheckAddresses(written);
+            return decision with { ViaProxy = decision is { Allowed: true, Loopback: false } };
         }
 
         // Trailing dots are stripped and the name lowercased before comparison:
@@ -139,9 +177,7 @@ public sealed class WebhookEgressPolicy
         // rather than resolved.
         if (host == "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal))
         {
-            return AllowLoopbackDestinations
-                ? new WebhookEgressDecision(true, true, "")
-                : new WebhookEgressDecision(false, true, ReasonLoopback);
+            return CheckAddresses([IPAddress.Loopback, IPAddress.IPv6Loopback]);
         }
 
         if (IPAddress.TryParse(host, out var literal))
@@ -155,7 +191,8 @@ public sealed class WebhookEgressPolicy
         IReadOnlyList<IPAddress> addresses;
         try
         {
-            addresses = Resolve(host);
+            addresses = await HardTimeout.RunAsync(ct => _resolver.ResolveAsync(host, ct), resolveTimeout)
+                .ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -193,27 +230,6 @@ public sealed class WebhookEgressPolicy
         cfg.Webhooks.AllowLoopbackDestinations ||
         Gateway.GatewayBindPolicy.IsLoopbackBindHost(cfg.Server.Host);
 
-    /// <summary>
-    /// Resolve under a hard timeout, even if the resolver ignores the token.
-    /// </summary>
-    /// <remarks>
-    /// Blocking, like the reference's <c>validate_webhook_url</c>: registration
-    /// is an operator-rate REST call rather than a hot path, the wait is bounded
-    /// by <see cref="DefaultResolveTimeout"/>, and ASP.NET Core has no
-    /// synchronization context for this to deadlock against. If a background
-    /// delivery loop is ever added to this port, that path should take an async
-    /// classification instead of borrowing this one.
-    /// </remarks>
-    private IReadOnlyList<IPAddress> Resolve(string host)
-    {
-        using var cts = new CancellationTokenSource(_resolveTimeout);
-        return _resolver
-            .ResolveAsync(host, cts.Token)
-            .WaitAsync(_resolveTimeout)
-            .GetAwaiter()
-            .GetResult();
-    }
-
     private WebhookEgressDecision CheckAddresses(IReadOnlyList<IPAddress> addresses)
     {
         var loopback = false;
@@ -221,11 +237,11 @@ public sealed class WebhookEgressPolicy
         {
             // Decode first: an IPv6 wrapper carrying a metadata or private IPv4
             // must be classified as what it reaches, not as "some IPv6 address".
-            var ip = EgressAddressPolicy.DecodeEmbeddedIPv4(address) ?? address;
+            var ip = EgressAddressPolicy.PolicyAddress(address);
 
             if (EgressAddressPolicy.IsMetadata(ip))
             {
-                return new WebhookEgressDecision(false, loopback, ReasonNotAllowed);
+                return Refuse(ReasonNotAllowed, loopback);
             }
 
             // Before the private check, not after: loopback is inside
@@ -236,7 +252,7 @@ public sealed class WebhookEgressPolicy
                 loopback = true;
                 if (!AllowLoopbackDestinations)
                 {
-                    return new WebhookEgressDecision(false, true, ReasonLoopback);
+                    return Refuse(ReasonLoopback, loopback);
                 }
 
                 continue;
@@ -244,12 +260,13 @@ public sealed class WebhookEgressPolicy
 
             if (EgressAddressPolicy.IsBlockedPrivate(ip))
             {
-                return new WebhookEgressDecision(false, loopback, ReasonNotAllowed);
+                return Refuse(ReasonNotAllowed, loopback);
             }
         }
 
-        return new WebhookEgressDecision(true, loopback, "");
+        return new WebhookEgressDecision(true, loopback, "", addresses);
     }
 
-    private static WebhookEgressDecision Refuse(string reason) => new(false, false, reason);
+    private static WebhookEgressDecision Refuse(string reason, bool loopback = false) =>
+        new(false, loopback, reason, []);
 }

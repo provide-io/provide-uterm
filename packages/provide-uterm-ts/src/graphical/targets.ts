@@ -27,7 +27,7 @@
  * boundary, so a target's password is never in a listing.
  */
 
-import { bracketsAreValid, netlocOf } from "./cpython-netloc.ts";
+import { hostAndPortOf, netlocOf } from "../pycompat/index.ts";
 
 /** The in-process protocol, for tests and for a console with no network. */
 export const PROTOCOL_MEMORY = "memory";
@@ -67,22 +67,14 @@ export class GraphicalTargetError extends Error {
   }
 }
 
-/**
- * A safe identifier, for both a target and a tenant.
- *
- * The trailing `\n?` is not decoration: the reference anchors with `$`, which
- * in Python matches before a final newline. Carried over rather than
- * tightened, so the port accepts exactly what the reference accepts — a name
- * one runtime stores and the other rejects is a target that exists on only
- * half of a deployment.
- */
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\n?$/;
+/** A safe identifier, for both a target and a tenant. */
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 /** An environment variable or an absolute file, and nothing else. */
-const SECRET_REF_PATTERN = /^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:\/[^\0]+)\n?$/;
+const SECRET_REF_PATTERN = /^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:\/[^\0]+)$/;
 
 /** The largest console this accepts, in either direction. */
-const MAX_DIMENSION = 8192;
+export const MAX_DIMENSION = 8192;
 
 /** A single graphical-console definition. */
 export interface GraphicalTarget {
@@ -213,7 +205,7 @@ export function toWireDict(target: GraphicalTarget): Record<string, unknown> {
 }
 
 /**
- * Normalise the protocol and endpoint in place; throw on any violation.
+ * Normalise the endpoint in place; throw on any violation.
  *
  * In place, as the reference does: what is stored afterwards is the endpoint
  * as it was read, not as it was typed, so two spellings of one console are
@@ -224,18 +216,15 @@ export function validateTarget(target: GraphicalTarget): void {
     throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.INVALID, "target_id must be a safe identifier");
   }
 
-  const protocol = target.protocol.trim().toLowerCase();
+  const { protocol } = target;
   if (!SUPPORTED_PROTOCOLS.has(protocol)) {
     throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.INVALID, "unsupported protocol");
   }
-  target.protocol = protocol;
 
   if (protocol === PROTOCOL_RFB) {
-    const [host, port] = parseRfbEndpoint(target.endpoint);
-    target.endpoint = `${host}:${port}`;
+    target.endpoint = joinEndpoint(...parseRfbEndpoint(target.endpoint));
   } else if (protocol === PROTOCOL_LITEVIRT) {
-    const [host, port] = parseLitevirtEndpoint(target.endpoint);
-    target.endpoint = `${host}:${port}`;
+    target.endpoint = joinEndpoint(...parseLitevirtEndpoint(target.endpoint));
   }
 
   if (target.width < 1 || target.width > MAX_DIMENSION) {
@@ -258,54 +247,9 @@ export function validateTarget(target: GraphicalTarget): void {
   }
 }
 
-/**
- * Host and port from a netloc, exactly as CPython's `SplitResult` reads them.
- *
- * Any credentials in front are dropped, a bracketed address gives up its
- * brackets, and the host is lowercased — except for an IPv6 zone, which names
- * an interface and is not a hostname.
- *
- * Three readings here cannot be told apart from outside, because a netloc
- * whose host comes out empty is refused before the port is consulted: whether
- * a leading `:` yields the port or nothing, whether `[]` keeps the text after
- * the bracket, and whether the closing bracket is dropped before the port is
- * looked for (it holds no colon either way).
- */
-function hostAndPortOf(netloc: string): { host: string | null; port: string | null } {
-  // A netloc CPython refuses to read at all — a bracket without its partner,
-  // brackets out of order, or a bracketed host that is not an address. Every
-  // caller turns an unusable netloc into the same refusal it gives a hostless
-  // one, so it is reported the same way.
-  if (!bracketsAreValid(netloc)) {
-    return { host: null, port: null };
-  }
-  const at = netloc.lastIndexOf("@");
-  const hostinfo = at === -1 ? netloc : netloc.slice(at + 1);
-
-  let rawHost: string;
-  let rawPort: string;
-  const open = hostinfo.indexOf("[");
-  if (open === -1) {
-    const colon = hostinfo.indexOf(":");
-    rawHost = colon === -1 ? hostinfo : hostinfo.slice(0, colon);
-    rawPort = colon === -1 ? "" : hostinfo.slice(colon + 1);
-  } else {
-    const bracketed = hostinfo.slice(open + 1);
-    const close = bracketed.indexOf("]");
-    rawHost = close === -1 ? bracketed : bracketed.slice(0, close);
-    const afterHost = close === -1 ? "" : bracketed.slice(close + 1);
-    const colon = afterHost.indexOf(":");
-    rawPort = colon === -1 ? "" : afterHost.slice(colon + 1);
-  }
-
-  if (rawHost === "") {
-    // No port either: every caller refuses a netloc with no host before it
-    // ever looks at one, so reporting it would be reporting nothing.
-    return { host: null, port: null };
-  }
-  const zone = rawHost.indexOf("%");
-  const host = zone === -1 ? rawHost.toLowerCase() : rawHost.slice(0, zone).toLowerCase() + rawHost.slice(zone);
-  return { host, port: rawPort === "" ? null : rawPort };
+/** `host:port` as the parsers below read it, an IPv6 host in brackets. */
+function joinEndpoint(host: string, port: number): string {
+  return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 }
 
 /**
@@ -535,7 +479,12 @@ export class InMemoryGraphicalTargetRegistry {
       throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.FORBIDDEN, "graphical target tenant scope denied");
     }
     validateTarget(clone);
-    if (this.#static.has(clone.targetId)) {
+    const seeded = this.#static.get(clone.targetId);
+    if (seeded !== undefined) {
+      if (!scopePermits(scope, seeded.tenantId)) {
+        // Not "immutable": that would tell one tenant what another has.
+        throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.NOT_FOUND, "graphical target not found");
+      }
       throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.IMMUTABLE, "static graphical target is immutable");
     }
     const current = this.#runtime.get(clone.targetId);
@@ -562,7 +511,8 @@ export class InMemoryGraphicalTargetRegistry {
     const seeded = this.#static.get(targetId);
     if (seeded !== undefined) {
       if (!scopePermits(scope, seeded.tenantId)) {
-        throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.FORBIDDEN, "graphical target tenant scope denied");
+        // As for one nobody has: the refusal must not say it exists.
+        throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.NOT_FOUND, "graphical target not found");
       }
       throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.IMMUTABLE, "static graphical target is immutable");
     }

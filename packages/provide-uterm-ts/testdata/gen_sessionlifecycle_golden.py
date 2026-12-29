@@ -12,9 +12,9 @@ is Cloudflare's; the decisions are not, and three of them matter:
   ``can_hijack``, and it is the *JWT-resolved* role that decides it — not what
   the browser asked for. A port that read the requested role would show hijack
   controls to a viewer.
-* **Whether hello is sent at all.** On a normal upgrade ``fetch()`` has
-  already sent it before the 101; on a hibernation restore ``fetch()`` never
-  ran. Getting that wrong means a browser gets two hellos or none.
+* **That all of it happens while the upgrade is answered.** workerd calls
+  nothing when a socket of a Durable Object opens. A port that waits for that
+  tells a browser no more than hello, and nobody of a worker.
 * **What a disconnect leaves behind.** A browser that held the hijack has its
   resume token marked so it can reclaim ownership on reconnect — without the
   mark a reconnecting admin comes back a plain viewer with every keystroke
@@ -47,6 +47,7 @@ from unittest.mock import patch
 
 from provide.uterm.cloudflare.do.session_runtime import io as session_io
 from provide.uterm.cloudflare.do.session_runtime import lifecycle
+from provide.uterm.cloudflare.turns import Turns
 
 OUT = Path(__file__).resolve().parent / "sessionlifecycle_golden.json"
 
@@ -88,10 +89,11 @@ class RecordingRuntime:
         self.worker_id = WORKER_ID
         self.worker_ws = None
         self.env = object()
+        self.turns = Turns(self)
         self.input_mode = case.get("input_mode", "open")
         self.meta = {"presence": case.get("presence", False)}
         self.lifecycle_state = "starting"
-        self.browser_sockets = {WS_ID: object()} if case.get("already_initialized") else {}
+        self.browser_sockets: dict[str, Any] = {}
         self.raw_sockets: dict[str, Any] = {}
         self.last_snapshot = {"type": "snapshot", "screen": "the screen"} if case.get("has_snapshot", True) else None
         self.browser_resume_tokens = {WS_ID: RESUME_TOKEN} if case.get("has_resume_token") else {}
@@ -100,10 +102,15 @@ class RecordingRuntime:
         self.store = _Store(self.actions)
         self.hijack = _Hijack(HIJACK_ID if case.get("held_hijack") else None)
         self._ushell = None
+        self._worker_generation = None
+        self._ended_sockets: set[str] = set()
 
     # ── the accessors the mixin calls ────────────────────────────────────
     def ws_key(self, _ws: Any) -> str:
         return WS_ID
+
+    def wake_for(self, _visitor: Any) -> None:
+        """When a right ends is told by the corpus ``withdrawn``. Nobody's does here."""
 
     def _socket_role(self, _ws: Any) -> str:
         return self._role
@@ -142,7 +149,40 @@ class RecordingRuntime:
     async def push_worker_control(self, _op: str, **_kwargs: Any) -> None:
         pass
 
-    async def activate_worker_socket(self, _ws: Any) -> bool:
+    async def _apply_flow_control(self) -> None:
+        # Decided by the flow controller, which has a corpus of its own.
+        pass
+
+    async def tell_worker_flow(self) -> None:
+        self.actions.append({"kind": "tell_worker_flow"})
+
+    def _attach(self, _ws: Any, _role: str, _browser_role: str, _resume_token: Any, _visitor: Any, **_: Any) -> None:
+        # What is written on the socket is the socket corpus's business.
+        pass
+
+    def _attachment_data(self, _ws: Any) -> dict[str, str]:
+        # Nor is the start of a character that waits there: see the frame corpus.
+        return {}
+
+    async def _join_worker(self, ws: Any, browser_role: str, visitor: Any, *, is_tunnel: bool) -> bool:
+        return await lifecycle._LifecycleMixin._join_worker(self, ws, browser_role, visitor, is_tunnel=is_tunnel)
+
+    async def _leave(self, ws: Any, state: str) -> None:
+        await lifecycle._LifecycleMixin._leave(self, ws, state)
+
+    async def _part_with(self, ws: Any, state: str) -> None:
+        await lifecycle._LifecycleMixin._part_with(self, ws, state)
+
+    async def report_to_registry(self, *, connected: bool) -> None:
+        await session_io.update_kv_session(
+            self.env,
+            self.worker_id,
+            connected=connected,
+            hijacked=self.hijack.session is not None,
+            input_mode=self.input_mode,
+        )
+
+    async def register_worker_socket(self, _ws: Any) -> bool:
         accepted = self._case.get("worker_current", True)
         self.actions.append({"kind": "activate_worker_socket", "accepted": accepted})
         return accepted
@@ -173,6 +213,14 @@ class RecordingRuntime:
             return
         self.actions.append({"kind": "remove_socket"})
 
+    async def request_snapshot(self) -> None:
+        self.actions.append({"kind": "request_snapshot"})
+
+    async def request_screen_for(self, browsers: set[str]) -> None:
+        # Who is asked, and what becomes of the answer, is the corpus ``joinedscreen``.
+        assert browsers == {WS_ID}
+        self.actions.append({"kind": "request_own_screen"})
+
     async def broadcast_worker_frame(self, frame: dict[str, Any]) -> None:
         self.actions.append({"kind": "broadcast_worker_frame", "frame": _fix(frame)})
 
@@ -185,8 +233,16 @@ class RecordingRuntime:
     async def _send_text(self, _ws: Any, text: str) -> None:
         self.actions.append({"kind": "send_text", "text": text})
 
-    async def _maybe_send_presence_sync(self, _ws: Any, exclude_self: bool = False) -> None:
-        self.actions.append({"kind": "presence_sync", "exclude_self": exclude_self})
+    async def _ensure_entry(self) -> None:
+        """What the registry says is given with the case."""
+
+    def _meets_people(self, _ws: Any) -> bool:
+        # Somebody of another tenant does not, which is the tenant corpus's business.
+        return bool(self.meta["presence"])
+
+    async def _maybe_send_presence_sync(self, _ws: Any) -> None:
+        # Nobody is told of themselves.
+        self.actions.append({"kind": "presence_sync", "exclude_self": True})
 
     async def send_hijack_state(self, _ws: Any) -> None:
         self.actions.append({"kind": "send_hijack_state"})
@@ -249,25 +305,35 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
         kv_calls.append({"worker_id": worker_id, **{key: value for key, value in kwargs.items() if key != "meta"}})
         runtime.actions.append({"kind": "update_kv", "connected": kwargs.get("connected")})
 
-    async def fake_on_browser_connected(_runtime: Any) -> None:
-        runtime.actions.append({"kind": "on_browser_connected"})
+    class _Shell:
+        """The session's own, which greets whoever came once the server has."""
+
+        async def start(self) -> None:
+            runtime.actions.append({"kind": "on_browser_connected"})
 
     with (
-        patch.object(lifecycle, "update_kv_session", fake_update_kv),
-        patch.object(lifecycle, "on_browser_connected", fake_on_browser_connected),
-        patch.object(lifecycle.secrets, "token_urlsafe", lambda _n: RESUME_TOKEN),
+        patch.object(session_io, "update_kv_session", fake_update_kv),
+        patch.object(lifecycle, "open_shell", lambda _runtime: _Shell()),
+        patch.object(lifecycle, "resume_token_for", lambda _visitor: RESUME_TOKEN),
         patch.object(lifecycle.time, "time", lambda: FIXED_TS),
     ):
         if event == "open":
-            await lifecycle._LifecycleMixin.webSocketOpen(runtime, socket)
+            role = case.get("role", "browser")
+            tunnel = case.get("is_tunnel", False)
+            await lifecycle._LifecycleMixin.join(
+                runtime, socket, role, case.get("browser_role", "viewer"), is_tunnel=tunnel
+            )
         elif event == "close":
             await lifecycle._LifecycleMixin.webSocketClose(runtime, socket, 1000, "bye")
         else:
             await lifecycle._LifecycleMixin.webSocketError(runtime, socket, RuntimeError("boom"))
 
+    closed = [{"code": code, "reason": reason} for code, reason in socket.closed]
     return {
         "actions": runtime.actions,
-        "closed": [{"code": code, "reason": reason} for code, reason in socket.closed],
+        # Whoever closes a socket is answered. That is not the session turning
+        # somebody away, which is what "closed" is about.
+        **({"answered": closed, "closed": []} if event == "close" else {"closed": closed}),
         "lifecycle_state": runtime.lifecycle_state,
         "kv": kv_calls,
     }
@@ -275,27 +341,17 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
 
 OPEN_CASES: list[tuple[str, dict[str, Any]]] = [
     ("a worker arriving", {"role": "worker"}),
-    ("a worker arriving at a deleted session", {"role": "worker", "deleted": True}),
-    ("a stale worker socket arriving", {"role": "worker", "worker_current": False}),
+    ("a worker that could not be told of a hijack", {"role": "worker", "worker_current": False}),
+    ("the agent of a tunnel arriving", {"role": "worker", "is_tunnel": True}),
     ("a raw socket arriving with a screen to show", {"role": "raw", "has_snapshot": True}),
     ("a raw socket arriving with nothing to show", {"role": "raw", "has_snapshot": False}),
-    (
-        "an admin browser on a fresh upgrade",
-        {"role": "browser", "browser_role": "admin", "already_initialized": True, "presence": True},
-    ),
-    (
-        "an admin browser after hibernation",
-        {"role": "browser", "browser_role": "admin", "already_initialized": False, "presence": True},
-    ),
-    ("an operator browser after hibernation", {"role": "browser", "browser_role": "operator"}),
-    ("a viewer browser after hibernation", {"role": "browser", "browser_role": "viewer"}),
+    # A port's test looks this one up by its name.
+    ("an admin browser after hibernation", {"role": "browser", "browser_role": "admin", "presence": True}),
+    ("an operator browser arriving", {"role": "browser", "browser_role": "operator"}),
+    ("a viewer browser arriving", {"role": "browser", "browser_role": "viewer"}),
     ("a browser with a role nobody defined", {"role": "browser", "browser_role": "superuser"}),
-    ("a browser after hibernation with resume off", {"role": "browser", "browser_role": "admin", "resume_on": False}),
-    (
-        "a browser after hibernation with no screen yet",
-        {"role": "browser", "browser_role": "admin", "has_snapshot": False},
-    ),
-    ("a browser arriving at a deleted session", {"role": "browser", "deleted": True}),
+    ("a browser arriving with resume off", {"role": "browser", "browser_role": "admin", "resume_on": False}),
+    ("a browser arriving with no screen yet", {"role": "browser", "browser_role": "admin", "has_snapshot": False}),
     ("a browser on a session in hijack mode", {"role": "browser", "browser_role": "admin", "input_mode": "hijack"}),
 ]
 

@@ -6,6 +6,10 @@
 
 from __future__ import annotations
 
+import json
+import os
+import stat
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -112,6 +116,25 @@ class TestBroadcastStatus:
 
 
 class TestStatePersistence:
+    def test_saves_use_their_own_private_temporary_file(self, manager, tmp_path):
+        fixture = Path(__file__).resolve().parents[5] / "spec/manager_state.json"
+        row = json.loads(fixture.read_text())
+        path = tmp_path / row["name"]
+        manager.state_file = str(path)
+        neighbors = [tmp_path / name for name in row["neighbors"]]
+        for neighbor in neighbors:
+            neighbor.write_text(row["content"])
+        for count in (1, 2):
+            manager._write_state({"desired_agents": count})
+            assert json.loads(path.read_text()) == {"desired_agents": count}
+        for neighbor in neighbors:
+            assert neighbor.read_text() == row["content"]
+        if os.name == "posix":
+            assert stat.S_IMODE(path.stat().st_mode) == int(row["mode"], 8)
+            path.chmod(0o644)
+            manager._load_state()
+            assert stat.S_IMODE(path.stat().st_mode) == int(row["mode"], 8)
+
     def test_write_and_load(self, manager, tmp_path):
         state = {
             "timestamp": 1000.0,
@@ -170,6 +193,18 @@ class TestStatePersistence:
         manager.state_file = str(tmp_path / "readonly" / "nested" / "state.json")
         # Parent dir doesn't exist - should not raise
         manager._write_state({"test": True})
+
+    def test_failed_serialization_preserves_last_save_and_removes_partial_file(self, manager, tmp_path):
+        state = Path(manager.state_file)
+        manager._write_state({"desired_agents": 3})
+        saved = state.read_bytes()
+        before = set(tmp_path.iterdir())
+
+        # The encoder fails after the temporary file has received part of the update.
+        manager._write_state({"desired_agents": 4, "agents": {"bad": object()}})
+
+        assert state.read_bytes() == saved
+        assert set(tmp_path.iterdir()) == before
 
 
 class TestDelegation:

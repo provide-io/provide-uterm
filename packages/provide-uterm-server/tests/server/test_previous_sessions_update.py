@@ -116,10 +116,30 @@ def test_a_change_is_audited(client: TestClient) -> None:
     audit.assert_called_once_with(
         "previous_session.update",
         principal="root",
+        tenant_id=None,
         session_id=PRIVATE,
+        session_tenant_id=None,
         source_ip="testclient",
         detail={"owner": "blackbetty:7", "visibility": "operator"},
     )
+
+
+@pytest.mark.parametrize(("admins", "claims"), [(None, {}), ("acme", {"tenant_id": "acme"})])
+def test_the_audit_says_whose_admin_changed_whose_session(
+    tmp_path: Path, admins: str | None, claims: dict[str, str]
+) -> None:
+    store = CaptureStateStore(tmp_path / "capture-sessions", persist=False, keep_days=7, scrollback_lines=100)
+    definition = capture_definition(PRIVATE, "alice", "private").model_copy(update={"tenant_id": "acme"})
+    asyncio.run(end_session(store, definition, "alice's screen", time.time()))
+    audit = MagicMock()
+    with (
+        TestClient(make_app(tmp_path)) as client,
+        patch("provide.uterm.server.routes.previous_sessions.audit_event", audit),
+    ):
+        answer = _patch(client, PRIVATE, {"owner": "bob"}, bearer(mint_token("root", ["admin"], **claims)))
+    assert answer.status_code == 200, answer.text
+    said = audit.call_args.kwargs
+    assert (said["tenant_id"], said["session_tenant_id"]) == (admins, "acme")
 
 
 # As (subject, roles), minted in the test.
@@ -276,12 +296,17 @@ def test_a_body_that_is_not_an_owner_or_visibility_is_422(
 
 
 def _raw_patch(client: TestClient, session_id: str, content: bytes | None, headers: dict[str, str]) -> Any:
-    return client.request("PATCH", f"/api/previous-sessions/{session_id}", content=content, headers=headers)
+    return client.request(
+        "PATCH",
+        f"/api/previous-sessions/{session_id}",
+        content=content,
+        headers={**headers, "content-type": "application/json"},
+    )
 
 
-# Bodies no object can be read from: none at all, malformed JSON, bytes that
-# are not UTF-8, and JSON that is not an object.
-_UNREADABLE = [None, b"", b"{not json", b"\xff\xfe", b"[1]", b'"owner"', b"null", b"7"]
+# Bodies no object can be read from: none at all, malformed JSON, and JSON that
+# is not an object.
+_UNREADABLE = [None, b"", b"{not json", b"[1]", b'"owner"', b"null", b"7"]
 
 
 @pytest.mark.parametrize("content", _UNREADABLE)
@@ -294,7 +319,7 @@ def test_a_body_that_is_not_an_object_is_422(client: TestClient, tmp_path: Path,
 
 # 401, then 404, then 403, then 422, whatever the body: a caller learns
 # nothing about the body's handling it could not learn without one.
-@pytest.mark.parametrize("content", [*_UNREADABLE, b'{"colour": "red"}'])
+@pytest.mark.parametrize("content", [*_UNREADABLE, b"\xff\xfe", b'{"colour": "red"}'])
 def test_a_body_is_judged_only_after_the_caller_and_the_session(client: TestClient, content: bytes | None) -> None:
     assert _raw_patch(client, PRIVATE, content, {}).status_code == 401
     unknown = _raw_patch(client, "pam-alice-capture-9-9", content, as_caller("root", "admin"))

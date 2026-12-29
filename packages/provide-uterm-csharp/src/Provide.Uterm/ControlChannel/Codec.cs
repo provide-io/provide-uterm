@@ -4,6 +4,7 @@
 //
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -125,12 +126,17 @@ public static class ControlChannelCodec
         }
     }
 
-    public static Dictionary<string, object?> JsonElementToDictionary(JsonElement el)
+    /// <param name="halfCharacters">
+    /// Whether a text may hold half of a character, which JSON has an escape for. Where it
+    /// may not, one that does is an <see cref="InvalidOperationException"/>.
+    /// </param>
+    public static Dictionary<string, object?> JsonElementToDictionary(JsonElement el, bool halfCharacters = false)
     {
         var dict = new Dictionary<string, object?>();
         foreach (var prop in el.EnumerateObject())
         {
-            dict[prop.Name] = JsonElementToObject(prop.Value);
+            var name = halfCharacters ? Unescaped(JsonMarshal.GetRawUtf8PropertyName(prop)) : prop.Name;
+            dict[name] = JsonElementToObject(prop.Value, halfCharacters);
         }
 
         return dict;
@@ -138,14 +144,15 @@ public static class ControlChannelCodec
 
     /// <summary>
     /// Convert JSON to CLR objects, preserving integer vs float distinction
-    /// (integers stay long; fractional values stay double) for HMAC canonicalization.
+    /// (integers stay long, or a JsonElement past 64 bits; fractional values stay
+    /// double) for HMAC canonicalization.
     /// </summary>
-    internal static object? JsonElementToObject(JsonElement el) =>
+    internal static object? JsonElementToObject(JsonElement el, bool halfCharacters = false) =>
         el.ValueKind switch
         {
-            JsonValueKind.Object => JsonElementToDictionary(el),
-            JsonValueKind.Array => el.EnumerateArray().Select(JsonElementToObject).Cast<object?>().ToList(),
-            JsonValueKind.String => el.GetString(),
+            JsonValueKind.Object => JsonElementToDictionary(el, halfCharacters),
+            JsonValueKind.Array => el.EnumerateArray().Select(one => JsonElementToObject(one, halfCharacters)).ToList(),
+            JsonValueKind.String => halfCharacters ? Unescaped(JsonMarshal.GetRawUtf8Value(el)[1..^1]) : el.GetString(),
             JsonValueKind.Number => NumberFromJson(el),
             JsonValueKind.True => true,
             JsonValueKind.False => false,
@@ -153,15 +160,45 @@ public static class ControlChannelCodec
             _ => null,
         };
 
+    /// <summary>What a JSON text says, given without its quotes, which has been parsed and so is well written.</summary>
+    private static string Unescaped(ReadOnlySpan<byte> written)
+    {
+        var text = Encoding.UTF8.GetString(written);
+        if (!text.Contains('\\', StringComparison.Ordinal)) return text;
+        var said = new StringBuilder(text.Length);
+        for (var at = 0; at < text.Length; at++)
+        {
+            if (text[at] != '\\')
+            {
+                said.Append(text[at]);
+                continue;
+            }
+
+            var escape = text[++at];
+            if (escape == 'u')
+            {
+                said.Append((char)ushort.Parse(text.AsSpan(at + 1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+                at += 4;
+                continue;
+            }
+
+            said.Append(escape switch { 'b' => '\b', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => escape });
+        }
+
+        return said.ToString();
+    }
+
     private static object NumberFromJson(JsonElement el)
     {
         var raw = el.GetRawText();
-        if (raw.IndexOfAny(['.', 'e', 'E']) < 0 && el.TryGetInt64(out var l))
+        if (raw.IndexOfAny(['.', 'e', 'E']) >= 0)
         {
-            return l;
+            return el.GetDouble();
         }
 
-        return el.GetDouble();
+        // An integer past 64 bits keeps its literal: Python ints are unbounded,
+        // and a double would change the digits a signature covers.
+        return el.TryGetInt64(out var l) ? l : el.Clone();
     }
 
     /// <summary>
@@ -446,10 +483,16 @@ public class ControlFrameDecoder
 
     private Dictionary<string, object?> ParseFramePayload(ReadOnlySpan<byte> payloadRaw)
     {
+        // Before anything parses it, so that this is what is wrong with it whether it is JSON or not.
+        if (JsonNesting.IsDeeperThan(payloadRaw, _maxFrameDepth))
+        {
+            throw ReportError($"control payload nests deeper than {_maxFrameDepth}");
+        }
+
         JsonDocument doc;
         try
         {
-            doc = JsonDocument.Parse(payloadRaw.ToArray());
+            doc = JsonDocument.Parse(payloadRaw.ToArray(), new JsonDocumentOptions { MaxDepth = _maxFrameDepth });
         }
         catch (JsonException)
         {
@@ -463,47 +506,31 @@ public class ControlFrameDecoder
                 throw ReportError("control payload must be an object");
             }
 
-            var obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement);
-            CheckJsonDepth(obj, _maxFrameDepth);
+            // Half of a character is no reason to distrust the stream: whoever reads
+            // the frame drops it where it does harm.
+            var obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement, halfCharacters: true);
+            CheckJsonValues(obj);
             return obj;
         }
     }
 
-    private void CheckJsonDepth(object? value, int maxDepth)
+    /// <summary>
+    /// Refuse a number that is not finite. <c>1e999</c> is legal JSON that decodes to
+    /// infinity, and passed on it is a bare <c>Infinity</c>, which breaks every other
+    /// decoder on the session.
+    /// </summary>
+    private void CheckJsonValues(object? value)
     {
-        var stack = new Stack<(object? Node, int Depth)>();
-        stack.Push((value, 1));
-        while (stack.Count > 0)
+        switch (value)
         {
-            var (node, depth) = stack.Pop();
-            if (depth > maxDepth)
-            {
-                throw ReportError($"control payload nests deeper than {maxDepth}");
-            }
-
-            switch (node)
-            {
-                case Dictionary<string, object?> map:
-                    foreach (var child in map.Values)
-                    {
-                        if (child is Dictionary<string, object?> or System.Collections.IList)
-                        {
-                            stack.Push((child, depth + 1));
-                        }
-                    }
-
-                    break;
-                case System.Collections.IList list:
-                    foreach (var child in list)
-                    {
-                        if (child is Dictionary<string, object?> or System.Collections.IList)
-                        {
-                            stack.Push((child, depth + 1));
-                        }
-                    }
-
-                    break;
-            }
+            case Dictionary<string, object?> map:
+                foreach (var child in map.Values) CheckJsonValues(child);
+                break;
+            case List<object?> list:
+                foreach (var child in list) CheckJsonValues(child);
+                break;
+            case double number when !double.IsFinite(number):
+                throw ReportError("invalid control json");
         }
     }
 

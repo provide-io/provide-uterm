@@ -79,6 +79,19 @@ _PYTEST_SUITES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
         ),
     ),
     (
+        "provide-uterm-platform/litevirt",
+        ("--package", "provide-uterm-platform", "--extra", "dev"),
+        (
+            "packages/provide-uterm-platform/tests/litevirt/",
+            "--timeout=60",
+            "-o",
+            "addopts=--import-mode=importlib",
+            "--cov=provide.uterm.litevirt",
+            "--cov-branch",
+            "--cov-fail-under=100",
+        ),
+    ),
+    (
         "conformance (FastAPI ↔ Cloudflare parity)",
         (),
         ("tests/conformance/", "-o", "addopts=--import-mode=importlib"),
@@ -171,4 +184,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     raise SystemExit(main())

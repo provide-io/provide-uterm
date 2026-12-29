@@ -1,12 +1,12 @@
 {
   "name": "provide-uterm-frontend",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/public.ts",
+    "./connection-events": "./src/connection-events.ts",
     "./deckmux": "./src/app/deckmux/deckmux.ts",
-    "./deckmux.css": "./src/app/deckmux/deckmux.css",
     "./session-element": "./src/session-element.ts",
     "./terminal-element": "./src/terminal-element.ts"
   },
@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@novnc/novnc": "^1.7.0",
+    "@provide-io/telemetry": "0.12.0",
     "lit": "^3.3.3"
   },
   "devDependencies": {

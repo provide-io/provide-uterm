@@ -26,14 +26,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>Final push from ~94.5% to ≥95%.</summary>
 public class CoverageTo95Wave4Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     [Fact]
     public async Task Recording_InMemoryOffset_And_LocalFileLazyOpen()
@@ -126,59 +118,6 @@ public class CoverageTo95Wave4Tests
     }
 
     [Fact]
-    public void Identity_Hmac_And_NameFallback()
-    {
-        var secret = Encoding.UTF8.GetBytes("sekrit");
-        var claims = new Dictionary<string, object?> { ["role"] = "viewer" };
-        const string subject = "user:z";
-        const string fingerprint = "fp1";
-        const string transport = "ws";
-        const int version = 1;
-        var claimsStr = global::Provide.Uterm.DeckMux.Identity.PythonCompactJson(claims);
-        var canonical = version + ":" + subject + ":" + fingerprint + ":" + transport + ":" + claimsStr;
-        using var hmac = new HMACSHA256(secret);
-        var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
-
-        var ok = Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = version,
-            ["subject"] = subject,
-            ["fingerprint"] = fingerprint,
-            ["transport"] = transport,
-            ["claims"] = claims,
-            ["signature"] = sig,
-        }, expectedSecret: secret);
-        Assert.NotNull(ok);
-
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = version,
-            ["subject"] = subject,
-            ["fingerprint"] = fingerprint,
-            ["transport"] = transport,
-            ["claims"] = claims,
-            ["signature"] = "deadbeef",
-        }, expectedSecret: secret));
-
-        // empty subject name fallback via GenerateName
-        var bare = new ResolvedIdentity { Subject = ":", Claims = new Dictionary<string, object?>() };
-        var p = Identity.PresenceFromIdentity(bare, "conn-abc", new HashSet<string> { "#ffffff" });
-        Assert.False(string.IsNullOrEmpty(p.Name));
-        var principal = Identity.IdentityAsPrincipal(bare);
-        Assert.Equal(":", principal.SubjectId);
-
-        // display claim path
-        var withDisplay = new ResolvedIdentity
-        {
-            Subject = "s",
-            Claims = new Dictionary<string, object?> { ["display"] = "D" },
-        };
-        Assert.Equal("D", Identity.PresenceFromIdentity(withDisplay, "c").Name);
-    }
-
-    [Fact]
     public void HubModels_Lease_Expire_And_Apply()
     {
         var lease = new HijackLease
@@ -211,7 +150,6 @@ public class CoverageTo95Wave4Tests
             EventSeq = 1,
             MinEventSeq = 0,
             ProtocolVersion = 1,
-            IsTunnelWorker = true,
             LastSnapshot = new Dictionary<string, object?> { ["t"] = 1 },
         };
         st.HijackSession = new HijackSession { HijackId = "x", Owner = "o", LeaseExpiresAt = 9 };
@@ -268,6 +206,7 @@ public class CoverageTo95Wave4Tests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            InputMode = "hijack",
             DisplayName = "D",
             ConnectorType = "shell",
             Visibility = "public",
@@ -365,14 +304,12 @@ public class CoverageTo95Wave4Tests
             Bind = "127.0.0.1",
             Port = port,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         using var cts = new CancellationTokenSource();
         var run = ProxyCommand.RunAsync(opts, cts.Token);
         await Task.Delay(50);
         cts.Cancel();
         await run;
-        _ = opts.Transport;
     }
 
     [Fact]

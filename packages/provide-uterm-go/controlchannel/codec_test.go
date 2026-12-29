@@ -9,6 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -181,12 +184,12 @@ func TestFinishRejectsShortHeader(t *testing.T) {
 }
 
 func TestTrailingGarbageAfterJSON(t *testing.T) {
-	payload := "{}garbage"
-	frame := fmt.Sprintf("\x10\x02%08x:%s", len(payload), payload)
-	d := NewDecoder(DecoderOptions{})
-	_, err := d.Feed(frame)
-	if err == nil || err.Error() != "invalid control json" {
-		t.Fatalf("err = %v", err)
+	for _, payload := range []string{"{}garbage", "{}}", "{}]", "{}{}"} {
+		frame := fmt.Sprintf("\x10\x02%08x:%s", len(payload), payload)
+		_, err := NewDecoder(DecoderOptions{}).Feed(frame)
+		if err == nil || err.Error() != "invalid control json" {
+			t.Fatalf("%s: err = %v", payload, err)
+		}
 	}
 }
 
@@ -266,6 +269,21 @@ func TestControlPayloadMustBeObject(t *testing.T) {
 	_, err := d.Feed(frame)
 	if err == nil || err.Error() != "control payload must be an object" {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// How deep a payload nests is checked before anything else about it.
+func TestDepthIsCheckedFirst(t *testing.T) {
+	for _, depth := range []int{33, 5000, 200000} {
+		for _, payload := range []string{
+			`{"type":"x","pad":` + strings.Repeat("[", depth-1) + strings.Repeat("]", depth-1) + "}",
+			strings.Repeat("[", depth), // neither closed nor an object
+		} {
+			_, err := NewDecoder(DecoderOptions{}).Feed(fmt.Sprintf("\x10\x02%08x:%s", len(payload), payload))
+			if err == nil || err.Error() != "control payload nests deeper than 32" {
+				t.Errorf("%d deep, %.10s: %v", depth, payload, err)
+			}
+		}
 	}
 }
 
@@ -410,5 +428,73 @@ func TestDataThroughChannelPreservesHighBytes(t *testing.T) {
 	back := ChannelStrToBytes(ev[0].(DataChunk).Data)
 	if string(back) != string(raw) {
 		t.Fatalf("got %v want %v", back, raw)
+	}
+}
+
+// TestRejectCorpus replays every stream the reference decoder refuses. A frame
+// holding a number no double can carry is one: re-encoded, it would be an
+// Infinity that no peer accepts.
+func TestRejectCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/control_channel_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []struct {
+			Name    string
+			Chunks  []string
+			Finish  bool
+			Error   string
+			OnError []string `json:"on_error"`
+			Events  []struct{ Kind, Data string }
+		} `json:"reject"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Rows) == 0 {
+		t.Fatal("reject has no rows")
+	}
+	for _, row := range corpus.Rows {
+		var reported []string
+		d := NewDecoder(DecoderOptions{OnError: func(name string) { reported = append(reported, name) }})
+		var events []Chunk
+		var failed error
+		for _, chunk := range row.Chunks {
+			var got []Chunk
+			got, failed = d.Feed(chunk)
+			events = append(events, got...)
+		}
+		if row.Finish && failed == nil {
+			var got []Chunk
+			got, failed = d.Finish()
+			events = append(events, got...)
+		}
+		if failed == nil || failed.Error() != row.Error {
+			t.Errorf("%s: %v, want %q", row.Name, failed, row.Error)
+		}
+		if !slices.Equal(reported, row.OnError) {
+			t.Errorf("%s: reported %v, want %v", row.Name, reported, row.OnError)
+		}
+		if len(events) != len(row.Events) {
+			t.Errorf("%s: decoded %v, want %v", row.Name, events, row.Events)
+			continue
+		}
+		for i, want := range row.Events {
+			if got, ok := events[i].(DataChunk); !ok || want.Kind != "data" || got.Data != want.Data {
+				t.Errorf("%s: decoded %v, want %v", row.Name, events[i], want)
+			}
+		}
+	}
+}
+
+// An integer has no largest value in JSON or in Python.
+func TestHugeIntegerIsAccepted(t *testing.T) {
+	huge := "1" + strings.Repeat("0", 400)
+	payload := `{"n":[` + huge + `,true]}`
+	events := feedAll(t, NewDecoder(DecoderOptions{}), fmt.Sprintf("\x10\x02%08x:%s", len(payload), payload))
+	want := []any{json.Number(huge), true}
+	if len(events) != 1 || !reflect.DeepEqual(events[0].(ControlChunk).Control["n"], want) {
+		t.Errorf("decoded %v", events)
 	}
 }

@@ -80,7 +80,10 @@ export interface HijackHandlers {
   onSocketReplaced?(): void;
   /**
    * A socket closed by the server or dropped. Called before any reconnect is
-   * scheduled; returns whether to schedule one.
+   * scheduled; returns whether to schedule one. `status` is why the server did
+   * not open it, when it says so.
    */
-  onSocketClose?(info: SocketCloseInfo): boolean;
+  onSocketClose?(info: SocketCloseInfo, status: number | null): boolean;
+  /** Why this person is not let in any more, or null. */
+  refusal?(): string | null;
 }

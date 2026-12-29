@@ -163,6 +163,101 @@
   "str_field_absent": "",
   "str_field_default": "d",
   "str_field_default_used": "d",
+  "ends": [
+    {
+      "name": "the session is deleted, nobody there",
+      "there": [],
+      "event": "session deleted",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": false
+    },
+    {
+      "name": "the session is deleted, everybody there",
+      "there": [
+        "worker",
+        "browser",
+        "lease"
+      ],
+      "event": "session deleted",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": false
+    },
+    {
+      "name": "the worker goes, nobody else there",
+      "there": [
+        "worker"
+      ],
+      "event": "worker gone",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": true
+    },
+    {
+      "name": "the worker goes, a browser there",
+      "there": [
+        "worker",
+        "browser"
+      ],
+      "event": "worker gone",
+      "console_open": true,
+      "attached_afterwards": true,
+      "page_open": true
+    },
+    {
+      "name": "the worker goes, a lease held",
+      "there": [
+        "worker",
+        "lease"
+      ],
+      "event": "worker gone",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": true
+    },
+    {
+      "name": "the last browser goes, the worker there",
+      "there": [
+        "worker",
+        "browser"
+      ],
+      "event": "browser gone",
+      "console_open": true,
+      "attached_afterwards": true,
+      "page_open": true
+    },
+    {
+      "name": "the lease is given back",
+      "there": [
+        "worker",
+        "lease"
+      ],
+      "event": "lease released",
+      "console_open": true,
+      "attached_afterwards": true,
+      "page_open": true
+    },
+    {
+      "name": "another console is attached",
+      "there": [
+        "worker"
+      ],
+      "event": "attached again",
+      "console_open": false,
+      "attached_afterwards": true,
+      "page_open": true,
+      "status": 200
+    }
+  ],
+  "deleted_while_dialled": {
+    "status": 404,
+    "response": {
+      "error": "session not found"
+    },
+    "console_open": false,
+    "attached_afterwards": false
+  },
   "cases": [
     {
       "name": "attaching without the capability",
@@ -225,7 +320,7 @@
       "bad_json": true,
       "status": 422,
       "response": {
-        "error": "target_id is required for gui attach"
+        "detail": "request body must be a JSON object"
       },
       "calls": [],
       "console": null,
@@ -240,7 +335,7 @@
       ],
       "status": 422,
       "response": {
-        "error": "target_id is required for gui attach"
+        "detail": "request body must be a JSON object"
       },
       "calls": [],
       "console": null,
@@ -299,20 +394,6 @@
       "status": 404,
       "response": {
         "error": "target not found"
-      },
-      "calls": [],
-      "console": null,
-      "lit": []
-    },
-    {
-      "name": "attaching to a protocol nobody speaks yet",
-      "path": "/worker/{worker_id}/gui/attach",
-      "body": {
-        "target_id": "gt-litevirt"
-      },
-      "status": 501,
-      "response": {
-        "error": "graphical protocol not supported: litevirt"
       },
       "calls": [],
       "console": null,
@@ -462,7 +543,7 @@
       "name": "clicking somebody else's lease",
       "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/click",
       "attached": true,
-      "acquired_by": "somebody",
+      "acquired_by": "acme/somebody",
       "body": {
         "x": 1,
         "y": 1
@@ -511,7 +592,7 @@
       "name": "clicking one's own lease",
       "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/click",
       "attached": true,
-      "acquired_by": "u1",
+      "acquired_by": "acme/u1",
       "body": {
         "x": 1,
         "y": 1
@@ -538,6 +619,23 @@
       "lit": [
         7
       ]
+    },
+    {
+      "name": "clicking the lease of somebody of that name in another tenant",
+      "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/click",
+      "attached": true,
+      "acquired_by": "globex/u1",
+      "body": {
+        "x": 1,
+        "y": 1
+      },
+      "status": 403,
+      "response": {
+        "error": "hijack lease not owned by caller"
+      },
+      "calls": [],
+      "console": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "lit": []
     },
     {
       "name": "clicking",
@@ -911,28 +1009,13 @@
       "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/click",
       "attached": true,
       "bad_json": true,
-      "status": 200,
+      "status": 422,
       "response": {
-        "ok": true
+        "detail": "request body must be a JSON object"
       },
-      "calls": [
-        [
-          "pointer",
-          0,
-          0,
-          1
-        ],
-        [
-          "pointer",
-          0,
-          0,
-          0
-        ]
-      ],
-      "console": "/////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "lit": [
-        0
-      ]
+      "calls": [],
+      "console": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "lit": []
     },
     {
       "name": "typing with no lease",

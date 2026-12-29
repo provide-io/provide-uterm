@@ -19,14 +19,6 @@ namespace Provide.Uterm.Tests;
 
 public class ServerIntegrationTests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
 
     private static async Task<(UtermServer Server, string BaseUrl, string Token)> StartServerAsync()
     {
@@ -39,6 +31,7 @@ public class ServerIntegrationTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            InputMode = "hijack",
             DisplayName = "Demo Session",
             ConnectorType = "shell",
             Visibility = "public",

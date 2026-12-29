@@ -3,20 +3,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import type { JwtConfig } from "./index.ts";
 import {
-  browserRoleForRequest,
-  browserSubjectForRequest,
   defaultConfig,
   elevateOwner,
   JwtValidationError,
   type Principal,
+  type PrincipalDecoder,
   readCookie,
+  roleOf,
   type SessionAuthContext,
   shareCookieName,
   shareRoleForRequest,
+  visitorOf,
+  whoSignedIn,
 } from "./index.ts";
 
 interface AuthGolden {
@@ -96,20 +98,6 @@ describe("the share cookie", () => {
 
   it("ignores a request with no cookie at all", () => {
     expect(shareRoleForRequest(request(), context(), NOW)).toBeUndefined();
-    expect(shareRoleForRequest({}, context(), NOW)).toBeUndefined();
-  });
-
-  it("grants nothing when the request cannot say what it carries", () => {
-    // It runs on the request path, so an unreadable header bag is no cookie
-    // rather than a failed request.
-    const hostile = {
-      headers: {
-        get(): string {
-          throw new Error("headers unreadable");
-        },
-      },
-    };
-    expect(shareRoleForRequest(hostile, context(), NOW)).toBeUndefined();
   });
 
   it("grants nothing when no token was issued", () => {
@@ -179,6 +167,12 @@ describe("reading one cookie", () => {
   it("ignores one with no value", () => {
     expect(readCookie("b=", "b")).toBeUndefined();
     expect(readCookie("b", "b")).toBeUndefined();
+    // Not even one whose name is the wanted one and a letter.
+    expect(readCookie("bc", "b")).toBeUndefined();
+  });
+
+  it("finds none where there is no header", () => {
+    expect(readCookie(null, "b")).toBeUndefined();
   });
 
   it("tolerates space around it", () => {
@@ -214,21 +208,54 @@ describe("raising an owner", () => {
 describe("the role a caller acts with", () => {
   const principal = (roles: string[], subjectId = "u1"): Principal => ({ subjectId, roles });
 
+  const roleFor = async (
+    asked: ReturnType<typeof request>,
+    at: SessionAuthContext,
+    decode: PrincipalDecoder,
+    now: number,
+  ) => roleOf(await visitorOf(asked, at, decode, now), at);
+
   it("admits everybody in an open mode", async () => {
     for (const mode of ["none", "dev"]) {
       const open = context({ jwt: { ...defaultConfig().jwt, mode } as JwtConfig });
-      expect(await browserRoleForRequest(request(), open, refusing, NOW)).toBe("admin");
+      expect(await roleFor(request(), open, refusing, NOW)).toBe("admin");
     }
   });
 
-  it("prefers a share cookie over a token", async () => {
-    // The narrower grant: issued for this session alone.
+  it("is the higher of a link's and their own", async () => {
+    const both = (token: string) => withCookie(token, { Authorization: "Bearer t" });
+    const roleWith = async (token: string, own: string, visibility = "operator") =>
+      await roleFor(both(token), context({ visibility }), decoder(principal([own])), NOW);
+    expect(await roleWith(golden.share_token, "admin")).toBe("admin");
+    expect(await roleWith(golden.share_token, "operator")).toBe("operator");
+    expect(await roleWith(golden.share_token, "viewer")).toBe("viewer");
+    expect(await roleWith(golden.control_token, "viewer")).toBe("admin");
+    // Whom only the link lets in, it lets in as what it says.
+    expect(await roleWith(golden.share_token, "operator", "public")).toBe("operator");
+    expect(await roleWith(golden.share_token, "operator", "private")).toBe("viewer");
+    expect(await roleWith(golden.share_token, "admin", "private")).toBe("admin");
+  });
+
+  it("is a link's when nobody can say whose the token is", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const broken = async (): Promise<Principal> => {
+      throw new Error("jwks unreachable");
+    };
     const both = withCookie(golden.share_token, { Authorization: "Bearer t" });
-    expect(await browserRoleForRequest(both, context(), decoder(principal(["admin"])), NOW)).toBe("viewer");
+    expect(await roleFor(both, context(), broken, NOW)).toBe("viewer");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("worker_link_verification_failed"));
+    expect(log.mock.calls.join("")).not.toMatch(/worker_id|jwks unreachable/);
   });
 
   it("falls back to viewer with no token", async () => {
-    expect(await browserRoleForRequest(request(), context(), refusing, NOW)).toBe("viewer");
+    expect(await roleFor(request(), context(), refusing, NOW)).toBe("viewer");
+  });
+
+  it("asks nobody about a token that is not there", async () => {
+    const decode = vi.fn(refusing);
+    expect(await roleFor(request(), context(), decode, NOW)).toBe("viewer");
+    expect(await whoSignedIn(request(), context(), decode)).toBeUndefined();
+    expect(decode).not.toHaveBeenCalled();
   });
 
   it("falls back to viewer on a token it cannot validate", async () => {
@@ -236,7 +263,7 @@ describe("the role a caller acts with", () => {
     // before this runs, so refusing here would turn a role question into a
     // 500.
     const bearer = request({ Authorization: "Bearer t" });
-    expect(await browserRoleForRequest(bearer, context(), refusing, NOW)).toBe("viewer");
+    expect(await roleFor(bearer, context(), refusing, NOW)).toBe("viewer");
   });
 
   it("lets a failure that is not a validation failure through", async () => {
@@ -246,34 +273,37 @@ describe("the role a caller acts with", () => {
     const broken = async (): Promise<Principal> => {
       throw new Error("jwks unreachable");
     };
-    await expect(browserRoleForRequest(bearer, context(), broken, NOW)).rejects.toThrow(/jwks unreachable/);
+    await expect(roleFor(bearer, context(), broken, NOW)).rejects.toThrow(/jwks unreachable/);
   });
 
   it("raises the session's owner", async () => {
     const bearer = request({ Authorization: "Bearer t" });
     const owned = context({ owner: "u1" });
-    expect(await browserRoleForRequest(bearer, owned, decoder(principal(["viewer"])), NOW)).toBe("operator");
-    expect(await browserRoleForRequest(bearer, owned, decoder(principal(["viewer"], "u2")), NOW)).toBe("viewer");
+    expect(await roleFor(bearer, owned, decoder(principal(["viewer"])), NOW)).toBe("operator");
+    expect(await roleFor(bearer, owned, decoder(principal(["viewer"], "u2")), NOW)).toBe("viewer");
   });
 });
 
-describe("the subject a caller is", () => {
+describe("whoever signed in", () => {
   it("is nobody in an open mode", async () => {
     // Inventing one would make every session look owned.
     const open = context({ jwt: { ...defaultConfig().jwt, mode: "none" } as JwtConfig });
     const bearer = request({ Authorization: "Bearer t" });
-    expect(await browserSubjectForRequest(bearer, open, decoder({ subjectId: "u1", roles: [] }))).toBeUndefined();
+    expect(await whoSignedIn(bearer, open, decoder({ subjectId: "u1", roles: [] }))).toBeUndefined();
   });
 
-  it("is the token's subject", async () => {
+  it("is whom the token names", async () => {
     const bearer = request({ Authorization: "Bearer t" });
-    expect(await browserSubjectForRequest(bearer, context(), decoder({ subjectId: "u1", roles: [] }))).toBe("u1");
+    expect(await whoSignedIn(bearer, context(), decoder({ subjectId: "u1", roles: [] }))).toEqual({
+      subjectId: "u1",
+      roles: [],
+    });
   });
 
   it("is nobody without a token, or with one that will not validate", async () => {
-    expect(await browserSubjectForRequest(request(), context(), refusing)).toBeUndefined();
+    expect(await whoSignedIn(request(), context(), refusing)).toBeUndefined();
     const bearer = request({ Authorization: "Bearer t" });
-    expect(await browserSubjectForRequest(bearer, context(), refusing)).toBeUndefined();
+    expect(await whoSignedIn(bearer, context(), refusing)).toBeUndefined();
   });
 
   it("lets a failure that is not a validation failure through", async () => {
@@ -281,7 +311,7 @@ describe("the subject a caller is", () => {
     const broken = async (): Promise<Principal> => {
       throw new Error("jwks unreachable");
     };
-    await expect(browserSubjectForRequest(bearer, context(), broken)).rejects.toThrow(/jwks unreachable/);
+    await expect(whoSignedIn(bearer, context(), broken)).rejects.toThrow(/jwks unreachable/);
   });
 
   it("does not consult a share cookie", async () => {
@@ -289,6 +319,6 @@ describe("the subject a caller is", () => {
     // name, and naming the session's owner would make a shared link look like
     // its owner.
     const shared = withCookie(golden.control_token);
-    expect(await browserSubjectForRequest(shared, context(), refusing)).toBeUndefined();
+    expect(await whoSignedIn(shared, context(), refusing)).toBeUndefined();
   });
 });

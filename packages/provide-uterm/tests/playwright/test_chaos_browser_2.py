@@ -20,7 +20,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from ..conftest import WorkerController  # noqa: TID252
-from .ui_routes import install_multi_backend_routes, multi_backend_env
+from .ui_routes import open_fixture_page, wait_for_state
 
 
 def _uid() -> str:
@@ -28,10 +28,7 @@ def _uid() -> str:
 
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
-    # Multi-backend subprocess servers do not ship /test-page; fulfill via page.route.
-    if multi_backend_env():
-        install_multi_backend_routes(page)
-    page.goto(f"{base_url}/test-page/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id)
 
 
 def _hijack_btn(page: Page) -> object:
@@ -47,14 +44,16 @@ def _status_text(page: Page) -> str:
 
 
 def _wait_connected(page: Page, timeout: int = 5000) -> None:
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "() => window.__deepQuery('#statustext')?.textContent === 'Connected (watching)'",
         timeout=timeout,
     )
 
 
 def _wait_hijacked_by_me(page: Page, timeout: int = 5000) -> None:
-    page.wait_for_function(
+    wait_for_state(
+        page,
         "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked (you)')",
         timeout=timeout,
     )
@@ -74,7 +73,8 @@ def _wait_settled_after_reconnect(page: Page, timeout: int = 15000) -> str:
     shows ``Connected (watching)`` from the fresh hello *before* a pending
     reclaim lands, so sampling too early would race the handshake.
     """
-    page.wait_for_function(
+    wait_for_state(
+        page,
         """() => {
             const st = window.__deepQuery('#statustext')?.textContent || '';
             if (st !== 'Connected (watching)' && st !== 'Hijacked (you)') {
@@ -96,7 +96,8 @@ def _wait_settled_after_reconnect(page: Page, timeout: int = 15000) -> str:
 
 def _wait_stable_state(page: Page, timeout: int = 10000) -> None:
     """Wait until status text is a known stable state (not transitioning)."""
-    page.wait_for_function(
+    wait_for_state(
+        page,
         """() => {
             const st = window.__deepQuery('#statustext')?.textContent || '';
             return st === 'Connected (watching)' || st === 'Hijacked (you)'
@@ -207,7 +208,7 @@ class TestRapidPageRefresh:
 
             # Rapid reload 10 times
             for _ in range(10):
-                page.reload(wait_until="domcontentloaded")
+                open_fixture_page(page, base_url, wid, reload=True)
                 page.wait_for_timeout(100)
 
             # After the final reload the widget settles into one of two live
@@ -329,7 +330,8 @@ class TestWebSocketCloseCodeRace:
             ctrl.stop()
 
             # Widget should reach Offline or Disconnected
-            page.wait_for_function(
+            wait_for_state(
+                page,
                 """() => {
                     const st = window.__deepQuery('#statustext')?.textContent || '';
                     return st === 'Offline' || st === 'Disconnected';

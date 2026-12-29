@@ -44,11 +44,12 @@ REPO = Path(__file__).resolve().parents[1]
 for _p in [
     REPO / "packages/provide-uterm/src",
     REPO / "packages/provide-uterm/tests",
-    REPO / "packages/provide-uterm/src",
+    REPO / "scripts",
 ]:
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+from demo_login import dev_cookies, dev_headers  # noqa: E402
 from provide.uterm.transports.telnet_server import (  # noqa: E402
     _build_telnet_handshake,  # type: ignore[attr-defined]
 )
@@ -148,7 +149,7 @@ async def drive_demo(
     """Drive all demo scenarios after browsers are open and workers online."""
     page_a1, _page_a2, _page_a3, page_b = pages
 
-    async with httpx2.AsyncClient(base_url=base_url, timeout=10.0) as http:
+    async with httpx2.AsyncClient(base_url=base_url, timeout=10.0, headers=dev_headers()) as http:
         # Wait for telnet workers to finish connecting
         print("[demo] Waiting for telnet workers…")
         await asyncio.gather(
@@ -250,7 +251,7 @@ async def main() -> None:
                 "public_base_url": f"http://127.0.0.1:{DEMO_SERVER_PORT}",
                 "allowed_origins": [f"http://127.0.0.1:{STATIC_SERVER_PORT}"],
             },
-            "auth": {"mode": "dev"},
+            "auth": {"mode": "dev_token"},
             "sessions": [
                 {
                     "session_id": "telnet-alpha",
@@ -309,6 +310,8 @@ async def main() -> None:
         ctx_a2 = await browser.new_context(viewport={"width": 900, "height": 600})
         ctx_a3 = await browser.new_context(viewport={"width": 900, "height": 600})
         ctx_b = await browser.new_context(viewport={"width": 900, "height": 600})
+        for ctx in (ctx_a1, ctx_a2, ctx_a3, ctx_b):
+            await ctx.add_cookies(dev_cookies(api))
 
         page_a1 = await ctx_a1.new_page()
         page_a2 = await ctx_a2.new_page()
@@ -344,6 +347,7 @@ async def main() -> None:
 
         # Open a 5th window for telnet-gamma
         ctx_g = await browser.new_context(viewport={"width": 900, "height": 600})
+        await ctx_g.add_cookies(dev_cookies(api))
         page_g = await ctx_g.new_page()
         await page_g.goto(terminal_url("telnet-gamma", "telnet-gamma [browser 5]"))
         await asyncio.sleep(1.5)
@@ -362,4 +366,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     asyncio.run(main())

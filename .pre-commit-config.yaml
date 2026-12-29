@@ -73,7 +73,7 @@ repos:
         # generated rather than written: its inputs are random bytes and
         # deliberately-malformed literals (a bare "tru" for the invalid-JSON
         # path), so every English word it appears to contain is a coincidence.
-        exclude: "package-lock\\.json|^packages/provide-uterm-ts/testdata/|^conformance/fuzz/"
+        exclude: "package-lock\\.json|Cargo\\.lock$|^packages/provide-uterm-ts/testdata/|^conformance/fuzz/"
 
   - repo: local
     hooks:

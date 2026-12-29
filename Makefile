@@ -1,4 +1,4 @@
-.PHONY: quality quality-gate ci-job ci-jobs sync lint typecheck test test-native-capture frontend-test frontend-build benchmark-control-channel benchmark-control-channel-quick
+.PHONY: quality quality-gate typescript-worker ci-job ci-jobs sync lint typecheck test test-native-capture frontend-test frontend-build benchmark-control-channel benchmark-control-channel-quick
 
 PY_PACKAGES := \
 	packages/provide-uterm/src \
@@ -33,6 +33,10 @@ quality: lint typecheck frontend-test test
 # Run before pushing so CI-only failures surface locally, not on the runner.
 quality-gate:
 	bash ci/quality_checks.sh
+
+# The Cloudflare Worker in TypeScript, in a local workerd.
+typescript-worker:
+	bash ci/typescript_worker.sh
 
 # Run exactly what a CI job runs, parsed out of .github/workflows/ci.yml rather
 # than restated here -- a restated command is one that drifts, and a local

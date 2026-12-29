@@ -4,10 +4,9 @@ This document describes how the Python FastAPI server persists session recording
 defaults imply for sensitive data, and what operators are expected to configure
 before enabling recording in any environment that handles real user traffic.
 
-It is intentionally a documented *known behavior* rather than a list of bugs:
-the design centralizes recording in a single store interface so operators can
-swap in encryption / retention / redaction backends, but the in-tree defaults
-prioritize debuggability over confidentiality.
+The [recording store](recording-store-parity.md) determines where the data
+goes. Check the selected store and its retention and access controls before
+collecting sensitive data.
 
 ## TL;DR
 
@@ -89,8 +88,8 @@ expected to:
 
 ## Configuration reference
 
-The recording configuration lives under `recording.*` in
-`packages/provide-uterm-server/src/provide/uterm/server/config_schema.py`:
+The [server configuration schema](../../packages/provide-uterm-server/src/provide/uterm/server/config_schema.py)
+defines the following `[recording]` settings.
 
 | Knob                         | Default              | Notes                          |
 | ---------------------------- | -------------------- | ------------------------------ |
@@ -106,11 +105,9 @@ The recording configuration lives under `recording.*` in
 
 ## Session persistence
 
-Configure capture recovery under `[session_persistence]`.
-
-PAM capture sessions (`pam.mode = "capture"`) can be kept on disk too. A
-table of its own rather than `[sessions]`, which is the list of static session
-definitions:
+To keep PAM capture sessions (`pam.mode = "capture"`) across a restart,
+configure `[session_persistence]`. The separate `[sessions]` section names
+static session definitions.
 
 | Knob                         | Default              | Notes                          |
 | ---------------------------- | -------------------- | ------------------------------ |
@@ -139,9 +136,8 @@ to a synced temporary file renamed into place. One is read back only if it is
 a regular file this user owns, no larger than 16 MiB, of a format this build
 reads, and of the shape and JSON types the server writes, a definition key
 another build of the same format added or dropped aside
-(see the [protocol matrix](../protocol-matrix.md)); any other
-file, or a directory that is not `0700` and this user's, is skipped with a
-warning.
+([capture recovery protocol](../protocol/capture.md#capture-sessions-across-a-restart)).
+The server warns and skips other files and directories with the wrong owner or mode.
 
 `session_retention_s` lives at the top level of `UtermServerConfig` and applies
 to stopped session definitions in the in-memory registry; recording file TTL is

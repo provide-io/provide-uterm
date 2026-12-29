@@ -18,12 +18,15 @@ public sealed partial class FanoutExecutionTests
         bool stopOnError = false,
         double threshold = 0.8,
         IFanoutAuthorizer? authorizer = default,
-        Action<Exception>? lateFaultObserver = null)
+        Action<Exception>? lateFaultObserver = null,
+        int acceptanceTimeoutMs = 30_000,
+        string errorPattern = "ERROR")
     {
         authorizer ??= new TestAuthorizer();
         var controller = new Controller(hub, new ControllerConfig
         {
             IdGen = () => "send", Authorizer = authorizer, LateFaultObserver = lateFaultObserver,
+            AcceptanceTimeout = TimeSpan.FromMilliseconds(acceptanceTimeoutMs),
         });
         controller.CreateGroup(new Group
         {
@@ -31,11 +34,11 @@ public sealed partial class FanoutExecutionTests
             WorkerIds = workers,
             Mode = mode,
             StopOnFirstError = stopOnError,
-            ErrorPattern = "ERROR",
+            ErrorPattern = errorPattern,
             QuiesceMs = 5,
             MaxResponseMs = 100,
             DivergenceThreshold = threshold,
-        }, "alice");
+        }, Admin("alice").Identity);
         return controller;
     }
 
@@ -226,52 +229,6 @@ public sealed partial class FanoutExecutionTests
         }
     }
 
-    private sealed class SlowReadHub : IFanoutHub
-    {
-        private readonly int _delayMs;
-        public List<string> Trace { get; } = [];
-
-        public SlowReadHub(int delayMs) => _delayMs = delayMs;
-
-        public Task<bool> SendWorkerAsync(
-            string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default)
-        {
-            Trace.Add("send:" + workerId);
-            return Task.FromResult(true);
-        }
-
-        public Task BroadcastAsync(
-            string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default) =>
-            Task.CompletedTask;
-
-        public IFanoutOutputSubscription SubscribeOutput(string workerId) => new SlowReadSubscription(_delayMs);
-    }
-
-    private sealed class SlowReadSubscription : IFanoutOutputSubscription
-    {
-        private readonly int _delayMs;
-        public SlowReadSubscription(int delayMs) => _delayMs = delayMs;
-
-        // The read deliberately ignores the token it is handed. A read that stops on
-        // the collector's own per-read bound ends the member at whatever that bound's
-        // timer decides, and .NET timers on Windows are tick-rounded and may fire up
-        // to a tick early -- so the two nested bounds could sum to just under the
-        // shared budget, leave RemainingMs at 1, and let the next member be sent.
-        // With the bound ignored, the only thing that can end this read is the shared
-        // OperationBudget deadline, which sets IsCancellationRequested rather than
-        // relying on truncated elapsed-millisecond arithmetic. That is the invariant
-        // this hub exists to exercise, and it holds whichever way the timers round.
-        public int Pending => 0;
-
-        public async ValueTask<FanoutOutputEvent?> ReadAsync(CancellationToken ct)
-        {
-            await Task.Delay(_delayMs, CancellationToken.None);
-            return null;
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private sealed class RefusingSendHub(string refusedWorker) : IFanoutHub
     {
         public List<string> SendAttempts { get; } = [];
@@ -351,7 +308,7 @@ public sealed partial class FanoutExecutionTests
 
         public async ValueTask<FanoutOutputEvent?> ReadAsync(CancellationToken ct)
         {
-            if (mode == "expired_before_dispose") await Task.Delay(30, ct);
+            await Task.Yield();
             return null;
         }
 

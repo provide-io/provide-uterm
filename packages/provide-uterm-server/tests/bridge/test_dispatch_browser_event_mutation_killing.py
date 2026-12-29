@@ -45,8 +45,10 @@ from typing import Any
 import pytest
 
 from provide.uterm.control_channel import DataChunk, encode_control_frame
+from provide.uterm.server.bridge.fanout import _routes as fanout_routes
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.frames import make_error_frame
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes import browser_handlers, websockets_browser
 from provide.uterm.server.bridge.routes.websockets_browser import dispatch_browser_event
 
@@ -509,6 +511,14 @@ async def test_deckmux_reads_the_principal_from_the_socket_when_not_in_test_mode
     assert recorder.calls == [((WID, ws, msg_b), {"principal": principal})]
 
 
+async def test_deckmux_hears_nothing_from_one_that_only_watches() -> None:
+    hub, ws = _Hub(), _WS(state=SimpleNamespace(uterm_principal=None, uterm_only_watches=True))
+    msg_b = {"type": "queued_input", "marker": "distinct"}
+    hub.deckmux_handle_message = recorder = _Recorder((WID, ws, msg_b), {"principal": None})
+    assert await _dispatch(hub, ws, SimpleNamespace(control=msg_b)) == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
+    assert recorder.calls == []
+
+
 async def test_deckmux_forces_the_principal_to_none_in_test_mode_even_when_the_socket_has_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -648,10 +658,10 @@ async def test_fanout_send_reaches_the_controller_and_sends_the_exact_result_fra
     arguments/signature), and 242-262 (every key of the ``fanout_result``
     frame, via an exact-string comparison built from the same field values in
     a different dict literal)."""
-    principal = SimpleNamespace(subject_id="admin-1")
+    principal = Principal(subject_id="admin-1")
     authz = _Authz(admin_of=principal, ret=True)
     result_obj = _fanout_result()
-    ctrl = _FanOutCtrl(group_id="group-in", subj="admin-1", data="data-in", group=object(), result=result_obj)
+    ctrl = _FanOutCtrl(group_id="group-in", subj="/admin-1", data="data-in", group=object(), result=result_obj)
     hub = _Hub()
     hub.fan_out_controller = ctrl
     ws = _fanout_ws(principal, authz)
@@ -659,47 +669,84 @@ async def test_fanout_send_reaches_the_controller_and_sends_the_exact_result_fra
     hbm_recorder = _patch_hbm(monkeypatch, (), None)
     dispatch_result = await _dispatch(hub, ws, SimpleNamespace(control=msg_b))
     assert dispatch_result == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
-    assert ctrl.get_group_calls == [("group-in", "admin-1")]
+    assert ctrl.get_group_calls == [("group-in", "/admin-1")]
     assert ctrl.send_calls == [("group-in", "data-in", principal)]
     assert ws.sent == [_expected_fanout_frame(result_obj)]
     assert hbm_recorder.calls == []
 
 
-async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(
+async def test_fanout_send_is_in_the_audit_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the record of the same send over HTTP: who, where to, and what without its secrets."""
+    audited: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    monkeypatch.setattr(fanout_routes, "audit_event", lambda *args, **kwargs: audited.append((args, kwargs)))
+    principal = Principal(subject_id="admin-1")
+    command = "mysql --password=hunter2 prod\r"
+    ctrl = _FanOutCtrl(group_id="g", subj="/admin-1", data=command, group=object(), result=_fanout_result())
+    hub = _Hub()
+    hub.fan_out_controller = ctrl
+    ws = _fanout_ws(principal, _Authz(admin_of=principal, ret=True))
+    _patch_hbm(monkeypatch, (), None)
+    await _dispatch(hub, ws, SimpleNamespace(control={"type": "fanout_send", "group_id": "g", "data": command}))
+    detail = {"group_id": "g", "send_id": "send-out", "command": "mysql --[PASSWORD_REDACTED] prod\r"}
+    assert audited == [(("fanout.send",), {"principal": "admin-1", "tenant_id": None, "detail": detail})]
+
+
+async def test_fanout_send_without_a_group_id_or_without_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Kills mutmut_208/210/213 (``msg_b.get("group_id", ...)``'s default
     mangled/dropped) via ``get_group``'s strict argument, and 216/218/221
-    (the same for ``"data"``) via ``send``'s -- ``group`` must be non-``None``
-    here so ``send`` is actually reached and ``_fo_data`` gets observed;
-    a ``None`` group returns before ``send`` and never exercises those ids."""
-    principal = SimpleNamespace(subject_id="admin-2")
+    (the same for ``"data"``) by what is said to a message without any, which
+    is sent to nobody -- ``group`` must be non-``None`` here, or it is said
+    that there is none."""
+    principal = Principal(subject_id="admin-2")
     authz = _Authz(admin_of=principal, ret=True)
     result_obj = _fanout_result()
-    ctrl = _FanOutCtrl(group_id="", subj="admin-2", data="", group=object(), result=result_obj)
+    ctrl = _FanOutCtrl(group_id="", subj="/admin-2", data="", group=object(), result=result_obj)
     hub = _Hub()
     hub.fan_out_controller = ctrl
     ws = _fanout_ws(principal, authz)
-    msg_b = {"type": "fanout_send"}
     _patch_hbm(monkeypatch, (), None)
-    dispatch_result = await _dispatch(hub, ws, SimpleNamespace(control=msg_b))
-    assert dispatch_result == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
-    assert ctrl.get_group_calls == [("", "admin-2")]
-    assert ctrl.send_calls == [("", "", principal)]
-    assert ws.sent == [_expected_fanout_frame(result_obj)]
+    for message, said, sent in (
+        ({}, encode_control_frame(make_error_frame("data is required")), []),
+        ({"data": ""}, _expected_fanout_frame(result_obj), [("", "", principal)]),
+    ):
+        ws.sent.clear()
+        control = {"type": "fanout_send", **message}
+        assert await _dispatch(hub, ws, SimpleNamespace(control=control)) == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
+        assert ctrl.get_group_calls[-1] == ("", "/admin-2")
+        assert ctrl.send_calls == sent
+        assert ws.sent == [said]
 
 
+@pytest.mark.parametrize("sent", [None, 5, True, ["x"], {"a": "x"}])
+@pytest.mark.parametrize("key", ["group_id", "data"])
+async def test_fanout_send_refuses_what_is_no_text(monkeypatch: pytest.MonkeyPatch, key: str, sent: Any) -> None:
+    principal = Principal(subject_id="admin-3")
+    ctrl = _FanOutCtrl(group_id="g", subj="/admin-3", data="d", group=object(), result=_fanout_result())
+    hub = _Hub()
+    hub.fan_out_controller = ctrl
+    ws = _fanout_ws(principal, _Authz(admin_of=principal, ret=True))
+    _patch_hbm(monkeypatch, (), None)
+    msg_b = {"type": "fanout_send", "group_id": "g", "data": "d", key: sent}
+    assert await _dispatch(hub, ws, SimpleNamespace(control=msg_b)) == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
+    assert ctrl.get_group_calls == ctrl.send_calls == []
+    assert ws.sent == [_error(f"{key} must be a string")]
+
+
+@pytest.mark.parametrize("who", [{"subject_id": "anonymous"}, {"subject_id": "admin-3", "gateway": "office"}])
 async def test_fanout_send_rejects_the_anonymous_principal_without_touching_the_controller(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, who: dict[str, str]
 ) -> None:
     """Kills mutmut_184/185 (the ``"anonymous"`` literal mangled): with
     ``subject_id`` genuinely ``"anonymous"``, the real ``!=`` check
     short-circuits the admin gate to ``False`` without calling ``is_admin``;
     a mangled literal would wrongly call it. Also kills mutmut_194 (the
-    ``"global admin role required"`` literal) via the exact sent frame."""
-    principal = SimpleNamespace(subject_id="anonymous")
+    ``"global admin role required"`` literal) via the exact sent frame. An admin
+    who came through an SSH gateway may use the one session of their pass."""
+    principal = Principal(**who)  # type: ignore[arg-type]
     authz = _Authz(admin_of=principal, ret=True)
-    ctrl = _FanOutCtrl(group_id="g", subj="admin-3", data="d", group=object(), result=object())
+    ctrl = _FanOutCtrl(group_id="g", subj="/admin-3", data="d", group=object(), result=object())
     hub = _Hub()
     hub.fan_out_controller = ctrl
     ws = _fanout_ws(principal, authz)

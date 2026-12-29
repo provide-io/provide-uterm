@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 from provide.telemetry import get_logger
+from provide.uterm._http_logging import private_http_request
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -36,7 +37,7 @@ log = get_logger(__name__)
 # resolve the URL to a *different* server route, escaping the per-method authz
 # model. Allow dotted ids (e.g. ``session.1``) but reject the bare traversal
 # segments.
-_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_ID_RE = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def _safe_id(value: str, kind: str = "id") -> str:
@@ -44,7 +45,7 @@ def _safe_id(value: str, kind: str = "id") -> str:
 
     Prevents request-path injection / route forging from caller-supplied ids.
     """
-    if not value or value in (".", "..") or not _ID_RE.match(value):
+    if not value or value in (".", "..") or not _ID_RE.fullmatch(value):
         raise ValueError(f"invalid {kind}: {value!r}")
     return value
 
@@ -154,19 +155,18 @@ class HijackClient:
         if timeout is not None:
             kw["timeout"] = httpx2.Timeout(timeout)
         try:
-            r = await client.request(method, path, **kw)
+            async with private_http_request():
+                r = await client.request(method, path, **kw)
         except httpx2.HTTPError as exc:
-            msg = str(exc)
-            if isinstance(
-                exc, httpx2.HTTPStatusError
-            ):  # pragma: no cover — defensive; we don't call raise_for_status()
-                try:
-                    body = exc.response.json()
-                    msg += f" - body: {_sanitize(body)}"
-                except Exception:
-                    msg += f" - body: {_sanitize(exc.response.text)}"
-            log.warning("HijackClient %s %s failed: %s", method, path, msg)
+            log.warning("HijackClient request failed", error_type=type(exc).__name__)
             return False, {"error": str(exc)}
+
+        if 300 <= r.status_code < 400:
+            # Not followed, and what it says is not handed on: it names where
+            # to go instead, and that is not the server's to choose.
+            refusal = f"redirect refused: HTTP {r.status_code}"
+            log.warning("HijackClient redirect refused", status=r.status_code)
+            return False, {"error": refusal}
 
         try:
             body = r.json()
@@ -176,13 +176,7 @@ class HijackClient:
         if r.is_success:
             return True, body
 
-        log.warning(
-            "HijackClient %s %s failed (status %d): %s",
-            method,
-            path,
-            r.status_code,
-            _sanitize(body),
-        )
+        log.warning("HijackClient request failed", status=r.status_code)
         return False, body
 
     # -- worker path helpers --------------------------------------------------
@@ -237,7 +231,14 @@ class HijackClient:
         timeout_ms: int = 2000,
         poll_interval_ms: int = 120,
     ) -> tuple[bool, dict[str, Any]]:
-        """Send input to a hijacked worker."""
+        """Send input to a hijacked worker; true once it is typed.
+
+        A server with an input policy may accept keys and not type them. That
+        is not a success, and its body says which it is: ``status`` is
+        ``"approval_required"`` for a command held until somebody approves it
+        (with ``request_id`` and ``expires_at``), and ``"buffered"`` for a line
+        that is kept until a later send ends it.
+        """
         body: dict[str, Any] = {
             "keys": keys,
             "timeout_ms": timeout_ms,
@@ -247,11 +248,13 @@ class HijackClient:
             body["expect_prompt_id"] = expect_prompt_id
         if expect_regex is not None:
             body["expect_regex"] = expect_regex
-        return await self._request(
+        accepted, answer = await self._request(
             "POST",
             f"{self._hp(worker_id, hijack_id)}/send",
             json=body,
         )
+        typed = not (isinstance(answer, dict) and answer.get("ok") is False)
+        return accepted and typed, answer
 
     async def step(
         self,

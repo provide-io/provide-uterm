@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Text.Json;
 using Provide.Uterm.Server;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -138,6 +140,91 @@ public sealed class EgressGoldenCorpusTests
             mismatches.Count == 0,
             $"{mismatches.Count} address(es) classified differently from the reference:\n  "
                 + string.Join("\n  ", mismatches));
+    }
+
+    // A zone id names the interface to leave by, not another destination. The
+    // connector path looks the literal up; the webhook path is given what a
+    // resolver answered, because a URL literal cannot carry a named zone.
+    [Fact]
+    public async Task AZoneIdDoesNotHideAnAddress()
+    {
+        using var golden = JsonDocument.Parse(
+            await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
+        var rows = golden.RootElement.GetProperty("egress_zone_ids").EnumerateArray().ToList();
+        Assert.Equal(9, rows.Count);
+        foreach (var row in rows)
+        {
+            var address = row.GetProperty("address").GetString()!;
+            var strict = row.GetProperty("strict_blocked").GetBoolean();
+            Assert.Equal(
+                (address, row.GetProperty("permissive_blocked").GetBoolean()),
+                (address, await RefusalReasonAsync(address, blockPrivate: false) is not null));
+            Assert.Equal((address, strict), (address, await RefusalReasonAsync(address, blockPrivate: true) is not null));
+
+            var webhook = new WebhookEgressPolicy(false, new Answer(IPAddress.Parse(address.Split('%')[0] + "%1")));
+            Assert.Equal((address, !strict), (address, webhook.Classify("https://hook.example/").Allowed));
+        }
+    }
+
+    private sealed class Answer(IPAddress address) : IHostResolver
+    {
+        public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<IPAddress>>([address]);
+    }
+
+    // The webhooks an operator configures: the policy engine may be internal, never the metadata service.
+    [Fact]
+    public async Task AConfiguredWebhookMustNameAHostThatIsNotTheMetadataService()
+    {
+        using var golden = JsonDocument.Parse(await File.ReadAllTextAsync(TestData.PathTo("egress_golden.json")));
+        var rows = golden.RootElement.GetProperty("webhooks").EnumerateArray().ToList();
+        Assert.Equal(11, rows.Count);
+        var saved = EgressGuard.ResolveHostAsync;
+        EgressGuard.ResolveHostAsync = (host, _) => host switch
+        {
+            "policy.example.org" => Task.FromResult<IPAddress[]>([IPAddress.Parse("93.184.216.34")]),
+            "metadata.example" => Task.FromResult<IPAddress[]>([IPAddress.Parse("169.254.169.254")]),
+            "mixed.example" => Task.FromResult<IPAddress[]>(
+                [IPAddress.Parse("93.184.216.34"), IPAddress.Parse("169.254.169.254")]),
+            "empty.example" => Task.FromResult<IPAddress[]>([]),
+            _ => throw new System.Net.Sockets.SocketException(),
+        };
+        try
+        {
+            foreach (var row in rows)
+            {
+                var url = row.GetProperty("url").GetString()!;
+                var error = await Record.ExceptionAsync(() => EgressGuard.AssertWebhookTargetAllowedAsync(url));
+                Assert.Equal((url, row.GetProperty("blocked").GetString()), (url, error?.Message));
+            }
+
+            // One safe answer does not excuse the other.
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => EgressGuard.AssertWebhookTargetAllowedAsync("https://mixed.example/"));
+        }
+        finally
+        {
+            EgressGuard.ResolveHostAsync = saved;
+        }
+    }
+
+    [Fact]
+    public void ThePolicyEngineIsNotAskedAtTheMetadataAddress()
+    {
+        var asked = false;
+        using var http = new HttpClient(new Allows(() => asked = true));
+        using var authz = new WebhookAuthorizationProvider("http://169.254.169.254/latest/", "", 2, http);
+        Assert.False(authz.IsAdmin(new Principal { SubjectId = "alice" }));
+        Assert.False(asked);
+    }
+
+    private sealed class Allows(Action asked) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            asked();
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent("{\"allow\":true}") });
+        }
     }
 
     [Fact]

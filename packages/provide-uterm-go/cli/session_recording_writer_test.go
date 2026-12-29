@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/annotation"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -32,7 +33,7 @@ import (
 func TestOperatorAnnotationsAreRecorded(t *testing.T) {
 	ctx := context.Background()
 	r, store := recordingRegistry(t)
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -71,7 +72,7 @@ func TestOperatorAnnotationWriteFailureIsAnError(t *testing.T) {
 	r := newTestRegistry(t)
 	r.SetRecording(failingWriteStore{}, nil)
 	r.recCfg.FlushBatchSize = 1
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -98,6 +99,13 @@ func TestAConnectionEndRecordsTheError(t *testing.T) {
 	rec.AttemptEnded(errors.New("failed to read frame header: EOF"))
 	want := []string{"log_start", "runtime_started", "runtime_error", "log_stop"}
 	if got := eventNames(t, store); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	// That another worker took over is no error of the session.
+	rec, store = newTestRecorder(t, testRecordingConfig())
+	rec.AttemptStarted()
+	rec.AttemptEnded(bridge.ErrReplaced)
+	if got, want := eventNames(t, store), []string{"log_start", "log_stop"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("events = %v, want %v", got, want)
 	}
 }
@@ -308,7 +316,7 @@ func TestAnUnwritableRecordingIsDroppedNotInterleaved(t *testing.T) {
 	must(t, rec.InputReceived("old"))
 	rec.AttemptEnded(nil) // drain fails: runtime_started and send stay queued
 	rec.AttemptStarted()  // the retried close fails too: dropped
-	if !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped session_id=s1 unwritten_entries=2") {
+	if strings.Contains(logs.String(), "session_id=") || !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped unwritten_entries=2") {
 		t.Fatalf("the dropped recording was not reported: %s", logs)
 	}
 	store.allow(100)
@@ -594,7 +602,7 @@ func TestSettleDropsWhatStillCannotBeWritten(t *testing.T) {
 	rec.settle()
 	store.allow(100)
 	rec.settle()
-	if !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped session_id=s1 unwritten_entries=1") ||
+	if strings.Contains(logs.String(), "session_id=") || !strings.Contains(logs.String(), "msg=hosted_session_recording_dropped unwritten_entries=1") ||
 		strings.Count(logs.String(), "hosted_session_recording_dropped") != 1 {
 		t.Fatalf("the drop was not reported exactly once: %s", logs)
 	}
@@ -615,7 +623,7 @@ func unclosedRegistry(t *testing.T) (*SessionRegistryImpl, *failAfter, *sessionR
 	store := &failAfter{InMemoryStore: recording.NewInMemoryStore()}
 	r := newTestRegistry(t)
 	r.SetRecording(store, nil)
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -679,7 +687,7 @@ func TestShutdownStopsEverySession(t *testing.T) {
 	ids := append([]string(nil), r.order...)
 	r.mu.Unlock()
 	for _, id := range ids {
-		if _, err := r.StartSession(ctx, id); err != nil {
+		if _, err := startSession(ctx, r, id); err != nil {
 			t.Fatal(err)
 		}
 	}

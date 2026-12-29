@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"math"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // loopbackHosts mirrors _LOOPBACK_HOSTS in config_schema.py.
@@ -88,7 +90,7 @@ func cleanPath(value, fallback string) string {
 // deriveServerURL ports ServerBindConfig._derive_public_base_url.
 func deriveServerURL(s *ServerBindConfig) {
 	if s.PublicBaseURL == "" {
-		s.PublicBaseURL = fmt.Sprintf("http://%s:%d", s.Host, s.Port)
+		s.AssumePublicBaseURL(s.ListensAt("http"))
 	}
 }
 
@@ -98,11 +100,13 @@ func normalizeUI(ui *UiConfig) {
 }
 
 func literalError(field string, options ...string) error {
-	quoted := make([]string, len(options))
-	for i, o := range options {
-		quoted[i] = "'" + o + "'"
-	}
-	return fmt.Errorf("%s: input should be %s", field, strings.Join(quoted, " or "))
+	return settingError(field, InputError(oneOf(options)))
+}
+
+// oneOf is the reference's refusal of a value that is none of options.
+func oneOf(options []string) string {
+	last := len(options) - 1
+	return fmt.Sprintf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last])
 }
 
 func inSet(v string, options ...string) bool {
@@ -147,12 +151,8 @@ func validateAuth(a *AuthConfig) error {
 	if !inSet(a.IdentityProvider, "local", "webhook") {
 		return literalError("auth.identity_provider", "local", "webhook")
 	}
-	if !inSet(a.WebhookIDPOnFailure, "deny", "viewer") {
-		return literalError("auth.webhook_idp_on_failure", "deny", "viewer")
-	}
-	if a.RequireUpstreamProxySecret && strings.TrimSpace(ptrOr(a.UpstreamProxySecret)) == "" {
-		return fmt.Errorf(
-			"auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True") // pragma: allowlist secret
+	if err := validateGateways(a); err != nil {
+		return err
 	}
 	if err := requireSecureURL(a.WebhookIDPURL, "auth.webhook_idp_url"); err != nil {
 		return err
@@ -222,78 +222,11 @@ func validateRateLimit(field string, value float64) error {
 // the floor, and echoes the value that was written. A value that is not a
 // number at all (NaN, ±inf) is told so, as the reference's validator says it.
 func rateLimitError(field string, value float64) error {
-	floor := pyFloat(hub.MinRatePerSec)
+	floor := pynumber.Repr(hub.MinRatePerSec)
 	if math.IsInf(value, 0) || math.IsNaN(value) {
-		return fmt.Errorf("%s must be a finite number >= %s, got: %s", field, floor, pyFloat(value))
+		return fmt.Errorf("%s must be a finite number >= %s, got: %s", field, floor, pynumber.Repr(value))
 	}
-	return fmt.Errorf("%s must be >= %s, got: %s", field, floor, pyFloat(value))
-}
-
-// pyFloat renders a float the way Python's repr does, so a refusal reads
-// identically across the two ports: 0 → "0.0", NaN → "nan".
-func pyFloat(v float64) string {
-	// Deliberately an if-chain rather than a tagless `switch { case ...: }`: Go's
-	// coverage instrumentation attributes a case body's counter starting *after*
-	// the case guard, so the guard expression itself sits in a gap no block
-	// covers — go-gremlins then reports any mutable literal inside a guard (the
-	// -1 sign below) as permanently NOT_COVERED regardless of test quality. An
-	// if-condition does not have this gap (its guard is part of the preceding
-	// block, which runs on every call), so TestPyFloat's -Inf case actually
-	// mutation-tests the sign literal.
-	if math.IsNaN(v) {
-		return "nan"
-	}
-	if math.IsInf(v, 1) {
-		return "inf"
-	}
-	if math.IsInf(v, -1) {
-		return "-inf"
-	}
-	return pyFiniteRepr(v)
-}
-
-// pyFiniteRepr is CPython's float_repr for a finite v: the shortest digits
-// that round-trip (strconv's 'e' with precision -1 gives the same ones),
-// laid out the way repr lays them out. FormatFloat's own 'g' cannot be
-// used: it switches to exponent notation from 1e6 ("1e+06"), where repr
-// stays fixed ("1000000.0") until 1e16.
-//
-// The layout, for decimal exponent x (the digits read d.ddd × 10^x):
-//   - x < -4 or x >= 16: exponent notation, "1e-05", "1.5e+16", "-1e+20":
-//     the digits with a point after the first only when there are more, then
-//     a lower-case e, a sign and at least two exponent digits.
-//   - otherwise fixed notation, always with a point and at least one digit
-//     after it: "0.0001", "1234567.0", "1234567890123456.0", "-0.0".
-func pyFiniteRepr(v float64) string {
-	e := strconv.FormatFloat(v, 'e', -1, 64) // "-1.2345e+06"
-	sign := ""
-	if e[0] == '-' {
-		sign, e = "-", e[1:]
-	}
-	mant, expText, _ := strings.Cut(e, "e")
-	x, _ := strconv.Atoi(expText)
-	digits := strings.Replace(mant, ".", "", 1)
-	if x < -4 || x >= 16 {
-		out := digits[:1]
-		if len(digits) > 1 {
-			out += "." + digits[1:]
-		}
-		expSign := "+"
-		if x < 0 {
-			expSign, x = "-", -x
-		}
-		return fmt.Sprintf("%s%se%s%02d", sign, out, expSign, x)
-	}
-	point := x + 1 // digits before the decimal point
-	// An if-chain rather than a tagless switch, for the coverage reason
-	// pyFloat gives.
-	if point <= 0 {
-		return sign + "0." + strings.Repeat("0", -point) + digits
-	}
-	if point >= len(digits) {
-		return sign + digits + strings.Repeat("0", point-len(digits)) + ".0"
-	}
-	return sign + digits[:point] + "." + digits[point:]
+	return fmt.Errorf("%s must be >= %s, got: %s", field, floor, pynumber.Repr(value))
 }
 
 func validateAudit(a *AuditConfig) error {
@@ -375,7 +308,7 @@ func validateScreenInterval(v float64) error {
 func screenIntervalError(v float64) error {
 	return fmt.Errorf(
 		"recording.screen_interval_s must be 0 (only screens sent to a viewer) or a finite number of seconds >= %s, got: %s",
-		pyFloat(defaults.RecordedScreenSettleS), pyFloat(v))
+		pynumber.Repr(defaults.RecordedScreenSettleS), pynumber.Repr(v))
 }
 
 func validateRecording(r *RecordingConfig) error {
@@ -421,6 +354,11 @@ func validateSecurity(s *SecurityConfig) error {
 	if !inSet(s.DefaultSessionVisibility, "public", "operator", "private") {
 		return literalError("security.default_session_visibility", "public", "operator", "private")
 	}
+	if s.EgressProxyURL != nil {
+		if _, err := egress.ParseProxyURL(*s.EgressProxyURL); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -447,17 +385,19 @@ func validatePam(p *PamConfig) error {
 	if !inSet(p.CaptureOwner, "pam_user", "hook", "none") {
 		return literalError("pam.capture_owner", "pam_user", "hook", "none")
 	}
-	if p.CaptureOwnerHookTimeoutS == 0 {
-		p.CaptureOwnerHookTimeoutS = 1.0
+	var err error
+	if p.TenantID, err = identity.ConfiguredTenant(identity.Text(p.TenantID)); err != nil {
+		return err
 	}
-	if p.CaptureOwnerHookTimeoutS < 0.1 || p.CaptureOwnerHookTimeoutS > 5.0 {
-		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %v", p.CaptureOwnerHookTimeoutS)
+	if s := p.CaptureOwnerHookTimeoutS; s < 0.1 || s > 5.0 {
+		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %s", pynumber.Repr(s))
 	}
 	if p.CaptureOwner == "hook" {
-		if p.CaptureOwnerHookURL == nil {
+		if p.CaptureOwnerHookURL == nil || *p.CaptureOwnerHookURL == "" {
 			return fmt.Errorf("pam.capture_owner_hook_url is required when pam.capture_owner is hook")
 		}
-		if p.CaptureOwnerHookSecret == nil { // pragma: allowlist secret
+		// A blank one signs for anybody, who could then name an owner.
+		if p.CaptureOwnerHookSecret == nil || trimSpace(*p.CaptureOwnerHookSecret) == "" { // pragma: allowlist secret
 			return fmt.Errorf("pam.capture_owner_hook_secret is required when pam.capture_owner is hook") // pragma: allowlist secret
 		}
 	}

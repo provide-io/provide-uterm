@@ -4,12 +4,16 @@
 #
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from provide.uterm.server.webhook_signing import build_webhook_signature
 
 from provide.uterm.manager.app import create_manager_app
 from provide.uterm.manager.config import ManagerConfig
@@ -105,6 +109,7 @@ def test_create_manager_app_installs_webhook_policy_gate(tmp_path):
         spawn_policy_webhook_url="https://policy.example/spawn",
         spawn_policy_webhook_secret="secret",
         spawn_policy_webhook_timeout_s=1.25,
+        egress_proxy_url="http://proxy.example:3128",
     )
 
     _app, mgr = create_manager_app(config)
@@ -114,82 +119,148 @@ def test_create_manager_app_installs_webhook_policy_gate(tmp_path):
     assert gate.url == "https://policy.example/spawn"
     assert gate.secret == "secret"
     assert gate.timeout == 1.25
+    assert gate._egress_proxy_url == "http://proxy.example:3128"
 
 
-@pytest.mark.asyncio
-async def test_webhook_policy_gate_allows_on_200_allow_true():
-    gate = WebhookAgentSpawnPolicyGate("https://policy.example/spawn", timeout_s=0.5)
-    response = MagicMock(status_code=200)
-    response.json.return_value = {"allow": True}
-    client = AsyncMock()
-    client.__aenter__.return_value = client
-    client.post.return_value = response
+class _Engine:
+    """A policy engine on a loopback port, known by the name ``policy.example``."""
 
-    with patch("provide.uterm.manager.ext.httpx2.AsyncClient", return_value=client) as async_client:
-        assert await gate.intercept_spawn("agent_123", "config.yaml", {"worker_type": "shell"}) is True
+    def __init__(self) -> None:
+        self.url = ""
+        self.requests: list[tuple[str, dict[str, str], bytes]] = []
+        self.status = "200 OK"
+        self.headers = ""
+        self.body = b'{"allow": true}'
+        # What it signs its answers with, over the body or over other bytes.
+        self.secret = ""
+        self.signs: bytes | None = None
 
-    async_client.assert_called_once_with(timeout=0.5)
-    args, kwargs = client.post.call_args
-    assert args == ("https://policy.example/spawn",)
-    assert json.loads(kwargs["content"]) == {
+    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        line, *fields = (await reader.readuntil(b"\r\n\r\n")).decode().strip().split("\r\n")
+        headers = {name.lower(): value for name, _, value in (field.partition(": ") for field in fields)}
+        self.requests.append((line, headers, await reader.readexactly(int(headers["content-length"]))))
+        length = f"Content-Length: {len(self.body)}\r\nConnection: close\r\n"
+        signature = ""
+        if self.secret:
+            now = str(time.time())
+            digest = build_webhook_signature(self.secret, self.body if self.signs is None else self.signs, now)
+            signature = f"X-Uterm-Timestamp: {now}\r\nX-Uterm-Signature: {digest}\r\n"
+        writer.write(f"HTTP/1.1 {self.status}\r\n{self.headers}{signature}{length}\r\n".encode() + self.body)
+        with contextlib.suppress(ConnectionError):
+            await writer.drain()
+        writer.close()
+
+
+@pytest.fixture
+async def engine(monkeypatch):
+    # The guard is told the address; the name itself leads nowhere, and neither
+    # does the proxy of the environment.
+    monkeypatch.setattr("provide.uterm.server.egress._resolve_cached", AsyncMock(return_value=("127.0.0.1",)))
+    for name in ("http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
+    monkeypatch.setenv("no_proxy", "")
+    engine = _Engine()
+    server = await asyncio.start_server(engine.serve, "127.0.0.1", 0)
+    engine.url = f"http://policy.example:{server.sockets[0].getsockname()[1]}/spawn"
+    yield engine
+    server.close()
+
+
+async def test_webhook_policy_gate_allows_on_200_allow_true(engine):
+    gate = WebhookAgentSpawnPolicyGate(engine.url)
+    assert await gate.intercept_spawn("agent_123", "config.yaml", {"worker_type": "shell"}) is True
+
+    [(line, headers, body)] = engine.requests
+    assert line == "POST /spawn HTTP/1.1"
+    assert headers["host"].startswith("policy.example:")
+    assert headers["content-type"] == "application/json"
+    assert json.loads(body) == {
         "agent_id": "agent_123",
         "config_path": "config.yaml",
         "raw_config": {"worker_type": "shell"},
     }
-    # No secret on this gate → request is unsigned.
-    assert "X-Signature" not in kwargs["headers"]
+    # No secret on this gate, so the request is unsigned.
+    assert "x-signature" not in headers
 
 
-@pytest.mark.asyncio
-async def test_webhook_policy_gate_signs_body_when_secret_set():
-    """When a secret is configured the request body is HMAC-signed."""
-    gate = WebhookAgentSpawnPolicyGate("https://policy.example/allow", secret="s3cret")
-    response = MagicMock(status_code=200)
-    response.json.return_value = {"allow": True}
-    client = AsyncMock()
-    client.__aenter__.return_value = client
-    client.post.return_value = response
-
-    with patch("provide.uterm.manager.ext.httpx2.AsyncClient", return_value=client):
-        assert await gate.intercept_spawn("a1", "/cfg/a.yaml", {"k": "v"}) is True
-
-    _, kwargs = client.post.call_args
-    body = kwargs["content"]
-    sig = kwargs["headers"]["X-Signature"]
-    expected = "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
-    assert hmac.compare_digest(sig, expected)
-    assert kwargs["headers"]["Content-Type"] == "application/json"
+async def test_webhook_policy_gate_signs_body_when_secret_set(engine):
+    engine.secret = "s3cret"  # pragma: allowlist secret
+    gate = WebhookAgentSpawnPolicyGate(engine.url, secret="s3cret")  # pragma: allowlist secret
+    assert await gate.intercept_spawn("a1", "c", {"k": "v"}) is True
+    [(_line, headers, body)] = engine.requests
+    assert headers["x-signature"] == "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
 
 
-@pytest.mark.asyncio
-async def test_webhook_policy_gate_unsigned_when_no_secret():
-    """Without a secret no X-Signature header is sent (body still posted)."""
-    gate = WebhookAgentSpawnPolicyGate("https://policy.example/allow")
-    response = MagicMock(status_code=200)
-    response.json.return_value = {"allow": True}
-    client = AsyncMock()
-    client.__aenter__.return_value = client
-    client.post.return_value = response
-
-    with patch("provide.uterm.manager.ext.httpx2.AsyncClient", return_value=client):
-        assert await gate.intercept_spawn("a1", "/cfg/a.yaml", {"k": "v"}) is True
-
-    _, kwargs = client.post.call_args
-    assert "X-Signature" not in kwargs["headers"]
+@pytest.mark.parametrize(
+    ("secret", "signs"), [("", None), ("another", None), ("s3cret", b'{"allow": false}')], ids=["none", "key", "body"]
+)
+async def test_webhook_policy_gate_believes_only_an_answer_that_is_signed(engine, secret, signs):
+    """Whoever sits in between cannot answer for the policy engine."""
+    engine.secret, engine.signs = secret, signs
+    gate = WebhookAgentSpawnPolicyGate(engine.url, secret="s3cret")  # pragma: allowlist secret
+    assert await gate.intercept_spawn("a1", "c", {}) is False
 
 
-@pytest.mark.asyncio
-async def test_webhook_policy_gate_rejects_non_200_or_exception():
-    gate = WebhookAgentSpawnPolicyGate("https://policy.example/spawn")
-    response = MagicMock(status_code=503)
-    client = AsyncMock()
-    client.__aenter__.return_value = client
-    client.post.return_value = response
+@pytest.mark.parametrize("allow", ['"false"', '"true"', "1", "[false]", "null", "false"])
+async def test_webhook_policy_gate_allows_only_json_true(engine, allow):
+    """A truthy value is not a decision: ``"false"`` is a non-empty string."""
+    engine.body = b'{"allow": %s}' % allow.encode()
+    assert await WebhookAgentSpawnPolicyGate(engine.url).intercept_spawn("a1", "c", {}) is False
 
-    with patch("provide.uterm.manager.ext.httpx2.AsyncClient", return_value=client):
-        assert await gate.intercept_spawn("agent_123", "config.yaml", {}) is False
 
-    failing_client = AsyncMock()
-    failing_client.__aenter__.side_effect = RuntimeError("network down")
-    with patch("provide.uterm.manager.ext.httpx2.AsyncClient", return_value=failing_client):
-        assert await gate.intercept_spawn("agent_123", "config.yaml", {}) is False
+@pytest.mark.parametrize("body", [b"", b"[]", b"yes", b'{"allow": true}'.ljust((1 << 20) + 1)])
+async def test_webhook_policy_gate_rejects_an_answer_it_cannot_use(engine, body):
+    engine.body = body
+    assert await WebhookAgentSpawnPolicyGate(engine.url).intercept_spawn("a1", "c", {}) is False
+
+
+@pytest.mark.parametrize("status", ["201 Created", "302 Found", "307 Temporary Redirect", "503 Unavailable"])
+async def test_webhook_policy_gate_takes_only_a_200_and_follows_nothing(engine, status):
+    engine.status = status
+    engine.headers = f"Location: {engine.url}\r\n"
+    assert await WebhookAgentSpawnPolicyGate(engine.url).intercept_spawn("a1", "c", {}) is False
+    assert len(engine.requests) == 1
+
+
+async def test_webhook_policy_gate_never_dials_a_metadata_address(engine, monkeypatch):
+    monkeypatch.setattr(
+        "provide.uterm.server.egress._resolve_cached", AsyncMock(return_value=("127.0.0.1", "169.254.169.254"))
+    )
+    assert await WebhookAgentSpawnPolicyGate(engine.url).intercept_spawn("a1", "c", {}) is False
+    assert engine.requests == []
+
+
+async def test_webhook_policy_gate_goes_through_the_configured_proxy(engine):
+    proxy = engine.url.replace("policy.example", "127.0.0.1").removesuffix("/spawn")
+    gate = WebhookAgentSpawnPolicyGate("http://engine.invalid/spawn", egress_proxy_url=proxy)
+    assert await gate.intercept_spawn("a1", "c", {}) is True
+    assert engine.requests[0][0] == "POST http://engine.invalid/spawn HTTP/1.1"
+
+
+async def test_webhook_policy_gate_waits_no_longer_than_its_timeout(monkeypatch):
+    async def trickle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write(b"HTTP/1.1 200 OK\r\n\r\n")
+        with contextlib.suppress(ConnectionError):
+            while not writer.is_closing():
+                writer.write(b" ")
+                await writer.drain()
+                await asyncio.sleep(0.02)
+
+    server = await asyncio.start_server(trickle, "127.0.0.1", 0)
+    warning = MagicMock()
+    monkeypatch.setattr("provide.uterm.manager.ext.logger", MagicMock(warning=warning))
+    host = f"127.0.0.1:{server.sockets[0].getsockname()[1]}"
+    gate = WebhookAgentSpawnPolicyGate(f"http://user:hunter2@{host}/spawn", timeout_s=0.2)
+    assert await asyncio.wait_for(gate.intercept_spawn("a1", "c", {}), timeout=10) is False
+    server.close()
+    warning.assert_called_once_with("spawn_policy_webhook_failed")
+
+
+def test_the_proxy_setting_is_checked_and_shown_without_its_credentials():
+    with pytest.raises(ValueError, match="egress_proxy_url must use http or https"):
+        ManagerConfig(egress_proxy_url="socks5://proxy.example:1080")
+    config = ManagerConfig(egress_proxy_url="http://user:hunter2@proxy.example:3128")
+    assert config.egress_proxy_url == "http://user:hunter2@proxy.example:3128"  # pragma: allowlist secret
+    assert config.model_dump()["egress_proxy_url"] == "http://***@proxy.example:3128"
+    assert "hunter2" not in repr(config)
+    assert ManagerConfig(egress_proxy_url=None).egress_proxy_url is None

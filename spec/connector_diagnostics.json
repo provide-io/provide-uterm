@@ -1,0 +1,5 @@
+{
+  "ssh_connector_no_known_hosts": {
+    "guidance": "Host key verification is disabled. Configure known_hosts to enable it."
+  }
+}

@@ -1,6 +1,7 @@
 # Feature roadmap
 
-This page separates shipped behavior from proposals. Use the
+This page describes the five hosted servers (Python, Go, C#, Rust and
+TypeScript) and the Python and TypeScript Cloudflare Workers. Use the
 [protocol matrix](../protocol-matrix.md) and [parity labels](../parity-labels.md)
 to check support on a particular backend. The [architecture guide](../ARCHITECTURE.md)
 maps these features to packages.
@@ -27,17 +28,20 @@ Automatic LLM summaries and generated chapters remain proposals. Review
 
 The Python [fan-out controller](../../packages/provide-uterm-server/src/provide/uterm/server/bridge/fanout/)
 supports groups, parallel and sequential sends, and divergence reporting.
-It exposes REST, WebSocket and MCP entry points. A dedicated fleet console
-remains a proposal. Check [fan-out support](../protocol-matrix.md#multi-session-fan-out)
-and [authorization differences](../security-language-parity.md#fan-out-authorization-and-governance)
-before relying on policy enforcement across runtimes.
+It exposes REST, WebSocket and MCP entry points. All five hosted servers
+reject unknown members by default. Setting `fanout_allow_unknown_members`
+to `true` changes group creation only. Every send checks current session
+permissions and applies the configured policy, including when an approved
+command is released. Neither Worker serves fan-out. A dedicated fleet
+console remains a proposal. See [fan-out support](../protocol/sessions.md#multi-session-fan-out)
+and [authorization rules](../security-language-parity.md#fan-out-authorization-and-governance).
 
 ## Other implemented components
 
 - [Prompt detection](../../packages/provide-uterm/src/provide/uterm/detection/) identifies prompts and extracts fields. The [behavioral audit interface](../../packages/provide-uterm-server/src/provide/uterm/server/bridge/hub/ext.py) lets deployments supply a separate policy.
-- [HTTP response headers](../protocol-matrix.md#security-headers) have strict and development settings.
+- [HTTP response headers](../protocol/operations.md#security-headers) have strict and development settings.
 - [Image rendering](../../packages/provide-uterm/src/provide/uterm/render/) converts images to terminal frames.
-- [DeckMux](../protocol-matrix.md#deckmux-collaborative-presence) adds collaborative presence.
+- [DeckMux](../protocol/sessions.md#deckmux-collaborative-presence) adds collaborative presence.
 - [Inspect](../inspect.md) shows HTTP traffic and supports interception.
 
 ## Related plans and verification

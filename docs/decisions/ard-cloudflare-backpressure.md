@@ -25,10 +25,18 @@ the screen.
    controls are separate from a user's hijack pause.
 3. The decision excludes viewers without a recent acknowledgement. With no
    recent acknowledgements the controller does not request a pause. The relay
-   reevaluates on broadcasts and acknowledgements.
-4. When a viewer drains below the low watermark the relay requests a
-   `snapshot_request` repaint from the producer. The returned screen goes to
-   all viewers. It cannot recover each skipped byte.
+   reevaluates on broadcasts and acknowledgements. While paused, it also
+   checks for silent viewers at each grace interval.
+4. When a viewer drains below the low watermark, the relay sends that viewer
+   the last available screen and asks the producer for a fresh one. The
+   [recovery path](../../packages/provide-uterm-cloudflare/src/provide/uterm/cloudflare/do/session_runtime/io.py)
+   targets the viewers that missed output. A snapshot restores the screen,
+   without replaying the missing bytes.
+
+Viewers that never acknowledge bytes continue receiving output. For viewers
+that have acknowledged at least once, a separate buffer limit still applies
+after the grace interval expires. The relay can skip output and snapshots
+until they catch up, or disconnect viewers that stay too far behind.
 
 ## Configuration
 

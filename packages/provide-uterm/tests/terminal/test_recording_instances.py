@@ -21,7 +21,6 @@ from typing import Any
 
 import pytest
 
-from provide.uterm import recording as recording_module
 from provide.uterm.recording import (
     InMemoryRecordingStore,
     LocalFileRecordingStore,
@@ -223,22 +222,14 @@ async def test_a_first_line_past_the_read_limit_is_not_one_this_store_wrote(tmp_
     assert [e["event"] for e in await store.get_entries("s", limit=500)] == ["log_start", "read", "log_stop"]
 
 
-def test_the_instance_is_read_with_plain_o_rdonly_where_o_nofollow_is_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = tmp_path / "s.jsonl"
-    path.write_text(json.dumps({"ts": 0, "event": "log_start", "data": {"instance": "i1"}}) + "\n")
-    flags: list[int] = []
-    real_open = os.open
-
-    def spy(p: Any, f: int, *args: Any) -> int:
-        flags.append(f)
-        return real_open(p, f, *args)
-
-    monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
-    monkeypatch.setattr(os, "open", spy)
-    assert recording_module._instance_on_file(path) == "i1"
-    assert flags == [os.O_RDONLY]
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this platform")
+async def test_a_fifo_at_the_recording_path_is_retired_without_waiting_for_a_writer(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "s.jsonl")
+    store = LocalFileRecordingStore(tmp_path)
+    await _record(store, "s", {"instance": "a"}, "text")
+    (retired,) = tmp_path.glob("s.*.jsonl")
+    assert retired.is_fifo()
+    assert "text" in (tmp_path / "s.jsonl").read_text()
 
 
 async def test_a_restart_closes_the_handle_an_earlier_start_left_open(tmp_path: Path) -> None:

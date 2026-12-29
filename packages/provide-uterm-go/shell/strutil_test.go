@@ -71,32 +71,16 @@ func TestToFloat(t *testing.T) {
 		ok   bool
 	}{
 		{float64(2), 2, true},
-		{3, 3, true},
+		{false, 0, true},
 		{"4.5", 4.5, true},
 		{"nope", 0, false},
-		{true, 0, false},
+		{true, 1, true},
+		{nil, 0, false},
 	}
 	for _, tt := range tests {
 		got, ok := toFloat(tt.v)
 		if ok != tt.ok || (ok && got != tt.want) {
 			t.Fatalf("toFloat(%#v) = %v,%v want %v,%v", tt.v, got, ok, tt.want, tt.ok)
-		}
-	}
-}
-
-func TestPyValue(t *testing.T) {
-	tests := []struct {
-		v    any
-		want string
-	}{
-		{nil, "None"},
-		{float64(1), "1"},
-		{float64(2.5), "2.5"},
-		{"str", "str"},
-	}
-	for _, tt := range tests {
-		if got := pyValue(tt.v); got != tt.want {
-			t.Fatalf("pyValue(%#v) = %q, want %q", tt.v, got, tt.want)
 		}
 	}
 }

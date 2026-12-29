@@ -24,6 +24,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
+from provide.uterm.server.bridge.hub.core_helpers import _close_reason
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub.router_impl import MessageRouter
@@ -73,7 +74,7 @@ async def run_behavioral_audit_loop(router: MessageRouter) -> None:
         try:
             await hub._audit_all_browsers()
         except Exception:
-            logger.exception("behavioral_audit_loop_error")
+            logger.error("behavioral_audit_loop_error")
 
 
 async def audit_all_browsers(router: MessageRouter) -> None:
@@ -105,8 +106,9 @@ async def audit_all_browsers(router: MessageRouter) -> None:
                 worker_id,
                 decision.reason or "anomaly detected",
             )
+            reason = _close_reason(decision.reason or "Behavioral anomaly")
             with contextlib.suppress(Exception):
-                await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason=decision.reason or "Behavioral anomaly")
+                await ws.close(code=status.WS_1008_POLICY_VIOLATION, reason=reason)
 
 
 __all__ = [

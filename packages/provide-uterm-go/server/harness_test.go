@@ -11,11 +11,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -74,18 +76,11 @@ type fakeRegistry struct {
 	updateErr   error
 	annotateErr error
 	controlErr  error
-	snapErr     error
 	analysisErr error
-	eventsErr   error
-	watchErr    error
-	// watchHook runs while a long-poll waits (a revoke landing mid-poll).
-	watchHook func()
-	analysis  map[string]any
-	snapshot  map[string]any
-	events    []map[string]any
-	watch     map[string]any
+	analysis    map[string]any
 	// created / stopped / deleted capture create/stop/delete calls for the PAM
 	// integration tests.
+	updates []map[string]any
 	created []map[string]any
 	stopped []string
 	deleted []string
@@ -104,6 +99,13 @@ func (f *fakeRegistry) add(id, owner, visibility string) {
 	ownerCopy := owner
 	f.defs[id] = &serverconfig.SessionDefinition{SessionID: id, Owner: &ownerCopy, Visibility: visibility, ConnectorType: "shell"}
 	f.statuses[id] = &SessionStatus{SessionID: id, DisplayName: id, ConnectorType: "shell", LifecycleState: "running", InputMode: "hijack", Visibility: visibility, Owner: &ownerCopy, Tags: []string{}}
+}
+
+// inTenant says which tenant a session is of.
+func (f *fakeRegistry) inTenant(id string, tenant *string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.defs[id].TenantID, f.statuses[id].TenantID = tenant, tenant
 }
 
 func (f *fakeRegistry) GetDefinition(_ context.Context, id string) (*serverconfig.SessionDefinition, bool) {
@@ -142,6 +144,9 @@ func (f *fakeRegistry) CreateSession(_ context.Context, payload map[string]any) 
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
+	if kind := stringField(payload, "connector_type"); kind != "" && !slices.Contains(connectors.RegisteredTypes(), kind) {
+		return nil, &SessionValidationError{Msg: "no such connector_type: " + kind}
+	}
 	id, _ := payload["session_id"].(string)
 	if id == "" {
 		id = "created"
@@ -154,10 +159,13 @@ func (f *fakeRegistry) CreateSession(_ context.Context, payload map[string]any) 
 	return st, nil
 }
 
-func (f *fakeRegistry) UpdateSession(_ context.Context, id string, _ map[string]any) (*SessionStatus, error) {
+func (f *fakeRegistry) UpdateSession(_ context.Context, id string, payload map[string]any) (*SessionStatus, error) {
 	if f.updateErr != nil {
 		return nil, f.updateErr
 	}
+	f.mu.Lock()
+	f.updates = append(f.updates, payload)
+	f.mu.Unlock()
 	return f.status(id)
 }
 
@@ -219,33 +227,6 @@ func (f *fakeRegistry) AnalyzeSession(_ context.Context, id string) (map[string]
 	return f.analysis, nil
 }
 
-func (f *fakeRegistry) LastSnapshot(context.Context, string) (map[string]any, error) {
-	return f.snapshot, f.snapErr
-}
-
-func (f *fakeRegistry) Events(context.Context, string, int) ([]map[string]any, error) {
-	if f.eventsErr != nil {
-		return nil, f.eventsErr
-	}
-	if f.events == nil {
-		return []map[string]any{}, nil
-	}
-	return f.events, nil
-}
-
-func (f *fakeRegistry) WatchSessionEvents(context.Context, string, WatchParams) (map[string]any, error) {
-	if f.watchHook != nil {
-		f.watchHook()
-	}
-	if f.watchErr != nil {
-		return nil, f.watchErr
-	}
-	if f.watch == nil {
-		return map[string]any{}, nil
-	}
-	return f.watch, nil
-}
-
 func (f *fakeRegistry) AnnotateSession(context.Context, string, Annotation) (float64, int, error) {
 	if f.annotateErr != nil {
 		return 0, 0, f.annotateErr
@@ -272,7 +253,9 @@ func newTestServer(t *testing.T, opt func(cfg *serverconfig.UtermServerConfig, d
 	clock := hub.NewRealClock()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	bus := hub.NewEventBus(hub.EventBusOptions{})
-	h := hub.NewTermHub(hub.TermHubConfig{Clock: clock, OnMetric: metrics.Inc, Logger: quiet, EventBus: bus})
+	h := hub.NewTermHub(hub.TermHubConfig{
+		Clock: clock, OnMetric: metrics.Inc, Logger: quiet, EventBus: bus, AllowWorkersWithoutToken: true,
+	})
 	reg := newFakeRegistry()
 	apiKeys := serverauth.NewApiKeyStore()
 	deps := Deps{
@@ -304,6 +287,7 @@ func (ts *testServer) do(method, target string, body string, headers map[string]
 	var req *http.Request
 	if body != "" {
 		req = httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 	} else {
 		req = httptest.NewRequest(method, target, http.NoBody)
 	}

@@ -12,8 +12,7 @@
 // the single test that proves the two implementations interoperate at runtime,
 // not merely that they agree byte-for-byte on frozen vectors.
 //
-// The test skips gracefully (never fails) when uv or the Python server
-// dependencies are unavailable, mirroring the conformance suite's skip
-// pattern. Because it needs a Python toolchain it is NOT part of the Go
-// quality-gate; it is wired into its own `make interop-test` target.
+// Without uv or Python dependencies, this test skips by default. Set
+// UTERM_REQUIRE_GO_INTEROP=1 to fail on missing prerequisites, as CI does
+// in its dedicated make interop-test step.
 package interop

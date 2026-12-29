@@ -161,19 +161,20 @@ class TestValidate:
         assert d.endpoint is None
 
     def test_rfb_normalizes_endpoint(self) -> None:
-        d = _def(protocol="RFB", endpoint="vm.local:5900")
+        d = _def(protocol="rfb", endpoint="rfb://VM.local:5900/x")
         d.validate()
         assert d.protocol == "rfb"
         assert d.endpoint == "vm.local:5900"
 
     def test_litevirt_normalizes_endpoint(self) -> None:
-        d = _def(protocol="LITEVIRT", endpoint="vm.local:9000")
+        d = _def(protocol="litevirt", endpoint="dns:///VM.local:9000")
         d.validate()
         assert d.protocol == "litevirt"
         assert d.endpoint == "vm.local:9000"
 
-    def test_bad_target_id(self) -> None:
-        d = _def(target_id="bad id!")
+    @pytest.mark.parametrize("target_id", ["bad id!", "vm1\n"])
+    def test_bad_target_id(self, target_id: str) -> None:
+        d = _def(target_id=target_id)
         with pytest.raises(GraphicalTargetError, match="safe identifier"):
             d.validate()
 
@@ -206,8 +207,9 @@ class TestValidate:
         d = _def(tenant_id="  ", protocol="memory")
         d.validate()  # blank tenant skips the pattern check
 
-    def test_invalid_tenant(self) -> None:
-        d = _def(tenant_id="bad tenant!")
+    @pytest.mark.parametrize("tenant_id", ["bad tenant!", "acme\n"])
+    def test_invalid_tenant(self, tenant_id: str) -> None:
+        d = _def(tenant_id=tenant_id)
         with pytest.raises(GraphicalTargetError, match="tenant_id is invalid"):
             d.validate()
 
@@ -220,8 +222,9 @@ class TestValidate:
         )
         d.validate()
 
-    def test_invalid_secret_ref(self) -> None:
-        d = _def(protocol="memory", ca_secret_ref="not-a-ref")  # pragma: allowlist secret
+    @pytest.mark.parametrize("ref", ["not-a-ref", "env:CA\n"])
+    def test_invalid_secret_ref(self, ref: str) -> None:
+        d = _def(protocol="memory", ca_secret_ref=ref)
         with pytest.raises(GraphicalTargetError, match="secret reference"):  # pragma: allowlist secret
             d.validate()
 

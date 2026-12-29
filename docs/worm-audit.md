@@ -12,7 +12,9 @@ With the chain enabled, `audit_event(...)` attempts to append one record per act
 
 - a **monotonic sequence number** (`seq`, strictly +1 per record),
 - a wall-clock and a monotonic timestamp,
-- the action plus principal / session / source-IP / detail, and
+- the action plus principal / session / source-IP / detail,
+- the principal's `tenant_id` and the session's `session_tenant_id`, each
+  `null` when absent, so identical names in different tenants stay distinct, and
 - a **`prev_hash`** linking it to the previous record's `record_hash`
   (sha256 over the record's canonical payload).
 
@@ -34,31 +36,36 @@ an entirely rewritten, consistently linked file can pass that check.
 
 ## The file sink
 
-The chain writes to a single append-only JSONL file:
-
-- created `0600` if absent, and **tightened to `0600`** on every append even if
-  it pre-existed with looser permissions (an audit log must never be
-  world-readable),
-- opened with `O_APPEND` and synced with `fsync` on each successful append.
+The chain writes to a single JSONL file. The server creates the file with
+mode `0600` and reapplies that mode on every append. It opens the file with
+`O_APPEND` and calls `fsync` on each successful append.
 
 Synchronous disk writes can delay requests. An append failure logs
 `audit_chain_append_failed` and lets the action continue. Alert on that event
-because the history may be incomplete.
+because the history may be incomplete. The sink rolls back partial writes
+before appending more records. If a detail cannot be read back as JSON,
+the chain stores its text under `unrepresentable`.
 
 ## The control-plane head — cross-restart anti-rollback
 
-The verifier alone cannot detect **end-truncation** (an attacker who deletes the
-last N records leaves a *shorter but still internally-valid* chain). To catch
-that across restarts, the server persists the chain **head** (`seq`, hash) into
-the durable control plane:
+The Python server periodically saves the chain head (`seq` and hash) in
+the control plane and flushes it on clean shutdown. SQLite retains that
+checkpoint across restarts. The in-memory control plane loses it on exit.
 
-- A periodic background task checkpoints `chain.seq` / `chain.last_hash` into the
-  control plane (monotonic — the head can never move backwards).
-- On clean shutdown the final head is flushed.
-- **On startup** the server verifies the on-disk log against the persisted head.
-  The expected head must match **exactly**. A valid file ahead of the last
-  checkpoint after an abrupt stop can also raise a mismatch. The in-memory
-  control plane cannot retain a head across a process restart.
+The standalone CLI requires an exact match when given an expected head.
+At startup, the server instead checks whether the saved checkpoint occurs
+in the verified log. If the server has a saved checkpoint and no record
+matches it, verification fails with `head mismatch`.
+
+- A valid log can extend past the checkpoint after a crash. The server logs
+  `audit_chain_ahead_of_checkpoint` and resumes at the end of the file.
+  The checkpoint does not cover those later records. Investigate the warning
+  if the last shutdown was clean.
+- A crash can interrupt the final write. If the preceding records verify and
+  include any saved checkpoint, startup can remove an incomplete final record.
+  It logs `audit_chain_torn_record_cut` and records the removed text in
+  `audit.torn_record_cut`. It preserves a damaged record at or before the
+  checkpoint for investigation.
 
 When startup detects a mismatch (or an internally-broken file) it emits:
 
@@ -67,7 +74,7 @@ When startup detects a mismatch (or an internally-broken file) it emits:
 
 The [startup path](../packages/provide-uterm-server/src/provide/uterm/server/app/factory_components.py)
 continues after the alarm and uses the head returned by verification,
-falling back to genesis when no head is available. It does not repair history.
+falling back to genesis when no head is available. The integrity alarm leaves the mismatched history in place.
 
 **Alert on the integrity alarm.** Preserve the file, checkpoint and independent
 copy. Compare them before resuming normal operations. Check for interrupted

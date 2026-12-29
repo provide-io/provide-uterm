@@ -8,11 +8,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 A webhook destination is a URL the **server** fetches, supplied by whoever can
 mutate a session. That makes it attacker-influenced input driving a request from
 a more privileged position than the caller holds — the classic SSRF shape. This
-document is the contract all four ports implement, so the guard cannot be strong
+document is the contract all five ports implement, so the guard cannot be strong
 in one language and decorative in another.
 
 Normative for: Python (`provide-uterm-server`), Go (`provide-uterm-go`), C#
-(`provide-uterm-csharp`), TypeScript (`provide-uterm-ts`).
+(`provide-uterm-csharp`), TypeScript (`provide-uterm-ts`), Rust
+(`provide-uterm-rust`).
 
 The reference implementation is Python
 (`packages/provide-uterm-server/src/provide/uterm/server/webhooks.py`,
@@ -85,7 +86,7 @@ An IPv6 address can carry an IPv4 one, so `64:ff9b::169.254.169.254` reaches the
 v4 metadata service on a NAT64 cluster. Every port must decode the mapped
 (`::ffff:0:0/96`), 6to4 (`2002::/16`), NAT64 (`64:ff9b::/96`) and deprecated
 IPv4-compatible forms before classifying, per
-`decodeEmbeddedIPv4` (`server_egress.go`).
+`egress.Unwrap` (`egress/address.go`).
 
 Python is the exception and does **not** decode explicitly: CPython's classifiers
 already reject every such form carrying a private or metadata IPv4, pinned by the
@@ -179,8 +180,22 @@ that case as a share refusal keeps a permanently-dead webhook alive forever.
 A destination naming a DNS host is resolved, and **every** returned address is
 checked. Resolution failure or an empty answer is a refusal, not a pass. This is
 what stops DNS-rebinding SSRF, where a name resolves to metadata or private
-space. Resolution runs under a hard timeout so a hostile resolver cannot hang
-delivery.
+space. Resolution runs under a hard timeout, at registration (2 s) and at every
+delivery (5 s), so a hostile resolver cannot hang either. The timeout has to
+bound the lookup itself: `getaddrinfo` honours no socket timeout.
+
+The delivery then **dials the addresses it checked**, in order, and never
+resolves the name again: a second answer is one nobody checked. Only the socket
+goes to the address. The `Host` header, the TLS server name and the certificate
+check stay those of the registered URL. A proxy from the environment
+(`HTTP_PROXY` and the like) is never used; §7 is the only way to name one.
+
+The webhooks an **operator** configures (authorization, identity provider, input
+and fan-out policy, behavioral audit, output policy, telemetry, recording,
+discovery, PAM capture owner, PAM relay) follow the same rule: check the name,
+then dial what was checked. Their guard refuses less (only cloud metadata
+addresses, because a policy engine may well be internal), but it is worth nothing
+if the request then goes somewhere else.
 
 ## 6. Required test cases
 
@@ -203,6 +218,71 @@ delivery) rather than by calling the validator directly:
 | loopback bind, session tunnel-shared, loopback destination | refused at delivery, counter incremented |
 | loopback bind, share expired or never created | delivery proceeds |
 | a public destination | accepted (the guard is not stuck closed) |
+| hostile `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` in the environment, `egress_proxy_url` unset, and again with it set | the environment's proxy gets no connection |
+| proxy set, https destination | `CONNECT` to the proxy, TLS verified against the destination's name |
+| proxy set, http destination | absolute-form request to the proxy |
+| proxy set with credentials | sent to the proxy only; in no log line, error, config dump or repr |
+| proxy set and down, destination reachable directly | delivery fails; the destination gets no connection |
+| proxy set, `169.254.169.254` | refused, and the proxy gets no connection |
+| proxy set, loopback destination, permitted | dialled directly; the proxy gets no connection |
+| proxy set, loopback destination, permitted, session tunnel-shared | refused at delivery, counter incremented |
 
 The last row matters as much as the others: a guard that refuses everything
 passes every negative test.
+
+## 7. An egress proxy
+
+A server whose only way out is a proxy names it in `security.egress_proxy_url`:
+`http://` or `https://`, a host and a port, optionally with credentials. Anything
+else (another scheme, SOCKS included; a path, query or fragment; no port) refuses
+startup, with a message that quotes no part of the value. The credentials are a
+secret, shown as `***` wherever the setting is. The proxy's own address is the
+operator's choice, so it may be private or loopback, but never a cloud-metadata
+address, including one its name resolves to.
+
+It carries every request this guard rules on: session webhooks (§1) and the
+operator's (§5). Connectors (SSH, telnet, WebSocket, VNC) do not use it. Unset,
+§5 applies as written.
+
+What is still enforced here, before the proxy is contacted:
+
+- the scheme rules, and that there is a host;
+- a literal IP destination is classified exactly as without a proxy, embedded
+  IPv4 and zone ids included;
+- `metadata.google.internal` is refused by name;
+- a host that another resolver could read as an address, but this guard does not
+  recognise as one, is refused: the numeric spellings of IPv4 (`127.1`,
+  `0xa9fea9fe`, `2852039166`), and anything not made of ASCII letters, digits,
+  `-`, `_` and `.`;
+- `localhost` and `*.localhost` are loopback.
+
+Other host **names** are not resolved locally, at registration or at delivery,
+since a proxy-only network often cannot. The name goes to the proxy, **which
+becomes responsible for refusing internal addresses**. An operator who sets this
+key has to configure the proxy accordingly.
+
+Loopback means this machine, not the proxy's. Where a loopback destination is
+permitted (§3) it is dialled directly, at the checked address, and §4 applies to
+it. It never goes to the proxy.
+
+An https destination is reached with `CONNECT`, and TLS is verified end to end
+against the destination's name. If the proxy is unreachable or refuses, the
+request fails as an unreachable endpoint does. There is no fallback to a direct
+connection.
+
+Recorded in `security_connectors_golden.json` § `egress_proxy`, and the setting
+itself in `configschema_golden.json`.
+
+## 8. The commands of `ushell`
+
+`fetch`, `render` and `cast` ask the web from the server itself. Only admins use
+`ushell`, so by default they reach whatever the server reaches.
+
+With `security.ushell_block_private_addresses` on, each request passes the rules
+of a webhook with loopback refused (§2; neither §3 nor §4 applies): every address
+of a name must be allowed, the request goes to one of those addresses, and
+`security.egress_proxy_url` works as in §7. The shell follows redirects itself,
+one request at a time, so each target is checked like the first address. A
+refusal is an error line on the terminal, and the session goes on.
+
+The rows are in `packages/provide-uterm-ts/testdata/ushellegress_golden.json`.

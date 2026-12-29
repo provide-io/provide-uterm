@@ -166,5 +166,199 @@
  "replacement": {
   "status": "pending",
   "expires_at": 1000060.0
- }
+ },
+ "decisions": [
+  {
+   "decision": "approve",
+   "submitter_tenant": null,
+   "submitter": "alice",
+   "decider_tenant": null,
+   "decider": "bob",
+   "http_status": 200,
+   "body": {
+    "status": "approved"
+   },
+   "status_after": "approved"
+  },
+  {
+   "decision": "approve",
+   "submitter_tenant": null,
+   "submitter": "alice",
+   "decider_tenant": null,
+   "decider": "alice",
+   "http_status": 403,
+   "body": {
+    "detail": "Cannot approve your own command"
+   },
+   "status_after": "pending"
+  },
+  {
+   "decision": "approve",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "bob",
+   "http_status": 200,
+   "body": {
+    "status": "approved"
+   },
+   "status_after": "approved"
+  },
+  {
+   "decision": "approve",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "alice",
+   "http_status": 403,
+   "body": {
+    "detail": "Cannot approve your own command"
+   },
+   "status_after": "pending"
+  },
+  {
+   "decision": "approve",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": null,
+   "decider": "alice",
+   "http_status": 200,
+   "body": {
+    "status": "approved"
+   },
+   "status_after": "approved"
+  },
+  {
+   "decision": "approve",
+   "submitter_tenant": null,
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "alice",
+   "http_status": 200,
+   "body": {
+    "status": "approved"
+   },
+   "status_after": "approved"
+  },
+  {
+   "decision": "approve",
+   "submitter_tenant": "globex",
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "alice",
+   "http_status": 200,
+   "body": {
+    "status": "approved"
+   },
+   "status_after": "approved"
+  },
+  {
+   "decision": "approve",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": "globex",
+   "decider": "alice",
+   "http_status": 404,
+   "body": {
+    "detail": "Approval request not found"
+   },
+   "status_after": "pending"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": null,
+   "submitter": "alice",
+   "decider_tenant": null,
+   "decider": "bob",
+   "http_status": 200,
+   "body": {
+    "status": "rejected"
+   },
+   "status_after": "rejected"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": null,
+   "submitter": "alice",
+   "decider_tenant": null,
+   "decider": "alice",
+   "http_status": 403,
+   "body": {
+    "detail": "Cannot reject your own command"
+   },
+   "status_after": "pending"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "bob",
+   "http_status": 200,
+   "body": {
+    "status": "rejected"
+   },
+   "status_after": "rejected"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "alice",
+   "http_status": 403,
+   "body": {
+    "detail": "Cannot reject your own command"
+   },
+   "status_after": "pending"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": null,
+   "decider": "alice",
+   "http_status": 200,
+   "body": {
+    "status": "rejected"
+   },
+   "status_after": "rejected"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": null,
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "alice",
+   "http_status": 200,
+   "body": {
+    "status": "rejected"
+   },
+   "status_after": "rejected"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": "globex",
+   "submitter": "alice",
+   "decider_tenant": "acme",
+   "decider": "alice",
+   "http_status": 200,
+   "body": {
+    "status": "rejected"
+   },
+   "status_after": "rejected"
+  },
+  {
+   "decision": "reject",
+   "submitter_tenant": "acme",
+   "submitter": "alice",
+   "decider_tenant": "globex",
+   "decider": "alice",
+   "http_status": 404,
+   "body": {
+    "detail": "Approval request not found"
+   },
+   "status_after": "pending"
+  }
+ ]
 }

@@ -27,6 +27,7 @@ public sealed class Coverage100McpTests
         {
             Configure = cfg =>
             {
+                cfg.Sessions[^1].InputMode = "hijack";
                 if (!publicBaseUrl)
                 {
                     cfg.Server.PublicBaseUrl = ""; // unset: the tools call back on 127.0.0.1:<port>
@@ -54,7 +55,7 @@ public sealed class Coverage100McpTests
     public async Task Mcp_refuses_query_tokens_plain_http_anonymous_and_viewer_callers()
     {
         await using var s = await StartAsync();
-        using var http = s.Http();
+        using var http = s.Http(s.AdminToken);
         var query = await http.GetAsync("/mcp?token=abc");
         Assert.Equal(HttpStatusCode.BadRequest, query.StatusCode);
         Assert.Contains("use Authorization: Bearer", await query.Content.ReadAsStringAsync(), StringComparison.Ordinal);
@@ -102,11 +103,11 @@ public sealed class Coverage100McpTests
             Assert.True(begun.GetProperty("success").GetBoolean());
             var id = begun.GetProperty("hijack_id").GetString()!;
 
-            // A second lease on the same worker is refused by the API: an error result with its status.
+            // A second lease on the same worker is refused by the API: an error result with its body.
             var (busyErr, busy) = await CallAsync(rpc, "hijack_begin", new { worker_id = session, lease_s = 30, owner = "other" });
             Assert.True(busyErr);
             Assert.False(busy.GetProperty("success").GetBoolean());
-            Assert.Equal(409, busy.GetProperty("status").GetInt32());
+            Assert.Contains("already hijacked", busy.GetProperty("error").GetString(), StringComparison.OrdinalIgnoreCase);
 
             foreach (var (tool, args) in new (string, object)[]
             {
@@ -115,7 +116,7 @@ public sealed class Coverage100McpTests
                 ("hijack_read", new { worker_id = session, hijack_id = id, mode = "snapshot", wait_ms = 0 }),
                 ("hijack_read", new { worker_id = session, hijack_id = id, mode = "events", after_seq = 0, limit = 5 }),
                 ("hijack_read", new { worker_id = session, hijack_id = id, mode = "events" }),
-                ("hijack_send", new { worker_id = session, hijack_id = id, keys = "ls\n", timeout_ms = 100, poll_interval_ms = 10 }),
+                ("hijack_send", new { worker_id = session, hijack_id = id, keys = "ls\n", timeout_ms = 100, poll_interval_ms = 50 }),
                 ("hijack_step", new { worker_id = session, hijack_id = id }),
                 ("hijack_release", new { worker_id = session, hijack_id = id }),
             })
@@ -149,7 +150,7 @@ public sealed class Coverage100McpTests
         {
             var (err, body) = await CallAsync(rpc, "hijack_begin", new { worker_id = C100Server.Session });
             Assert.True(err);
-            Assert.Equal(401, body.GetProperty("status").GetInt32());
+            Assert.Equal("authentication required", body.GetProperty("detail").GetString());
         }
     }
 }

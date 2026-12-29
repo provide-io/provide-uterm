@@ -10,6 +10,7 @@ import { applyColors, applyThemeClasses, asThemeName, THEME_DEFAULTS, type Theme
 import { ConnectionEvents, closeInfo } from "./connection-events.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
+import { whenClosed } from "./socket-refusal.js";
 import { safeLinkHandler } from "./terminal-links.js";
 
 const ACK_THROTTLE_MS = 100;
@@ -83,6 +84,10 @@ export class TerminalElement extends LitElement {
   private ws: WebSocket | null = null;
   /** Public `uterm:connection` / `uterm:close` events; see connection-events.ts. */
   private readonly events = new ConnectionEvents(this);
+  /** Why it stopped, when that is because this person is not let in. */
+  private refusal: string | null = null;
+  /** Counts what it is told to do: an answer that was asked for before decides nothing. */
+  private epoch = 0;
   private reconnectEnabled = false;
   private reconnectTimer: number | null = null;
   private readonly wsDecoder = new ControlChannelDecoder();
@@ -123,8 +128,6 @@ export class TerminalElement extends LitElement {
     }
     return node as T;
   }
-
-
 
   private buildFrame(): import("lit").TemplateResult {
     const title = (this.config.title || "Warp Agent Runtime Platform").toUpperCase();
@@ -390,7 +393,7 @@ export class TerminalElement extends LitElement {
   }
 
   public updateStatus(connected: boolean): void {
-    const statusText = connected ? "Connected" : "Disconnected";
+    const statusText = connected ? "Connected" : (this.refusal ?? "Disconnected");
     this.querySelectorAll<HTMLElement>("[data-status-dot='1']").forEach((dot) => {
       dot.className = `status-dot${connected ? " connected" : ""}`;
       dot.setAttribute("aria-label", statusText);
@@ -455,6 +458,7 @@ export class TerminalElement extends LitElement {
   }
 
   private connectWebSocket(): void {
+    this.epoch++;
     this.reconnectEnabled = true;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
@@ -470,23 +474,18 @@ export class TerminalElement extends LitElement {
     }
     const ws = new WebSocket(this.resolveWsUrl());
     this.ws = ws;
+    let wasOpen = false;
     this.wsDecoder.reset();
     this._ackBytes = 0;
     this.clearAckTimer();
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      wasOpen = true;
+      this.refusal = null;
       this.connected = true;
       this.updateStatus(true);
       this.events.opened();
-      // Parity with uterm-session / browser role: hub may deliver the current
-      // screen only as a control ``snapshot`` (and on connect often already
-      // has one). Request one so a quiet shell still paints and clears the
-      // loading overlay instead of staying on "Initializing…".
-      try {
-        ws.send(encodeWsFrame({ type: "snapshot_req" }));
-      } catch {
-        // Best-effort; reconnect path will retry.
-      }
+      // The server requests a fresh screen for joining browsers.
     };
     ws.onmessage = (event) => {
       const payload = typeof event.data === "string" ? event.data : "";
@@ -532,8 +531,18 @@ export class TerminalElement extends LitElement {
       this.ws = null;
       this.connected = false;
       this.updateStatus(false);
-      // Before any reconnect is scheduled: a listener (or a final close code) may stop it.
-      if (this.events.closed(closeInfo(event), this.reconnectEnabled)) this.scheduleReconnect();
+      const info = closeInfo(event);
+      const epoch = this.epoch;
+      whenClosed(ws.url, info, wasOpen, (status) => {
+        // Disconnected, removed or reconnected while the server was asked.
+        if (this.epoch !== epoch) return;
+        // Before any reconnect is scheduled: a listener (or a final close code) may stop it.
+        if (this.events.closed(info, status, this.reconnectEnabled)) this.scheduleReconnect();
+        else if (this.events.refusal) {
+          this.refusal = this.events.refusal;
+          this.updateStatus(false);
+        }
+      });
     };
     ws.onerror = () => ws.close();
   }
@@ -545,6 +554,7 @@ export class TerminalElement extends LitElement {
   }
 
   public disconnect(): void {
+    this.epoch++;
     this.reconnectEnabled = false;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);

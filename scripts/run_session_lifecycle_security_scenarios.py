@@ -15,8 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-BACKENDS = ("python", "go", "csharp", "typescript", "cloudflare")
-EXECUTABLE_BACKENDS = ("python", "go", "csharp", "cloudflare")
+BACKENDS = ("python", "go", "csharp", "rust", "typescript", "cloudflare", "cloudflare_typescript")
+EXECUTABLE_BACKENDS = BACKENDS
 STATUSES = {"served", "unsupported", "unserved"}
 RESULT_FIELDS = {
     "route",
@@ -58,8 +58,10 @@ EXPECTED_SURFACES = {
     "python": {"surface": "server", "advertised": True},
     "go": {"surface": "server", "advertised": True},
     "csharp": {"surface": "server", "advertised": True},
-    "typescript": {"surface": "component", "advertised": False},
+    "rust": {"surface": "server", "advertised": True},
+    "typescript": {"surface": "server", "advertised": True},
     "cloudflare": {"surface": "server", "advertised": True},
+    "cloudflare_typescript": {"surface": "server", "advertised": True},
 }
 
 
@@ -93,12 +95,11 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
     """Derive support from the served surface and scenario semantics."""
     input_data = _dict(scenario.get("input"))
     operation = input_data.get("operation")
-    if backend == "typescript":
-        return "unserved"
-    if backend == "cloudflare":
-        if operation == "fragment_message" and input_data.get("transport") == "tunnel":
-            return "unserved"
-        # The Worker has no approvals surface at all -- no route, no store, no
+    if backend in {"cloudflare", "cloudflare_typescript"}:
+        # Only the Worker in Python has no tunnel transport behind that route.
+        if input_data.get("transport") == "tunnel":
+            return "unserved" if backend == "cloudflare" else "served"
+        # Neither Worker has an approvals surface at all -- no route, no store, no
         # pending-command state -- so there is nothing to refuse and nothing to
         # claim late. That is "unserved" (no route exists), not "unsupported"
         # (a route exists and says no), which is the distinction the governance
@@ -108,8 +109,6 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
         if operation in {"browser_quota", "governed_input"}:
             return "unsupported"
         return "served"
-    if operation == "governed_input" and backend in {"go", "csharp"}:
-        return "unsupported"
     return "served"
 
 
@@ -131,7 +130,7 @@ def validate_contract(contract: dict[str, Any]) -> list[str]:
         errors.append("status vocabulary mismatch")
     backends = _dict(contract.get("backends"))
     if set(backends) != set(BACKENDS):
-        errors.append("backends must be exactly python, go, csharp, typescript, and cloudflare")
+        errors.append(f"backends must be exactly {', '.join(BACKENDS)}")
     for backend in BACKENDS:
         if _dict(backends.get(backend)) != EXPECTED_SURFACES[backend]:
             errors.append(f"{backend}: capability metadata mismatch")
@@ -263,6 +262,18 @@ def _command(root: Path, backend: str) -> tuple[list[str], Path]:
             "xUnit.ParallelizeAssembly=false",
             "xUnit.MaxParallelThreads=1",
         ], root / "packages/provide-uterm-csharp"
+    if backend == "rust":
+        return ["cargo", "test", "--locked", "--test", "session_lifecycle_security_scenarios"], (
+            root / "packages/provide-uterm-rust"
+        )
+    if backend == "typescript":
+        return ["npx", "vitest", "run", "src/server/session-lifecycle-scenarios.test.ts"], (
+            root / "packages/provide-uterm-ts"
+        )
+    if backend == "cloudflare_typescript":
+        return ["npm", "run", "test:workerd", "--", "src/testing/workerd/lifecycle.scenario.ts"], (
+            root / "packages/provide-uterm-ts"
+        )
     if backend == "cloudflare":
         return [
             "uv",

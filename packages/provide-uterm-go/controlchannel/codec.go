@@ -17,9 +17,13 @@ package controlchannel
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 )
 
 const (
@@ -64,6 +68,7 @@ func (DataChunk) Kind() string { return "data" }
 // ControlChunk is a decoded control payload from the inline stream.
 type ControlChunk struct {
 	Control map[string]any
+	Text    string // the JSON as it was sent
 }
 
 // Kind implements Chunk.
@@ -168,39 +173,29 @@ func IsControlFrame(message string) bool {
 	return payloadEnd != -1 && payloadEnd == len(message)
 }
 
-// checkJSONDepth returns a ProtocolError if value nests deeper than maxDepth.
-// Maps and slices each add one level; primitive leaves count as depth 0. The
-// walk is iterative so a pathological payload cannot exhaust the stack.
-func checkJSONDepth(value any, maxDepth int) error {
-	type item struct {
-		node  any
-		depth int
-	}
-	stack := []item{{value, 1}}
-	for len(stack) > 0 {
-		it := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if it.depth > maxDepth {
-			return protocolErrorf("control payload nests deeper than %d", maxDepth)
-		}
-		switch node := it.node.(type) {
-		case map[string]any:
-			for _, child := range node {
-				switch child.(type) {
-				case map[string]any, []any:
-					stack = append(stack, item{child, it.depth + 1})
-				}
+// FiniteNumbers reports whether every number in a value decoded with UseNumber
+// is one JSON can carry back out. 1e999 decodes to Python's infinity, which
+// re-encodes to a bare Infinity that no decoder accepts; an integer has no such
+// limit.
+func FiniteNumbers(value any) bool {
+	switch v := value.(type) {
+	case json.Number:
+		_, err := v.Float64()
+		return err == nil || !strings.ContainsAny(string(v), ".eE")
+	case map[string]any:
+		for _, item := range v {
+			if !FiniteNumbers(item) {
+				return false
 			}
-		case []any:
-			for _, child := range node {
-				switch child.(type) {
-				case map[string]any, []any:
-					stack = append(stack, item{child, it.depth + 1})
-				}
+		}
+	case []any:
+		for _, item := range v {
+			if !FiniteNumbers(item) {
+				return false
 			}
 		}
 	}
-	return nil
+	return true
 }
 
 // DecoderOptions configure a Decoder. Zero values select the defaults.
@@ -288,6 +283,9 @@ func (d *Decoder) Finish() ([]Chunk, error) {
 }
 
 func (d *Decoder) parseFramePayload(payloadRaw string) (map[string]any, error) {
+	if !boundedjson.Within(payloadRaw, d.maxFrameDepth) {
+		return nil, d.reportError("control payload nests deeper than %d", d.maxFrameDepth)
+	}
 	dec := json.NewDecoder(strings.NewReader(payloadRaw))
 	// Preserve each JSON number's source text as json.Number rather than
 	// collapsing to float64. Python's json.loads keeps the int/float
@@ -302,16 +300,13 @@ func (d *Decoder) parseFramePayload(payloadRaw string) (map[string]any, error) {
 		return nil, d.reportError("invalid control json")
 	}
 	// Reject trailing garbage after the JSON document, matching Python's
-	// strict json.loads behavior.
-	if dec.More() {
+	// strict json.loads behavior, and a number re-encoding could not carry.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) || !FiniteNumbers(payload) {
 		return nil, d.reportError("invalid control json")
 	}
 	obj, ok := payload.(map[string]any)
 	if !ok {
 		return nil, d.reportError("control payload must be an object")
-	}
-	if err := checkJSONDepth(obj, d.maxFrameDepth); err != nil {
-		return nil, d.reportError("%s", err.Error())
 	}
 	return obj, nil
 }
@@ -357,7 +352,7 @@ func (d *Decoder) tryParseFrame(buf string, idx int, final bool) (chunk ControlC
 	if err != nil {
 		return ControlChunk{}, 0, false, err
 	}
-	return ControlChunk{Control: payload}, end, true, nil
+	return ControlChunk{Control: payload, Text: buf[payloadStart:end]}, end, true, nil
 }
 
 func (d *Decoder) drain(final bool) ([]Chunk, error) {

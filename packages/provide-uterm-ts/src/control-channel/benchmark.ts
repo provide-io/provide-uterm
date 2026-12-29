@@ -1,12 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  ControlFrameDecoder,
-  DLE,
-  encodeControlFrame,
-  encodeTerminalData,
-} from "./control-channel.ts";
+import { ControlFrameDecoder, DLE, encodeControlFrame, encodeTerminalData } from "./control-channel.ts";
 
 interface BenchmarkArgs {
   frameCount: number;
@@ -232,7 +227,7 @@ function benchmarkStream(chunks: string[], passes: number): ParsedEventCount {
   }
 
   const sorted = [...samples].sort((a, b) => a - b);
-  const median = sorted.length > 0 ? sorted[Math.trunc(sorted.length / 2)] ?? 0 : 0;
+  const median = sorted.length > 0 ? (sorted[Math.trunc(sorted.length / 2)] ?? 0) : 0;
   const min = sorted[0] ?? 0;
   const mean = sorted.reduce((acc, value) => acc + value, 0) / sorted.length;
 
@@ -257,7 +252,9 @@ function medianBenchmark(args: BenchmarkArgs): Summary {
   const mibPerS = payloadMiB / result.medianSeconds;
 
   console.log(`Generated stream: ${payloadBytes} bytes, ${args.frameCount} frames, chunk size ${args.chunkSize}`);
-  console.log(`After   (typescript): ${result.medianSeconds.toFixed(4)}s, ${result.medianSeconds.toFixed(4)}s median, ${mibPerS.toFixed(2)} MiB/s`);
+  console.log(
+    `After   (typescript): ${result.medianSeconds.toFixed(4)}s, ${result.medianSeconds.toFixed(4)}s median, ${mibPerS.toFixed(2)} MiB/s`,
+  );
   console.log(`Events emitted: ${result.events}`);
 
   return {

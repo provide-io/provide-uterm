@@ -36,6 +36,7 @@ from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.router_redaction import (
     _redact_frame_fields,
     _redact_value,
+    without_people,
 )
 
 _PLANTED = "sk_live_ABC"
@@ -125,3 +126,20 @@ def test_the_cap_is_the_value_the_boundary_tests_are_written_against() -> None:
     boundary a decision someone has to make deliberately.
     """
     assert REDACT_MAX_DEPTH == 32
+
+
+# ---------------------------------------------------------------------------
+# For somebody who only watches
+# ---------------------------------------------------------------------------
+
+
+def test_an_event_without_the_people_says_all_the_rest() -> None:
+    who = {"owner": "alice", "principal": "bob", "tenant_id": "acme"}
+    event: dict[str, Any] = {"seq": 1, "type": "t", "data": {**who, "keys": "ls", "in": {"owner": "x"}}}
+    assert without_people(event) == {"seq": 1, "type": "t", "data": {"keys": "ls", "in": {"owner": "x"}}}
+    assert event["data"]["owner"] == "alice"
+
+
+@pytest.mark.parametrize("kind", ["terminal.fanout.hold", "approval_resolved"])
+def test_what_waits_for_a_decision_is_not_for_somebody_who_only_watches(kind: str) -> None:
+    assert without_people({"seq": 1, "type": kind, "data": {}}) is None

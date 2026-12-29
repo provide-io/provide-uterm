@@ -7,7 +7,7 @@ package manager
 
 import (
 	"encoding/json"
-	"log/slog"
+	"maps"
 	"math"
 )
 
@@ -65,6 +65,18 @@ func newAgentStatus(agentID string) *AgentStatus {
 		ManagerCommandHistory: []map[string]any{},
 		Extra:                 map[string]any{},
 	}
+}
+
+// clone returns the agent as it is now, which no later change reaches.
+func (a *AgentStatus) clone() *AgentStatus {
+	now := *a
+	now.PendingCommandPayload = maps.Clone(a.PendingCommandPayload)
+	now.Extra = maps.Clone(a.Extra)
+	now.ManagerCommandHistory = make([]map[string]any, len(a.ManagerCommandHistory))
+	for i, row := range a.ManagerCommandHistory {
+		now.ManagerCommandHistory[i] = maps.Clone(row)
+	}
+	return &now
 }
 
 // toMap serializes the agent to the same key/value shape as Pydantic
@@ -127,7 +139,7 @@ func (s *SwarmStatus) toMap() map[string]any {
 	}
 	b, err := json.Marshal((*alias)(&cp))
 	if err != nil {
-		slog.Default().Warn("swarm_status_encode_failed", "error", err.Error(), "agents", len(cp.Agents))
+		getLogger("provide.uterm.manager").Warn("swarm_status_encode_failed", "agents", len(cp.Agents))
 		cp.Agents = []*AgentStatus{}
 		b, _ = json.Marshal((*alias)(&cp))
 	}

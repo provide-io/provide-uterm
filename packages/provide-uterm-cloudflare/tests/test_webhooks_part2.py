@@ -10,14 +10,15 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import sys
 import time
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from provide.uterm.cloudflare.do._webhooks import (
     _deliver_webhook,
-    _validate_webhook_url,
     fire_webhooks,
     route_webhooks,
 )
@@ -81,7 +82,7 @@ def test_store_save_webhook_upsert() -> None:
 async def test_deliver_webhook_posts_payload() -> None:
     calls: list[tuple[str, dict, dict]] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append((url, json.loads(body), headers))
 
     payload = {"event": {"type": "snapshot"}, "session_id": "s1", "webhook_id": "wh1", "timestamp": time.time()}
@@ -93,11 +94,40 @@ async def test_deliver_webhook_posts_payload() -> None:
     assert "content-type" in calls[0][2]
 
 
+async def test_deliver_webhook_hands_fetch_headers_that_it_can_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dict among the arguments of ``js.fetch`` ends the interpreter."""
+    fetch = AsyncMock()
+    monkeypatch.setitem(sys.modules, "js", SimpleNamespace(fetch=fetch))
+    monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=lambda value: ("js", value)))
+    await _deliver_webhook("https://example.com/hook", {}, None)
+    assert fetch.await_args.args == ("https://example.com/hook",)
+    assert fetch.await_args.kwargs == {
+        "method": "POST",
+        "headers": ("js", [("content-type", "application/json")]),
+        "body": "{}",
+        "redirect": "manual",
+    }
+
+
+async def test_deliver_webhook_without_a_fetch_delivers_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "js", None)
+    with patch("provide.uterm.cloudflare.do._webhooks.logger") as logger:
+        await _deliver_webhook("https://example.com/hook", {}, None)
+    logger.debug.assert_called_once_with("outbound fetch unavailable — skipping webhook delivery")
+
+
+async def test_deliver_webhook_goes_nowhere_but_where_it_was_registered_for() -> None:
+    fetch = AsyncMock()
+    await _deliver_webhook("https://example.com/hook", {}, "k" * 32, _fetch=fetch)
+    assert fetch.await_args.kwargs["redirect"] == "manual"
+
+
 @pytest.mark.asyncio
 async def test_deliver_webhook_hmac_signature() -> None:
     calls: list[tuple[str, dict, dict]] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append((url, json.loads(body), headers))
 
     secret = "uterm-test-secret-32-byte-minimum-key"
@@ -116,7 +146,7 @@ async def test_deliver_webhook_hmac_signature() -> None:
 async def test_deliver_webhook_no_signature_when_no_secret() -> None:
     calls: list[tuple[str, dict, dict]] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append((url, json.loads(body), headers))
 
     await _deliver_webhook("https://example.com/hook", {}, None, _fetch=mock_fetch)
@@ -126,7 +156,7 @@ async def test_deliver_webhook_no_signature_when_no_secret() -> None:
 
 @pytest.mark.asyncio
 async def test_deliver_webhook_fetch_error_logged_not_raised() -> None:
-    async def bad_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def bad_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         raise RuntimeError("network error")
 
     # Should not raise — errors are logged and swallowed
@@ -140,7 +170,7 @@ async def test_deliver_webhook_uses_module_level_fetch_when_no_fetch_arg(monkeyp
 
     calls: list[str] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append(url)
 
     monkeypatch.setattr(wh_mod, "_outbound_fetch", mock_fetch)
@@ -183,7 +213,7 @@ async def test_fire_webhooks_delivers_matching_event() -> None:
     runtime = _Runtime(store, worker_id="w1")
     calls: list[dict] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append(json.loads(body))
 
     await fire_webhooks(runtime, {"type": "snapshot", "seq": 1, "data": {}}, _fetch=mock_fetch)
@@ -285,32 +315,6 @@ async def test_fire_webhooks_invalid_pattern_skipped() -> None:
 
     await fire_webhooks(runtime, {"type": "snapshot", "screen": "anything", "seq": 1, "data": {}}, _fetch=mock_fetch)
     assert calls == []
-
-
-# ---------------------------------------------------------------------------
-# _validate_webhook_url
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        # urlparse itself raises on a malformed IPv6 literal → 79-80.
-        ("https://[::1", "url is not a valid URL"),
-        # https scheme but no host → 85.
-        ("https://", "url host is required"),
-        # host is a literal blocked host → 87.
-        ("https://localhost/hook", "url host is not allowed"),
-        # IPv6 loopback / link-local / ULA → 92.
-        ("https://[::1]/hook", "url host is not allowed"),
-        ("https://[fe80::1]/hook", "url host is not allowed"),
-        ("https://[fc00::1]/hook", "url host is not allowed"),
-        ("https://[fd00::1]/hook", "url host is not allowed"),
-    ],
-)
-def test_validate_webhook_url_rejects(url: str, expected: str) -> None:
-    """Preflight rejects malformed, hostless, blocked, and IPv6 private URLs."""
-    assert _validate_webhook_url(url) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -513,3 +517,33 @@ async def test_route_webhooks_register_encrypts_secret_when_key_configured(monke
     stored = store.load_webhooks("w1")[0]["secret"]
     assert stored.startswith("enc:v1:")
     assert "mysecret" not in stored
+
+
+_PASSWORD = "hunter2"  # pragma: allowlist secret
+_HOOK = f"https://user:{_PASSWORD}@example.com/hook?key={_PASSWORD}"
+_SHOWN = "https://***@example.com/hook?***"
+
+
+async def test_a_webhook_is_listed_without_the_credentials_in_its_url() -> None:
+    runtime = _Runtime(_make_store())
+    path = "/api/sessions/w1/webhooks"
+    created = await route_webhooks(runtime, _req(path, method="POST", body={"url": _HOOK}), path, path, "POST", "w1")
+    listed = await route_webhooks(runtime, _req(path), path, path, "GET", "w1")
+    assert json.loads(created.body)["url"] == _SHOWN
+    assert [hook["url"] for hook in json.loads(listed.body)["webhooks"]] == [_SHOWN]
+    assert [hook["url"] for hook in runtime.store.load_webhooks("w1")] == [_HOOK]
+
+
+@pytest.mark.parametrize("error", [TimeoutError, RuntimeError])
+async def test_a_failed_delivery_is_logged_without_the_destination(
+    error: type[Exception], caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fetch(url: str, **_options: Any) -> None:
+        raise error(f"cannot load: {url}")
+
+    await _deliver_webhook(_HOOK, {}, None, _fetch=fetch)
+    event = "webhook_delivery_timeout" if error is TimeoutError else "webhook_delivery_error"
+    assert event in caplog.text
+    assert "url=" not in caplog.text
+    assert "example.com" not in caplog.text
+    assert _PASSWORD not in caplog.text

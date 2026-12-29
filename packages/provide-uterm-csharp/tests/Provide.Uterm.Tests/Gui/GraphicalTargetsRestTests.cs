@@ -67,9 +67,8 @@ public class GraphicalTargetsRestTests
     [Fact]
     public async Task Definition_Validate_Normalizes_RfbEndpoint()
     {
-        var d = new Def { TargetId = "ok", Protocol = "RFB", Endpoint = "rfb://host.example:5901", Width = 10, Height = 10 };
+        var d = new Def { TargetId = "ok", Protocol = "rfb", Endpoint = "rfb://host.example:5901", Width = 10, Height = 10 };
         d.Validate();
-        Assert.Equal("rfb", d.Protocol);
         Assert.Equal("host.example:5901", d.Endpoint);
     }
 
@@ -237,8 +236,8 @@ public class GraphicalTargetsRestTests
         await reg.CreateAsync(scope, new Def { TargetId = "gt-w", TenantId = Tenant, Protocol = "memory", Width = 1, Height = 1 });
         Assert.Equal(GraphicalTargetErrorCode.Forbidden, (await Assert.ThrowsAsync<GraphicalTargetException>(async () => await reg.UpdateAsync(scope, new Def { TargetId = "gt-w", TenantId = "other", Protocol = "memory", Width = 1, Height = 1 }))).Code);
 
-        // Delete a static target the scope does not permit → Forbidden.
-        Assert.Equal(GraphicalTargetErrorCode.Forbidden,
+        // Delete a static target the scope does not permit → NotFound, as if there were none.
+        Assert.Equal(GraphicalTargetErrorCode.NotFound,
             (await Assert.ThrowsAsync<GraphicalTargetException>(async () => await reg.DeleteAsync(otherScope, "sys-t"))).Code);
     }
 
@@ -306,6 +305,37 @@ public class GraphicalTargetsRestTests
 
         // Gone.
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/graphical-targets/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rest_AnotherTenants_Target_Answers_As_One_That_Does_Not_Exist()
+    {
+        var reg = new InMemoryGraphicalTargetRegistry();
+        await reg.AddStaticAsync(new Def { TargetId = "gt-seeded", TenantId = "other", Protocol = "memory", Width = 5, Height = 5 });
+        Assert.True(GraphicalTargetScope.TryForTenant("other", out var other));
+        await reg.CreateAsync(other, new Def { TargetId = "gt-runtime", TenantId = "other", Protocol = "memory", Width = 5, Height = 5 });
+        await using var h = await Harness.StartAsync(graphicalTargets: reg);
+        using var client = h.Client();
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete })
+        {
+            var answers = new List<string>();
+            foreach (var id in new[] { "gt-missing", "gt-seeded", "gt-runtime" })
+            {
+                using var request = new HttpRequestMessage(method, "/api/graphical-targets/" + id);
+                if (method == HttpMethod.Put)
+                {
+                    request.Content = Json(new { protocol = "memory", width = 9, height = 9 });
+                }
+
+                using var answer = await client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.NotFound, answer.StatusCode);
+                answers.Add(await answer.Content.ReadAsStringAsync());
+            }
+
+            Assert.Single(answers.Distinct());
+        }
+
+        Assert.Equal(2, (await reg.ListAsync(other)).Count);
     }
 
     [Fact]
@@ -490,9 +520,8 @@ public class GraphicalTargetsRestTests
     public async Task Definition_Litevirt_Validate_RequiresEndpoint()
     {
         // litevirt is a supported canonical protocol; endpoint is required + normalized.
-        var ok = new Def { TargetId = "vm", Protocol = "LITEVIRT", Endpoint = "dns:///10.0.0.5:7443", Width = 8, Height = 8 };
+        var ok = new Def { TargetId = "vm", Protocol = "litevirt", Endpoint = "dns:///10.0.0.5:7443", Width = 8, Height = 8 };
         ok.Validate();
-        Assert.Equal("litevirt", ok.Protocol);
         Assert.Equal("10.0.0.5:7443", ok.Endpoint);
 
         // Missing endpoint → Invalid.
@@ -672,15 +701,6 @@ public class GraphicalTargetsRestTests
         }
 
         public ValueTask DisposeAsync() => _server.DisposeAsync();
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
     }
 }
 

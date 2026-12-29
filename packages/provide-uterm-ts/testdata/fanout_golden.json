@@ -71,5 +71,238 @@
   "bob_after_delete": [
    "g2"
   ]
+ },
+ "output_policy": {
+  "rule": {
+   "pattern": "tok-[a-z]+",
+   "replacement": "[TOKEN]"
+  },
+  "cases": [
+   {
+    "name": "a role with a rule",
+    "role": "operator",
+    "group": {
+     "mode": "parallel"
+    },
+    "outputs": {
+     "w1": "a tok-abc z",
+     "w2": "nothing"
+    },
+    "divergent_sessions": [
+     "w1",
+     "w2"
+    ],
+    "failed_sessions": [],
+    "results": [
+     {
+      "worker_id": "w1",
+      "ok": true,
+      "output_delta": "a [TOKEN] z",
+      "divergent": true
+     },
+     {
+      "worker_id": "w2",
+      "ok": true,
+      "output_delta": "nothing",
+      "divergent": true
+     }
+    ]
+   },
+   {
+    "name": "a role with none",
+    "role": "admin",
+    "group": {
+     "mode": "parallel"
+    },
+    "outputs": {
+     "w1": "a tok-abc z",
+     "w2": "nothing"
+    },
+    "divergent_sessions": [
+     "w1",
+     "w2"
+    ],
+    "failed_sessions": [],
+    "results": [
+     {
+      "worker_id": "w1",
+      "ok": true,
+      "output_delta": "a tok-abc z",
+      "divergent": true
+     },
+     {
+      "worker_id": "w2",
+      "ok": true,
+      "output_delta": "nothing",
+      "divergent": true
+     }
+    ]
+   },
+   {
+    "name": "outputs that differ in what is hidden",
+    "role": "operator",
+    "group": {
+     "mode": "parallel",
+     "divergence_threshold": 0.9
+    },
+    "outputs": {
+     "w1": "tok-aaaaaaaa",
+     "w2": "tok-bbbbbbbb",
+     "w3": "tok-cccccccc"
+    },
+    "divergent_sessions": [],
+    "failed_sessions": [],
+    "results": [
+     {
+      "worker_id": "w1",
+      "ok": true,
+      "output_delta": "[TOKEN]",
+      "divergent": false
+     },
+     {
+      "worker_id": "w2",
+      "ok": true,
+      "output_delta": "[TOKEN]",
+      "divergent": false
+     },
+     {
+      "worker_id": "w3",
+      "ok": true,
+      "output_delta": "[TOKEN]",
+      "divergent": false
+     }
+    ]
+   },
+   {
+    "name": "outputs that differ in what is shown",
+    "role": "admin",
+    "group": {
+     "mode": "parallel",
+     "divergence_threshold": 0.9
+    },
+    "outputs": {
+     "w1": "tok-aaaaaaaa",
+     "w2": "tok-bbbbbbbb",
+     "w3": "tok-cccccccc"
+    },
+    "divergent_sessions": [
+     "w1",
+     "w2",
+     "w3"
+    ],
+    "failed_sessions": [],
+    "results": [
+     {
+      "worker_id": "w1",
+      "ok": true,
+      "output_delta": "tok-aaaaaaaa",
+      "divergent": true
+     },
+     {
+      "worker_id": "w2",
+      "ok": true,
+      "output_delta": "tok-bbbbbbbb",
+      "divergent": true
+     },
+     {
+      "worker_id": "w3",
+      "ok": true,
+      "output_delta": "tok-cccccccc",
+      "divergent": true
+     }
+    ]
+   },
+   {
+    "name": "an error pattern that matches what is hidden",
+    "role": "operator",
+    "group": {
+     "mode": "sequential",
+     "stop_on_first_error": true,
+     "error_pattern": "tok-a"
+    },
+    "outputs": {
+     "w1": "tok-abc",
+     "w2": "tok-xyz"
+    },
+    "divergent_sessions": [],
+    "failed_sessions": [],
+    "results": [
+     {
+      "worker_id": "w1",
+      "ok": true,
+      "output_delta": "[TOKEN]",
+      "divergent": false
+     },
+     {
+      "worker_id": "w2",
+      "ok": true,
+      "output_delta": "[TOKEN]",
+      "divergent": false
+     }
+    ]
+   },
+   {
+    "name": "an error pattern that matches what is shown",
+    "role": "admin",
+    "group": {
+     "mode": "sequential",
+     "stop_on_first_error": true,
+     "error_pattern": "tok-a"
+    },
+    "outputs": {
+     "w1": "tok-abc",
+     "w2": "tok-xyz"
+    },
+    "divergent_sessions": [],
+    "failed_sessions": [
+     "w2"
+    ],
+    "results": [
+     {
+      "worker_id": "w1",
+      "ok": true,
+      "output_delta": "tok-abc",
+      "divergent": false
+     },
+     {
+      "worker_id": "w2",
+      "ok": false,
+      "output_delta": null,
+      "divergent": false
+     }
+    ]
+   },
+   {
+    "name": "an error pattern that matches the replacement",
+    "role": "operator",
+    "group": {
+     "mode": "sequential",
+     "stop_on_first_error": true,
+     "error_pattern": "TOKEN"
+    },
+    "outputs": {
+     "w1": "tok-abc",
+     "w2": "tok-xyz"
+    },
+    "divergent_sessions": [],
+    "failed_sessions": [
+     "w2"
+    ],
+    "results": [
+     {
+      "worker_id": "w1",
+      "ok": true,
+      "output_delta": "[TOKEN]",
+      "divergent": false
+     },
+     {
+      "worker_id": "w2",
+      "ok": false,
+      "output_delta": null,
+      "divergent": false
+     }
+    ]
+   }
+  ]
  }
 }

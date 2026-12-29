@@ -27,10 +27,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from fastapi import HTTPException
+
+from .tenant_helpers import authz_in_tenant
 
 MODULE = "provide.uterm.server.routes.sessions"
 
@@ -42,11 +44,11 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(*, can_read: bool = True, admin: bool = True, can_mutate: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_read_session = AsyncMock(return_value=can_read)
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     az.is_admin = AsyncMock(return_value=admin)
@@ -69,7 +71,7 @@ def _row(session_id: str, **fields: Any) -> dict[str, Any]:
 
 
 def _pairs(*rows: dict[str, Any]) -> list[tuple[dict[str, Any], Any]]:
-    return [(row, SimpleNamespace(session_id=row["session_id"])) for row in rows]
+    return [(row, SimpleNamespace(session_id=row["session_id"], tenant_id=row.get("tenant_id"))) for row in rows]
 
 
 def _registry_listing(*rows: dict[str, Any]) -> MagicMock:
@@ -115,6 +117,17 @@ class TestListAuthorizationFilter:
             await _handler("sessions.list")(req)
 
         assert az.can_read_session.await_args.args[0] is principal
+
+    async def test_whose_a_session_is_stays_within_its_tenant(self) -> None:
+        az, principal = _authz(), _principal("bob")
+        az.reaches = AsyncMock(side_effect=lambda p, d: p is principal and d.session_id == "ours")
+        reg = _registry_listing(_row("ours", owner="alice"), _row("theirs", owner="alice"))
+        req = _request(registry=reg, authz_obj=az, principal=principal)
+
+        with patch(f"{MODULE}.model_dump", side_effect=lambda status: status):
+            rows = await _handler("sessions.list")(req)
+
+        assert {row["session_id"]: row["owner"] for row in rows} == {"ours": "alice", "theirs": None}
 
     async def test_an_unreadable_listing_is_empty_not_an_error(self) -> None:
         rows = await _list([_row("a"), _row("b")], authz_obj=_authz(can_read=False))
@@ -332,14 +345,14 @@ class TestBulkDeleteAuthorization:
         req = _request(registry=reg, authz_obj=az, principal=principal)
 
         with patch(f"{MODULE}.model_dump", side_effect=lambda s: s), patch(f"{MODULE}.audit_event"):
-            await _handler("sessions.bulk_delete")(req, {})
+            await _handler("sessions.bulk_delete")(req, {"filter": {}})
 
         az.is_admin.assert_awaited_once_with(principal)
 
 
 class TestBulkDeleteFilters:
-    async def test_no_filter_deletes_everything_readable(self) -> None:
-        result, reg, _audit = await _bulk([_row("a"), _row("b")], {})
+    async def test_an_empty_filter_deletes_everything_readable(self) -> None:
+        result, reg, _audit = await _bulk([_row("a"), _row("b")], {"filter": {}})
 
         assert _deleted(reg) == ["a", "b"]
         assert result == {"deleted": 2}
@@ -353,14 +366,15 @@ class TestBulkDeleteFilters:
         assert _deleted(reg) == ["a"]
         assert result == {"deleted": 1}
 
-    async def test_a_blank_state_filter_is_no_filter(self) -> None:
-        """``.strip() or None`` — whitespace must not match a real state."""
-        _result, reg, _audit = await _bulk(
-            [_row("a", lifecycle_state="stopped"), _row("b", lifecycle_state="running")],
-            {"filter": {"state": "   "}},
-        )
+    async def test_a_blank_state_is_refused(self) -> None:
+        reg = _registry_listing(_row("a"))
+        with pytest.raises(HTTPException) as exc:
+            await _handler("sessions.bulk_delete")(
+                _request(registry=reg, authz_obj=_authz()), {"filter": {"state": "   "}}
+            )
 
-        assert _deleted(reg) == ["a", "b"]
+        assert exc.value.status_code == 422
+        reg.delete_session.assert_not_awaited()
 
     async def test_older_than_keeps_sessions_stopped_too_recently(self) -> None:
         _result, reg, _audit = await _bulk(
@@ -406,19 +420,33 @@ class TestBulkDeleteFilters:
 
 class TestBulkDeleteAudit:
     async def test_the_audit_names_every_deleted_session(self) -> None:
-        _result, _reg, audit = await _bulk([_row("a"), _row("b")], {"filter": {}})
+        """An id says little without its tenant, so each tenant has a record of its own."""
+        rows = [_row("a", tenant_id="acme"), _row("b"), _row("c", tenant_id="acme")]
+        result, reg, audit = await _bulk(rows, {"filter": {}})
 
-        audit.assert_called_once_with(
-            "session.bulk_delete",
-            principal="alice",
-            session_id="a,b",
-            source_ip="1.2.3.4",
-            detail={"count": 2, "filter": {}},
-        )
+        assert result == {"deleted": 3}
+        assert _deleted(reg) == ["a", "c", "b"]
+        said = {"principal": "alice", "tenant_id": "globex", "source_ip": "1.2.3.4"}
+        assert audit.mock_calls == [
+            call(
+                "session.bulk_delete",
+                **said,
+                session_id="a,c",
+                session_tenant_id="acme",
+                detail={"count": 2, "filter": {}},
+            ),
+            call(
+                "session.bulk_delete",
+                **said,
+                session_id="b",
+                session_tenant_id=None,
+                detail={"count": 1, "filter": {}},
+            ),
+        ]
 
     async def test_deleting_nothing_writes_no_audit_record(self) -> None:
         """An empty sweep is not an event; logging it would bury the real ones."""
-        result, _reg, audit = await _bulk([], {})
+        result, _reg, audit = await _bulk([], {"filter": {}})
 
         assert result == {"deleted": 0}
         audit.assert_not_called()

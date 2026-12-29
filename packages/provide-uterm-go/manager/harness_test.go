@@ -120,3 +120,13 @@ func doJSON(t *testing.T, h http.Handler, method, target string, body string) (i
 	}
 	return rec.Code, m
 }
+
+// waitForLaunches waits until nothing starts agents in the background any more.
+func (pm *AgentProcessManager) waitForLaunches() {
+	pm.mu.Lock()
+	tasks := pm.spawns
+	pm.mu.Unlock()
+	if tasks != nil {
+		tasks.running.Wait()
+	}
+}

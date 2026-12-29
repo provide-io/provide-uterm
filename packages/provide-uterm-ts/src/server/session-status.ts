@@ -57,17 +57,26 @@ export interface SessionDefinition {
   recording_enabled: boolean | null;
   created_at: string;
   owner: string | null;
+  /** Whose it is: people of another tenant do not reach it, and an owner is somebody of this one. */
+  tenant_id: string | null;
   visibility: Visibility;
+  /** Gone with its last browser. */
+  ephemeral: boolean;
+  presence?: boolean;
+  auto_transfer_idle_s?: number;
+  keystroke_queue?: "display" | "replay";
+  keystroke_replay_confirm?: boolean;
 }
 
 /** What a running session knows about itself that its definition does not. */
 export interface SessionRuntimeState {
-  config_pending_restart?: boolean;
   lifecycle_state: SessionLifecycle;
   connected: boolean;
   /** When it stopped, in seconds, or `null` while it has not. */
   stopped_at: number | null;
   last_error: string | null;
+  /** Whether a change of its connector's settings waits for the next start. */
+  config_pending_restart: boolean;
 }
 
 /** One session, in the shape `GET /api/sessions` answers with. */
@@ -84,6 +93,7 @@ export interface SessionRuntimeStatus {
   recording_enabled: boolean;
   recording_available: boolean;
   owner: string | null;
+  tenant_id: string | null;
   visibility: Visibility;
   stopped_at: number | null;
   last_error: string | null;
@@ -100,6 +110,7 @@ export const INITIAL_RUNTIME_STATE: SessionRuntimeState = {
   connected: false,
   stopped_at: null,
   last_error: null,
+  config_pending_restart: false,
 };
 
 /**
@@ -143,11 +154,20 @@ export function sessionRuntimeStatus(
     // questions, and a client reads whichever it needs.
     recording_available: recording,
     owner: definition.owner,
+    tenant_id: definition.tenant_id,
     visibility: definition.visibility,
     stopped_at: state.stopped_at,
     last_error: state.last_error,
-    config_pending_restart: state.config_pending_restart ?? false,
+    config_pending_restart: state.config_pending_restart,
   };
+}
+
+/** When an entry says it was made, which TOML can write as a time and not as text. */
+function createdAtOf(value: unknown): string | undefined {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  return value === undefined ? undefined : String(value);
 }
 
 /**
@@ -172,8 +192,14 @@ export function sessionDefinitionFrom(entry: Readonly<Record<string, unknown>>, 
     auto_start: (entry.auto_start as boolean) ?? true,
     tags: (entry.tags as string[]) ?? [],
     recording_enabled: (entry.recording_enabled as boolean | null) ?? null,
-    created_at: entry.created_at === undefined ? createdAt : String(entry.created_at),
+    created_at: createdAtOf(entry.created_at) ?? createdAt,
     owner: (entry.owner as string | null) ?? null,
+    tenant_id: (entry.tenant_id as string | null) ?? null,
     visibility: (entry.visibility as Visibility) ?? "public",
+    ephemeral: (entry.ephemeral as boolean) ?? false,
+    presence: entry.presence === true,
+    auto_transfer_idle_s: (entry.auto_transfer_idle_s as number) ?? 30,
+    keystroke_queue: entry.keystroke_queue === "replay" ? "replay" : "display",
+    keystroke_replay_confirm: entry.keystroke_replay_confirm !== false,
   };
 }

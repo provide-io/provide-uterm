@@ -66,6 +66,7 @@ public class ServerConfigSessionTests
             presence = true
             auto_transfer_idle_s = 90
             keystroke_queue = "replay"
+            keystroke_replay_confirm = false
 
             [sessions.connector_config]
             host = "bbs.example.com"
@@ -73,6 +74,10 @@ public class ServerConfigSessionTests
             """);
 
         var s = Assert.Single(cfg.Sessions);
+        Assert.True(s.Presence);
+        Assert.Equal(90, s.AutoTransferIdleS);
+        Assert.Equal("replay", s.KeystrokeQueue);
+        Assert.False(s.KeystrokeReplayConfirm);
         Assert.Equal("full", s.SessionId);
         Assert.Equal("Full", s.DisplayName);
         Assert.Equal("telnet", s.ConnectorType);
@@ -83,9 +88,6 @@ public class ServerConfigSessionTests
         Assert.Equal("alice", s.Owner);
         Assert.Equal("private", s.Visibility);
         Assert.True(s.Ephemeral);
-        Assert.True(s.Presence);
-        Assert.Equal(90, s.AutoTransferIdleS);
-        Assert.Equal("replay", s.KeystrokeQueue);
         Assert.Equal("bbs.example.com", s.ConnectorConfig["host"]);
         Assert.Equal(23L, s.ConnectorConfig["port"]);
     }
@@ -100,6 +102,10 @@ public class ServerConfigSessionTests
 
         var s = Assert.Single(cfg.Sessions);
         // display_name defaults to session_id (the before-validator does this).
+        Assert.False(s.Presence);
+        Assert.Equal(30, s.AutoTransferIdleS);
+        Assert.Equal("display", s.KeystrokeQueue);
+        Assert.True(s.KeystrokeReplayConfirm);
         Assert.Equal("bare", s.DisplayName);
         Assert.Equal("shell", s.ConnectorType);
         Assert.Equal("open", s.InputMode);
@@ -109,9 +115,6 @@ public class ServerConfigSessionTests
         Assert.Null(s.Owner);
         Assert.Equal("public", s.Visibility);
         Assert.False(s.Ephemeral);
-        Assert.False(s.Presence);
-        Assert.Equal(30, s.AutoTransferIdleS);
-        Assert.Equal("display", s.KeystrokeQueue);
         Assert.Empty(s.ConnectorConfig);
     }
 
@@ -163,6 +166,7 @@ public class ServerConfigSessionTests
             presence = true
             auto_transfer_idle_s = 5
             keystroke_queue = "replay"
+            keystroke_replay_confirm = false
             created_at = "2026-01-01T00:00:00Z"
             """);
 

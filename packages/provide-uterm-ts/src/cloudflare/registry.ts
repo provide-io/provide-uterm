@@ -18,27 +18,69 @@
  * unreadable entry must not cost the whole listing.
  */
 
+/** One page of a listing. */
+export interface KeyPage {
+  keys: ReadonlyArray<{ name: string }>;
+  list_complete?: boolean;
+  /** Where the next page begins. */
+  cursor?: string | undefined;
+}
+
 /** The key-value store a Worker is bound to. */
 export interface SessionRegistryKV {
-  get(key: string): Promise<string | null | undefined>;
+  get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
-  list(options: { prefix: string }): Promise<unknown>;
+  list(options: { prefix: string; cursor?: string | undefined }): Promise<KeyPage>;
 }
 
 /** A Worker environment, which may or may not have a registry bound. */
 export interface RegistryEnv {
-  SESSION_REGISTRY?: SessionRegistryKV;
+  SESSION_REGISTRY?: SessionRegistryKV | undefined;
 }
 
 /** What a session says about itself beyond its status. */
 export interface SessionMeta {
+  input_mode?: string | undefined;
   display_name?: string;
   created_at?: number;
   connector_type?: string;
   tags?: string[];
   owner?: string | null;
+  /** The tenant that it is of. It and its owner are said by who makes it, and by nobody else. */
+  tenant_id?: string | null;
   visibility?: string;
+  /** The page that guests of a tunnel are sent to. */
+  share_page?: string;
+}
+
+/**
+ * Whether somebody said what a session is, and who may see it.
+ *
+ * Whoever creates a session does. A worker that merely connects does not.
+ */
+export function isDescribed(entry: { visibility?: unknown }): boolean {
+  return Boolean(entry.visibility);
+}
+
+/**
+ * Whether an entry is of a session of another tenant than this one, both of which somebody described.
+ *
+ * The id of a login says who and where, so it can be used again.
+ */
+export function isOfAnother(entry: Record<string, unknown>, session: SessionMeta): boolean {
+  return isDescribed(entry) && isDescribed(session) && (entry.tenant_id ?? null) !== (session.tenant_id ?? null);
+}
+
+/**
+ * Whether an entry is from before the tokens of its tunnel were changed.
+ *
+ * The registry shows for up to a minute what was there before. Whoever writes
+ * such an entry back brings revoked tokens back to life. What is not there is
+ * not old: that session was deleted.
+ */
+export function isOutdated(entry: Record<string, unknown>, credentialsAt: number): boolean {
+  return Object.keys(entry).length > 0 && Number(entry.credentials_at ?? 0) < credentialsAt;
 }
 
 /** Options for {@link updateKvSession}. */
@@ -49,14 +91,17 @@ export interface UpdateKvSessionOptions {
   recording_enabled?: boolean;
   recording_available?: boolean;
   meta?: SessionMeta;
-  remove_offline?: boolean;
+  /** When the tokens of its tunnel were changed last, in seconds since the epoch. */
+  credentials_at?: number;
+  /** Asked once the entry was read, which takes a while, whether it is still to be written. */
+  still?: () => boolean;
 }
 
 /** How often the alarm rewrites a live entry. */
 export const KV_REFRESH_S = 60;
 
 /** What every session document's key begins with. */
-const KV_PREFIX = "session:";
+export const SESSION_KEY_PREFIX = "session:";
 
 /**
  * Fields that must never leave in a fleet listing.
@@ -78,50 +123,86 @@ const LIST_REDACT_KEYS: ReadonlySet<string> = new Set([
   "control_invite_hash",
 ]);
 
-/** A plain object, as JSON produces. */
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * A value the caller actually supplied.
- *
- * The reference tests these with `or`, so a zero is falsy there too — it
- * reaches the same answer here because every numeric fallback is itself zero.
- */
-function supplied<T>(value: T | undefined | null | ""): T | undefined {
-  return value === undefined || value === null || value === "" ? undefined : (value as T);
-}
+/** An entry without what its tunnel is opened with. */
+const redacted = (entry: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(entry).filter(([key]) => !LIST_REDACT_KEYS.has(key)));
 
 /** One session's key. */
-function sessionKey(workerId: string): string {
-  return `${KV_PREFIX}${workerId}`;
-}
-
-/** Read and parse an entry, or nothing at all. */
-async function readEntry(kv: SessionRegistryKV, key: string): Promise<Record<string, unknown>> {
-  let raw: string | null | undefined;
-  try {
-    raw = await kv.get(key);
-  } catch {
-    // Unreadable is treated as absent: the status is still worth writing, and
-    // losing it as well as the merge would take the session out of the fleet
-    // list entirely.
-    return {};
-  }
-  if (raw === null || raw === undefined) {
-    return {};
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isObject(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
+export function sessionKey(workerId: string): string {
+  return `${SESSION_KEY_PREFIX}${workerId}`;
 }
 
 /**
- * Write, or remove, this session's entry.
+ * Read one session's entry, as it is stored: with what a listing leaves out.
+ *
+ * @returns Nothing for a session, or a registry, that is not there.
+ * @throws SyntaxError if it is no entry, and whatever the store does. That is
+ *   not the same as absent: what somebody would write over it may be the
+ *   digests of a tunnel's tokens.
+ */
+export async function readKvSession(
+  kv: SessionRegistryKV | undefined,
+  sessionId: string,
+): Promise<Record<string, unknown> | undefined> {
+  const raw = await kv?.get(sessionKey(sessionId));
+  if (!raw) {
+    return undefined;
+  }
+  return parseEntry(raw);
+}
+
+/** The same for whoever may write over it. What is no entry is nobody's. @throws Whatever the store does. */
+export async function readIfEntry(
+  kv: SessionRegistryKV | undefined,
+  sessionId: string,
+): Promise<Record<string, unknown> | undefined> {
+  return await readKvSession(kv, sessionId).catch((error: unknown) => {
+    if (error instanceof SyntaxError) {
+      return undefined;
+    }
+    throw error;
+  });
+}
+
+/** @throws SyntaxError if it is no entry. */
+function parseEntry(raw: string): Record<string, unknown> {
+  const entry: unknown = JSON.parse(raw);
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    throw new SyntaxError("no session's entry");
+  }
+  return entry as Record<string, unknown>;
+}
+
+/** An entry as it is stored, without what its tunnel is opened with. What is no entry has nothing of the kind. */
+export function withoutSecrets(raw: string): string {
+  try {
+    return JSON.stringify(redacted(parseEntry(raw)));
+  } catch {
+    return raw;
+  }
+}
+
+/** What is there to write over: nothing of an entry that is none, and no answer when the store fails. */
+async function readForUpdate(kv: SessionRegistryKV, workerId: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    return (await readKvSession(kv, workerId)) ?? {};
+  } catch (error) {
+    return error instanceof SyntaxError ? {} : undefined;
+  }
+}
+
+/** Whether an entry is there for nothing but a worker's connection. */
+function isOnlyConnected(entry: Record<string, unknown>, meta: SessionMeta): boolean {
+  return !(isDescribed(meta) || isDescribed(entry) || Object.keys(entry).some((name) => LIST_REDACT_KEYS.has(name)));
+}
+
+/**
+ * Write this session's status to its entry.
+ *
+ * The entry outlives the worker's connection: the digests of a tunnel's tokens
+ * are in it, and its agent comes back with one. Only what is there for nothing
+ * but that connection goes with it. An entry that is gone when the worker
+ * leaves was deleted, and is not written again.
  *
  * A read-modify-write, not an overwrite. The tunnel API keeps credential
  * hashes, a revoked flag, expiry and one-time invites in this same key, and
@@ -131,127 +212,109 @@ async function readEntry(kv: SessionRegistryKV, key: string): Promise<Record<str
  * authoritative for the credentials while this stays authoritative for the
  * status.
  *
+ * What the session is goes along only if `meta` is a description. An object
+ * that did not learn it must not write what it assumes over the entry of
+ * whoever created the session.
+ *
  * Does nothing when no registry is bound, which is how a deployment without
  * one runs at all.
+ *
+ * @returns Whether that is all. It has to be said again later when the
+ *   registry cannot be read or written, or shows an entry from before the
+ *   tunnel's tokens were changed, or that of another tenant's session.
  */
 export async function updateKvSession(
   env: RegistryEnv,
   workerId: string,
   options: UpdateKvSessionOptions,
-): Promise<void> {
-  // Every call below is wrapped, so an absent binding would be swallowed
-  // rather than raise — this returns before doing the work at all.
-  const kv = env.SESSION_REGISTRY;
+): Promise<boolean> {
+  const { SESSION_REGISTRY: kv } = env;
   if (kv === undefined) {
-    return;
+    return true;
   }
-  const key = sessionKey(workerId);
-
-  if (options.connected === false && (options.remove_offline ?? true)) {
-    // A stopped session leaves the fleet list rather than lingering in it.
-    try {
-      await kv.delete(key);
-    } catch {
-      // Nothing to do about it; the safety-net expiry will catch the entry.
+  const existing = await readForUpdate(kv, workerId);
+  if (options.still?.() === false) {
+    return true;
+  }
+  const meta = options.meta ?? {};
+  if (existing === undefined || isOutdated(existing, options.credentials_at ?? 0) || isOfAnother(existing, meta)) {
+    return false;
+  }
+  if (options.connected === false) {
+    if (Object.keys(existing).length === 0) {
+      return true;
     }
-    return;
+    if (isOnlyConnected(existing, meta)) {
+      await deleteKvSession(env, workerId);
+      return true;
+    }
   }
-
-  const existing = await readEntry(kv, key);
   // No connection state means "leave it as it was" — a heartbeat that does
   // not know must not report the session as gone.
   const connected = options.connected ?? Boolean(existing.connected);
-  const meta = options.meta ?? {};
 
   const status: Record<string, unknown> = {
     session_id: workerId,
-    display_name: supplied(meta.display_name) ?? workerId,
-    created_at: supplied(meta.created_at) ?? 0.0,
-    connector_type: supplied(meta.connector_type) ?? "unknown",
     lifecycle_state: connected ? "running" : "stopped",
     input_mode: options.input_mode ?? "hijack",
     connected,
     auto_start: false,
-    tags: supplied(meta.tags) ?? [],
     recording_enabled: options.recording_enabled ?? true,
     recording_available: options.recording_available ?? false,
-    owner: meta.owner ?? null,
-    visibility: supplied(meta.visibility) ?? "public",
     last_error: null,
     hijacked: options.hijacked ?? false,
   };
+  const description: Record<string, unknown> = {
+    display_name: meta.display_name || workerId,
+    created_at: meta.created_at || 0,
+    connector_type: meta.connector_type || "unknown",
+    tags: meta.tags ?? [],
+  };
+  const entry = isDescribed(meta)
+    ? {
+        ...existing,
+        ...status,
+        ...description,
+        owner: meta.owner ?? null,
+        tenant_id: meta.tenant_id ?? null,
+        visibility: meta.visibility,
+      }
+    : { ...existing, ...description, ...existing, ...status };
 
-  try {
-    await kv.put(key, JSON.stringify({ ...existing, ...status }));
-  } catch {
-    // A network hop that failed. The session keeps running.
+  const written = JSON.stringify(entry);
+  if (written === JSON.stringify(existing)) {
+    // An alarm asks for this every minute, and a write costs more than a read.
+    return true;
   }
+  return await kv.put(sessionKey(workerId), written).then(
+    () => true,
+    () => false,
+  );
 }
 
-/**
- * Read one session's entry.
- *
- * Unredacted: a Durable Object reads its own entry to bootstrap a tunnel and
- * needs the credential material a listing must not hand out.
- */
-export async function getKvSession(env: RegistryEnv, workerId: string): Promise<Record<string, unknown> | undefined> {
-  const kv = env.SESSION_REGISTRY;
-  if (kv === undefined) {
-    return undefined;
-  }
-  try {
-    const raw = await kv.get(sessionKey(workerId));
-    // An empty value is absent rather than a parse failure to swallow. Both
-    // end in nothing, but only one of them is a store that lost the entry.
-    if (raw === null || raw === undefined || raw === "") {
-      return undefined;
-    }
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Remove one session's entry. */
+/** Remove one session's entry, if the store takes it. */
 export async function deleteKvSession(env: RegistryEnv, workerId: string): Promise<void> {
-  const kv = env.SESSION_REGISTRY;
-  if (kv === undefined) {
-    return;
-  }
-  try {
-    await kv.delete(sessionKey(workerId));
-  } catch {
-    // As above: the expiry will catch it.
-  }
+  await env.SESSION_REGISTRY?.delete(sessionKey(workerId)).catch(() => undefined);
 }
 
 /**
- * The key names in a listing, whatever shape it arrived in.
+ * Every key that starts with a prefix.
  *
- * The shape checks reach the same answer as letting the caller's `try` catch
- * a malformed listing, but they say that a listing which is not one yields no
- * sessions rather than being an error to swallow.
+ * The store hands out a thousand at a time, and says where to go on.
+ *
+ * @throws Whatever the store does.
  */
-function listedKeys(result: unknown): string[] {
-  if (!isObject(result)) {
-    return [];
-  }
-  const keys = result.keys;
-  if (!Array.isArray(keys)) {
-    return [];
-  }
+export async function listKeys(kv: SessionRegistryKV | undefined, prefix: string): Promise<string[]> {
   const names: string[] = [];
-  for (const entry of keys) {
-    // Read as a property of an object rather than off anything: a listing
-    // entry that is not one has no name, which the string test below would
-    // also conclude.
-    const name = isObject(entry) ? entry.name : undefined;
-    // An empty name is skipped here rather than fetched and found missing —
-    // the same listing either way, one fewer round trip.
-    if (typeof name === "string" && name !== "") {
-      names.push(name);
-    }
-  }
+  let cursor: string | undefined;
+  let more: string | undefined;
+  do {
+    cursor = more;
+    const page = await kv?.list({ prefix, cursor });
+    names.push(...(page?.keys ?? []).map(({ name }) => name));
+    more = page?.list_complete === false ? page.cursor : undefined;
+    // The same place again would be asked for without an end.
+  } while (more && more !== cursor);
   return names;
 }
 
@@ -260,31 +323,20 @@ function listedKeys(result: unknown): string[] {
  *
  * One unreadable entry is stepped over rather than costing the listing.
  */
-export async function listKvSessions(env: RegistryEnv): Promise<Array<Record<string, unknown>>> {
-  const kv = env.SESSION_REGISTRY;
-  if (kv === undefined) {
-    return [];
-  }
+export async function listKvSessions({ SESSION_REGISTRY: kv }: RegistryEnv): Promise<Array<Record<string, unknown>>> {
   let names: string[];
   try {
-    names = listedKeys(await kv.list({ prefix: KV_PREFIX }));
+    names = await listKeys(kv, SESSION_KEY_PREFIX);
   } catch {
     return [];
   }
-
   const sessions: Array<Record<string, unknown>> = [];
   for (const name of names) {
-    try {
-      const raw = await kv.get(name);
-      if (raw === null || raw === undefined || raw === "") {
-        continue;
-      }
-      const entry: unknown = JSON.parse(raw);
-      if (isObject(entry)) {
-        sessions.push(Object.fromEntries(Object.entries(entry).filter(([key]) => !LIST_REDACT_KEYS.has(key))));
-      }
-    } catch {
-      // A corrupt document costs itself, not the listing.
+    // A corrupt document costs itself, not the listing.
+    const entry = await readKvSession(kv, name.slice(SESSION_KEY_PREFIX.length)).catch(() => undefined);
+    if (entry !== undefined) {
+      // One that nobody described is an admin's only.
+      sessions.push({ owner: null, tenant_id: null, visibility: "private", ...redacted(entry) });
     }
   }
   return sessions;

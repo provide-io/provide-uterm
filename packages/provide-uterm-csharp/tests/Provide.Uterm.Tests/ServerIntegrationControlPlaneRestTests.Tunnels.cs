@@ -236,7 +236,7 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
             insp.EnsureSuccessStatusCode();
             var html = await insp.Content.ReadAsStringAsync();
             Assert.Contains("page_kind", html);
-            Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/app/inspect/bad!id")).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await http.GetAsync("/app/inspect/bad!id")).StatusCode);
 
             // Share invalid session id
             Assert.Equal(HttpStatusCode.UnprocessableEntity,
@@ -458,7 +458,7 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
         var create = await ahttp.PostAsync(
             "/api/tunnels",
             new StringContent(
-                """{"tunnel_type":"   ","display_name":"   "}""",
+                """{"display_name":"   "}""",
                 Encoding.UTF8,
                 "application/json"));
         create.EnsureSuccessStatusCode();
@@ -521,9 +521,8 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
         // Registry missing status
         var reg = new InMemorySessionRegistry();
         Assert.False(reg.TryGetStatus("nope", out _));
-        Assert.Null(reg.StartSession("nope"));
+        Assert.Null(reg.Report("nope", _ => throw new InvalidOperationException("there is none")));
         Assert.Null(reg.StopSession("nope"));
-        Assert.Null(reg.RestartSession("nope"));
         Assert.Null(reg.ClearSession("nope"));
         Assert.Null(reg.SetMode("nope", "open"));
 
@@ -551,13 +550,13 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
             WorkerIds = new List<string> { "w1", "w2" },
             QuiesceMs = 10,
             MaxResponseMs = 20,
-        }, "creator");
+        }, FanoutAdmin("creator").Identity);
         var sent = await ctrl.SendAsync(gid, "look", FanoutAdmin("creator"), quiesceMs: 1, maxResponseMs: 1);
         Assert.Equal(2, sent.FailedSessions.Count);
 
         // No hub → ok=false for each worker
         var noHub = new Controller(null, new ControllerConfig { Authorizer = new AllowFanoutAuthorizer() });
-        var gid2 = noHub.CreateGroup(new Group { Name = "n", WorkerIds = new List<string> { "a" } }, "c");
+        var gid2 = noHub.CreateGroup(new Group { Name = "n", WorkerIds = new List<string> { "a" } }, FanoutAdmin("c").Identity);
         var sent2 = await noHub.SendAsync(gid2, "x", FanoutAdmin("c"));
         Assert.Single(sent2.FailedSessions);
 
@@ -601,10 +600,10 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
         // Message content, not just the exception type: the two guards below
         // it (regex compile failure, and every ValidateUrl row above) also
         // throw plain ArgumentException, so only the text says which one fired.
-        var tooLong = Assert.Throws<ArgumentException>(() => mgr.ValidatePattern(new string('a', 201)));
-        Assert.Contains("max length 200", tooLong.Message, StringComparison.Ordinal);
+        var tooLong = Assert.Throws<ArgumentException>(() => mgr.ValidatePattern(new string('a', 257)));
+        Assert.Equal("invalid pattern: longer than 256 characters", tooLong.Message);
         var badRegex = Assert.Throws<ArgumentException>(() => mgr.ValidatePattern("["));
-        Assert.Contains("invalid pattern", badRegex.Message, StringComparison.Ordinal);
+        Assert.Equal("invalid pattern: not a valid regex", badRegex.Message);
         mgr.ValidatePattern("ok");
         mgr.ValidatePattern(null);
         mgr.ValidatePattern("");

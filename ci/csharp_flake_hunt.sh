@@ -57,7 +57,8 @@ run_iteration() {
   if [ "$MODE" = "cover" ]; then
     CI=true make -C "$CSHARP" cover-batch BATCH=2 > "$LOG" 2>&1
   else
-    dotnet test "$PROJECT" -c Release --no-build --nologo -v quiet \
+    # A filter that matches nothing would count as a pass, time after time.
+    python3 "$CSHARP/ci/run_tests.py" dotnet test "$PROJECT" -c Release --no-build --nologo -v quiet \
       --filter "${FILTER:?FILTER is required for MODE=test}" > "$LOG" 2>&1
   fi
 }

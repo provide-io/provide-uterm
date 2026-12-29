@@ -73,17 +73,7 @@ public static class DevIdp
 
         var path = ResolvedTokenPath(options.TokenPath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, jwt);
-        try
-        {
-            // Best-effort 0600 on Unix (a no-op where modes do not exist).
-            FileIo.FileIo.TrySetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-        catch
-        {
-            // ignore permission errors
-        }
-
+        FileIo.FileIo.WritePrivate(path, Encoding.UTF8.GetBytes(jwt));
         return jwt;
     }
 

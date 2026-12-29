@@ -4,9 +4,13 @@
 #
 """Tests for provide.uterm.shell.terminal._connector — UshellConnector."""
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from provide.uterm.shell._output import BANNER, PROMPT
+from provide.uterm.shell.commands import AnimatedResult
 from provide.uterm.shell.terminal._connector import UshellConnector
 
 # ---------------------------------------------------------------------------
@@ -42,13 +46,6 @@ async def test_display_name_defaults_to_session_id():
 async def test_display_name_override():
     conn = UshellConnector("my-id", display_name="Pretty Name")
     assert conn._display_name == "Pretty Name"
-
-
-async def test_extra_ctx_injected():
-    conn = UshellConnector("s1", extra_ctx={"MY_CTX": 42})
-    # extra_ctx available in sandbox namespace
-    out = conn._sandbox.run("MY_CTX")
-    assert "42" in out
 
 
 # ---------------------------------------------------------------------------
@@ -136,9 +133,10 @@ async def test_handle_control_returns_empty():
 async def test_get_snapshot_structure():
     conn = UshellConnector("my-session")
     await conn.start()
+    await conn.poll_messages()
     snap = await conn.get_snapshot()
     assert snap["type"] == "snapshot"
-    assert "my-session" in snap["screen"]
+    assert snap["screen"] == BANNER + PROMPT
     assert isinstance(snap["cursor"], dict)
     assert snap["cols"] == 80
     assert snap["rows"] == 24
@@ -159,24 +157,13 @@ async def test_get_snapshot_cursor_updates_with_input():
 
 
 async def test_get_snapshot_reflects_last_command_output():
-    # After a command runs, the snapshot must show that output (the last
-    # full-screen frame), not the bare prompt — otherwise a browser/RFB viewer
-    # connecting after a `render` scene sees only `ushell …>` (the hub caches
-    # this snapshot as last_snapshot for late joiners).
+    # After a command runs, the snapshot must show its output: the hub keeps
+    # it as last_snapshot for whoever joins late.
     conn = UshellConnector("s1")
     await conn.start()
     await conn.handle_input("help\r")
     snap = await conn.get_snapshot()
     assert "ushell commands" in snap["screen"]
-
-
-async def test_get_snapshot_falls_back_to_prompt_before_any_output():
-    # A fresh session that has produced no full-screen frame shows the prompt.
-    conn = UshellConnector("fresh-session")
-    await conn.start()
-    snap = await conn.get_snapshot()
-    assert "fresh-session" in snap["screen"]
-    assert snap["screen"].endswith(PROMPT)
 
 
 # ---------------------------------------------------------------------------
@@ -191,7 +178,6 @@ async def test_get_analysis_structure():
     assert "[ushell analysis" in analysis
     assert "connected: True" in analysis
     assert "current_line:" in analysis
-    assert "sandbox_names:" in analysis
 
 
 async def test_get_analysis_not_connected():
@@ -241,7 +227,7 @@ async def test_set_mode_open():
 
 
 async def test_config_param_accepted():
-    conn = UshellConnector("s1", _config={"unused": True})
+    conn = UshellConnector("s1", config={"unused": True})
     await conn.start()
     assert conn.is_connected()
 
@@ -249,16 +235,6 @@ async def test_config_param_accepted():
 # ---------------------------------------------------------------------------
 # extra_ctx propagation (mutation killers)
 # ---------------------------------------------------------------------------
-
-
-async def test_extra_ctx_available_via_py_command():
-    # Kills mutmut_18: CommandDispatcher(ctx, None) creates a sandbox
-    # without extra_ctx names, so `py MY_CTX` would NameError.
-    conn = UshellConnector("s1", extra_ctx={"MY_CTX": 99})
-    await conn.start()
-    frames = await conn.handle_input("py MY_CTX\r")
-    data = " ".join(f["data"] for f in frames)
-    assert "99" in data
 
 
 async def test_extra_ctx_visible_in_env_command():
@@ -297,15 +273,7 @@ async def test_get_analysis_line_structure():
     assert lines[0].startswith("[ushell analysis")
     assert lines[1].startswith("connected:")
     assert lines[2].startswith("current_line:")
-    assert lines[3].startswith("sandbox_names:")
-
-
-async def test_get_analysis_sandbox_names_excludes_dunders():
-    # Kills mutmut_4 (filter inverted) and mutmut_6 (prefix 'XX__XX')
-    conn = UshellConnector("s1")
-    analysis = await conn.get_analysis()
-    sandbox_line = next(ln for ln in analysis.split("\n") if ln.startswith("sandbox_names:"))
-    assert "__builtins__" not in sandbox_line
+    assert len(lines) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -317,16 +285,19 @@ async def test_get_snapshot_cursor_y_is_one():
     # Kills mutmut_14 ("XXyXX"), mutmut_15 ("Y"), mutmut_16 (y=2)
     conn = UshellConnector("s1")
     await conn.start()
+    await conn.poll_messages()
     snap = await conn.get_snapshot()
     assert snap["cursor"]["y"] == 1
 
 
 async def test_get_snapshot_screen_hash_matches_content():
     # Kills mutmut_25 (hash(None)→str(None)), mutmut_26 (hash(None))
-    conn1 = UshellConnector("aaa-session")
-    conn2 = UshellConnector("bbb-session")
+    conn1 = UshellConnector("s1")
+    conn2 = UshellConnector("s1")
     await conn1.start()
     await conn2.start()
+    await conn1.handle_input("a")
+    await conn2.handle_input("b")
     snap1 = await conn1.get_snapshot()
     snap2 = await conn2.get_snapshot()
     assert snap1["screen_hash"] != snap2["screen_hash"]
@@ -336,6 +307,7 @@ async def test_get_snapshot_screen_hash_derived_from_screen():
     # Kills mutmut_25,26,27 by verifying hash is computed from screen
     conn = UshellConnector("s1")
     await conn.start()
+    await conn.poll_messages()
     snap = await conn.get_snapshot()
     screen = snap["screen"]
     assert snap["screen_hash"] == str(hash(screen))[:16]
@@ -394,7 +366,6 @@ def test_welcomed_starts_as_exactly_false():
 
 async def test_handle_input_animated_result():
     """AnimatedResult dispatch starts animation task + returns no frames."""
-    from provide.uterm.shell.commands import AnimatedResult
 
     conn = UshellConnector("s1")
     await conn.start()
@@ -419,7 +390,6 @@ async def test_handle_input_animated_result():
     # task itself instead of sleeping 0.2s past its expected ~20ms: a loaded
     # runner made `done()` a coin flip, and awaiting also surfaces an exception
     # the task raised rather than reporting it as "not finished".
-    import asyncio
 
     await asyncio.wait_for(conn._animation_task, timeout=10.0)
     assert conn._animation_task.done()
@@ -433,7 +403,6 @@ async def test_handle_input_animated_result():
 
 async def test_stop_cancels_animation_task():
     """stop() cancels a running animation task."""
-    from provide.uterm.shell.commands import AnimatedResult
 
     conn = UshellConnector("s1")
     await conn.start()
@@ -449,21 +418,19 @@ async def test_stop_cancels_animation_task():
     conn._dispatcher.dispatch = mock_dispatch  # type: ignore[assignment]
     await conn.handle_input("anim\r")
 
-    import asyncio
-
     # Let it loop at least once (covers loop=True → continue)
     await asyncio.sleep(0.1)
-    assert conn._animation_task is not None
-    assert not conn._animation_task.done()
+    task = conn._animation_task
+    assert task is not None
+    assert not task.done()
 
     await conn.stop()
-    await asyncio.sleep(0.05)
-    assert conn._animation_task.done() or conn._animation_task.cancelled()
+    await asyncio.wait({task}, timeout=10.0)
+    assert task.cancelled()
 
 
 async def test_handle_input_replaces_running_animation():
     """Second AnimatedResult cancels the first animation task."""
-    from provide.uterm.shell.commands import AnimatedResult
 
     conn = UshellConnector("s1")
     await conn.start()
@@ -481,7 +448,6 @@ async def test_handle_input_replaces_running_animation():
     conn._dispatcher.dispatch = mock_dispatch  # type: ignore[assignment]
 
     await conn.handle_input("first\r")
-    import asyncio
 
     await asyncio.sleep(0.05)
     task1 = conn._animation_task
@@ -490,6 +456,44 @@ async def test_handle_input_replaces_running_animation():
     await asyncio.sleep(0.05)
     assert task1 is not None
     assert task1.done() or task1.cancelled()
+
+
+@pytest.mark.parametrize("loop", [True, False])
+async def test_ctrl_c_ends_an_animation(loop: bool) -> None:
+    """Nothing comes after the prompt that Ctrl+C gives back, not even what was drawn and not yet seen."""
+    conn = UshellConnector("s1")
+    await conn.start()
+    await conn.poll_messages()  # consume welcome
+    conn._dispatcher.dispatch = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[AnimatedResult(frames=["a"] * 1000, fps=1000, loop=loop), [PROMPT]]
+    )
+    await conn.handle_input("anim\r")
+    task = conn._animation_task
+    assert task is not None
+    while len(conn._pending_frames) < 2:
+        await asyncio.sleep(0.001)
+
+    frames = await conn.handle_input("\x03")
+    assert [frame["data"] for frame in frames] == ["^C\r\n", PROMPT]
+    await asyncio.wait({task}, timeout=10.0)
+    assert task.cancelled()
+    assert await conn.poll_messages() == []
+    assert (await conn.get_snapshot())["screen"].endswith("^C\r\n" + PROMPT)
+
+
+async def test_an_animation_goes_on_while_somebody_types() -> None:
+    conn = UshellConnector("s1")
+    await conn.start()
+    conn._dispatcher.dispatch = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[AnimatedResult(frames=["a"], fps=1000, loop=True), [PROMPT]]
+    )
+    await conn.handle_input("anim\r")
+    task = conn._animation_task
+    await conn.handle_input("help\r")
+    assert conn._animation_task is task
+    assert task is not None
+    assert not task.done()
+    await conn.stop()
 
 
 async def test_poll_messages_returns_pending_frames():

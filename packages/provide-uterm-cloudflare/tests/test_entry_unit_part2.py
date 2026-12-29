@@ -11,6 +11,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import pytest
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.cf_types import Response
 from provide.uterm.cloudflare.entry import Default
 from provide.uterm.cloudflare.entry.registry import _extract_worker_id
@@ -40,8 +42,7 @@ def _make_default(env_attrs: dict | None = None) -> Default:
     """
     attrs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     # Callers that explicitly request jwt mode want real enforcement; otherwise the
@@ -114,7 +115,7 @@ async def test_route_def_tunnel_wrappers_and_missing_session_binding() -> None:
     revoke.assert_awaited_once()
     rotate.assert_awaited_once()
 
-    session_request = SimpleNamespace(url="https://x/api/sessions/session-1", method="GET", headers={})
+    session_request = SimpleNamespace(url="https://x/api/sessions/session-1/events", method="GET", headers={})
     with (
         patch("provide.uterm.cloudflare.entry.route_defs._require_jwt", new=AsyncMock(return_value=None)),
         patch("provide.uterm.cloudflare.entry.route_defs._authorize_roles", new=AsyncMock(return_value=None)),
@@ -123,7 +124,7 @@ async def test_route_def_tunnel_wrappers_and_missing_session_binding() -> None:
             session_request,
             SimpleNamespace(),
             config,
-            "/api/sessions/session-1",
+            "/api/sessions/session-1/events",
         )
     assert missing is not None and missing.status == 500
 
@@ -213,6 +214,7 @@ async def test_default_fetch_worker_route_with_binding_calls_stub() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_app_path() -> None:
     """/app → SPA dashboard shell."""
     d = _make_default()
@@ -221,6 +223,7 @@ async def test_default_fetch_app_path() -> None:
     assert "dashboard" in str(resp.body)
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_app_slash_path() -> None:
     """/app/ → SPA dashboard shell."""
     d = _make_default()
@@ -229,6 +232,7 @@ async def test_default_fetch_app_slash_path() -> None:
     assert "dashboard" in str(resp.body)
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_spa_routes() -> None:
     """SPA routes serve correct page_kind in bootstrap JSON."""
     d = _make_default()
@@ -244,6 +248,7 @@ async def test_default_fetch_spa_routes() -> None:
         assert expected_kind in str(resp.body), f"{path} missing {expected_kind}"
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_share_page_keeps_token_out_of_bootstrap() -> None:
     """Share page bootstrap must not expose the share token to JS."""
     import json as _json
@@ -280,13 +285,13 @@ async def test_default_fetch_share_page_keeps_token_out_of_bootstrap() -> None:
 
 
 async def test_default_fetch_share_route() -> None:
-    """The share Worker proxies redemption to its session DO, never KV."""
+    """The Worker has the session's object redeem an invitation, and leaves the registry as it is."""
     stub = SimpleNamespace(
         fetch=AsyncMock(return_value=Response.json({"page": "session", "role": "viewer", "token": "abc"}))
     )
     namespace = SimpleNamespace(idFromName=lambda session_id: f"do:{session_id}", get=lambda _id: stub)
     kv = SimpleNamespace(
-        get=AsyncMock(),
+        get=AsyncMock(return_value=json.dumps({"share_invite_hash": hash_token("invite-abc")})),
         put=AsyncMock(),
     )
     d = _make_default({"SESSION_REGISTRY": kv, "SESSION_RUNTIME": namespace})
@@ -298,13 +303,13 @@ async def test_default_fetch_share_route() -> None:
     assert "/app/session/test-123" in str(resp.headers.get("location", ""))
     assert "token=" not in str(resp.headers.get("location", ""))
     assert "uterm_tunnel_test-123=abc" in str(resp.headers.get("Set-Cookie", ""))
-    assert kv.get.await_count == 0
     assert kv.put.await_count == 0
     internal_request = stub.fetch.await_args.args[0]
     assert internal_request.headers["X-Provide-Uterm-Internal"] == "worker-invite-redemption-v1"
     assert internal_request.url.endswith("/_internal/tunnel-invite/test-123/redeem")
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_default_fetch_root_path() -> None:
     """/ → SPA dashboard."""
     d = _make_default()
@@ -343,12 +348,10 @@ async def test_default_fetch_caches_config_across_requests() -> None:
 
 import time
 
-import jwt as _jwt
-
 
 def _make_token(sub: str = "user") -> str:
     now = int(time.time())
-    return _jwt.encode({"sub": sub, "exp": now + 600}, "uterm-test-secret-32-byte-minimum-key", algorithm="HS256")
+    return signed({"sub": sub, "exp": now + 600})
 
 
 def _make_jwt_default() -> Default:
@@ -356,8 +359,7 @@ def _make_jwt_default() -> Default:
     return Default(
         SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="uterm-test-secret-32-byte-minimum-key",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
     )

@@ -44,12 +44,39 @@ role_header = "x-uterm-role"
 #   scripts/uterm-server.jwt.example.toml
 #   scripts/uterm-server.cf-access.example.toml
 
+# People may log in with their SSH key through a gateway (`uterm gateway`). It needs
+# server.public_base_url written out, and control_plane.backend = "sqlite" unless
+# the server binds to loopback. `uterm gateway init DIR` prints these lines.
+# [[auth.gateways]]
+# id = "office"
+# public_key = """
+# -----BEGIN PUBLIC KEY-----
+# ...
+# -----END PUBLIC KEY-----
+# """
+# allow_admin = false  # true: admins keep their role through this gateway
+# A person who has not signed in for so many days cannot use their keys until they
+# do. It goes under [auth], before the first gateway.
+# ssh_key_max_idle_days = 30
+
 # Optional external authz (Python/Go/C#). When secret is set, webhook responses
 # must be HMAC-signed (X-Uterm-Timestamp + X-Uterm-Signature).
 # [governance]
 # authz_webhook_url = "https://policy.example.com/authz"
 # authz_webhook_secret = "REPLACE_WITH_SHARED_HMAC_SECRET"  # pragma: allowlist secret
 # authz_webhook_timeout_s = 2.0
+
+# [security]
+# # The proxy every webhook request leaves through, when there is no other way
+# # out: http:// or https://, a host and a port. Unset, each request goes
+# # straight to the addresses that were checked. HTTP_PROXY is never read.
+# # A webhook's host NAME is then not resolved here: it goes to the proxy, which
+# # becomes responsible for refusing internal addresses.
+# egress_proxy_url = "http://user:password@proxy.example:3128"  # pragma: allowlist secret
+# # Keep fetch, render and cast of the ushell connector, which only admins use, to
+# # the internet. Recommended in a cloud, whose metadata address hands out the
+# # machine's credentials.
+# ushell_block_private_addresses = true
 
 [ui]
 app_path = "/app"

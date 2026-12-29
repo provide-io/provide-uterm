@@ -25,8 +25,11 @@ from provide.uterm.server.bridge.frames import (
     make_hello_frame,
     make_pong_frame,
 )
+from provide.uterm.server.bridge.hub.approval_announcements import announce_hold
 from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
-from provide.uterm.server.bridge.hub.ext import EVENT_RESUME_FAILED, NoOpPolicyGate
+from provide.uterm.server.bridge.hub.ext import EVENT_RESUME_FAILED, NoOpPolicyGate, without_secrets
+from provide.uterm.server.bridge.hub.refusals import TUNNEL_NOT_STEPPED
+from provide.uterm.server.bridge.hub.resume import holder_of
 from provide.uterm.server.bridge.hub.semantics import CommandSplitter
 from provide.uterm.server.bridge.models import VALID_ROLES
 
@@ -92,14 +95,15 @@ async def _handle_hijack_step(hub: TermHub, ws: WebSocket, worker_id: str) -> No
     """Handle hijack_step message type."""
     generation = await hub.capture_dashboard_ownership(worker_id, ws)
     if generation is not None:
-        ok, _reason = await hub.send_owned_worker(
+        ok, reason = await hub.send_owned_worker(
             worker_id,
             {"type": "control", "action": "step", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
             browser_ws=ws,
             ownership_generation=generation,
         )
         if not ok:
-            await ws.send_text(encode_control_frame(make_error_frame("No worker connected for this session.")))
+            why = reason if reason == TUNNEL_NOT_STEPPED else "No worker connected for this session."
+            await ws.send_text(encode_control_frame(make_error_frame(why)))
         else:
             hub.metric("hijack_steps_total")
             await hub.append_event(worker_id, "hijack_step", {"owner": "dashboard_ws"})
@@ -159,6 +163,23 @@ async def handle_browser_message(
     return owned_hijack
 
 
+def _worker_of(hub: TermHub, worker_id: str) -> WebSocket | None:
+    st = hub.registry.get(worker_id)
+    return None if st is None else st.worker_ws
+
+
+async def _pause_worker_of(hub: TermHub, ws: WebSocket, worker_id: str) -> bool:
+    """Tell the worker that stands now to pause for *ws*, which has the lease."""
+    generation = await hub.capture_browser_ownership(worker_id, ws)
+    sent, _reason = await hub.send_owned_worker(
+        worker_id,
+        {"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
+        browser_ws=ws,
+        ownership_generation=generation,
+    )
+    return sent
+
+
 async def _handle_hijack_request(
     hub: TermHub,
     ws: WebSocket,
@@ -178,6 +199,7 @@ async def _handle_hijack_request(
     # Send pause to the worker *before* writing ownership — mirrors REST
     # hijack_acquire so that concurrent acquires see the worker as free
     # while the network send is in flight.
+    told = _worker_of(hub, worker_id)
     pause_sent = await hub.send_worker(
         worker_id,
         {"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
@@ -204,6 +226,10 @@ async def _handle_hijack_request(
         await ws.send_text(encode_control_frame(make_error_frame(msg_text)))
         await ws.send_text(encode_control_frame(await hub.hijack_state_msg_for(worker_id, ws)))
         return owned_hijack
+    # Another worker may have taken its place before there was a lease to tell it
+    # of. One that comes from now on is told when it is registered.
+    if _worker_of(hub, worker_id) not in (None, told):
+        await _pause_worker_of(hub, ws, worker_id)
     await hub.broadcast_hijack_state(worker_id)
     hub.metric("hijack_acquires_total")
     hub.notify_hijack_changed(worker_id, enabled=True, owner="dashboard")
@@ -298,7 +324,7 @@ async def _handle_input(
         if not ok:
             await ws.send_text(encode_control_frame(make_error_frame("Worker connection lost.")))
             return "send_failed"
-        await hub.append_event(worker_id, "input_send", {"owner": "dashboard_ws", "keys": data[:120]})
+        await hub.append_event(worker_id, "input_send", {"owner": "dashboard_ws", "keys": without_secrets(data)[:120]})
         return "sent"
 
     if not is_complete_chunk and ws not in hub._input_buffers:
@@ -309,6 +335,7 @@ async def _handle_input(
                 id=request_id,
                 worker_id=worker_id,
                 submitter_id=str(context.client_id),
+                submitter_tenant_id=context.tenant_id,
                 command=data,
                 status=ApprovalStatus.PENDING,
                 created_at=time.time(),
@@ -320,20 +347,7 @@ async def _handle_input(
                 await ws.send_text(encode_control_frame(make_error_frame("Approval request ID collision.")))
                 return "collision"
             hub._paused_browsers.add(ws)
-            from provide.uterm.server.bridge.hub.core import _encode_browser_frame
-
-            st = await hub._get(worker_id)
-            for b_ws in list(st.browsers.keys()):
-                await b_ws.send_text(
-                    _encode_browser_frame(
-                        {
-                            "type": "approval_pending",
-                            "command": data,
-                            "request_id": request_id,
-                            "expires_at": request.expires_at,
-                        }
-                    )
-                )
+            await announce_hold(hub, request)
             return "held"
 
         if decision.action != "allow":
@@ -363,6 +377,7 @@ async def _handle_input(
                 id=request_id,
                 worker_id=worker_id,
                 submitter_id=str(context.client_id),
+                submitter_tenant_id=context.tenant_id,
                 command=command,
                 status=ApprovalStatus.PENDING,
                 created_at=time.time(),
@@ -374,20 +389,7 @@ async def _handle_input(
                 await ws.send_text(encode_control_frame(make_error_frame("Approval request ID collision.")))
                 return "collision"
             hub._paused_browsers.add(ws)
-            from provide.uterm.server.bridge.hub.core import _encode_browser_frame
-
-            st = await hub._get(worker_id)
-            for b_ws in list(st.browsers.keys()):
-                await b_ws.send_text(
-                    _encode_browser_frame(
-                        {
-                            "type": "approval_pending",
-                            "command": command,
-                            "request_id": request_id,
-                            "expires_at": request.expires_at,
-                        }
-                    )
-                )
+            await announce_hold(hub, request)
             return "held"
         if part_decision.action != "allow":
             logger.debug(
@@ -418,7 +420,7 @@ async def _handle_input(
     if not ok:
         await ws.send_text(encode_control_frame(make_error_frame("Worker connection lost.")))
         return "send_failed"
-    await hub.append_event(worker_id, "input_send", {"owner": "dashboard_ws", "keys": command[:120]})
+    await hub.append_event(worker_id, "input_send", {"owner": "dashboard_ws", "keys": without_secrets(command)[:120]})
     return "sent"
 
 
@@ -455,14 +457,7 @@ async def _try_reclaim_hijack(
     reclaimed_hijack, competing_owner = await hub.try_reclaim_hijack_status(worker_id, ws)
     if not reclaimed_hijack:
         return False, False, competing_owner
-    generation = await hub.capture_browser_ownership(worker_id, ws)
-    pause_sent, _reason = await hub.send_owned_worker(
-        worker_id,
-        {"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
-        browser_ws=ws,
-        ownership_generation=generation,
-    )
-    if not pause_sent:
+    if not await _pause_worker_of(hub, ws, worker_id):
         await _rollback_reclaimed_hijack(hub, ws, worker_id)
         return False, False, False
     return True, True, False
@@ -497,11 +492,17 @@ async def _handle_resume(
     if not await hub.wait_resume_token_ready(old_token, ws):
         logger.warning("ws_browser_resume_detach_wait_timeout worker_id=%s", worker_id)
 
-    # Non-destructive lookup for the validation gates: a wrong-worker or
-    # callback-rejected resume must NOT burn the single-use token, otherwise
-    # the legitimate browser could no longer resume. The token is consumed
-    # only on the success path, just before the new token is issued.
     session = await store.get(old_token)
+    # Whoever else shows it has seen it: from then on it is good for nobody.
+    if session is not None and session.holder != holder_of(ws):
+        await store.revoke(old_token)
+        logger.warning(EVENT_RESUME_FAILED, worker_id=worker_id, reason="another_holder")
+        return owned_hijack
+
+    # Whoever it was given to keeps it when a gate below turns them away: a
+    # wrong-worker or callback-rejected resume must NOT burn the single-use
+    # token, otherwise the legitimate browser could no longer resume. It is
+    # consumed only on the success path, just before the new token is issued.
     if session is None or session.worker_id != worker_id:
         logger.warning(EVENT_RESUME_FAILED, worker_id=worker_id, reason="token_invalid")
         return owned_hijack
@@ -530,7 +531,7 @@ async def _handle_resume(
         # Pre-create replacement authority so create failure cannot burn the old
         # token. Concurrent attempts may each prepare one, but only the consume
         # winner keeps its replacement; losers revoke theirs below.
-        new_token = await store.create(worker_id, new_role, hub._resume_ttl_s)
+        new_token = await store.create(worker_id, new_role, hub._resume_ttl_s, holder=session.holder)
         consumed = await store.consume(old_token)
     except BaseException:
         if new_token is not None:

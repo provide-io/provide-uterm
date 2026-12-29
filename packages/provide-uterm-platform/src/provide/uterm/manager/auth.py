@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 
 from fastapi.responses import JSONResponse
 from provide.telemetry import get_logger
+from provide.uterm.same_secret import same_secret
 
 logger = get_logger(__name__)
 
@@ -140,7 +141,7 @@ class TokenAuthMiddleware:
         ``worker_token`` is additionally accepted unless per-agent enforcement
         is enabled. Operator routes never accept the worker tokens.
         """
-        if hmac.compare_digest(provided, self._token):
+        if same_secret(provided, self._token):
             return True
         agent_id = _extract_self_report_agent_id(path, method)
         if agent_id is None:
@@ -148,11 +149,11 @@ class TokenAuthMiddleware:
         # Per-agent derived token, bound to the agent_id in the path.
         if self._worker_secret is not None:
             expected = derive_agent_token(self._worker_secret, agent_id)
-            if hmac.compare_digest(provided, expected):
+            if same_secret(provided, expected):
                 return True
         # Backward-compat: accept the raw fleet token unless enforcement is on.
         if not self._enforce_per_agent and self._worker_token is not None:
-            return hmac.compare_digest(provided, self._worker_token)
+            return same_secret(provided, self._worker_token)
         return False
 
     def _extract_request_token(self, scope: Any) -> tuple[str, bool]:
@@ -218,6 +219,27 @@ def _is_loopback_bind(host: str | None) -> bool:
     return host.strip().lower() in _LOOPBACK_HOSTS
 
 
+def _opted_out() -> bool:
+    return os.environ.get(_ALLOW_UNAUTH_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}
+
+
+def admits_anybody_here(env_var: str) -> bool:
+    """Whether being on this machine is all it takes: no token is set, and nobody said that others may come."""
+    return not os.environ.get(env_var, "").strip() and not _opted_out()
+
+
+def refuse_unauthenticated_bind(host: str | None, *, env_var: str) -> None:
+    """Raise ``RuntimeError`` if a manager without a token would listen on *host* and others can reach that."""
+    if not admits_anybody_here(env_var) or _is_loopback_bind(host):
+        return
+    raise RuntimeError(
+        f"Manager API token is required when binding to a non-loopback host "
+        f"({host!r}). Set the {env_var} environment variable, bind to "
+        f"127.0.0.1/localhost/::1, or set {_ALLOW_UNAUTH_ENV_VAR}=1 to "
+        f"explicitly run unauthenticated."
+    )
+
+
 def setup_auth(app: Any, *, env_var: str = "UTERM_MANAGER_API_TOKEN", config: Any = None) -> None:
     """Add token auth middleware.
 
@@ -236,8 +258,7 @@ def setup_auth(app: Any, *, env_var: str = "UTERM_MANAGER_API_TOKEN", config: An
     token = os.environ.get(env_var, "").strip()
     if not token:
         bind_host = getattr(config, "host", None) if config is not None else None
-        allow_unauth = os.environ.get(_ALLOW_UNAUTH_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}
-        if allow_unauth:
+        if _opted_out():
             logger.warning(
                 "api_token_auth_disabled",
                 hint=f"Set {env_var} to enable",
@@ -249,20 +270,15 @@ def setup_auth(app: Any, *, env_var: str = "UTERM_MANAGER_API_TOKEN", config: An
         # legacy warn-and-skip behaviour so embedders that wire the app
         # themselves aren't broken; require an explicit, non-loopback bind
         # to trigger the hard error.
-        if config is None or _is_loopback_bind(bind_host):
-            logger.warning(
-                "api_token_auth_disabled",
-                hint=f"Set {env_var} to enable",
-                reason="loopback_bind" if config is not None else "no_config",
-                bind_host=bind_host,
-            )
-            return
-        raise RuntimeError(
-            f"Manager API token is required when binding to a non-loopback host "
-            f"({bind_host!r}). Set the {env_var} environment variable, bind to "
-            f"127.0.0.1/localhost/::1, or set {_ALLOW_UNAUTH_ENV_VAR}=1 to "
-            f"explicitly run unauthenticated."
+        if config is not None:
+            refuse_unauthenticated_bind(bind_host, env_var=env_var)
+        logger.warning(
+            "api_token_auth_disabled",
+            hint=f"Set {env_var} to enable",
+            reason="loopback_bind" if config is not None else "no_config",
+            bind_host=bind_host,
         )
+        return
     public_paths: frozenset[str] = frozenset()
     public_prefixes: tuple[str, ...] = ()
     worker_env_var = "UTERM_MANAGER_WORKER_TOKEN"

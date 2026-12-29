@@ -16,6 +16,7 @@ package ctrlmsg
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -28,8 +29,7 @@ import (
 //	json.dumps(v, sort_keys=True, separators=(",", ":"))
 //
 // would (ensure_ascii=True, the default). Reproducing this byte-for-byte is
-// load-bearing: make_identity signs a payload that embeds this string, so any
-// divergence would break signature parity with the Python producers.
+// load-bearing: what is hashed and compared is this text, in every port.
 //
 // Byte-for-byte parity guarantees:
 //   - Object keys are sorted by Unicode code point. Go string comparison is
@@ -93,16 +93,20 @@ func encodeCanonical(b *strings.Builder, v any) error {
 // json.Number preserves the source text, which equals CPython str(int) for the
 // canonical decimal form produced upstream. A fractional/exponential literal is
 // parsed to float64 and re-rendered through pyFloatRepr so the result matches
-// Python repr() regardless of how the carrier wrote it.
+// Python repr() regardless of how the carrier wrote it. json.loads reads an
+// out-of-range literal as an infinity, and "-0" as the integer 0.
 func encodeJSONNumber(b *strings.Builder, n json.Number) error {
 	s := string(n)
 	if strings.ContainsAny(s, ".eE") {
 		f, err := strconv.ParseFloat(s, 64)
-		if err != nil {
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return fmt.Errorf("ctrlmsg: invalid json.Number %q: %w", s, err)
 		}
 		b.WriteString(pyFloatRepr(f))
 		return nil
+	}
+	if s == "-0" {
+		s = "0"
 	}
 	b.WriteString(s)
 	return nil

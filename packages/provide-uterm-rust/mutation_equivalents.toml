@@ -1,0 +1,325 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Documented equivalent mutants of the Rust mutation gate (ci/mutation_gate.py):
+# those no test can tell from the original, because the program behaves the same.
+# "I could not write a test" is not a reason; that is a missing test.
+#
+# An entry is keyed by content, like the other ports', so that an edit elsewhere
+# in the file does not invalidate it and an edit to the line does:
+#
+#   file         perimeter file
+#   function     as cargo-mutants names it, "" at module level
+#   code         the source line, stripped
+#   original     the text replaced ("<body>" for a whole function body)
+#   replacement  what replaced it
+#   occurrence   1-based among mutants alike in all of the above (default 1)
+#   reason       why the two behave the same
+#   hangs        true for a mutant that is not equivalent but never returns. The
+#                tests notice by not ending, which is a timeout, and the entry
+#                excuses that and nothing else: one that survives still fails
+
+[[equivalent]]
+file = "src/audit/chain.rs"
+function = "<impl LogFile for File>::sync"
+code = "self.sync_data()"
+original = "<body>"
+replacement = "Ok(())"
+reason = "Only a machine that loses its power can tell whether the operating system had written to the disk; every program reads the same from the file."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "<impl Deserialize<'de> for Name>::deserialize::<impl Visitor<'_> for Bytes>::expecting"
+code = "f.write_str(\"a string\")"
+original = "<body>"
+replacement = "Ok(Default::default())"
+reason = "The text goes into the error of a value that is no string, and the scan reads only text between quotation marks and drops errors."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "repeats_a_key"
+code = "at += 1;"
+original = "+="
+replacement = "*="
+hangs = true
+reason = "The scan starts at 0 and stays there."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "repeats_a_key"
+code = "at += 1;"
+original = "+="
+replacement = "*="
+occurrence = 2
+hangs = true
+reason = "The scan never leaves the first character of a name."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "repeats_a_key"
+code = "b'\\\\' => at += 1,"
+original = "+="
+replacement = "-="
+hangs = true
+reason = "The scan steps back onto the backslash it has just read, forever."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "Lines<R>::available"
+code = "Err(e) if e.kind() == io::ErrorKind::Interrupted => {}"
+original = "e.kind() == io::ErrorKind::Interrupted"
+replacement = "true"
+hangs = true
+reason = "A read that keeps failing is made again forever, where the original reports the error."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "Lines<R>::next"
+code = "self.reader.consume(end + 1);"
+original = "+"
+replacement = "*"
+hangs = true
+reason = "The line end is never consumed, so the same blank line is read forever."
+
+[[equivalent]]
+file = "src/controlchannel/mod.rs"
+function = "parse_header"
+code = "Some((acc << 4) | usize::from(digit))"
+original = "|"
+replacement = "^"
+reason = "The shift leaves the low four bits zero and a digit has only those, so no bit is set on both sides."
+
+[[equivalent]]
+file = "src/deckmux/presence.rs"
+function = "UserPresence::set"
+code = '"last_activity_at" => self.last_activity_at = value.as_f64().unwrap_or_default(),'
+original = '"last_activity_at" => self.last_activity_at = value.as_f64().unwrap_or_default(),'
+replacement = ""
+reason = "The only caller sets the field to the current time right after, as the reference does."
+
+[[equivalent]]
+file = "src/deckmux/transfer.rs"
+function = "TransferManager::queue_keystroke"
+code = ".nth(MAX_QUEUE_LENGTH - 1)"
+original = "-"
+replacement = "+"
+reason = "Only bounds what is copied, by two characters more; the buffer is cut to MAX_QUEUE_LENGTH below."
+
+[[equivalent]]
+file = "src/deckmux/transfer.rs"
+function = "TransferManager::queue_keystroke"
+code = ".nth(MAX_QUEUE_LENGTH - 1)"
+original = "-"
+replacement = "/"
+reason = "Only bounds what is copied, by one character more; the buffer is cut to MAX_QUEUE_LENGTH below."
+
+[[equivalent]]
+file = "src/deckmux/protocol.rs"
+function = "encode_keys_display"
+code = "i += 3;"
+original = "+="
+replacement = "*="
+hangs = true
+reason = "The scan never leaves the first character."
+
+[[equivalent]]
+file = "src/deckmux/protocol.rs"
+function = "encode_keys_display"
+code = "i += 1;"
+original = "+="
+replacement = "*="
+hangs = true
+reason = "The scan never leaves the first character."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(found) => found.is_some_and(|(start, _)| start < pos),"
+original = "<"
+replacement = "=="
+hangs = true
+reason = "A match already replaced is taken for the next one, over and over."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(found) => found.is_some_and(|(start, _)| start < pos),"
+original = "<"
+replacement = "<="
+reason = "A match that starts at the position searched from is found there again."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(found) => found.is_some_and(|(start, _)| start < pos),"
+original = "<"
+replacement = ">"
+hangs = true
+reason = "A match already replaced is taken for the next one, over and over."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(c) => pos = end + c.len_utf8(),"
+original = "+"
+replacement = "*"
+hangs = true
+reason = "After an empty match at the start the search does not move on."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "translate"
+code = "']' if in_class => {"
+original = "in_class"
+replacement = "true"
+reason = "Outside a class the arm writes the bracket and clears a flag that is clear, as the default arm does."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "translate"
+code = "':' | ')' | '=' | '!' | '<' if in_flags => {"
+original = "in_flags"
+replacement = "true"
+reason = "Outside a group's flags the arm writes the character and clears a flag that is clear, as the default arm does."
+
+[[equivalent]]
+file = "src/serverauth/egress.rs"
+function = "embedded_ipv4"
+code = "[0, 0, 0, 0, 0, 0, 0, 0 | 1] => None,"
+original = "[0, 0, 0, 0, 0, 0, 0, 0 | 1] => None,"
+replacement = ""
+reason = "`::` and `::1` then read as 0.0.0.0 and 0.0.0.1, which the policy judges as it does them: internal, no metadata."
+
+[[equivalent]]
+file = "src/serverauth/signing.rs"
+function = "ReplayCache::seen_or_record"
+code = "while self.order.len() > self.max_entries {"
+original = ">"
+replacement = "<"
+hangs = true
+reason = "The first signature recorded is evicted, and an empty cache stays below its bound for ever."
+
+[[equivalent]]
+file = "src/processgroup.rs"
+function = "group::signal"
+code = "Err(io::Error::from(io::ErrorKind::Unsupported))"
+original = "<body>"
+replacement = "Ok(())"
+reason = "The part for systems without process groups, which the gate does not build."
+
+[[equivalent]]
+file = "src/processgroup.rs"
+function = "group::is_alive"
+code = "false"
+original = "<body>"
+replacement = "true"
+reason = "The part for systems without process groups, which the gate does not build."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: bits(\" \\t\\n\\r\\x0b\\x0c\") | RARE_SPACES,"
+original = "|"
+replacement = "^"
+reason = "The six ordinary whitespace bytes are 9 through 13 and 32. RARE_SPACES contains only bytes 28 through 31, so no bit occurs in both operands."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: digits | bits(\"_\") | UPPER | UPPER << 32,"
+original = "|"
+replacement = "^"
+reason = "Digits, underscore, uppercase letters and lowercase letters occupy pairwise disjoint ASCII positions. Each union adds only previously unset bits."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: digits | bits(\"_\") | UPPER | UPPER << 32,"
+original = "|"
+replacement = "^"
+occurrence = 2
+reason = "Digits, underscore, uppercase letters and lowercase letters occupy pairwise disjoint ASCII positions. Each union adds only previously unset bits."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "ascii: digits | bits(\"_\") | UPPER | UPPER << 32,"
+original = "|"
+replacement = "^"
+occurrence = 3
+reason = "Digits, underscore, uppercase letters and lowercase letters occupy pairwise disjoint ASCII positions. Each union adds only previously unset bits."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "kinds: DIGITS | LETTERS | LIKE_ASCII,"
+original = "|"
+replacement = "^"
+reason = "DIGITS sets bit 0, LETTERS bit 1 and LIKE_ASCII bits 4 through 6. No two masks share a bit."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_category"
+code = "kinds: DIGITS | LETTERS | LIKE_ASCII,"
+original = "|"
+replacement = "^"
+occurrence = 2
+reason = "DIGITS sets bit 0, LETTERS bit 1 and LIKE_ASCII bits 4 through 6. No two masks share a bit."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::between"
+code = "let ascii = (first..=last.min(127)).fold(0, |set, one| set | 1 << one);"
+original = "|"
+replacement = "^"
+reason = "The inclusive range visits each ASCII index at most once. Each shift sets a bit absent from the accumulator."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_any_case"
+code = "self.ascii |= (self.ascii & UPPER) << 32 | self.ascii >> 32 & UPPER;"
+original = "|"
+replacement = "^"
+reason = "The left shift produces only lowercase ASCII positions and the right operand is masked to uppercase positions. These sets are disjoint."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_any_case"
+code = "if self.kinds & (LETTERS | OTHERS) != 0 {"
+original = "|"
+replacement = "^"
+reason = "LETTERS is bit 1 and OTHERS is bit 3. Their union and exclusive union both give the mask 10."
+
+[[equivalent]]
+file = "src/patterns/characters.rs"
+function = "Characters::in_any_case"
+code = "self.kinds |= LETTERS | OTHERS;"
+original = "|"
+replacement = "^"
+reason = "LETTERS is bit 1 and OTHERS is bit 3. Their union and exclusive union both give the mask 10."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "Parser::position"
+code = "self.index - self.next.map_or(0, Token::length)"
+original = "<body>"
+replacement = "1"
+hangs = true
+reason = "On a literal brace at index one the fallback in repeat resets the cursor to one, reading the same brace forever."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "Parser::ways"
+code = "if !self.takes('|')? {"
+original = "!"
+replacement = ""
+hangs = true
+reason = "At the end of the pattern takes returns false. Without negation the alternatives loop keeps reading empty sequences at the same position."
+
+[[equivalent]]
+file = "src/patterns/parse.rs"
+function = "control"
+code = "'\\\\' => 92,"
+original = "'\\\\' => 92,"
+replacement = ""
+reason = "For an escaped backslash both item and escape fall back to character, which maps that punctuation to its own code point, 92."

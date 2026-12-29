@@ -177,6 +177,15 @@ public sealed partial class HijackLeaseManager
         return expiration;
     }
 
+    /// <summary>Whether anyone, over REST or a socket, holds the worker. Port of <c>still_hijacked</c>.</summary>
+    public bool StillHijacked(string workerId)
+    {
+        lock (_lock)
+        {
+            return _registry.Get(workerId) is { } st && _hub.IsHijacked(st);
+        }
+    }
+
     /// <summary>
     /// Atomically verifies that <paramref name="ws"/> is the current active
     /// dashboard owner and renews that exact lease. Browser control handlers
@@ -329,9 +338,13 @@ public sealed partial class HijackLeaseManager
         string keys,
         CancellationToken ct = default)
     {
-        var result = await SendRestPayloadAsync(workerId, hijackId, keys, ct).ConfigureAwait(false);
+        var result = await SendRestPayloadAsync(
+            workerId, hijackId, ControlChannelCodec.EncodeTerminalData(keys), ct).ConfigureAwait(false);
         return (result.Ok, result.Reason);
     }
+
+    /// <summary>A step is for the agent of a worker, and a tunnel has none.</summary>
+    internal const string TunnelNotStepped = "a tunnel cannot be stepped";
 
     /// <summary>Atomically authorize and deliver a control frame for the exact REST lease.</summary>
     public Task<(bool Ok, string Reason, double? LeaseExpiresAt)> SendRestControlAsync(
@@ -343,13 +356,15 @@ public sealed partial class HijackLeaseManager
             workerId,
             hijackId,
             ControlChannelCodec.EncodeControlFrame(message),
-            ct);
+            ct,
+            isForAgent: true);
 
     private async Task<(bool Ok, string Reason, double? LeaseExpiresAt)> SendRestPayloadAsync(
         string workerId,
         string hijackId,
         string payload,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool isForAgent = false)
     {
         PendingInputSend? pending = null;
         while (true)
@@ -375,6 +390,10 @@ public sealed partial class HijackLeaseManager
                 {
                     return (false, "no_worker", null);
                 }
+                else if (isForAgent && st.IsTunnelWorker)
+                {
+                    return (false, TunnelNotStepped, null);
+                }
                 else if (st.InputSendPending is not null)
                 {
                     pendingCompletion = st.InputSendPending.Completion.Task;
@@ -395,7 +414,7 @@ public sealed partial class HijackLeaseManager
             await pendingCompletion!.WaitAsync(ct).ConfigureAwait(false);
         }
 
-        return (await DeliverReservedInputsAsync(workerId, pending!, [payload], ct).ConfigureAwait(false)).Sent
+        return (await DeliverReservedInputsAsync(workerId, pending!, new[] { payload }.ToAsyncEnumerable(), ct).ConfigureAwait(false)).Sent
             ? (true, "", pending!.RestLeaseExpiresAt)
             : (false, "send_failed", null);
     }

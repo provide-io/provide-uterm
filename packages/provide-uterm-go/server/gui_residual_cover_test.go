@@ -20,9 +20,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 )
 
 // failingTargets is a graphical registry whose lookups fail with a non-domain
@@ -39,6 +37,7 @@ func failingTargetsServer(t *testing.T) *testServer {
 		deps.GraphicalTargets = failingTargets{graphical.NewInMemoryRegistry()}
 	})
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	return ts
 }
 
@@ -57,72 +56,9 @@ func TestGUIAttachTargetLookupFailureIs503(t *testing.T) {
 	assertBackendFailure(t, ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-x"}`, tenantHeaders("admin", "acme")))
 }
 
-func TestHumanVncTargetLookupFailureIs503(t *testing.T) {
-	ts := failingTargetsServer(t)
-	hid := acquireLease(t, ts, "w1", tenantHeaders("admin", "acme"))
-	assertBackendFailure(t, ts.do("GET", vncPath("w1", hid, "gt-x"), "", tenantHeaders("admin", "acme")))
-}
-
-func TestHumanVncWithoutTenantIsForbidden(t *testing.T) {
-	ts, hid := humanVncServer(t, litevirtTarget("gt-lv", "acme", "127.0.0.1:1"))
-	// Same subject as the lease holder, but no tenant claim to scope the lookup.
-	rec := ts.do("GET", vncPath("w1", hid, "gt-lv"), "", map[string]string{"X-Subject": "u1", "X-Role": "admin"})
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "graphical target access denied") {
-		t.Fatalf("no tenant = %d %s; want 403", rec.Code, rec.Body.String())
-	}
-}
-
-// permissiveAuthz authorizes every session mutation, even for no principal.
-type permissiveAuthz struct {
-	serverauth.LocalAuthorizationProvider
-}
-
-func (permissiveAuthz) CanMutateSession(*serverauth.Principal, *serverconfig.SessionDefinition, string) bool {
-	return true
-}
-
-func TestResolveHumanVncWithoutPrincipalIsUnauthorized(t *testing.T) {
-	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
-		deps.Authz = serverauth.NewAuthorizationServiceWith(permissiveAuthz{})
-	})
-	ts.reg.add("w1", "admin1", "public")
-	req := httptest.NewRequest("GET", "/worker/w1/hijack/h/gui/vnc", http.NoBody)
-	req.SetPathValue("worker_id", "w1")
-	req.SetPathValue("hijack_id", "00000000-0000-4000-8000-000000000001")
-	rec := httptest.NewRecorder()
-	relay, ok := ts.srv.resolveHumanVnc(rec, req)
-	if ok || relay != nil || rec.Code != http.StatusUnauthorized {
-		t.Fatalf("resolve = %v, %v, %d %s; want 401", relay, ok, rec.Code, rec.Body.String())
-	}
-}
-
-func TestHumanVncDialsRegistryTargetWithoutOverride(t *testing.T) {
-	ts, hid := humanVncServer(t, litevirtTarget("gt-lv", "acme", "127.0.0.1:1"))
-	prevDial, prevServe := humanVncDial, humanVncServe
-	t.Cleanup(func() { humanVncDial, humanVncServe = prevDial, prevServe })
-	humanVncDial = nil
-	var gotVM, gotSession string
-	var gotConn bool
-	humanVncServe = func(w http.ResponseWriter, _ *http.Request, cc grpc.ClientConnInterface, vmName string, _ vnc.PolicyEngine, sessionID, _, _, _ string) {
-		gotConn, gotVM, gotSession = cc != nil, vmName, sessionID
-		w.WriteHeader(http.StatusOK)
-	}
-	rec := ts.do("GET", vncPath("w1", hid, "gt-lv"), "", tenantHeaders("admin", "acme"))
-	if rec.Code != http.StatusOK || !gotConn || gotVM != "vm1" || gotSession != "w1" {
-		t.Fatalf("relay = %d conn=%v vm=%q session=%q", rec.Code, gotConn, gotVM, gotSession)
-	}
-}
-
 // fakeResolver makes every DNS name resolve to addrs, without touching DNS.
 func fakeResolver(addrs ...string) EgressResolver {
 	return func(context.Context, string) ([]string, error) { return addrs, nil }
-}
-
-func stubLookupIP(t *testing.T, ips []net.IP, err error) {
-	t.Helper()
-	orig := lookupIP
-	lookupIP = func(string) ([]net.IP, error) { return ips, err }
-	t.Cleanup(func() { lookupIP = orig })
 }
 
 func dialTarget(t *testing.T, ts *testServer, endpoint string, insecureNoTLS bool) (*httptest.ResponseRecorder, *grpc.ClientConn) {
@@ -132,10 +68,12 @@ func dialTarget(t *testing.T, ts *testServer, endpoint string, insecureNoTLS boo
 		Config: map[string]any{"vm_name": "vm1", "insecure_no_tls": insecureNoTLS},
 	}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/", http.NoBody)
-	cc, vm, ok := ts.srv.dialLitevirtTarget(rec, req, target)
-	if ok != (cc != nil) {
-		t.Fatalf("ok=%v but cc=%v", ok, cc)
+	cc, vm, refused := ts.srv.dialLitevirtTarget(t.Context(), target)
+	if (refused == nil) != (cc != nil) {
+		t.Fatalf("refused=%v but cc=%v", refused, cc)
+	}
+	if refused != nil {
+		detailError(rec, refused.status, refused.detail)
 	}
 	if cc != nil {
 		t.Cleanup(func() { _ = cc.Close() })
@@ -148,8 +86,9 @@ func dialTarget(t *testing.T, ts *testServer, endpoint string, insecureNoTLS boo
 
 func TestDialLitevirtTargetEndpointWithoutPort(t *testing.T) {
 	ts := newTestServer(t, nil)
-	if rec, cc := dialTarget(t, ts, "127.0.0.1", true); cc == nil {
-		t.Fatalf("bare loopback host refused: %d %s", rec.Code, rec.Body.String())
+	rec, cc := dialTarget(t, ts, "127.0.0.1", true)
+	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), attachEgressRefused) {
+		t.Fatalf("endpoint without a port = %d %s; want 403", rec.Code, rec.Body.String())
 	}
 }
 
@@ -167,21 +106,18 @@ func TestDialLitevirtTargetWithoutGuardUsesDefault(t *testing.T) {
 func TestDialLitevirtTargetInsecureHostnameChecks(t *testing.T) {
 	cases := []struct {
 		name    string
-		ips     []net.IP
-		err     error
+		ips     []string
 		wantOK  bool
 		wantMsg string
 	}{
-		{"unresolvable", nil, errors.New("nxdomain"), false, "insecure_no_tls requires resolvable loopback endpoint"},
-		{"empty", nil, nil, false, "insecure_no_tls requires resolvable loopback endpoint"},
-		{"remote", []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("10.0.0.1")}, nil, false, "insecure_no_tls only allowed for loopback endpoints"},
-		{"loopback", []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}, nil, true, ""},
+		{"empty", nil, false, attachEgressRefused},
+		{"remote", []string{"127.0.0.1", "10.0.0.1"}, false, attachEgressRefused},
+		{"loopback", []string{"127.0.0.1", "::1"}, true, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := newTestServer(t, nil)
-			ts.srv.egress = NewEgressGuard(fakeResolver("10.0.0.5"), nil)
-			stubLookupIP(t, tc.ips, tc.err)
+			ts.srv.egress = NewEgressGuard(fakeResolver(tc.ips...), nil)
 			rec, cc := dialTarget(t, ts, "vm.test:443", true)
 			if (cc != nil) != tc.wantOK {
 				t.Fatalf("ok = %v, want %v (%d %s)", cc != nil, tc.wantOK, rec.Code, rec.Body.String())
@@ -196,7 +132,7 @@ func TestDialLitevirtTargetInsecureHostnameChecks(t *testing.T) {
 func TestDialLitevirtTargetInsecureRemoteLiteralRefused(t *testing.T) {
 	ts := newTestServer(t, nil)
 	rec, cc := dialTarget(t, ts, "10.0.0.7:443", true)
-	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "only allowed for loopback") {
+	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), attachEgressRefused) {
 		t.Fatalf("remote literal = %d %s; want 403", rec.Code, rec.Body.String())
 	}
 }
@@ -209,11 +145,35 @@ func TestDialLitevirtTargetTLSByDefault(t *testing.T) {
 }
 
 func TestDialLitevirtTargetClientConstructionFailure(t *testing.T) {
+	orig := newGRPCClient
+	newGRPCClient = func(string, ...grpc.DialOption) (*grpc.ClientConn, error) { return nil, errors.New("no client") }
+	t.Cleanup(func() { newGRPCClient = orig })
 	ts := newTestServer(t, nil)
-	rec, cc := dialTarget(t, ts, "127.0.0.1:%zz", true)
+	rec, cc := dialTarget(t, ts, "127.0.0.1:443", true)
 	if cc != nil || rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), attachLitevirtFailed) {
 		t.Fatalf("bad target = %d %s; want 500 %q", rec.Code, rec.Body.String(), attachLitevirtFailed)
 	}
+}
+
+// shakesHands is a console of 64 by 48 that says nothing more, until conn ends.
+func shakesHands(conn net.Conn) bool {
+	step := func(out []byte, readN int) bool {
+		if _, err := conn.Write(out); err != nil {
+			return false
+		}
+		_, err := io.ReadFull(conn, make([]byte, readN))
+		return err == nil
+	}
+	if !step([]byte("RFB 003.008\n"), 12) || !step([]byte{1, 1}, 1) || !step([]byte{0, 0, 0, 0}, 1) {
+		return false
+	}
+	init := make([]byte, 24)
+	init[1], init[3] = 64, 48
+	if _, err := conn.Write(init); err != nil {
+		return false
+	}
+	_, err := io.Copy(io.Discard, conn)
+	return err == nil
 }
 
 // startFakeRFB serves a minimal RFB 3.8 handshake (security None, 64x48) and
@@ -231,22 +191,7 @@ func startFakeRFB(t *testing.T) (string, int) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		step := func(out []byte, readN int) bool {
-			if _, err := conn.Write(out); err != nil {
-				return false
-			}
-			_, err := io.ReadFull(conn, make([]byte, readN))
-			return err == nil
-		}
-		if !step([]byte("RFB 003.008\n"), 12) || !step([]byte{1, 1}, 1) || !step([]byte{0, 0, 0, 0}, 1) {
-			return
-		}
-		init := make([]byte, 24)
-		init[1], init[3] = 64, 48
-		if _, err := conn.Write(init); err != nil {
-			return
-		}
-		_, _ = io.Copy(io.Discard, conn)
+		_ = shakesHands(conn)
 	}()
 	addr := ln.Addr().(*net.TCPAddr)
 	return addr.IP.String(), addr.Port
@@ -254,14 +199,13 @@ func startFakeRFB(t *testing.T) (string, int) {
 
 func TestBuildRfbSessionInvalidEndpoint(t *testing.T) {
 	ts := newTestServer(t, nil)
-	rec := httptest.NewRecorder()
-	sess, closer, cancel, ok := ts.srv.buildRfbSession(rec, httptest.NewRequest("POST", "/", http.NoBody),
+	sess, closer, cancel, refused := ts.srv.buildRfbSession(t.Context(),
 		&graphical.Definition{TargetID: "gt-rfb", Protocol: graphical.ProtocolRfb})
-	if ok || sess != nil || closer != nil || cancel != nil {
+	if refused == nil || sess != nil || closer != nil || cancel != nil {
 		t.Fatal("missing endpoint accepted")
 	}
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "invalid endpoint: ") {
-		t.Fatalf("invalid endpoint = %d %s", rec.Code, rec.Body.String())
+	if refused.status != http.StatusForbidden || refused.detail != attachEgressRefused {
+		t.Fatalf("invalid endpoint = %+v", refused)
 	}
 }
 
@@ -270,11 +214,10 @@ func TestBuildRfbSessionConnectsWithDefaultGuard(t *testing.T) {
 	ts.srv.egress = nil
 	host, port := startFakeRFB(t)
 	endpoint := host + ":" + strconv.Itoa(port)
-	rec := httptest.NewRecorder()
-	sess, closer, cancel, ok := ts.srv.buildRfbSession(rec, httptest.NewRequest("POST", "/", http.NoBody),
+	sess, closer, cancel, refused := ts.srv.buildRfbSession(t.Context(),
 		&graphical.Definition{TargetID: "gt-rfb", Protocol: graphical.ProtocolRfb, Endpoint: &endpoint})
-	if !ok || sess == nil || closer == nil || cancel != nil {
-		t.Fatalf("rfb session = %v %v %v %v (%d %s)", sess, closer, cancel != nil, ok, rec.Code, rec.Body.String())
+	if refused != nil || sess == nil || closer == nil || cancel != nil {
+		t.Fatalf("rfb session = %v %v %v %+v", sess, closer, cancel != nil, refused)
 	}
 	_ = closer.Close()
 }
@@ -298,14 +241,13 @@ func TestBuildLitevirtSessionBoundsTheDrainOfAStuckLoop(t *testing.T) {
 	t.Cleanup(func() { newLitevirtSession, litevirtDrainTimeout = origNew, origDrain })
 
 	endpoint := "127.0.0.1:1"
-	rec := httptest.NewRecorder()
-	sess, closer, cancel, ok := ts.srv.buildLitevirtSession(rec, httptest.NewRequest("POST", "/", http.NoBody),
+	sess, closer, cancel, refused := ts.srv.buildLitevirtSession(t.Context(),
 		&graphical.Definition{TargetID: "gt-lv", Protocol: graphical.ProtocolLitevirt, Endpoint: &endpoint,
 			Config: map[string]any{"vm_name": "vm1", "insecure_no_tls": true}})
-	if ok || sess != nil || closer != nil || cancel != nil {
+	if refused == nil || sess != nil || closer != nil || cancel != nil {
 		t.Fatal("unready litevirt session accepted")
 	}
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), attachHandshakeFailed) {
-		t.Fatalf("handshake failure = %d %s", rec.Code, rec.Body.String())
+	if refused.status != http.StatusBadGateway || refused.detail != attachHandshakeFailed {
+		t.Fatalf("handshake failure = %+v", refused)
 	}
 }

@@ -89,16 +89,23 @@ def _update_command_history(agent_status: AgentStatusBase, seq: int, **updates: 
 
 
 def _queue_manager_command(agent_status: AgentStatusBase, command_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Have a command wait for the agent, in place of one it has not taken.
+
+    Its number is one no command before it had: a worker says with each report
+    which one it has, and is given none with that number.
+    """
     replaced_seq = int(getattr(agent_status, "pending_command_seq", 0) or 0)
+    numbers = (int(row.get("seq") or 0) for row in _command_history_rows(agent_status))
+    seq = max(replaced_seq, *numbers, 0) + 1
     if replaced_seq > 0 and getattr(agent_status, "pending_command_type", None):
         _update_command_history(
             agent_status,
             replaced_seq,
             status="replaced",
-            replaced_by=replaced_seq + 1,
+            replaced_by=seq,
             updated_at=time.time(),
         )
-    agent_status.pending_command_seq = replaced_seq + 1
+    agent_status.pending_command_seq = seq
     agent_status.pending_command_type = command_type
     agent_status.pending_command_payload = dict(payload)
     queued = {
@@ -413,9 +420,13 @@ async def kill(agent_id: str, request: Request, manager: AgentManager = Depends(
     if agent_id not in manager.agents:
         return JSONResponse({"error": f"Agent {agent_id} not found"}, status_code=404)
     plugin = get_managed_agent_plugin(request)
-    if manager.agents[agent_id].state in TERMINAL_STATES or agent_id not in manager.processes:
-        manager.agent_process_manager.release_agent_account(agent_id)
-        del manager.agents[agent_id]
+    pm = manager.agent_process_manager
+    is_running = agent_id in manager.processes and manager.agents[agent_id].state not in TERMINAL_STATES
+    if not is_running and not pm.is_coming(agent_id):
+        # A worker may say that it has finished before its process has.
+        await pm.end_process(agent_id)
+        pm.release_agent_account(agent_id)
+        manager.agents.pop(agent_id, None)
         await manager.broadcast_status()
         return _build_action_response(
             agent_id,

@@ -70,8 +70,8 @@ def controller(hub, gate):
 async def test_fanout_passthrough_allow(controller, hub, gate):
     """Checklist: Gate Passthrough (allow) broadcasts immediately."""
     group_id = await controller.create_group(
-        FanOutGroup(group_id="g1", name="G1", worker_ids=["w1", "w2"], created_by="admin", created_at=time.time()),
-        principal="admin",
+        FanOutGroup(group_id="g1", name="G1", worker_ids=["w1", "w2"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
     )
 
     gate.next_decision = PolicyDecision(action="allow")
@@ -104,8 +104,8 @@ async def test_fanout_passthrough_allow(controller, hub, gate):
 async def test_fanout_rejection_deny(controller, hub, gate):
     """Checklist: Gate Rejection (deny) blocks immediately."""
     group_id = await controller.create_group(
-        FanOutGroup(group_id="g2", name="G2", worker_ids=["w1", "w2"], created_by="admin", created_at=time.time()),
-        principal="admin",
+        FanOutGroup(group_id="g2", name="G2", worker_ids=["w1", "w2"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
     )
 
     gate.next_decision = PolicyDecision(action="deny", reason="Forbidden command")
@@ -129,8 +129,8 @@ async def test_fanout_rejection_deny(controller, hub, gate):
 async def test_fanout_approval_lifecycle(controller, hub, gate):
     """Checklist: Approval Interception, Hub Resolution Routing, Command Release."""
     group_id = await controller.create_group(
-        FanOutGroup(group_id="g3", name="G3", worker_ids=["w1", "w2"], created_by="admin", created_at=time.time()),
-        principal="admin",
+        FanOutGroup(group_id="g3", name="G3", worker_ids=["w1", "w2"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
     )
 
     gate.next_decision = PolicyDecision(action="hold")
@@ -180,13 +180,15 @@ async def test_fanout_approval_rejects_request_id_collision(controller, hub, gat
     from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 
     await controller.create_group(
-        FanOutGroup(group_id="g-collision", name="GC", worker_ids=["w1"], created_by="admin", created_at=0),
-        principal="admin",
+        FanOutGroup(group_id="g-collision", name="GC", worker_ids=["w1"], created_by="/admin", created_at=0),
+        principal="/admin",
     )
     gate.next_decision = PolicyDecision(action="hold")
     monkeypatch.setattr("provide.uterm.server.bridge.fanout._controller.uuid.uuid4", lambda: MagicMock(hex="duplicate"))
     assert hub.approval_store.add(
-        ApprovalRequest("duplicate", "existing", "user", "first", ApprovalStatus.PENDING, time.time(), time.time() + 60)
+        ApprovalRequest(
+            "duplicate", "existing", "user", None, "first", ApprovalStatus.PENDING, time.time(), time.time() + 60
+        )
     )
 
     with pytest.raises(RuntimeError, match="request ID collision"):
@@ -225,7 +227,7 @@ async def test_approval_release_rechecks_current_session_authorization(hub, gate
     hub.fan_out_controller = ctrl
     principal = Principal(subject_id="admin", roles=frozenset({"admin"}))
     group_id = await ctrl.create_group(
-        FanOutGroup(group_id="g-revoke", name="G", worker_ids=["w1"], created_by="admin", created_at=time.time()),
+        FanOutGroup(group_id="g-revoke", name="G", worker_ids=["w1"], created_by="/admin", created_at=time.time()),
         principal=principal,
     )
     gate.next_decision = PolicyDecision(action="hold")
@@ -263,7 +265,7 @@ async def test_approval_release_rechecks_global_admin_and_keeps_full_principal(h
         claims={"issuer": "test"},
     )
     group_id = await ctrl.create_group(
-        FanOutGroup(group_id="g-admin-revoke", name="G", worker_ids=["w1"], created_by="admin", created_at=0.0),
+        FanOutGroup(group_id="g-admin-revoke", name="G", worker_ids=["w1"], created_by="/admin", created_at=0.0),
         principal=principal,
     )
     gate.next_decision = PolicyDecision(action="hold")
@@ -295,11 +297,11 @@ async def test_approval_release_rechecks_current_group_acl(hub, gate):
             group_id="g-grant-revoke",
             name="G",
             worker_ids=["w1"],
-            created_by="creator",
+            created_by="/creator",
             created_at=0.0,
-            grants=["grantee"],
+            grants=["/grantee"],
         ),
-        principal="creator",
+        principal="/creator",
     )
     gate.next_decision = PolicyDecision(action="hold")
     held = await ctrl.send("g-grant-revoke", "id", principal=principal)
@@ -328,7 +330,7 @@ async def test_hold_audit_failure_leaves_nothing_releasable_or_duplicable(hub, g
         can_read_session=AsyncMock(return_value=True),
     )
     await ctrl.create_group(
-        FanOutGroup(group_id="g-audit-fail", name="G", worker_ids=["w1"], created_by="admin", created_at=0.0),
+        FanOutGroup(group_id="g-audit-fail", name="G", worker_ids=["w1"], created_by="/admin", created_at=0.0),
         principal=ADMIN,
     )
     gate.next_decision = PolicyDecision(action="hold")
@@ -359,7 +361,7 @@ async def test_hold_approval_failure_leaves_nothing_releasable_or_duplicable(hub
         can_read_session=AsyncMock(return_value=True),
     )
     await ctrl.create_group(
-        FanOutGroup(group_id="g-approval-fail", name="G", worker_ids=["w1"], created_by="admin", created_at=0.0),
+        FanOutGroup(group_id="g-approval-fail", name="G", worker_ids=["w1"], created_by="/admin", created_at=0.0),
         principal=ADMIN,
     )
     gate.next_decision = PolicyDecision(action="hold")
@@ -397,7 +399,7 @@ async def test_hold_fails_atomically_when_hub_has_no_approval_store(gate):
         can_read_session=AsyncMock(return_value=True),
     )
     await ctrl.create_group(
-        FanOutGroup(group_id="missing-store", name="G", worker_ids=["w1"], created_by="admin", created_at=0),
+        FanOutGroup(group_id="missing-store", name="G", worker_ids=["w1"], created_by="/admin", created_at=0),
         principal=ADMIN,
     )
     gate.next_decision = PolicyDecision(action="hold")
@@ -413,8 +415,8 @@ async def test_hold_fails_atomically_when_hub_has_no_approval_store(gate):
 async def test_fanout_approval_expiration_cleanup(controller, hub, gate):
     """Checklist 5.1: Controller Memory Leak (Cleanup on Expiration)."""
     group_id = await controller.create_group(
-        FanOutGroup(group_id="g-expire", name="GE", worker_ids=["w1"], created_by="admin", created_at=time.time()),
-        principal="admin",
+        FanOutGroup(group_id="g-expire", name="GE", worker_ids=["w1"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
     )
     gate.next_decision = PolicyDecision(action="hold")
 
@@ -455,7 +457,7 @@ async def test_delayed_expiry_of_pruned_revision_cannot_delete_reused_pending_pa
         can_read_session=AsyncMock(return_value=True),
     )
     await ctrl.create_group(
-        FanOutGroup(group_id="g-aba", name="G", worker_ids=["w1"], created_by="admin", created_at=0.0),
+        FanOutGroup(group_id="g-aba", name="G", worker_ids=["w1"], created_by="/admin", created_at=0.0),
         principal=ADMIN,
     )
     gate.next_decision = PolicyDecision(action="hold")
@@ -506,11 +508,11 @@ async def test_delayed_expiry_of_pruned_revision_cannot_delete_reused_pending_pa
 
 
 @pytest.mark.asyncio
-async def test_fanout_approval_rejection_cleanup(controller, hub, gate):
+async def test_fanout_approval_rejection_cleanup(controller, hub, gate, monkeypatch):
     """Checklist 2.4: Active Rejection Resolution."""
     group_id = await controller.create_group(
-        FanOutGroup(group_id="g-reject", name="GR", worker_ids=["w1"], created_by="admin", created_at=time.time()),
-        principal="admin",
+        FanOutGroup(group_id="g-reject", name="GR", worker_ids=["w1"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
     )
     gate.next_decision = PolicyDecision(action="hold")
 
@@ -521,6 +523,8 @@ async def test_fanout_approval_rejection_cleanup(controller, hub, gate):
     request = hub.approval_store.get(req_id)
     assert request is not None
 
+    events = MagicMock()
+    monkeypatch.setattr("provide.uterm.server.bridge.hub.core_orchestration.logger", events)
     # Resolve as DENY
     await hub.resolve_approval(
         worker_id=request.worker_id,
@@ -530,6 +534,7 @@ async def test_fanout_approval_rejection_cleanup(controller, hub, gate):
         approval_request=request,
     )
 
+    events.info.assert_called_once_with("fanout_approval_rejected")
     # Verify controller state is pruned and no command executed
     assert req_id not in controller._pending_approvals
     # Note: Hub resolve_approval for deny doesn't call back to controller for execution
@@ -544,10 +549,10 @@ async def test_fanout_sequential_release(controller, hub, gate):
             name="GS",
             worker_ids=["w1", "w2"],
             mode="sequential",  # SEQUENTIAL
-            created_by="admin",
+            created_by="/admin",
             created_at=time.time(),
         ),
-        principal="admin",
+        principal="/admin",
     )
     gate.next_decision = PolicyDecision(action="hold")
 
@@ -589,19 +594,48 @@ async def test_fanout_sequential_release(controller, hub, gate):
 async def test_fanout_audit_trail(controller, hub, gate):
     """Checklist 4.1: Submission Audit."""
     group_id = await controller.create_group(
-        FanOutGroup(group_id="g-audit", name="GA", worker_ids=["w1"], created_by="admin", created_at=time.time()),
-        principal="admin",
+        FanOutGroup(group_id="g-audit", name="GA", worker_ids=["w1"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
     )
     gate.next_decision = PolicyDecision(action="hold")
 
     await controller.send(group_id, "sensitive-task", principal=ADMIN)
 
-    # Verify terminal.fanout.hold event
+    # The hold is announced where the session's own events are.
     hold_events = [e for e in hub.events if e[1] == "terminal.fanout.hold"]
     assert len(hold_events) == 1
-    assert hold_events[0][0] == f"group:{group_id}"
+    assert hold_events[0][0] == "w1"
     assert hold_events[0][2]["command"] == "sensitive-task"
     assert hold_events[0][2]["principal"] == "admin"
+
+
+async def test_a_held_command_is_announced_to_every_session_it_would_reach(gate) -> None:
+    """In events somebody can read: a group has none."""
+    hub = TermHub()
+    for worker_id in ("w1", "w2", "secret"):
+        await hub.register_worker(worker_id, MagicMock())
+    controller = FanOutController(
+        hub=hub,
+        fanout_policy_gate=gate,
+        is_global_admin=AsyncMock(return_value=True),
+        resolve_session=AsyncMock(side_effect=lambda worker_id: worker_id),
+        can_read_session=AsyncMock(side_effect=lambda _principal, session: session != "secret"),
+    )
+    members = ["w1", "w2", "secret"]
+    await controller.create_group(
+        FanOutGroup(group_id="g", name="G", worker_ids=members, created_by="/admin", created_at=0.0), principal="/admin"
+    )
+    gate.next_decision = PolicyDecision(action="hold")
+    held = await controller.send("g", "x" * 501, principal=ADMIN)
+
+    announced = {
+        worker_id: [
+            e["data"] for e in await hub.get_recent_events(worker_id, 10) if e["type"] == "terminal.fanout.hold"
+        ]
+        for worker_id in members
+    }
+    hold = {"group_id": "g", "command": "x" * 500, "request_id": held.approval_id, "principal": "admin"}
+    assert announced == {"w1": [hold], "w2": [hold], "secret": []}
 
 
 @pytest.mark.asyncio
@@ -614,8 +648,8 @@ async def test_fanout_approval_rbac_admin_only(controller, hub, gate):
     from provide.uterm.server.routes.approvals import create_approvals_router
 
     group_id = await controller.create_group(
-        FanOutGroup(group_id="g-rbac", name="GR", worker_ids=["w1"], created_by="admin", created_at=time.time()),
-        principal="admin",
+        FanOutGroup(group_id="g-rbac", name="GR", worker_ids=["w1"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
     )
     gate.next_decision = PolicyDecision(action="hold")
     res = await controller.send(group_id, "secure-cmd", principal=ADMIN)
@@ -638,6 +672,8 @@ async def test_fanout_approval_rbac_admin_only(controller, hub, gate):
     mock_request.state.uterm_principal = mock_principal
     mock_request.app.state.uterm_authz = mock_authz
     mock_request.app.state.uterm_hub = hub
+    mock_request.app.state.uterm_registry.get_definition = AsyncMock(return_value=None)
+    mock_principal.tenant_id = None
 
     # Extract the endpoint function from router
     # Note: prefix might or might not be present in r.path depending on how FastAPI internalizes it
@@ -657,3 +693,30 @@ async def test_fanout_approval_rbac_admin_only(controller, hub, gate):
     resp = await approve_route.endpoint(req_id, mock_request)
     assert resp["status"] == "approved"
     assert hub.approval_store.get(req_id).status.value == "approved"
+
+
+@pytest.mark.parametrize(
+    ("now", "sent", "outcome"),
+    [
+        (PolicyDecision(action="allow"), True, (True, None)),
+        # What the approval was for.
+        (PolicyDecision(action="hold"), True, (True, None)),
+        (PolicyDecision(action="deny", reason="frozen"), False, (False, "fanout_error:frozen")),
+        (PolicyDecision(action="deny"), False, (False, "fanout_error:Command blocked by fan-out policy")),
+    ],
+)
+async def test_an_approved_command_is_judged_again(controller, hub, gate, now, sent, outcome):
+    """The policy may have come to forbid a command between asking and approval."""
+    group_id = await controller.create_group(
+        FanOutGroup(group_id="g9", name="G", worker_ids=["w1"], created_by="/admin", created_at=time.time()),
+        principal="/admin",
+    )
+    gate.next_decision = PolicyDecision(action="hold")
+    held = await controller.send(group_id, "ls\n", principal=ADMIN, quiesce_ms=1, max_response_ms=200)
+    gate.next_decision = now
+    resolved = await hub.resolve_approval(
+        f"group:{group_id}", held.approval_id, PolicyDecision(action="allow"), "ignored"
+    )
+    assert resolved == outcome
+    assert [msg["data"] for _, msg in hub.sent_messages if msg["type"] == "input"] == (["ls\n"] if sent else [])
+    assert gate.calls[0] == gate.calls[1]

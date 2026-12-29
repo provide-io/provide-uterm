@@ -1,8 +1,8 @@
 # Max-LOC debt
 
-The 777-line cap (`scripts/check_max_loc.py`, run by `ci/quality_checks.sh`)
-applies to `.py`, `.cs`, `.go` and `.ts` by default. See the [checker](../../scripts/check_max_loc.py) and [size baseline](../../.ci/max-loc-baseline.json). It previously scanned Python only,
-which is why the largest files in the repo are C#: nothing was measuring them.
+The [line-count checker](../../scripts/check_max_loc.py) enforces a 777-line
+limit on `.py`, `.cs`, `.go`, `.ts` and `.rs` files by default. The
+[size baseline](../../.ci/max-loc-baseline.json) records existing exceptions.
 
 ## How the ratchet works
 
@@ -62,7 +62,7 @@ moved verbatim.
 
 Build output and third-party trees, because a cap on them measures nothing a
 reviewer can act on: `bin/`, `obj/` (C# build output), `vendor/` (Go),
-`node_modules/`, `.venv/`, `__pycache__/`, `dist/`, `build/`, `mutants/`, and
+`node_modules/`, `python_modules/`, `.venv/`, `__pycache__/`, `dist/`, `build/`, `mutants/`, and
 `.worktrees/`.
 
 Note that `bin`/`obj` are matched as *any* path component, so a source directory

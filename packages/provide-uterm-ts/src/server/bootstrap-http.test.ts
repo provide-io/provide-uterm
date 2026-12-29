@@ -6,7 +6,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bootstrapServer, SERVER_BOOTSTRAP_HOST, SERVER_VERSION, ServerBootstrapError } from "./bootstrap.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { bootstrapServer, SERVER_VERSION, ServerBootstrapError } from "./bootstrap.ts";
 import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE } from "./session-hub.ts";
 
 const BASE = "http://127.0.0.1:0";
@@ -39,7 +40,7 @@ describe("bootstrapping", () => {
   });
 
   it("allows dev_token on each of the loopback names", () => {
-    for (const host of SERVER_BOOTSTRAP_HOST) {
+    for (const host of ["127.0.0.1", "localhost", "::1"]) {
       expect(() => bootstrapServer({ authMode: "dev_token", document: { server: { host } } })).not.toThrow();
     }
   });
@@ -85,7 +86,7 @@ describe("bootstrapping", () => {
     // startupTime could *also* round to, so the only assertion that actually
     // tells the two apart is that uptime keeps moving once real time has
     // passed.
-    const { app } = bootstrapServer({ authMode: "jwt" });
+    const { app } = bootstrapServer({ document: { auth: JWT_AUTH } });
     await new Promise((resolve) => setTimeout(resolve, 20));
     const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as { uptime_s: number };
     expect(health.uptime_s).toBeGreaterThan(0);
@@ -95,11 +96,11 @@ describe("bootstrapping", () => {
     // The default configuration names `dev_token`, so a bootstrap with no
     // mode argument is the one a deployment gets.
     expect(bootstrapServer().auth.mode).toBe("jwt");
-    expect(bootstrapServer({ document: { auth: { mode: "jwt" } } }).token).toBe("");
+    expect(bootstrapServer({ document: { auth: JWT_AUTH } }).token).toBe("");
   });
 
   it("mints no token in a mode that has no stub identity provider", () => {
-    const { token, auth } = bootstrapServer({ authMode: "jwt" });
+    const { token, auth } = bootstrapServer({ document: { auth: JWT_AUTH } });
     expect(token).toBe("");
     expect(auth.mode).toBe("jwt");
   });
@@ -110,14 +111,13 @@ describe("bootstrapping", () => {
     expect(token).not.toBe("");
   });
 
-  it("takes the configured sessions, and the control-plane backend health reports", async () => {
+  it("takes the configured sessions, and health reports where the state is kept", async () => {
     const { app, registry } = bootstrapServer({
-      authMode: "jwt",
-      document: { control_plane: { backend: "sqlite" }, sessions: [{ session_id: "one" }] },
+      document: { auth: JWT_AUTH, sessions: [{ session_id: "one" }] },
     });
     expect(registry.definitions().map((one) => one.session_id)).toEqual(["one"]);
     const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as Record<string, unknown>;
-    expect(health.control_plane_backend).toBe("sqlite");
+    expect(health.control_plane_backend).toBe("memory");
     expect(health.active_sessions).toBe(1);
   });
 
@@ -126,22 +126,21 @@ describe("bootstrapping", () => {
     // routes charge against — a configured ceiling that stopped at the
     // document would be a limit nobody applied.
     const { hub } = bootstrapServer({
-      authMode: "jwt",
-      document: { rest_acquire_rate_limit_per_sec: 2, rest_send_rate_limit_per_sec: 7 },
+      document: { auth: JWT_AUTH, rest_acquire_rate_limit_per_sec: 2, rest_send_rate_limit_per_sec: 7 },
     });
     expect(hub.limiter.restAcquireRate).toBe(2);
     expect(hub.limiter.restSendRate).toBe(7);
   });
 
   it("leaves the hub on its own defaults when the configuration says nothing", () => {
-    const { hub } = bootstrapServer({ authMode: "jwt" });
+    const { hub } = bootstrapServer({ document: { auth: JWT_AUTH } });
     expect(hub.limiter.restAcquireRate).toBe(SESSION_HUB_REST_ACQUIRE_RATE);
     expect(hub.limiter.restSendRate).toBe(SESSION_HUB_REST_SEND_RATE);
   });
 
   it("reads the clock itself when nobody hands it one", () => {
     const before = Math.trunc(Date.now() / 1000);
-    const { registry } = bootstrapServer({ authMode: "jwt" });
+    const { registry } = bootstrapServer({ document: { auth: JWT_AUTH } });
     const created = Date.parse(registry.definitions()[0]?.created_at as string) / 1000;
     expect(created).toBeGreaterThanOrEqual(before - 1);
   });

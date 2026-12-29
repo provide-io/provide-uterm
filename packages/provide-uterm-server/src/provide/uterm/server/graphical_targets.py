@@ -52,8 +52,8 @@ ERR_TARGET_ID_MISMATCH = "target_id_mismatch"
 
 # GraphicalNamePattern (also the tenant name pattern) + SecretRefPattern. Shared
 # verbatim with the C#/Go ports and ``server.api_keys`` tenant slug.
-_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
-_SECRET_REF_PATTERN = re.compile(r"^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)$")
+_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+_SECRET_REF_PATTERN = re.compile(r"(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)")
 
 # The accepted create/update body keys (GraphicalTargetPayloadKeys).
 PAYLOAD_KEYS = frozenset(
@@ -177,33 +177,34 @@ class GraphicalTargetDefinition:
         return data
 
     def validate(self) -> None:
-        """Normalize protocol/endpoint in place; raise on any violation."""
-        if not _NAME_PATTERN.match(self.target_id):
+        """Normalize the endpoint in place; raise on any violation."""
+        if not _NAME_PATTERN.fullmatch(self.target_id):
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "target_id must be a safe identifier")
 
-        protocol = self.protocol.strip().lower()
-        if protocol not in SUPPORTED_PROTOCOLS:
+        if self.protocol not in SUPPORTED_PROTOCOLS:
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "unsupported protocol")
-        self.protocol = protocol
 
-        if protocol == PROTOCOL_RFB:
-            host, port = parse_rfb_endpoint(self.endpoint)
-            self.endpoint = f"{host}:{port}"
-        elif protocol == PROTOCOL_LITEVIRT:
-            host, port = parse_litevirt_endpoint(self.endpoint)
-            self.endpoint = f"{host}:{port}"
+        if self.protocol == PROTOCOL_RFB:
+            self.endpoint = _join_endpoint(*parse_rfb_endpoint(self.endpoint))
+        elif self.protocol == PROTOCOL_LITEVIRT:
+            self.endpoint = _join_endpoint(*parse_litevirt_endpoint(self.endpoint))
 
         if self.width < 1 or self.width > 8192:
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "width out of range")
         if self.height < 1 or self.height > 8192:
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "height out of range")
 
-        if self.tenant_id.strip() and not _NAME_PATTERN.match(self.tenant_id):
+        if self.tenant_id.strip() and not _NAME_PATTERN.fullmatch(self.tenant_id):
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "tenant_id is invalid")
 
         for ref in (self.ca_secret_ref, self.client_cert_secret_ref, self.client_key_secret_ref):
-            if ref is not None and not _SECRET_REF_PATTERN.match(ref):
+            if ref is not None and not _SECRET_REF_PATTERN.fullmatch(ref):
                 raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "invalid secret reference syntax")
+
+
+def _join_endpoint(host: str, port: int) -> str:
+    """``host:port`` as the parsers below read it, an IPv6 host in brackets."""
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
 def parse_rfb_endpoint(raw_endpoint: str | None) -> tuple[str, int]:
@@ -393,7 +394,11 @@ class InMemoryGraphicalTargetRegistry:
             if not scope.permits(clone.tenant_id):
                 raise GraphicalTargetError(GraphicalTargetErrorCode.FORBIDDEN, "graphical target tenant scope denied")
             clone.validate()
-            if clone.target_id in self._static:
+            static_target = self._static.get(clone.target_id)
+            if static_target is not None:
+                if not scope.permits(static_target.tenant_id):
+                    # Not "immutable": that would tell one tenant what another has.
+                    raise GraphicalTargetError(GraphicalTargetErrorCode.NOT_FOUND, "graphical target not found")
                 raise GraphicalTargetError(GraphicalTargetErrorCode.IMMUTABLE, "static graphical target is immutable")
             current = self._runtime.get(clone.target_id)
             if current is None:
@@ -413,9 +418,8 @@ class InMemoryGraphicalTargetRegistry:
             static_target = self._static.get(target_id)
             if static_target is not None:
                 if not scope.permits(static_target.tenant_id):
-                    raise GraphicalTargetError(
-                        GraphicalTargetErrorCode.FORBIDDEN, "graphical target tenant scope denied"
-                    )
+                    # As for one nobody has: the refusal must not say it exists.
+                    raise GraphicalTargetError(GraphicalTargetErrorCode.NOT_FOUND, "graphical target not found")
                 raise GraphicalTargetError(GraphicalTargetErrorCode.IMMUTABLE, "static graphical target is immutable")
             current = self._runtime.get(target_id)
             if current is None:

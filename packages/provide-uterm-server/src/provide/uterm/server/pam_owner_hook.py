@@ -40,16 +40,17 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import hashlib
 import json
-import logging
 import re
 import secrets
-import struct
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from provide.telemetry import get_logger
+from provide.uterm.json_nesting import loads
 from provide.uterm.server import _http
 from provide.uterm.server.egress import EgressBlockedError, assert_webhook_target_allowed
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
@@ -57,21 +58,25 @@ from provide.uterm.server.webhook_signing import build_webhook_signature, verify
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
+    from provide.uterm.server._net import EgressRoute
     from provide.uterm.server.config_schema import PamConfig
 
-logger = logging.getLogger(__name__)
+    # (url, headers, body, timeout_s) to (status, response headers, response body).
+    _HttpPost = Callable[[str, Mapping[str, str], bytes, float], Awaitable[tuple[int, Mapping[str, str], bytes]]]
+
+logger = get_logger(__name__)
 
 # The owner pattern: a machine answer arriving without an admin behind it, so
 # stricter than the live PATCH's (which takes any string). Must not start with
 # "share:" (the prefix uterm gives share viewers; an owner of that shape would
 # hand owner rights to a share token's subject).
-_OWNER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$")
+_OWNER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}")
 _SHARE_PREFIX = "share:"
 
 # A public-key line from SSH_AUTH_INFO_0: "publickey <key type> <base64 blob>".
 # At most four, each checked against this and dropped whole if it fails. A line
 # is never truncated: half a key fingerprints as a different key.
-_PUBLICKEY_LINE = re.compile(r"^publickey ([A-Za-z0-9@.-]{1,64}) ([A-Za-z0-9+/]{1,4096}={0,2})$")
+_PUBLICKEY_LINE = re.compile(r"publickey ([A-Za-z0-9@.-]{1,64}) ([A-Za-z0-9+/]{1,4096}={0,2})")
 
 
 @dataclass(frozen=True)
@@ -112,14 +117,17 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         return []
     keys: list[SshKey] = []
     for line in ssh_auth_info[:4]:
-        match = _PUBLICKEY_LINE.match(line)
+        match = _PUBLICKEY_LINE.fullmatch(line)
         if match is None:
             continue
         key_type = match.group(1)
         blob_b64 = match.group(2)
+        # Strict decoding alone accepts extra padding on some Python versions.
+        if len(blob_b64) % 4:
+            continue
         try:
             blob = base64.b64decode(blob_b64, validate=True)
-        except (ValueError, binascii.Error):
+        except binascii.Error:
             continue
         # The blob starts with a 4-byte length prefix, then the key-type string.
         # Check that the embedded type matches the line's; a mismatch drops the key.
@@ -140,9 +148,7 @@ def _extract_key_type(blob: bytes) -> str | None:
     truncated or malformed blob.
     """
 
-    if len(blob) < 4:
-        return None
-    length = struct.unpack(">I", blob[:4])[0]
+    length = int.from_bytes(blob[:4])
     if length > len(blob) - 4 or length > 256:
         return None
     name = blob[4 : 4 + length]
@@ -161,7 +167,7 @@ def validate_owner(owner: str | None) -> str | None:
         return None
     if owner.startswith(_SHARE_PREFIX):
         raise HookError("owner_share_prefix")
-    if not _OWNER_PATTERN.match(owner):
+    if not _OWNER_PATTERN.fullmatch(owner):
         raise HookError("owner_pattern")
     return owner
 
@@ -189,7 +195,7 @@ def validate_hook_answer(body: bytes, nonce: str) -> HookAnswer:
     """
 
     try:
-        data = json.loads(body)
+        data = loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise HookError("body_unparseable") from exc
     if not isinstance(data, dict):
@@ -219,8 +225,8 @@ async def call_capture_owner_hook(
     start_ticks: int | None,
     ssh_keys: list[SshKey],
     adopted: bool = False,
-    http_post: Callable[[str, Mapping[str, str], bytes, float], Awaitable[tuple[int, Mapping[str, str], bytes]]]
-    | None = None,
+    egress_proxy_url: str | None = None,
+    http_post: _HttpPost | None = None,
     clock: Callable[[], float] = time.time,
 ) -> HookAnswer:
     """Ask the configured hook who owns a capture session's login.
@@ -243,7 +249,7 @@ async def call_capture_owner_hook(
 
     # The egress chokepoint: cloud-metadata IPs are never a legitimate target.
     try:
-        await assert_webhook_target_allowed(url)
+        route = await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
     except EgressBlockedError as exc:
         raise HookError("egress_blocked") from exc
 
@@ -275,28 +281,27 @@ async def call_capture_owner_hook(
     }
 
     if http_post is None:
-        http_post = _http_post
+        http_post = functools.partial(_http_post, route)
     try:
         status_code, response_headers, response_body = await http_post(url, headers, body, timeout_s)
     except TimeoutError as exc:
         raise HookError("timeout") from exc
     except OSError as exc:
         raise HookError("connection_refused") from exc
+    except ValueError as exc:
+        raise HookError("body_unparseable") from exc
 
     if status_code != 200:
         raise HookError(f"status_{status_code}")
 
-    # The response must be signed the same way and echo the nonce. httpx2
-    # normalises response header names to lowercase, so the lookup must be
-    # case-insensitive (the web service sets "X-Uterm-Signature", but the
-    # client sees "x-uterm-signature").
-    resp_sig = response_headers.get("x-uterm-signature") or response_headers.get("X-Uterm-Signature")
-    resp_ts = response_headers.get("x-uterm-timestamp") or response_headers.get("X-Uterm-Timestamp")
+    # The response must be signed the same way and echo the nonce. Header names
+    # have no case: httpx2 gives them in lower case, whatever the server wrote.
+    answered = {name.lower(): value for name, value in response_headers.items()}
     if not verify_webhook_signature(
         secret,
         response_body,
-        resp_sig,
-        resp_ts,
+        answered.get("x-uterm-signature"),
+        answered.get("x-uterm-timestamp"),
         now=clock(),
     ):
         raise HookError("signature_invalid")
@@ -305,23 +310,22 @@ async def call_capture_owner_hook(
 
 
 async def _http_post(
-    url: str, headers: Mapping[str, str], body: bytes, timeout_s: float
+    route: EgressRoute, url: str, headers: Mapping[str, str], body: bytes, timeout_s: float
 ) -> tuple[int, Mapping[str, str], bytes]:
     """The real HTTP client. Uses the package's shared httpx2 client.
 
     Returns ``(status_code, response_headers, response_body)``. httpx2's
     exception tree is not rooted at stdlib ``OSError``/``TimeoutError``; this
     function re-raises the two kinds the hook cares about back to stdlib so
-    :func:`call_capture_owner_hook`'s except clauses stay free of httpx2 imports.
+    :func:`call_capture_owner_hook`'s except clauses need no HTTP library.
     """
 
     import httpx2
 
     try:
-        async with _http.async_client(timeout=timeout_s) as http:
-            resp = await http.post(url, content=body, headers=dict(headers))
+        resp = await _http.send_checked("POST", url, timeout=timeout_s, route=route, content=body, headers=headers)
     except httpx2.TimeoutException as exc:
         raise TimeoutError(str(exc)) from exc
     except _http.HTTPError as exc:
         raise OSError(str(exc)) from exc
-    return resp.status_code, dict(resp.headers), resp.content
+    return resp.status_code, resp.headers, resp.content

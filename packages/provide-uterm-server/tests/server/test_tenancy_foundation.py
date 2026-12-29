@@ -18,11 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from provide.uterm.server.api_keys import ApiKey, ApiKeyStore, canonical_tenant_id
-from provide.uterm.server.auth import (
-    _principal_from_api_key,
-    _principal_from_header_auth,
-    _principal_from_jwt_token,
-)
+from provide.uterm.server.auth import LocalIdentityProvider
 from provide.uterm.server.authorization import ROLE_CAPABILITIES, AuthorizationService
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.dev_idp import setup_dev_idp
@@ -172,13 +168,13 @@ class TestApiKeyTenantResolution:
         store = ApiKeyStore()
         raw_key, _record = store.create("legacy", scopes=frozenset({"admin"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        assert _principal_from_api_key({"x-api-key": raw_key}, auth, store) is None
+        assert LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key}) is None
 
     def test_tenant_key_propagates_tenant(self) -> None:
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "scoped", scopes=frozenset({"operator"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         assert principal is not None
         assert principal.tenant_id == "acme"
         assert principal.roles == frozenset({"operator"})
@@ -197,31 +193,31 @@ class TestHeaderTenantResolution:
         )  # pragma: allowlist secret
 
     def test_valid_tenant_header(self) -> None:
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "alice", "x-uterm-role": "operator", "x-uterm-tenant": "acme"},
-            {},
-            self._auth(),
+        p = LocalIdentityProvider(self._auth())._principal_from_header_auth(
+            {"x-uterm-principal": "alice", "x-uterm-role": "operator", "x-uterm-tenant": "acme"}, {}
         )
         assert p.subject_id == "alice"
         assert p.tenant_id == "acme"
 
     def test_tenant_from_cookie(self) -> None:
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "alice"},
-            {"uterm_tenant": "beta"},
-            self._auth(),
+        p = LocalIdentityProvider(self._auth())._principal_from_header_auth(
+            {}, {"uterm_principal": "alice", "uterm_tenant": "beta"}
         )
         assert p.tenant_id == "beta"
 
+    def test_a_cookie_does_not_choose_the_tenant_of_a_proxied_principal(self) -> None:
+        p = LocalIdentityProvider(self._auth())._principal_from_header_auth(
+            {"x-uterm-principal": "alice"}, {"uterm_tenant": "beta"}
+        )
+        assert (p.subject_id, p.tenant_id) == ("alice", None)
+
     def test_no_tenant_is_none(self) -> None:
-        p = _principal_from_header_auth({"x-uterm-principal": "alice"}, {}, self._auth())
+        p = LocalIdentityProvider(self._auth())._principal_from_header_auth({"x-uterm-principal": "alice"}, {})
         assert p.tenant_id is None
 
     def test_invalid_tenant_fails_closed(self) -> None:
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "alice", "x-uterm-tenant": "bad tenant!"},
-            {},
-            self._auth(),
+        p = LocalIdentityProvider(self._auth())._principal_from_header_auth(
+            {"x-uterm-principal": "alice", "x-uterm-tenant": "bad tenant!"}, {}
         )
         assert p.subject_id == "anonymous"
         assert p.tenant_id is None
@@ -236,18 +232,18 @@ class TestHeaderTenantResolution:
 class TestJwtTenantResolution:
     def test_valid_tenant_claim(self) -> None:
         auth = _jwt_auth_config()
-        p = _principal_from_jwt_token(_make_token("alice", tenant="acme"), auth)
+        p = LocalIdentityProvider(auth)._principal_from_jwt_token(_make_token("alice", tenant="acme"))
         assert p.tenant_id == "acme"
 
     def test_no_tenant_claim_is_none(self) -> None:
         auth = _jwt_auth_config()
-        p = _principal_from_jwt_token(_make_token("alice", tenant=None), auth)
+        p = LocalIdentityProvider(auth)._principal_from_jwt_token(_make_token("alice", tenant=None))
         assert p.tenant_id is None
 
     def test_invalid_tenant_claim_rejected(self) -> None:
         auth = _jwt_auth_config()
         with pytest.raises(ValueError, match="invalid tenant_id claim"):
-            _principal_from_jwt_token(_make_token("alice", tenant="bad tenant!"), auth)
+            LocalIdentityProvider(auth)._principal_from_jwt_token(_make_token("alice", tenant="bad tenant!"))
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +302,7 @@ class TestTenantConfigAndDevIdp:
             roles=("operator",),
             tenant="acme",
         )
-        p = _principal_from_jwt_token(token, auth)
+        p = LocalIdentityProvider(auth)._principal_from_jwt_token(token)
         assert p.tenant_id == "acme"
 
     def test_dev_idp_without_tenant_has_none(self, tmp_path: Path) -> None:
@@ -317,5 +313,5 @@ class TestTenantConfigAndDevIdp:
             subject="dev",
             roles=("operator",),
         )
-        p = _principal_from_jwt_token(token, auth)
+        p = LocalIdentityProvider(auth)._principal_from_jwt_token(token)
         assert p.tenant_id is None

@@ -26,7 +26,6 @@ public static class FrameTypeNames
     public const string Pong = "pong";
     public const string Hello = "hello";
     public const string Resume = "resume";
-    public const string Identity = "identity";
     public const string SessionToken = "session_token";
     public const string ResumeOk = "resume_ok";
     public const string ResumeFailed = "resume_failed";
@@ -42,9 +41,6 @@ public static class FrameTypeNames
     public const string PresenceLeave = "presence_leave";
     public const string ControlTransfer = "control_transfer";
 
-    public const int IdentityDefaultVersion = 1;
-    public const string IdentityDefaultFingerprint = "";
-    public const string IdentityDefaultTransport = "ssh";
 }
 
 /// <summary>Frame interface: FrameType returns the wire literal for the struct.</summary>
@@ -236,19 +232,6 @@ public sealed class ResumeFrame : IFrame
     public string Token { get; set; } = "";
     public int? PlayerId { get; set; }
     public string FrameType => FrameTypeNames.Resume;
-}
-
-public sealed class IdentityFrame : IFrame
-{
-    public string Type { get; set; } = FrameTypeNames.Identity;
-    public int Version { get; set; } = FrameTypeNames.IdentityDefaultVersion;
-    public string Subject { get; set; } = "";
-    public string Fingerprint { get; set; } = FrameTypeNames.IdentityDefaultFingerprint;
-    public string Transport { get; set; } = FrameTypeNames.IdentityDefaultTransport;
-    public Dictionary<string, object?>? Claims { get; set; }
-    public string? Signature { get; set; }
-    public Dictionary<string, object?>? Extra { get; set; }
-    public string FrameType => FrameTypeNames.Identity;
 }
 
 public sealed class SessionTokenFrame : IFrame

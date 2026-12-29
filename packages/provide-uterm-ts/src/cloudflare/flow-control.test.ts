@@ -43,8 +43,31 @@ interface FlowGolden {
     recovered: { all_active_congested: boolean; decision: string; paused: boolean };
   };
   recovered: { before: string[]; after: string[]; again: string[] };
+  let_go: {
+    on_the_boundary: { decision: string; is_congested: boolean };
+    past_it: { decision: string; is_congested: boolean };
+    recovered: string[];
+    after_more: { is_congested: boolean; recovered: string[] };
+    speaks_again: boolean;
+  };
+  wake: { in_flight: number; then_congested: boolean };
   forget: { before: FlowState; after: FlowState; forget_unknown_raises: boolean };
   decisions: Array<{ name: string; decision: string | null; paused: boolean }>;
+  room: number;
+  idle_s: number;
+  /** What becomes of one browser, called "a", step by step. */
+  no_room: Array<{
+    name: string;
+    steps: Array<{
+      do: "ack" | "sent" | "forget" | "decide" | "look";
+      bytes: number;
+      at: number;
+      misses: boolean;
+      is_lost: boolean;
+      is_congested: boolean;
+      recovered: boolean;
+    }>;
+  }>;
 }
 
 const golden = loadGolden<FlowGolden>("cfflow_golden.json");
@@ -55,7 +78,7 @@ const GRACE = golden.ack_grace_s;
 
 /** A controller with the corpus's own thresholds. */
 function controller(): FlowController {
-  return new FlowController({ highWater: HIGH, lowWater: LOW, ackGraceS: GRACE });
+  return new FlowController({ highWater: HIGH, lowWater: LOW, ackGraceS: GRACE, room: HIGH, idleS: 10 * GRACE });
 }
 
 /** Everything observable about a controller. */
@@ -118,13 +141,39 @@ describe("a browser that has gone quiet", () => {
     expect(subject.decide(now)).toBeUndefined();
   });
 
-  it("counts up to and including the grace window", () => {
+  it("is sent everything again past the grace window, after a screen", () => {
     // A browser exactly at the limit has not yet gone quiet.
     const subject = controller();
-    subject.onSent("stuck", HIGH + 1);
-    subject.onAck("stuck", 0, 0.0);
-    expect(subject.allActiveCongested(GRACE)).toBe(golden.silent_client.on_the_boundary);
-    expect(subject.allActiveCongested(GRACE + 0.001)).toBe(golden.silent_client.just_past_the_boundary);
+    const look = (now: number) => ({ decision: subject.decide(now), is_congested: subject.isCongested("a") });
+    subject.onSent("a", HIGH + 1);
+    subject.onAck("a", 0, 0);
+    expect(look(GRACE)).toEqual(golden.let_go.on_the_boundary);
+    expect(look(GRACE + 1)).toEqual(golden.let_go.past_it);
+    expect([...subject.takeRecovered()]).toEqual(golden.let_go.recovered);
+    subject.onSent("a", HIGH);
+    expect({ is_congested: subject.isCongested("a"), recovered: [...subject.takeRecovered()] }).toEqual(
+      golden.let_go.after_more,
+    );
+    // It speaks again, and is as far behind as it was.
+    subject.onAck("a", 1, GRACE + 2);
+    expect(subject.isCongested("a")).toBe(golden.let_go.speaks_again);
+  });
+
+  it("is quiet from when it last spoke, whatever the clock says", () => {
+    const subject = controller();
+    const spoke = 100 * GRACE;
+    subject.onSent("a", 10);
+    subject.onAck("a", 0, spoke);
+    expect(subject.maxInflight(spoke + GRACE)).toBe(10);
+    expect(subject.maxInflight(spoke + GRACE + 1)).toBe(0);
+  });
+
+  it("misses nothing if it kept up until then", () => {
+    const subject = controller();
+    subject.onSent("a", 10);
+    subject.onAck("a", 10, 0);
+    subject.decide(GRACE + 1);
+    expect([...subject.takeRecovered()]).toEqual([]);
   });
 
   it("never pauses a session where nobody has acknowledged at all", () => {
@@ -137,12 +186,22 @@ describe("a browser that has gone quiet", () => {
     expect(subject.maxInflight(1.0)).toBe(golden.no_ackers.max_inflight);
   });
 
-  it("still marks it congested for its own frames", () => {
-    // Congestion decides whether droppable frames are sent to *that* browser,
-    // which is a separate question from whether the producer should pause.
+  it("is spared nothing if it never said a word", () => {
+    // Nobody could tell when it has caught up, and needs a fresh screen.
     const subject = controller();
     subject.onSent("a", HIGH * 10);
     expect(subject.isCongested("a")).toBe(golden.no_ackers.is_congested);
+  });
+});
+
+describe("a browser that was there before the runtime was", () => {
+  it("was sent at least what it says it has read", () => {
+    const subject = controller();
+    subject.onSent("a", 100);
+    subject.onAck("a", 50_000, 1);
+    expect(subject.maxInflight(1)).toBe(golden.wake.in_flight);
+    subject.onSent("a", HIGH + 1);
+    expect(subject.isCongested("a")).toBe(golden.wake.then_congested);
   });
 });
 
@@ -327,11 +386,11 @@ describe("a browser that disconnects", () => {
   });
 
   it("starts a browser that reconnects from nothing", () => {
-    // The same tab id may come back. Its old sent count would look like a
-    // backlog it never received.
+    // The same tab id may come back. Its old counts would look like a
+    // backlog it never received, or like more read than it was sent.
     const subject = controller();
     subject.onSent("a", HIGH + 1);
-    subject.onAck("a", 0, 1.0);
+    subject.onAck("a", 5, 1.0);
     subject.forget("a");
     subject.onSent("a", 10);
     subject.onAck("a", 0, 2.0);
@@ -351,5 +410,102 @@ describe("a browser that disconnects", () => {
   it("copes with one it never knew", () => {
     expect(() => controller().forget("never-seen")).not.toThrow();
     expect(golden.forget.forget_unknown_raises).toBe(false);
+  });
+});
+
+describe("a browser that there is no more room for", () => {
+  it.each(golden.no_room)("is what it is for the reference: $name", ({ steps }) => {
+    const subject = new FlowController({
+      highWater: HIGH,
+      lowWater: LOW,
+      ackGraceS: GRACE,
+      room: golden.room,
+      idleS: golden.idle_s,
+    });
+    const happens = {
+      ack: (bytes: number, at: number) => subject.onAck("a", bytes, at),
+      sent: (bytes: number) => subject.onSent("a", bytes),
+      forget: () => subject.forget("a"),
+      decide: (_: number, at: number) => subject.decide(at),
+      look: () => undefined,
+    };
+    const after = steps.map(({ do: what, bytes, at }) => {
+      happens[what](bytes, at);
+      return {
+        do: what,
+        bytes,
+        at,
+        misses: subject.misses("a", at),
+        is_lost: subject.isLost("a", at),
+        is_congested: subject.isCongested("a"),
+        recovered: subject.takeRecovered().has("a"),
+      };
+    });
+    expect(after).toEqual(steps);
+  });
+
+  const IDLE = 10 * GRACE;
+  /** One that said once what it had read, and was sent as much since. */
+  const unread = (bytes: number): FlowController => {
+    const subject = controller();
+    subject.onAck("a", 0, 0);
+    subject.onSent("a", bytes);
+    return subject;
+  };
+
+  it("misses output past the room for it, not on it", () => {
+    const subject = unread(2 * HIGH);
+    expect(subject.misses("a", 1)).toBe(false);
+    subject.onSent("a", 1);
+    expect(subject.misses("a", 1)).toBe(true);
+    expect(subject.isLost("a", 1)).toBe(false);
+  });
+
+  it("goes on missing it until it has caught up, and is shown the screen then", () => {
+    const subject = unread(2 * HIGH + 1);
+    subject.misses("a", 1);
+    subject.onAck("a", 2 * HIGH + 1 - LOW, 2);
+    expect(subject.misses("a", 2)).toBe(true);
+    expect([...subject.takeRecovered()]).toEqual([]);
+    subject.onAck("a", 2 * HIGH + 2 - LOW, 3);
+    expect([...subject.takeRecovered()]).toEqual(["a"]);
+    expect(subject.misses("a", 3)).toBe(false);
+  });
+
+  it("is not shown the screen for falling silent", () => {
+    const subject = unread(2 * HIGH + 1);
+    subject.misses("a", 0);
+    subject.decide(GRACE + 1);
+    expect(subject.isCongested("a")).toBe(false);
+    expect([...subject.takeRecovered()]).toEqual([]);
+    expect(subject.misses("a", GRACE + 1)).toBe(true);
+    // But for having caught up after that.
+    subject.onAck("a", 2 * HIGH + 1, GRACE + 2);
+    expect([...subject.takeRecovered()]).toEqual(["a"]);
+  });
+
+  it("is lost once what it may not miss is too much as well", () => {
+    const subject = unread(3 * HIGH);
+    expect(subject.isLost("a", 0)).toBe(false);
+    subject.onSent("a", 1);
+    expect(subject.isLost("a", 0)).toBe(true);
+  });
+
+  it("is lost after so long, counted from when it began to miss output", () => {
+    const subject = unread(2 * HIGH + 1);
+    subject.misses("a", 5);
+    subject.misses("a", 6);
+    expect(subject.isLost("a", 5 + IDLE)).toBe(false);
+    expect(subject.isLost("a", 6 + IDLE)).toBe(true);
+    subject.forget("a");
+    expect(subject.isLost("a", 6 + IDLE)).toBe(false);
+    expect(subject.misses("a", 6)).toBe(false);
+  });
+
+  it("is not one that never said what it has read", () => {
+    const subject = controller();
+    subject.onSent("a", 10 * HIGH);
+    expect(subject.misses("a", 0)).toBe(false);
+    expect(subject.isLost("a", 0)).toBe(false);
   });
 });

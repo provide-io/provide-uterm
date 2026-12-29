@@ -44,6 +44,7 @@ import {
   MIN_PROTOCOL_VERSION,
   PREFERRED_PROTOCOL_VERSION,
 } from "../bridge/index.ts";
+import type { CloudflareConfig } from "./config.ts";
 
 /** What a socket is here for. */
 export type SocketRole = "worker" | "browser" | "raw";
@@ -57,6 +58,9 @@ export type LifecycleAction =
   | { kind: "remove_socket" }
   | { kind: "remove_browser_socket"; released: boolean }
   | { kind: "unregister_worker_socket"; current: boolean }
+  | { kind: "tell_worker_flow" }
+  | { kind: "request_snapshot" }
+  | { kind: "request_own_screen" }
   | { kind: "broadcast_worker_frame"; frame: Record<string, unknown> }
   | { kind: "broadcast_browsers"; frame: Record<string, unknown> }
   | { kind: "broadcast_hijack_state" }
@@ -72,31 +76,37 @@ export type LifecycleAction =
 /** How long a resume token lives when nobody says otherwise. */
 export const DEFAULT_RESUME_TTL_S = 300;
 
-/** What the runtime knows when a socket opens. */
-export interface SocketOpenState {
-  role: SocketRole;
-  /** A deleted session tells nobody anything. */
-  deleted: boolean;
+/** What a browser is told of the session on arriving, and on coming back. */
+export interface HelloState {
   workerId: string;
-  /** The socket's own identifier, used as a presence id. */
-  wsId: string;
   /** The role a JWT resolved, which is what `can_hijack` follows. */
   browserRole: string;
-  /** Whether an arriving worker socket becomes the socket of record. */
-  workerCurrent: boolean;
   inputMode: string;
   presence: boolean;
   /** Whether a worker or a ushell is behind this session. */
   workerOnline: boolean;
-  /** False on a hibernation restore, where `fetch` never ran. */
-  alreadyInitialized: boolean;
   resumeEnabled: boolean;
-  resumeTtlS?: number;
   /** The token to hand out, which the host generates. */
   resumeToken: string;
+  now: number;
+}
+
+/** What the runtime knows when a socket opens. */
+export interface SocketOpenState extends HelloState {
+  role: SocketRole;
+  /** A deleted session tells nobody anything. */
+  deleted: boolean;
+  /** The socket's own identifier, used as a presence id. */
+  wsId: string;
+  /** Whether an arriving worker socket becomes the socket of record. */
+  workerCurrent: boolean;
+  /** Whether an arriving worker is the agent of a tunnel, which answers no questions. */
+  isTunnel: boolean | undefined;
+  /** False on a hibernation restore, where `fetch` never ran. */
+  alreadyInitialized: boolean;
+  resumeTtlS?: number;
   /** The screen to replay, when there is one. */
   lastSnapshot?: Record<string, unknown> | undefined;
-  now: number;
 }
 
 /** What the runtime knows when a socket goes. */
@@ -122,7 +132,7 @@ export interface SocketCloseState {
  * take a session over, so anything that is not exactly `admin` — including a
  * role nobody defined — gets false.
  */
-export function buildHelloFrame(state: SocketOpenState): Record<string, unknown> {
+export function buildHelloFrame(state: HelloState): Record<string, unknown> {
   const hello: Record<string, unknown> = {
     type: "hello",
     worker_id: state.workerId,
@@ -166,7 +176,9 @@ export function onSocketOpen(state: SocketOpenState): LifecycleAction[] {
       return actions;
     }
     actions.push(
+      { kind: "tell_worker_flow" },
       { kind: "broadcast_worker_frame", frame: { type: "worker_connected", worker_id: state.workerId, ts: state.now } },
+      ...(state.isTunnel ? [] : [{ kind: "request_snapshot" } as const]),
       { kind: "update_kv", connected: true },
     );
     return actions;
@@ -204,7 +216,8 @@ export function onSocketOpen(state: SocketOpenState): LifecycleAction[] {
   if (state.lastSnapshot !== undefined) {
     actions.push({ kind: "send", frame: state.lastSnapshot });
   }
-  actions.push({ kind: "on_browser_connected" });
+  // That one may be old, and there may be none.
+  actions.push({ kind: "request_own_screen" }, { kind: "on_browser_connected" });
   return actions;
 }
 
@@ -246,15 +259,16 @@ function onSocketGone(state: SocketCloseState): LifecycleAction[] {
       { kind: "remove_socket" },
     ];
     // Only the socket of record speaks for the worker: a stale one going
-    // says nothing and corrects nothing.
-    if (state.workerCurrent) {
-      if (!state.deleted) {
-        actions.push({
+    // says nothing and corrects nothing. Of a deleted session there is
+    // nothing to say.
+    if (state.workerCurrent && !state.deleted) {
+      actions.push(
+        {
           kind: "broadcast_worker_frame",
           frame: { type: "worker_disconnected", worker_id: state.workerId, ts: state.now },
-        });
-      }
-      actions.push({ kind: "update_kv", connected: false });
+        },
+        { kind: "update_kv", connected: false },
+      );
     }
     return actions;
   }
@@ -290,3 +304,22 @@ export function lifecycleStateAfter(
   }
   return event === "close" ? "stopped" : "error";
 }
+
+/** What an arriving browser is told of who else is there, and of how they share the keyboard. */
+export const presenceSync = (
+  others: readonly string[],
+  config: Pick<
+    CloudflareConfig,
+    "deckmux_auto_transfer_idle_s" | "deckmux_keystroke_queue" | "deckmux_keystroke_replay_confirm"
+  >,
+  now: number,
+): Record<string, unknown> => ({
+  type: "presence_sync",
+  users: others.map((id) => ({ user_id: id })),
+  config: {
+    auto_transfer_idle_s: config.deckmux_auto_transfer_idle_s,
+    keystroke_queue: config.deckmux_keystroke_queue,
+    keystroke_replay_confirm: config.deckmux_keystroke_replay_confirm,
+  },
+  ts: now,
+});

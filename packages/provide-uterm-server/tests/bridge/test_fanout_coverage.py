@@ -19,6 +19,7 @@ import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -27,6 +28,9 @@ from provide.uterm.server.bridge.fanout._collector import OutputCapture, OutputC
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import EventBus, TermHub
+from provide.uterm.server.bridge.identity import Principal
+
+_ADMIN = Principal(subject_id="admin", roles=frozenset({"admin"}))
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -48,7 +52,7 @@ def _make_group(worker_ids: list[str], mode: str = "parallel", **kwargs: object)
         group_id="g1",
         name="test-group",
         worker_ids=worker_ids,
-        created_by="admin",
+        created_by="/admin",
         created_at=time.time(),
         mode=mode,
         quiesce_ms=300,
@@ -192,21 +196,21 @@ class TestGrantAccessDuplicate:
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
         group = _make_group(["w1"])
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
-        await ctrl.grant_access("g1", "bob", principal="admin")
-        await ctrl.grant_access("g1", "bob", principal="admin")  # duplicate
+        await ctrl.grant_access("g1", "/bob", principal="/admin")
+        await ctrl.grant_access("g1", "/bob", principal="/admin")  # duplicate
 
-        fetched = await ctrl.get_group("g1", principal="admin")
+        fetched = await ctrl.get_group("g1", principal="/admin")
         assert fetched is not None
-        assert fetched.grants.count("bob") == 1
+        assert fetched.grants.count("/bob") == 1
 
     async def test_grant_access_nonexistent_group_noop(self) -> None:
         """grant_access on a missing group is a no-op (returns without error)."""
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
         # Should not raise.
-        await ctrl.grant_access("nonexistent", "bob", principal="admin")
+        await ctrl.grant_access("nonexistent", "/bob", principal="/admin")
 
 
 class TestParallelDivergence:
@@ -217,7 +221,7 @@ class TestParallelDivergence:
         hub = await _make_hub_with_workers("w1", "w2")
         ctrl = FanOutController(hub)
         group = _make_group(["w1", "w2"], divergence_threshold=0.5)
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         _orig_send = hub.send_worker
         _bg: list[asyncio.Task[None]] = []
@@ -237,7 +241,7 @@ class TestParallelDivergence:
 
         hub.send_worker = _send_and_emit  # type: ignore[assignment]
 
-        result = await ctrl._send_parallel(group, "ls\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_parallel(group, "ls\n", 300, 5_000, principal=_ADMIN)
         for t in _bg:
             await t
 
@@ -259,7 +263,7 @@ class TestSequentialSendFailure:
         hub = await _make_hub_with_workers("w1", "w2")
         ctrl = FanOutController(hub)
         group = _make_group(["w1", "w2"], mode="sequential")
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         async def _fail_w2(wid: str, msg: dict) -> bool:  # type: ignore[type-arg]
             return wid != "w2"
@@ -280,7 +284,7 @@ class TestSequentialSendFailure:
 
         hub.send_worker = _send_or_fail  # type: ignore[assignment]
 
-        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
         for t in _bg:
             await t
 
@@ -305,7 +309,7 @@ class TestSequentialDivergence:
         hub = await _make_hub_with_workers("w1", "w2")
         ctrl = FanOutController(hub)
         group = _make_group(["w1", "w2"], mode="sequential")
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         # Make all sends fail.
         async def _always_fail(wid: str, msg: dict) -> bool:  # type: ignore[type-arg]
@@ -313,7 +317,7 @@ class TestSequentialDivergence:
 
         hub.send_worker = _always_fail  # type: ignore[assignment]
 
-        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
 
         assert len(result.results) == 2
         assert all(not r.ok for r in result.results)
@@ -335,6 +339,7 @@ def _make_rest_app() -> object:
     cfg.auth.header_mode_acknowledged = True
     cfg.auth.worker_bearer_token = "test-bearer-token-32-chars-long-x"
     cfg.sessions = []
+    cfg.fanout_allow_unknown_members = True
     return create_server_app(cfg)
 
 
@@ -387,6 +392,31 @@ class TestDeleteGroupNotFound:
             assert "not found" in resp.json()["error"].lower()
 
 
+class TestSendAudit:
+    """The audit log says what was sent, without the credentials in it."""
+
+    @pytest.mark.parametrize(
+        ("command", "logged"),
+        [
+            ("uptime\r", "uptime\r"),
+            ("mysql --password=hunter2 prod\r", "mysql --[PASSWORD_REDACTED] prod\r"),
+            # Hidden before it is cut, or the cut would leave a secret nobody recognizes.
+            ("x" * 100 + " token=abcdefghijklmnopqrstuvwxyz", "x" * 100 + " [TOKEN_REDACTED]"),
+            ("x" * 300, "x" * 120),
+        ],
+    )
+    def test_a_command_is_logged_without_its_secrets(self, command: str, logged: str) -> None:
+        with (
+            TestClient(_make_rest_app()) as client,
+            patch("provide.uterm.server.bridge.fanout._routes.audit_event") as audit,
+        ):
+            group_id = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": ["s1"]}).json()["group_id"]
+            answer = client.post(f"/api/fanout/groups/{group_id}/send", json={"data": command}).json()
+        assert answer["command"] == command
+        assert audit.call_args.args == ("fanout.send",)
+        assert audit.call_args.kwargs["detail"]["command"] == logged
+
+
 class TestGrantsGroupNotFound:
     """_routes.py line 149 — POST /grants returns 404 when group missing."""
 
@@ -421,9 +451,9 @@ class TestFanoutSendWsDispatch:
         # Create a group.
 
         group = _make_group(["w-missing"])
-        # Browser WS resolves to principal="anonymous" (no auth state in test),
+        # Browser WS resolves to principal="/anonymous" (no auth state in test),
         # so the group must be owned by that same principal to pass get_group auth.
-        asyncio.run(ctrl.create_group(group, principal="anonymous"))
+        asyncio.run(ctrl.create_group(group, principal="/anonymous"))
 
         with TestClient(app) as client, connect_test_ws(client, "/ws/browser/bot1/term") as browser:
             _read_initial_browser(browser)
@@ -553,14 +583,14 @@ class TestSequentialResponseDeadline:
         hub = await _make_hub_with_workers("w1")
         ctrl = FanOutController(hub)
         group = _make_group(["w1"], mode="sequential")
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         async def _cut_short(self: OutputCapture, **kwargs: object) -> tuple[str, int]:
             self.deadline_exceeded = True
             return ("first half of a very ", 20)
 
         with patch.object(OutputCapture, "collect", _cut_short):
-            result = await ctrl._send_sequential(group, "tail -f\n", 1, 20, principal="admin")
+            result = await ctrl._send_sequential(group, "tail -f\n", 1, 20, principal=_ADMIN)
 
         assert result.failed_sessions == ["w1"]
         row = next(r for r in result.results if r.worker_id == "w1")
@@ -584,7 +614,7 @@ class TestQuiesceLongerThanBudget:
         hub = await _make_hub_with_workers("w1")
         ctrl = FanOutController(hub)
         group = _make_group(["w1"])
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         _orig_send = hub.send_worker
 
@@ -597,7 +627,7 @@ class TestQuiesceLongerThanBudget:
 
         # quiesce (1s) far exceeds the cap (40ms): the collect can only end on
         # the cap, yet the member said its piece and stopped.
-        result = await ctrl._send_parallel(group, "id\n", 1_000, 40, principal="admin")
+        result = await ctrl._send_parallel(group, "id\n", 1_000, 40, principal=_ADMIN)
 
         assert result.failed_sessions == []
         row = next(r for r in result.results if r.worker_id == "w1")

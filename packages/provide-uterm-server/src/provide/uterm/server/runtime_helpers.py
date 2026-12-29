@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from typing import TYPE_CHECKING, Any, Literal
 
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
@@ -30,6 +32,21 @@ def _encode_runtime_frame(msg: dict[str, Any]) -> str:
     if str(msg.get("type") or "") == "term":
         return encode_terminal_data(str(msg.get("data") or ""))
     return encode_control_frame(msg)
+
+
+def answer_to(question: dict[str, Any], screen: dict[str, Any]) -> dict[str, Any]:
+    """*screen* as the answer to *question*: with its id, if it has one."""
+    req_id = question.get("req_id")
+    return screen if req_id is None else {**screen, "req_id": req_id}
+
+
+_PASSWORD = re.compile(r"(?i)password|passphrase")
+
+
+def asks_for_password(screen: str) -> bool:
+    """Whether *screen*, without its escape sequences, ends with a prompt for a password."""
+    last_line = screen.rstrip().rpartition("\n")[2]
+    return last_line.endswith(":") and _PASSWORD.search(last_line) is not None
 
 
 # Bound on each per-recording set of read-path annotation keys (see
@@ -80,7 +97,7 @@ def _build_recording_redactor(enabled: bool) -> Callable[[str], str] | None:
 # Outcome of one ``_run_one_attempt`` failure — drives whether the outer
 # loop retries with backoff, gives up immediately, or treats the attempt
 # as successful (cancelled).
-RunOutcome = Literal["cancelled", "permanent", "retry"]
+RunOutcome = Literal["cancelled", "permanent", "replaced", "retry"]
 
 
 def _classify_run_error(exc: BaseException) -> RunOutcome:
@@ -89,6 +106,8 @@ def _classify_run_error(exc: BaseException) -> RunOutcome:
     - ``cancelled`` — caller initiated shutdown; break the loop cleanly.
     - ``permanent`` — ``ValueError`` (config error) or HTTP 4xx auth/path
       failure. No backoff will recover; break.
+    - ``replaced`` — another worker of this id took over; coming back would
+      displace it, and it this one, for ever.
     - ``retry`` — everything else; sleep on backoff and try again.
     """
     if isinstance(exc, asyncio.CancelledError):
@@ -98,6 +117,8 @@ def _classify_run_error(exc: BaseException) -> RunOutcome:
     status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
     if status in (401, 403, 404):
         return "permanent"
+    if getattr(getattr(exc, "rcvd", None), "code", None) == WORKER_REPLACED_CLOSE_CODE:
+        return "replaced"
     return "retry"
 
 

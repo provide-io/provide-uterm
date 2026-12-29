@@ -7,8 +7,8 @@
 # (.github/workflows/ci.yml) runs this script, and developers run it locally
 # to verify a branch is CI-green before pushing. It exists to close the gap
 # where CI-only checks (max-LOC, SPDX headers, codegen-frames drift, event
-# literals, licenses, package artifacts, performance smoke, CF vendor tree)
-# were not reachable from run_all_tests.py / run_pytest_gate.py.
+# literals, licenses of Python and npm packages, package artifacts, performance
+# smoke, CF vendor tree) were not reachable from run_all_tests.py / run_pytest_gate.py.
 #
 # Unlike a fail-fast sequence of separate CI steps (where the first failure
 # hides every later one), this runs EVERY check and prints a per-check
@@ -49,6 +49,7 @@ step "spdx-headers"       uv run python scripts/check_spdx_headers.py
 step "event-literals"     uv run python scripts/check_event_literals.py
 step "bare-json-ws-sends" uv run python scripts/check_bare_json_ws_sends.py
 step "single-http-stack"  uv run python scripts/check_single_http_stack.py
+step "removed-auth-modes" uv run python scripts/check_removed_auth_modes.py
 # `tests` is the repo-root suite (conformance + the tooling tests), which this
 # scope left out. CI runs no pre-commit, so those 27 files were linted by
 # nothing here -- and the gate reported PASS: ruff-format over an unformatted
@@ -64,6 +65,7 @@ step "vulture"            uv run vulture packages/provide-uterm/src/ packages/pr
 source ci/pillow_audit_policy.sh
 step "pip-audit"          audit_with_pillow_policy uv run python -m pip_audit --local
 step "licenses"           uv run python scripts/check_licenses.py
+step "npm-licenses"       uv run python ci/check_npm_licenses.py
 step "performance-smoke"  uv run python scripts/run_performance_smoke.py --iterations 100000 --enforce
 step "cf-vendor-tree"     bash .ci/check_cf_vendor_tree.sh
 # Re-runs every port's differential generators against the CPython reference; a
@@ -90,17 +92,19 @@ fi
 # still matching what the CPython reference produces. Four ports replay it.
 step "fuzz-corpus"        bash ci/check_fuzz_corpus.sh
 # Wire-contract guardrails. The protocol-version triple is declared six times
-# (Go and C# each declare it twice, for bridge and shell), signature_corpus.json
-# is committed twice, and neither duplication had anything holding it together.
+# (Go and C# each declare it twice, for bridge and shell), corpora like
+# builder_golden.json are committed twice, and neither duplication had anything
+# holding it together.
 step "protocol-drift"     uv run python scripts/check_protocol_drift.py
-# The two cross-language behaviour contracts. --validate-only checks the
+# Cross-language behaviour contracts. --validate-only checks the
 # contract's own shape -- category cardinality, exact backend cells, truthful
 # served/unsupported/unserved statuses -- without launching the native adapters,
 # so it is fast enough for the static gate. The executable halves stay in the
 # live-matrix and conformance jobs.
 step "lifecycle-contract" uv run python scripts/run_session_lifecycle_security_scenarios.py --validate-only
 step "fanout-contract"    uv run python scripts/run_fanout_security_scenarios.py --validate-only
-# The tests OF those two validators, which assert on their behaviour and on
+step "tunnel-contract"    uv run python scripts/run_tunnel_security.py --validate-only
+# The tests of the lifecycle and fanout validators, which assert on their behaviour and on
 # their error text. They live in tests/conformance/, outside the default pytest
 # testpaths, so in CI they ran only in live-matrix -- behind three cells that
 # each need the go, dotnet and node toolchains. Rewording a validator message

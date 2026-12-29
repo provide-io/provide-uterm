@@ -32,6 +32,8 @@ import pytest
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.sessions"
 _SID = "s-1"
 
@@ -43,11 +45,11 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(*, can_read: bool = True, can_mutate: bool = True, can_read_recording: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_read_session = AsyncMock(return_value=can_read)
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     az.can_read_recording = AsyncMock(return_value=can_read_recording)
@@ -57,7 +59,7 @@ def _authz(*, can_read: bool = True, can_mutate: bool = True, can_read_recording
 
 def _registry(**methods: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, tenant_id="acme"))
     reg.analyze_session = AsyncMock(return_value={"lines": 1})
     reg.last_snapshot = AsyncMock(return_value={"screen": "x"})
     reg.events = AsyncMock(return_value=[{"seq": 1}])
@@ -124,18 +126,18 @@ async def _annotate(payload: dict[str, Any], *, registry: Any = None, hub: Any =
 
 class TestAnnotateValidation:
     @pytest.mark.parametrize("label", ["", "   "])
-    async def test_a_blank_label_is_a_400(self, label: str) -> None:
+    async def test_a_blank_label_is_a_422(self, label: str) -> None:
         with pytest.raises(HTTPException) as exc:
             await _annotate({"label": label})
 
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 422
         assert exc.value.detail == "label is required"
 
-    async def test_a_missing_label_is_a_400(self) -> None:
+    async def test_a_missing_label_is_a_422(self) -> None:
         with pytest.raises(HTTPException) as exc:
             await _annotate({})
 
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 422
         assert exc.value.detail == "label is required"
 
     @pytest.mark.parametrize("severity", ["info", "warning", "high", "critical"])
@@ -156,14 +158,14 @@ class TestAnnotateValidation:
         assert exc.value.status_code == 400
         assert exc.value.detail == "invalid severity: catastrophic"
 
-    async def test_a_session_without_a_runtime_is_a_404(self) -> None:
+    async def test_a_session_without_a_runtime_is_annotated(self) -> None:
         reg = _registry(get_runtime=MagicMock(return_value=None))
 
-        with pytest.raises(HTTPException) as exc:
-            await _annotate({"label": "x"}, registry=reg)
+        result, audit, _hub = await _annotate({"label": "x"}, registry=reg)
 
-        assert exc.value.status_code == 404
-        assert exc.value.detail == f"no active runtime for session: {_SID}"
+        assert result == {"ts": 1234.0, "seq": 7}
+        assert audit.call_args.kwargs["detail"]["label"] == "x"
+        reg.get_runtime.assert_called_once_with(_SID)
 
 
 class TestAnnotateEffects:
@@ -218,6 +220,8 @@ class TestAnnotateEffects:
 
         assert audit.call_args.args == ("session.annotate",)
         assert audit.call_args.kwargs["principal"] == "alice"
+        assert audit.call_args.kwargs["tenant_id"] == "globex"
+        assert audit.call_args.kwargs["session_tenant_id"] == "acme"
         assert audit.call_args.kwargs["session_id"] == _SID
         assert audit.call_args.kwargs["source_ip"] == "1.2.3.4"
 
@@ -232,6 +236,17 @@ class TestAnalyzeSession:
         req = _request(registry=_registry())
 
         assert await _call("sessions.analyze", req, _SID) == {"session_id": _SID, "analysis": {"lines": 1}}
+
+    async def test_a_link_alone_and_another_tenant_analyze_nothing(self) -> None:
+        principal, az = _principal("bob"), _authz()
+        az.belongs = AsyncMock(return_value=True)
+        reg = _registry()
+        definition = reg.get_definition.return_value
+
+        await _call("sessions.analyze", _request(registry=reg, authz_obj=az, principal=principal), _SID)
+
+        az.belongs.assert_awaited_once_with(principal, definition)
+        az.can_read_session.assert_awaited_once_with(principal, definition, by_link=False)
 
     async def test_a_vanished_session_is_a_404(self) -> None:
         reg = _registry(analyze_session=AsyncMock(side_effect=KeyError(_SID)))
@@ -305,7 +320,7 @@ class TestEvents:
 
         await _call("sessions.events", req, _SID, limit=42)
 
-        reg.events.assert_awaited_once_with(_SID, limit=42)
+        reg.events.assert_awaited_once_with(_SID, limit=42, recipient=req)
 
     async def test_the_default_limit_is_one_hundred(self) -> None:
         reg = _registry()
@@ -313,7 +328,7 @@ class TestEvents:
 
         await _call("sessions.events", req, _SID)
 
-        reg.events.assert_awaited_once_with(_SID, limit=100)
+        reg.events.assert_awaited_once_with(_SID, limit=100, recipient=req)
 
     async def test_an_unreadable_session_is_a_403(self) -> None:
         req = _request(registry=_registry(), authz_obj=_authz(can_read=False))
@@ -345,6 +360,7 @@ class TestWatchEvents:
             event_types=["send", "read"],
             pattern="boom",
             max_events=7,
+            recipient=req,
         )
 
     async def test_the_event_type_filter_is_split_on_commas(self) -> None:
@@ -391,6 +407,7 @@ class TestWatchEvents:
             "event_types": None,
             "pattern": None,
             "max_events": 50,
+            "recipient": req,
         }
 
 

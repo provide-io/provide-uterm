@@ -48,19 +48,23 @@ export const SECTION_FIELD_SPECS = {
     header_mode_acknowledged: "bool",
     require_jwt_in_production: "bool",
     trusted_proxy_ips: "str[]",
-    upstream_proxy_secret: "str?", // pragma: allowlist secret
-    require_upstream_proxy_secret: "bool", // pragma: allowlist secret
     identity_provider: ["local", "webhook"],
     delegate_roles: "bool",
     webhook_idp_url: "str?",
     webhook_idp_secret: "str?", // pragma: allowlist secret
     webhook_idp_timeout_s: "float",
-    webhook_idp_on_failure: ["deny", "viewer"],
     webhook_idp_require_signed_response: "bool",
     webhook_idp_require_response_nonce: "bool",
     webhook_idp_forward_headers: "str[]",
     webhook_idp_forward_cookies: "str[]",
     allow_adhoc_browser_observers: "bool",
+    gateways: "model:GatewayConfig[]",
+    ssh_key_max_idle_days: "int",
+  },
+  GatewayConfig: {
+    id: "str!",
+    public_key: "str!",
+    allow_admin: "bool",
   },
   AuditConfig: {
     chain_enabled: "bool",
@@ -106,8 +110,9 @@ export const SECTION_FIELD_SPECS = {
     referrer_policy: "str?",
     permissions_policy: "str?",
     block_private_connector_targets: "bool",
-    metrics_require_auth: "bool",
+    ushell_block_private_addresses: "bool",
     default_session_visibility: ["public", "operator", "private"],
+    egress_proxy_url: "str?",
   },
   TunnelConfig: {
     token_ttl_s: "int", // pragma: allowlist secret
@@ -118,6 +123,22 @@ export const SECTION_FIELD_SPECS = {
   },
   WebhooksConfig: {
     allow_loopback_destinations: "bool",
+  },
+  ConnectionProfile: {
+    profile_id: "str!",
+    owner: "str!",
+    tenant_id: "str?",
+    name: "str!",
+    connector_type: ["ssh", "telnet", "websocket", "ushell", "shell"],
+    host: "str?",
+    port: "int?",
+    username: "str?",
+    tags: "str[]",
+    input_mode: ["open", "hijack"],
+    recording_enabled: "bool",
+    visibility: ["private", "shared"],
+    created_at: "float!",
+    updated_at: "float!",
   },
   ProfileStoreConfig: {
     directory: "path",
@@ -140,6 +161,7 @@ export const SECTION_FIELD_SPECS = {
     relay_token: "str?", // pragma: allowlist secret
     capture_socket_dir: "str?",
     capture_owner: ["pam_user", "hook", "none"],
+    tenant_id: "str?",
     capture_owner_hook_url: "str?",
     capture_owner_hook_secret: "str?", // pragma: allowlist secret
     capture_owner_hook_timeout_s: "float",
@@ -199,11 +221,13 @@ export const SECTION_FIELD_SPECS = {
     recording_enabled: "bool?",
     created_at: "datetime",
     owner: "str?",
+    tenant_id: "str?",
     visibility: ["public", "operator", "private"],
     ephemeral: "bool",
     presence: "bool",
     auto_transfer_idle_s: "int",
     keystroke_queue: ["display", "replay"],
+    keystroke_replay_confirm: "bool",
   },
 } as const;
 
@@ -230,6 +254,7 @@ export const TOP_LEVEL_FIELD_SPEC = {
   browser_rate_limit_per_sec: "float",
   rest_acquire_rate_limit_per_sec: "float",
   rest_send_rate_limit_per_sec: "float",
+  join_screen_timeout: ["keep", "retry", "warn"],
   worker_frame_on_invalid: ["drop", "reject"],
   max_connections_per_principal: "int",
   allow_stale_owner_role_resume: "bool",

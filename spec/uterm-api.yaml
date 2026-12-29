@@ -4,7 +4,7 @@
 #
 
 # Canonical public API surface for provide-uterm's session + hijack-client
-# layer -- the surfaces a Python, Go, or C# integrator actually calls day to
+# layer -- the surfaces a Python, Go, C#, or Rust integrator actually calls day to
 # day. Each language MUST export an equivalent of every `required: true`
 # symbol, named per naming_conventions below. Modeled on provide-telemetry's
 # spec/telemetry-api.yaml (see that repo for the pattern this was copied
@@ -12,12 +12,13 @@
 #
 # Symbol fields:
 #   name:       for kind: function, a snake_case canonical name (transformed
-#               per naming_conventions for Go); for kind: type, the literal
-#               PascalCase name used as-is in BOTH languages (Python classes
-#               are PascalCase too, so no transform applies).
+#               per naming_conventions for Go and C#); for kind: type, the
+#               literal PascalCase name used as-is in EVERY language (Python
+#               classes and Rust types are PascalCase too, so no transform
+#               applies).
 #   kind:       function | type
 #   required:   true  -> missing symbol is a conformance error for every
-#                        language covered by this spec (currently python, go)
+#                        language covered by this spec (python, go, csharp, rust)
 #               false -> symbol is optional (see note for why)
 #   note:       human-readable rationale, especially for required: false
 #               entries and any accepted cross-language behavioral/calling
@@ -29,6 +30,7 @@ naming_conventions:
   python: snake_case
   go: PascalCase
   csharp: PascalCase
+  rust: snake_case
 
 api:
   # provide.uterm.transport_session / telnet_session / ws_session (Python)
@@ -56,9 +58,10 @@ api:
       kind: type
       required: false
       note: >-
-        Python has a distinct TelnetSession subclass; Go collapses
+        Python has a distinct TelnetSession subclass; Go and Rust collapse
         telnet/websocket sessions into TransportSession +
-        NewTelnetSession/TelnetOptions instead of a distinct type. Accepted
+        NewTelnetSession/TelnetOptions (new_telnet_session/TelnetOptions) instead
+        of a distinct type. Accepted
         structural difference, not a gap -- ConnectTelnet/NewTelnetSession
         cover the same capability.
     - name: WebSocketSession

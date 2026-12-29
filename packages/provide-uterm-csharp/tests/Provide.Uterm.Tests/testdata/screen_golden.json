@@ -683,7 +683,1067 @@
    "screen": "<A> Move",
    "pattern": "([A-Z]",
    "out": []
+  },
+  {
+   "screen": "<A>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                x\ny",
+   "pattern": null,
+   "out": []
+  },
+  {
+   "screen": "<A>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ",
+   "pattern": null,
+   "out": []
+  },
+  {
+   "screen": "<A>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                <B> Attack",
+   "pattern": null,
+   "out": [
+    [
+     "B",
+     "Attack"
+    ]
+   ]
+  },
+  {
+   "screen": "<A> x                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                y\nz",
+   "pattern": null,
+   "out": []
+  },
+  {
+   "screen": "<A> x                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                \ny",
+   "pattern": null,
+   "out": []
+  },
+  {
+   "screen": "<A> x\n                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                y",
+   "pattern": null,
+   "out": []
+  },
+  {
+   "screen": "<A> x\n                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                <B> y",
+   "pattern": null,
+   "out": [
+    [
+     "A",
+     "x"
+    ],
+    [
+     "B",
+     "y"
+    ]
+   ]
+  },
+  {
+   "screen": "<A>\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nx",
+   "pattern": null,
+   "out": [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  },
+  {
+   "screen": "<A> Move\nmore <B> Attack",
+   "pattern": null,
+   "out": [
+    [
+     "B",
+     "Attack"
+    ]
+   ]
+  },
+  {
+   "screen": "<A> Move\n",
+   "pattern": null,
+   "out": [
+    [
+     "A",
+     "Move"
+    ]
+   ]
+  },
+  {
+   "screen": "<A> Move\n\n",
+   "pattern": null,
+   "out": []
   }
+ ],
+ "menu_scan": [
+  [
+   "<A> ",
+   []
+  ],
+  [
+   "<A>x",
+   []
+  ],
+  [
+   "<A>\n",
+   []
+  ],
+  [
+   "<A><",
+   []
+  ],
+  [
+   "<A>  ",
+   []
+  ],
+  [
+   "<A> x",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A> \n",
+   []
+  ],
+  [
+   "<A> <",
+   []
+  ],
+  [
+   "<A>x ",
+   []
+  ],
+  [
+   "<A>xx",
+   []
+  ],
+  [
+   "<A>x\n",
+   []
+  ],
+  [
+   "<A>x<",
+   []
+  ],
+  [
+   "<A>\n ",
+   []
+  ],
+  [
+   "<A>\nx",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>\n\n",
+   []
+  ],
+  [
+   "<A>\n<",
+   []
+  ],
+  [
+   "<A>< ",
+   []
+  ],
+  [
+   "<A><x",
+   []
+  ],
+  [
+   "<A><\n",
+   []
+  ],
+  [
+   "<A><<",
+   []
+  ],
+  [
+   "<A>   ",
+   []
+  ],
+  [
+   "<A>  x",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>  \n",
+   []
+  ],
+  [
+   "<A>  <",
+   []
+  ],
+  [
+   "<A> x ",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A> xx",
+   [
+    [
+     "A",
+     "xx"
+    ]
+   ]
+  ],
+  [
+   "<A> x\n",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A> x<",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A> \n ",
+   []
+  ],
+  [
+   "<A> \nx",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A> \n\n",
+   []
+  ],
+  [
+   "<A> \n<",
+   []
+  ],
+  [
+   "<A> < ",
+   []
+  ],
+  [
+   "<A> <x",
+   []
+  ],
+  [
+   "<A> <\n",
+   []
+  ],
+  [
+   "<A> <<",
+   []
+  ],
+  [
+   "<A>x  ",
+   []
+  ],
+  [
+   "<A>x x",
+   []
+  ],
+  [
+   "<A>x \n",
+   []
+  ],
+  [
+   "<A>x <",
+   []
+  ],
+  [
+   "<A>xx ",
+   []
+  ],
+  [
+   "<A>xxx",
+   []
+  ],
+  [
+   "<A>xx\n",
+   []
+  ],
+  [
+   "<A>xx<",
+   []
+  ],
+  [
+   "<A>x\n ",
+   []
+  ],
+  [
+   "<A>x\nx",
+   []
+  ],
+  [
+   "<A>x\n\n",
+   []
+  ],
+  [
+   "<A>x\n<",
+   []
+  ],
+  [
+   "<A>x< ",
+   []
+  ],
+  [
+   "<A>x<x",
+   []
+  ],
+  [
+   "<A>x<\n",
+   []
+  ],
+  [
+   "<A>x<<",
+   []
+  ],
+  [
+   "<A>\n  ",
+   []
+  ],
+  [
+   "<A>\n x",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>\n \n",
+   []
+  ],
+  [
+   "<A>\n <",
+   []
+  ],
+  [
+   "<A>\nx ",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>\nxx",
+   [
+    [
+     "A",
+     "xx"
+    ]
+   ]
+  ],
+  [
+   "<A>\nx\n",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>\nx<",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>\n\n ",
+   []
+  ],
+  [
+   "<A>\n\nx",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>\n\n\n",
+   []
+  ],
+  [
+   "<A>\n\n<",
+   []
+  ],
+  [
+   "<A>\n< ",
+   []
+  ],
+  [
+   "<A>\n<x",
+   []
+  ],
+  [
+   "<A>\n<\n",
+   []
+  ],
+  [
+   "<A>\n<<",
+   []
+  ],
+  [
+   "<A><  ",
+   []
+  ],
+  [
+   "<A>< x",
+   []
+  ],
+  [
+   "<A>< \n",
+   []
+  ],
+  [
+   "<A>< <",
+   []
+  ],
+  [
+   "<A><x ",
+   []
+  ],
+  [
+   "<A><xx",
+   []
+  ],
+  [
+   "<A><x\n",
+   []
+  ],
+  [
+   "<A><x<",
+   []
+  ],
+  [
+   "<A><\n ",
+   []
+  ],
+  [
+   "<A><\nx",
+   []
+  ],
+  [
+   "<A><\n\n",
+   []
+  ],
+  [
+   "<A><\n<",
+   []
+  ],
+  [
+   "<A><< ",
+   []
+  ],
+  [
+   "<A><<x",
+   []
+  ],
+  [
+   "<A><<\n",
+   []
+  ],
+  [
+   "<A><<<",
+   []
+  ],
+  [
+   "<A>[",
+   []
+  ],
+  [
+   "<A> [",
+   []
+  ],
+  [
+   "<A>\n[",
+   []
+  ],
+  [
+   "<A>[ ",
+   []
+  ],
+  [
+   "<A>[\n",
+   []
+  ],
+  [
+   "<A>[[",
+   []
+  ],
+  [
+   "<A>  [",
+   []
+  ],
+  [
+   "<A> \n[",
+   []
+  ],
+  [
+   "<A> [ ",
+   []
+  ],
+  [
+   "<A> [\n",
+   []
+  ],
+  [
+   "<A> [[",
+   []
+  ],
+  [
+   "<A>\n [",
+   []
+  ],
+  [
+   "<A>\n\n[",
+   []
+  ],
+  [
+   "<A>\n[ ",
+   []
+  ],
+  [
+   "<A>\n[\n",
+   []
+  ],
+  [
+   "<A>\n[[",
+   []
+  ],
+  [
+   "<A>[  ",
+   []
+  ],
+  [
+   "<A>[ \n",
+   []
+  ],
+  [
+   "<A>[ [",
+   []
+  ],
+  [
+   "<A>[\n ",
+   []
+  ],
+  [
+   "<A>[\n\n",
+   []
+  ],
+  [
+   "<A>[\n[",
+   []
+  ],
+  [
+   "<A>[[ ",
+   []
+  ],
+  [
+   "<A>[[\n",
+   []
+  ],
+  [
+   "<A>[[[",
+   []
+  ],
+  [
+   "<A>    ",
+   []
+  ],
+  [
+   "<A>   \n",
+   []
+  ],
+  [
+   "<A>   [",
+   []
+  ],
+  [
+   "<A>  \n ",
+   []
+  ],
+  [
+   "<A>  \n\n",
+   []
+  ],
+  [
+   "<A>  \n[",
+   []
+  ],
+  [
+   "<A>  [ ",
+   []
+  ],
+  [
+   "<A>  [\n",
+   []
+  ],
+  [
+   "<A>  [[",
+   []
+  ],
+  [
+   "<A> \n  ",
+   []
+  ],
+  [
+   "<A> \n \n",
+   []
+  ],
+  [
+   "<A> \n [",
+   []
+  ],
+  [
+   "<A> \n\n ",
+   []
+  ],
+  [
+   "<A> \n\n\n",
+   []
+  ],
+  [
+   "<A> \n\n[",
+   []
+  ],
+  [
+   "<A> \n[ ",
+   []
+  ],
+  [
+   "<A> \n[\n",
+   []
+  ],
+  [
+   "<A> \n[[",
+   []
+  ],
+  [
+   "<A> [  ",
+   []
+  ],
+  [
+   "<A> [ \n",
+   []
+  ],
+  [
+   "<A> [ [",
+   []
+  ],
+  [
+   "<A> [\n ",
+   []
+  ],
+  [
+   "<A> [\n\n",
+   []
+  ],
+  [
+   "<A> [\n[",
+   []
+  ],
+  [
+   "<A> [[ ",
+   []
+  ],
+  [
+   "<A> [[\n",
+   []
+  ],
+  [
+   "<A> [[[",
+   []
+  ],
+  [
+   "<A>\n   ",
+   []
+  ],
+  [
+   "<A>\n  \n",
+   []
+  ],
+  [
+   "<A>\n  [",
+   []
+  ],
+  [
+   "<A>\n \n ",
+   []
+  ],
+  [
+   "<A>\n \n\n",
+   []
+  ],
+  [
+   "<A>\n \n[",
+   []
+  ],
+  [
+   "<A>\n [ ",
+   []
+  ],
+  [
+   "<A>\n [\n",
+   []
+  ],
+  [
+   "<A>\n [[",
+   []
+  ],
+  [
+   "<A>\n\n  ",
+   []
+  ],
+  [
+   "<A>\n\n \n",
+   []
+  ],
+  [
+   "<A>\n\n [",
+   []
+  ],
+  [
+   "<A>\n\n\n ",
+   []
+  ],
+  [
+   "<A>\n\n\n\n",
+   []
+  ],
+  [
+   "<A>\n\n\n[",
+   []
+  ],
+  [
+   "<A>\n\n[ ",
+   []
+  ],
+  [
+   "<A>\n\n[\n",
+   []
+  ],
+  [
+   "<A>\n\n[[",
+   []
+  ],
+  [
+   "<A>\n[  ",
+   []
+  ],
+  [
+   "<A>\n[ \n",
+   []
+  ],
+  [
+   "<A>\n[ [",
+   []
+  ],
+  [
+   "<A>\n[\n ",
+   []
+  ],
+  [
+   "<A>\n[\n\n",
+   []
+  ],
+  [
+   "<A>\n[\n[",
+   []
+  ],
+  [
+   "<A>\n[[ ",
+   []
+  ],
+  [
+   "<A>\n[[\n",
+   []
+  ],
+  [
+   "<A>\n[[[",
+   []
+  ],
+  [
+   "<A>[   ",
+   []
+  ],
+  [
+   "<A>[  \n",
+   []
+  ],
+  [
+   "<A>[  [",
+   []
+  ],
+  [
+   "<A>[ \n ",
+   []
+  ],
+  [
+   "<A>[ \n\n",
+   []
+  ],
+  [
+   "<A>[ \n[",
+   []
+  ],
+  [
+   "<A>[ [ ",
+   []
+  ],
+  [
+   "<A>[ [\n",
+   []
+  ],
+  [
+   "<A>[ [[",
+   []
+  ],
+  [
+   "<A>[\n  ",
+   []
+  ],
+  [
+   "<A>[\n \n",
+   []
+  ],
+  [
+   "<A>[\n [",
+   []
+  ],
+  [
+   "<A>[\n\n ",
+   []
+  ],
+  [
+   "<A>[\n\n\n",
+   []
+  ],
+  [
+   "<A>[\n\n[",
+   []
+  ],
+  [
+   "<A>[\n[ ",
+   []
+  ],
+  [
+   "<A>[\n[\n",
+   []
+  ],
+  [
+   "<A>[\n[[",
+   []
+  ],
+  [
+   "<A>[[  ",
+   []
+  ],
+  [
+   "<A>[[ \n",
+   []
+  ],
+  [
+   "<A>[[ [",
+   []
+  ],
+  [
+   "<A>[[\n ",
+   []
+  ],
+  [
+   "<A>[[\n\n",
+   []
+  ],
+  [
+   "<A>[[\n[",
+   []
+  ],
+  [
+   "<A>[[[ ",
+   []
+  ],
+  [
+   "<A>[[[\n",
+   []
+  ],
+  [
+   "<A>[[[[",
+   []
+  ],
+  [
+   "<A>\u001c",
+   []
+  ],
+  [
+   "<A>",
+   []
+  ],
+  [
+   "<A>﻿",
+   []
+  ],
+  [
+   "<A>\u001c\u001c",
+   []
+  ],
+  [
+   "<A>\u001c",
+   []
+  ],
+  [
+   "<A>\u001c﻿",
+   [
+    [
+     "A",
+     "﻿"
+    ]
+   ]
+  ],
+  [
+   "<A>\u001cx",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>\u001c",
+   []
+  ],
+  [
+   "<A>",
+   []
+  ],
+  [
+   "<A>﻿",
+   [
+    [
+     "A",
+     "﻿"
+    ]
+   ]
+  ],
+  [
+   "<A>x",
+   [
+    [
+     "A",
+     "x"
+    ]
+   ]
+  ],
+  [
+   "<A>﻿\u001c",
+   []
+  ],
+  [
+   "<A>﻿",
+   []
+  ],
+  [
+   "<A>﻿﻿",
+   []
+  ],
+  [
+   "<A>﻿x",
+   []
+  ],
+  [
+   "<A>x\u001c",
+   []
+  ],
+  [
+   "<A>x",
+   []
+  ],
+  [
+   "<A>x﻿",
+   []
+  ],
+  [
+   "<A> one [B] two (3) three\n<D> four\n",
+   [
+    [
+     "A",
+     "one"
+    ],
+    [
+     "B",
+     "two"
+    ],
+    [
+     "3",
+     "three"
+    ],
+    [
+     "D",
+     "four"
+    ]
+   ]
+  ],
+  [
+   "<A> 😀 <B> b",
+   [
+    [
+     "A",
+     "😀"
+    ],
+    [
+     "B",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "<A> <B> b",
+   [
+    [
+     "B",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "<A>  x\ny [C] c",
+   [
+    [
+     "C",
+     "c"
+    ]
+   ]
+  ]
  ],
  "numbered_list": [
   {
@@ -775,6 +1835,391 @@
    "pattern": "(\\d+",
    "out": []
   }
+ ],
+ "numbered_lines": [
+  [
+   "1. a\n2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\r\n2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\r2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u000b2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\f2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u001c2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u001d2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u001e2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a 2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a 2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u001f2. b",
+   [
+    [
+     "1",
+     "a\u001f2. b"
+    ]
+   ]
+  ],
+  [
+   "1. a 2. b",
+   [
+    [
+     "1",
+     "a 2. b"
+    ]
+   ]
+  ],
+  [
+   "1. a﻿2. b",
+   [
+    [
+     "1",
+     "a﻿2. b"
+    ]
+   ]
+  ],
+  [
+   "1. a\t2. b",
+   [
+    [
+     "1",
+     "a\t2. b"
+    ]
+   ]
+  ],
+  [
+   "1. a\n\n2) b\n",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\r\n\r\n2) b\r\n",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\r\r2) b\r",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u000b\u000b2) b\u000b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\f\f2) b\f",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u001c\u001c2) b\u001c",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u001d\u001d2) b\u001d",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a\u001e\u001e2) b\u001e",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a2) b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a  2) b ",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1. a  2) b ",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "1.\u001fa\u001f",
+   [
+    [
+     "1",
+     "a"
+    ]
+   ]
+  ],
+  [
+   "1.﻿a﻿",
+   []
+  ],
+  [
+   "1. a ",
+   [
+    [
+     "1",
+     "a"
+    ]
+   ]
+  ],
+  [
+   "1. ﻿",
+   [
+    [
+     "1",
+     "﻿"
+    ]
+   ]
+  ],
+  [
+   "1. \u001f",
+   []
+  ],
+  [
+   "1. a\n\r2. b",
+   [
+    [
+     "1",
+     "a"
+    ],
+    [
+     "2",
+     "b"
+    ]
+   ]
+  ],
+  [
+   "\r\n",
+   []
+  ],
+  [
+   "١. a",
+   [
+    [
+     "١",
+     "a"
+    ]
+   ]
+  ]
  ],
  "key_values": [
   {

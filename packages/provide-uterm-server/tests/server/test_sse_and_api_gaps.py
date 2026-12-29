@@ -175,6 +175,7 @@ class TestSseStreamEventsSuccess:
         registry._hub = hub
 
         authz = MagicMock()
+        authz.can_know_of = authz.reaches = AsyncMock(return_value=True)
         authz.can_read_session = AsyncMock(return_value=True)
 
         app.state.uterm_hub = hub
@@ -329,10 +330,10 @@ class TestRegistryStreamHeartbeat:
 
 
 class TestAnnotateMissingLabel:
-    """Covers api.py line 377: HTTPException(400) when label field is empty."""
+    """An annotation says something."""
 
-    def test_annotate_session_missing_label_returns_400(self) -> None:
-        """POST /api/sessions/{id}/annotate with no label field returns 400."""
+    def test_annotate_session_missing_label_returns_422(self) -> None:
+        """POST /api/sessions/{id}/annotate with no label field returns 422."""
         cfg = default_server_config()
         cfg.auth.mode = "header"
         cfg.auth.header_mode_acknowledged = True
@@ -352,11 +353,11 @@ class TestAnnotateMissingLabel:
                 "/api/sessions/provide-shell/annotate",
                 json={"description": "no label here", "severity": "info"},
             )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
         assert "label" in resp.json()["detail"].lower()
 
-    def test_annotate_session_empty_label_returns_400(self) -> None:
-        """POST /api/sessions/{id}/annotate with an empty-string label returns 400."""
+    def test_annotate_session_empty_label_returns_422(self) -> None:
+        """POST /api/sessions/{id}/annotate with an empty-string label returns 422."""
         cfg = default_server_config()
         cfg.auth.mode = "header"
         cfg.auth.header_mode_acknowledged = True
@@ -367,12 +368,12 @@ class TestAnnotateMissingLabel:
                 "/api/sessions/provide-shell/annotate",
                 json={"label": "   ", "description": "", "severity": "info"},
             )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
         assert "label" in resp.json()["detail"].lower()
 
 
 # ---------------------------------------------------------------------------
-# api.py line 380: annotate_session → 400 when severity is invalid
+# api.py line 380: annotate_session → 422 when severity is invalid
 # ---------------------------------------------------------------------------
 
 

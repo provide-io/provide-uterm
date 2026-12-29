@@ -8,8 +8,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
+import pytest
+
+from provide.uterm.shell._output import PROMPT, error_msg, success_msg
 from provide.uterm.shell.commands import CommandDispatcher
 
 
@@ -88,33 +91,14 @@ async def test_dispatch_strips_whitespace():
 
 
 # ---------------------------------------------------------------------------
-# py command
+# No command evaluates code
 # ---------------------------------------------------------------------------
 
 
-async def test_cmd_py_no_arg():
-    d = make_dispatcher()
-    frames = await d.dispatch("py")
-    assert "usage: py" in first_data(frames)
-
-
-async def test_cmd_py_expression():
-    d = make_dispatcher()
-    frames = await d.dispatch("py 2+2")
-    assert "4" in first_data(frames)
-
-
-async def test_cmd_py_no_output_shows_ok():
-    d = make_dispatcher()
-    frames = await d.dispatch("py None")
-    assert "ok" in first_data(frames)
-
-
-async def test_cmd_py_statement():
-    d = make_dispatcher()
-    frames = await d.dispatch("py x = 5")
-    # assignment → no result, shows "ok"
-    assert "ok" in first_data(frames)
+@pytest.mark.parametrize("line", ["py", "py 2+2", "PY print(1)", "python 2+2", "eval 2+2", "exec x = 1"])
+async def test_no_command_evaluates_code(line):
+    data = first_data(await make_dispatcher().dispatch(line))
+    assert f"unknown command: {line.split()[0].lower()!r}" in data
 
 
 # ---------------------------------------------------------------------------
@@ -220,11 +204,10 @@ async def test_help_cmd_kv():
     assert "usage" not in first_data(frames).lower() or "kv list" in first_data(frames)
 
 
-async def test_help_cmd_py():
+async def test_help_does_not_know_py():
     d = make_dispatcher()
-    frames = await d.dispatch("help py")
-    data = first_data(frames)
-    assert "py" in data
+    assert "no help for 'py'" in first_data(await d.dispatch("help py"))
+    assert "py <expr>" not in first_data(await d.dispatch("help"))
 
 
 async def test_help_cmd_bogus():
@@ -238,34 +221,30 @@ async def test_help_cmd_bogus():
 # ---------------------------------------------------------------------------
 
 
-async def test_cmd_sessions_kill_no_id():
-    d = make_dispatcher()
-    frames = await d.dispatch("sessions kill")
-    assert "usage: sessions kill" in first_data(frames)
+async def _kill(line: str, end_session: object = None) -> str:
+    [said] = await make_dispatcher({"end_session": end_session} if end_session else {}).dispatch(line)
+    return said
 
 
-async def test_cmd_sessions_kill_no_binding():
-    d = make_dispatcher()
-    frames = await d.dispatch("sessions kill sid1")
-    assert "not available" in first_data(frames)
+@pytest.mark.parametrize("line", ["sessions kill", "sessions kill  ", "sessions kill a/b", "sessions kill two words"])
+async def test_cmd_sessions_kill_needs_the_name_of_a_session(line: str):
+    end = AsyncMock()
+    assert await _kill(line, end) == error_msg("usage: sessions kill <session_id>") + PROMPT
+    end.assert_not_called()
 
 
-async def test_cmd_sessions_kill_success():
-    fake_stub = AsyncMock()
-    fake_stub.fetch = AsyncMock()
-    fake_ns = MagicMock()
-    fake_ns.idFromName = MagicMock(return_value="stub_id")
-    fake_ns.get = MagicMock(return_value=fake_stub)
-    env = SimpleNamespace(SESSION_RUNTIME=fake_ns)
-    d = make_dispatcher({"env": env})
-    frames = await d.dispatch("sessions kill sid1")
-    assert "kill signal sent" in first_data(frames)
+async def test_cmd_sessions_kill_where_nobody_can():
+    assert await _kill("sessions kill sid1") == error_msg("SESSION_RUNTIME DO binding not available") + PROMPT
 
 
-async def test_cmd_sessions_kill_exception():
-    fake_ns = MagicMock()
-    fake_ns.idFromName = MagicMock(side_effect=Exception("do error"))
-    env = SimpleNamespace(SESSION_RUNTIME=fake_ns)
-    d = make_dispatcher({"env": env})
-    frames = await d.dispatch("sessions kill sid1")
-    assert "do error" in first_data(frames)
+@pytest.mark.parametrize(
+    ("there_was", "says"), [(True, success_msg("ended sid1")), (False, error_msg("session not found: sid1"))]
+)
+async def test_cmd_sessions_kill_says_what_became_of_the_session(there_was: bool, says: str):
+    end = AsyncMock(return_value=there_was)
+    assert await _kill("sessions kill sid1", end) == says + PROMPT
+    end.assert_awaited_once_with("sid1")
+
+
+async def test_cmd_sessions_kill_says_what_went_wrong():
+    assert await _kill("sessions kill sid1", AsyncMock(side_effect=RuntimeError("no"))) == error_msg("no") + PROMPT

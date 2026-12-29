@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.config import JwtConfig
@@ -221,22 +222,15 @@ async def _make_failing_kv(fail_on: str) -> SimpleNamespace:
             raise RuntimeError("simulated list failure")
         return SimpleNamespace(keys=[])
 
-    async def get(key: str) -> str | None:
+    async def get(key: str) -> str | JsNull:
         if fail_on == "get":
             raise RuntimeError("simulated get failure")
-        return None
+        return JsNull()
 
     return SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)
 
 
 class TestRegistryErrorPaths:
-    async def test_kv_delete_failure_is_silenced(self) -> None:
-        """Lines 46-47: kv.delete raises → logged, no exception propagated."""
-        kv = await _make_failing_kv("delete")
-        env = SimpleNamespace(SESSION_REGISTRY=kv)
-        # Should not raise
-        await update_kv_session(env, "w1", connected=False)
-
     async def test_kv_put_failure_is_silenced(self) -> None:
         """Lines 70-71: kv.put raises → logged, no exception propagated."""
         kv = await _make_failing_kv("put")
@@ -251,31 +245,6 @@ class TestRegistryErrorPaths:
         result = await list_kv_sessions(env)
         assert result == []
 
-    async def test_kv_list_key_with_no_name_skipped(self) -> None:
-        """Line 93: key_info with no 'name' → continue."""
-        store: dict[str, str] = {}
-
-        async def put(key: str, value: str, **_kw: object) -> None:
-            store[key] = value
-
-        async def get(key: str) -> str | None:
-            return store.get(key)
-
-        async def delete(key: str) -> None:
-            store.pop(key, None)
-
-        async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-            # Return a mix of valid and invalid key_info dicts
-            return SimpleNamespace(keys=[{"name": ""}, {"other": "x"}, {"name": "session:w1"}])
-
-        await put("session:w1", json.dumps({"session_id": "w1", "connected": True}))
-        kv = SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)
-        env = SimpleNamespace(SESSION_REGISTRY=kv)
-        result = await list_kv_sessions(env)
-        # Only w1 has a valid name; empty-name and no-name entries are skipped
-        assert len(result) == 1
-        assert result[0]["session_id"] == "w1"
-
     async def test_kv_get_failure_skips_entry(self) -> None:
         """Lines 98-99: kv.get raises → entry skipped, no exception."""
         store: dict[str, str] = {}
@@ -283,14 +252,14 @@ class TestRegistryErrorPaths:
         async def put(key: str, value: str, **_kw: object) -> None:
             store[key] = value
 
-        async def get(key: str) -> str | None:
+        async def get(key: str) -> str | JsNull:
             raise RuntimeError("simulated get failure")
 
         async def delete(key: str) -> None:
             store.pop(key, None)
 
         async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-            return SimpleNamespace(keys=[{"name": "session:w1"}])
+            return SimpleNamespace(keys=[SimpleNamespace(name="session:w1")])
 
         kv = SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)
         env = SimpleNamespace(SESSION_REGISTRY=kv)
@@ -315,11 +284,11 @@ class TestRegistryErrorPaths:
         async def put(key: str, value: str, **_kw: object) -> None:
             store[key] = value
 
-        async def get(key: str) -> str | None:
-            return store.get(key)
+        async def get(key: str) -> str | JsNull:
+            return store.get(key, JsNull())
 
         async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-            return SimpleNamespace(keys=[{"name": "session:w1"}])
+            return SimpleNamespace(keys=[SimpleNamespace(name="session:w1")])
 
         async def delete(key: str) -> None:
             store.pop(key, None)

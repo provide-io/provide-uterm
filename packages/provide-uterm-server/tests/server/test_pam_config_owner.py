@@ -45,6 +45,19 @@ class TestHookModeRequiresUrlAndSecret:
         with pytest.raises(ValidationError, match="capture_owner_hook_secret is required"):
             PamConfig(capture_owner="hook", capture_owner_hook_url="http://127.0.0.1:8080/hook")
 
+    @pytest.mark.parametrize("secret", ["", " ", "\t\n"])
+    def test_a_blank_secret_is_none(self, secret: str) -> None:
+        with pytest.raises(ValidationError, match=r"pam\.capture_owner_hook_secret is required when"):
+            PamConfig(
+                capture_owner="hook",
+                capture_owner_hook_url="http://127.0.0.1:8080/hook",
+                capture_owner_hook_secret=secret,
+            )
+
+    def test_an_empty_url_is_none(self) -> None:
+        with pytest.raises(ValidationError, match=r"pam\.capture_owner_hook_url is required when"):
+            PamConfig(capture_owner="hook", capture_owner_hook_url="", capture_owner_hook_secret="s" * 32)
+
     def test_hook_with_a_url_and_secret_loads(self) -> None:
         cfg = PamConfig(
             capture_owner="hook",

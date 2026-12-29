@@ -22,11 +22,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -87,11 +89,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -154,11 +158,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -176,11 +182,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -198,11 +206,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -250,11 +260,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -272,11 +284,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -294,11 +308,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -316,11 +332,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -337,6 +355,75 @@
           "msg": "Value error, session_id must match ^[\\w\\-]+$, got: 'café'"
         }
       ]
+    },
+    {
+      "name": "an identifier with a superscript two",
+      "kwargs": {
+        "session_id": "shell²"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "session_id"
+          ],
+          "msg": "Value error, session_id must match ^[\\w\\-]+$, got: 'shell²'"
+        }
+      ]
+    },
+    {
+      "name": "an identifier with a half",
+      "kwargs": {
+        "session_id": "shell½"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "session_id"
+          ],
+          "msg": "Value error, session_id must match ^[\\w\\-]+$, got: 'shell½'"
+        }
+      ]
+    },
+    {
+      "name": "an identifier with a circled one",
+      "kwargs": {
+        "session_id": "shell①"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "session_id"
+          ],
+          "msg": "Value error, session_id must match ^[\\w\\-]+$, got: 'shell①'"
+        }
+      ]
+    },
+    {
+      "name": "an identifier with a Roman numeral of one letter",
+      "kwargs": {
+        "session_id": "shellⅧ"
+      },
+      "accepted": {
+        "session_id": "shellⅧ",
+        "display_name": "shellⅧ",
+        "connector_type": "shell",
+        "connector_config": {},
+        "input_mode": "open",
+        "auto_start": true,
+        "tags": [],
+        "recording_enabled": null,
+        "owner": null,
+        "tenant_id": null,
+        "visibility": "public",
+        "ephemeral": false,
+        "presence": false,
+        "auto_transfer_idle_s": 30,
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
+      }
     },
     {
       "name": "an identifier with an emoji",
@@ -444,11 +531,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -466,11 +555,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -489,11 +580,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -512,11 +605,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -551,11 +646,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -574,11 +671,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -597,11 +696,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -620,11 +721,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -643,11 +746,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -768,11 +873,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "private",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -808,6 +915,47 @@
       ]
     },
     {
+      "name": "replay without confirmation",
+      "kwargs": {
+        "session_id": "s",
+        "keystroke_replay_confirm": false
+      },
+      "accepted": {
+        "session_id": "s",
+        "display_name": "s",
+        "connector_type": "shell",
+        "connector_config": {},
+        "input_mode": "open",
+        "auto_start": true,
+        "tags": [],
+        "recording_enabled": null,
+        "owner": null,
+        "tenant_id": null,
+        "visibility": "public",
+        "ephemeral": false,
+        "presence": false,
+        "auto_transfer_idle_s": 30,
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": false
+      }
+    },
+    {
+      "name": "a malformed replay switch",
+      "kwargs": {
+        "session_id": "s",
+        "keystroke_replay_confirm": "maybe"
+      },
+      "errors": [
+        {
+          "type": "bool_parsing",
+          "loc": [
+            "keystroke_replay_confirm"
+          ],
+          "msg": "Input should be a valid boolean, unable to interpret input"
+        }
+      ]
+    },
+    {
       "name": "the replay keystroke queue",
       "kwargs": {
         "session_id": "s",
@@ -823,11 +971,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "replay"
+        "keystroke_queue": "replay",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -845,11 +995,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -868,11 +1020,13 @@
         "tags": [],
         "recording_enabled": true,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -891,11 +1045,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -920,11 +1076,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -945,11 +1103,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -970,11 +1130,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -999,11 +1161,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1027,11 +1191,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1072,11 +1238,13 @@
         ],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1095,11 +1263,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": "alice",
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1120,11 +1290,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": true,
         "presence": true,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     }
   ],
@@ -1145,11 +1317,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1168,11 +1342,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     },
     {
@@ -1229,11 +1405,13 @@
         "tags": [],
         "recording_enabled": null,
         "owner": null,
+        "tenant_id": null,
         "visibility": "public",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       }
     }
   ]

@@ -7,10 +7,16 @@ package manager
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // TestSwarmStatusStripsTelemetryFields exercises the real strip path now that
@@ -222,20 +228,51 @@ func TestCommandHistoryNilInit(t *testing.T) {
 	updateCommandHistory(a, 0, map[string]any{"status": "x"})
 }
 
-// TestWebhookGateTimeoutDefault covers timeoutS <= 0 defaulting to 2s.
-func TestWebhookGateTimeoutDefault(t *testing.T) {
-	g := NewWebhookAgentSpawnPolicyGate("http://example.invalid", "", 0)
-	if g.Timeout != 2*time.Second {
-		t.Fatalf("timeout = %v, want 2s", g.Timeout)
+// A webhook that does not answer allows nothing, and is waited for as long as
+// is configured, or two seconds.
+func TestAWebhookThatDoesNotAnswerDenies(t *testing.T) {
+	stuck := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // or the client's leaving goes unnoticed
+		<-r.Context().Done()
+	}))
+	defer stuck.Close()
+	for timeoutS, about := range map[float64]time.Duration{0: 2 * time.Second, 0.05: 50 * time.Millisecond} {
+		started := time.Now()
+		if NewWebhookAgentSpawnPolicyGate(stuck.URL, "", timeoutS, nil).InterceptSpawn(context.Background(), "a1", "c.yaml", nil) {
+			t.Error("a webhook that does not answer allowed the spawn")
+		}
+		if took := time.Since(started); took < about*8/10 || took > about+3*time.Second {
+			t.Errorf("a timeout of %v s took %v", timeoutS, took)
+		}
 	}
-	// Do failure path (connection refused / DNS).
-	if g.InterceptSpawn(context.Background(), "a1", "c.yaml", nil) {
-		t.Fatal("unreachable webhook should deny")
+	if NewWebhookAgentSpawnPolicyGate("://not-a-url", "", 1, nil).InterceptSpawn(context.Background(), "a1", "c.yaml", nil) {
+		t.Error("a webhook without a URL allowed the spawn")
 	}
-	// NewRequest failure on a malformed URL.
-	g2 := &WebhookAgentSpawnPolicyGate{URL: "://not-a-url", Timeout: time.Second}
-	if g2.InterceptSpawn(context.Background(), "a1", "c.yaml", map[string]any{}) {
-		t.Fatal("malformed URL should deny")
+}
+
+// The spawn policy is asked through the proxy configured, and a proxy that
+// cannot be read is refused at startup.
+func TestTheSpawnPolicyIsAskedThroughTheProxy(t *testing.T) {
+	var asked string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.String()
+		_, _ = w.Write([]byte(`{"allow": true}`))
+	}))
+	defer proxy.Close()
+	cfg := DefaultManagerConfig()
+	cfg.SpawnPolicyWebhookURL = "http://policy.example/spawn"
+	cfg.EgressProxyURL = egress.ProxyURL(proxy.URL)
+	opts := AppOptions{Getenv: func(string) string { return "" }}
+	s, _, err := CreateManagerApp(cfg, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.M.PM.policyGate.InterceptSpawn(context.Background(), "a", "c.yaml", nil) || asked != cfg.SpawnPolicyWebhookURL {
+		t.Errorf("the proxy was asked for %q", asked)
+	}
+	cfg.EgressProxyURL = "http://user:hunter2@169.254.169.254:80" // pragma: allowlist secret
+	if _, _, err := CreateManagerApp(cfg, opts); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("a metadata address as the proxy: %v", err)
 	}
 }
 

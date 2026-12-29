@@ -18,7 +18,7 @@
  * rather than depend on one.
  */
 
-import { pyInt, pyRepr } from "../pycompat/index.ts";
+import { pyInt, pyRepr, pyReprValue, pyStr } from "../pycompat/index.ts";
 import { validateUsername } from "./validate.ts";
 
 /** What a session needs to know about the user it runs as. */
@@ -66,12 +66,27 @@ export interface UidMapOptions {
 
 /** What one resolution may override. */
 export interface ResolveOptions {
-  /** An OS username, a numeric uid, or `uid:gid`. */
-  runAs?: string;
+  /** An OS username, a numeric uid, or `uid:gid`. Zero is root, not absence. */
+  runAs?: string | number | null | undefined;
   /** An explicit uid, which beats everything else. */
-  runAsUid?: number;
+  runAsUid?: number | null | undefined;
   /** An explicit gid, used where the chosen path does not name one. */
-  runAsGid?: number;
+  runAsGid?: number | null | undefined;
+}
+
+/**
+ * The largest id an account can have.
+ *
+ * `uid_t` and `gid_t` are u32, and the all-ones value is `(uid_t)-1`: the
+ * set*id calls read it as "leave this id alone", so it names no account.
+ */
+const MAX_ID = 2 ** 32 - 2;
+
+/** Refuse anything that is not an id, whatever type a config gave it. */
+function checkId(kind: string, value: unknown): void {
+  if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > MAX_ID) {
+    throw new UidMapError(`${kind} must be an integer from 0 to ${MAX_ID}; got ${pyReprValue(value)}`);
+  }
 }
 
 /** How a uid nobody has is described, having nothing to describe it with. */
@@ -114,35 +129,41 @@ export class UidMap {
     // An explicit uid beats everything else, including a run-as naming a
     // different user. The privilege check lives in `#fromUid`, which every
     // path in goes through.
-    if (options.runAsUid !== undefined) {
-      return this.#fromUid(options.runAsUid, options.runAsGid);
+    const runAsUid = options.runAsUid ?? undefined;
+    const runAsGid = options.runAsGid ?? undefined;
+    if (runAsUid !== undefined) {
+      return this.#fromUid(runAsUid, runAsGid);
     }
 
-    if (options.runAs !== undefined) {
-      return this.#fromSpec(options.runAs, options.runAsGid);
+    if ((options.runAs ?? undefined) !== undefined) {
+      return this.#fromSpec(pyStr(options.runAs), runAsGid);
     }
 
     const spec = this.#table[username] || this.#table["*"];
     if (spec !== undefined) {
-      return this.#fromSpec(spec, options.runAsGid);
+      return this.#fromSpec(spec, runAsGid);
     }
 
     const entry = this.#passwd.byName(username);
     if (entry === undefined) {
       throw new UidMapError(`no such OS user: ${pyRepr(username)}`);
     }
-    const gid = options.runAsGid ?? entry.gid;
+    const gid = runAsGid ?? entry.gid;
     this.#checkPrivilege(entry.uid, gid);
     return { uid: entry.uid, gid, home: entry.home, shell: entry.shell, name: entry.name };
   }
 
   /**
-   * Refuse a privileged answer.
+   * Refuse an answer that names no account, or a privileged one.
    *
    * Either half counts: a session running as an unprivileged user in group
    * zero is still in group zero.
    */
   #checkPrivilege(uid: number, gid: number | undefined): void {
+    checkId("uid", uid);
+    if (gid !== undefined) {
+      checkId("gid", gid);
+    }
     if (this.#allowRoot) {
       return;
     }
@@ -169,7 +190,11 @@ export class UidMap {
         name: String(uid),
       };
     }
-    return { uid: entry.uid, gid: gid ?? entry.gid, home: entry.home, shell: entry.shell, name: entry.name };
+    const resolvedGid = gid ?? entry.gid;
+    // Again now the group is known: a uid that names no group takes the
+    // account's own, and that may be root's.
+    this.#checkPrivilege(uid, resolvedGid);
+    return { uid: entry.uid, gid: resolvedGid, home: entry.home, shell: entry.shell, name: entry.name };
   }
 
   /** A run-as spec: an OS username, a `uid`, or a `uid:gid`. */

@@ -50,7 +50,7 @@ public class ClientDefaultsAuthConfigTests
         await client.AcquireAsync("w1", "operator", 30);
         await client.HeartbeatAsync("w1", "h1", 30);
         await client.SendAsync("w1", "h1", "keys");
-        await client.StepAsync("w1", "h1", 2);
+        await client.StepAsync("w1", "h1");
         await client.SnapshotAsync("w1", "h1", 100);
         await client.EventsAsync("w1", "h1", 0, 10);
         await client.SetInputModeAsync("w1", "open");
@@ -124,7 +124,7 @@ public class ClientDefaultsAuthConfigTests
     }
 
     [Fact]
-    public async Task Auth_Fingerprint_And_NullResolver()
+    public void Auth_Fingerprint_Of_A_Line_And_Of_Bytes()
     {
         // Minimal fake "ssh-ed25519 AAAA comment" line (invalid key body is fine for prefix path if b64 ok)
         var blob = Encoding.UTF8.GetBytes("ssh-ed25519 " + Convert.ToBase64String(Encoding.UTF8.GetBytes("key-bytes")) + " user@host");
@@ -134,30 +134,50 @@ public class ClientDefaultsAuthConfigTests
         var raw = SshAuth.FingerprintFromOpenSshBlob(Encoding.UTF8.GetBytes("not-a-key-line"));
         Assert.StartsWith("SHA256:", raw, StringComparison.Ordinal);
 
-        var nullRes = new NullResolver();
-        Assert.Null(await nullRes.ResolveAsync("fp", Array.Empty<byte>(), "u"));
+        // A line that says it is a key and holds none.
+        Assert.Throws<FormatException>(() => SshAuth.FingerprintFromOpenSshBlob("ssh-ed25519"u8.ToArray()));
     }
 
+    // A key in wire format is binary, and starts with a zero length byte.
     [Fact]
-    public async Task Auth_AuthorizedKeysFileResolver()
+    public void Auth_Fingerprint_Is_The_Same_For_Both_Forms_Of_A_Key()
     {
-        var path = Path.Combine(Path.GetTempPath(), "ak-" + Guid.NewGuid().ToString("N"));
-        try
+        byte[] wire = [0, 0, 0, 11, .. "ssh-ed25519"u8, 0, 0, 0, 4, 0x80, 0xc3, 0xff, 0xfe];
+        var line = Encoding.ASCII.GetBytes("ssh-ed25519 " + Convert.ToBase64String(wire) + " user@host\n");
+        Assert.Equal(SshAuth.FingerprintFromOpenSshBlob(line), SshAuth.FingerprintFromOpenSshBlob(wire));
+    }
+
+    /// <summary>The blobs of testdata/auth_golden.json: a fingerprint of each, or a refusal.</summary>
+    [Fact]
+    public void Auth_Fingerprint_Is_The_References()
+    {
+        using var golden = System.Text.Json.JsonDocument.Parse(File.ReadAllText(TestData.PathTo("auth_golden.json")));
+        var blobs = golden.RootElement.GetProperty("blobs").EnumerateArray().Concat(golden.RootElement.GetProperty("bad_blobs").EnumerateArray()).ToList();
+        Assert.True(blobs.Count >= 13);
+        foreach (var row in blobs)
         {
-            var keyBody = Convert.ToBase64String(Encoding.UTF8.GetBytes("test-key-material"));
-            var line = $"ssh-ed25519 {keyBody} alice@host";
-            File.WriteAllText(path, "# comment\n\n" + line + "\n");
-            var fp = SshAuth.FingerprintFromOpenSshBlob(Encoding.UTF8.GetBytes(line));
-            var resolver = new SshAuth.AuthorizedKeysFileResolver(path);
-            var id = await resolver.ResolveAsync(fp, Encoding.UTF8.GetBytes(line), "alice");
-            Assert.NotNull(id);
-            Assert.False(string.IsNullOrEmpty(id!.Subject));
-            Assert.Null(await resolver.ResolveAsync("SHA256:nope", Array.Empty<byte>(), "x"));
+            var blob = row.GetProperty("blob").EnumerateArray().Select(one => one.GetByte()).ToArray();
+            var refused = Record.Exception(() => Assert.Equal(row.GetProperty("fingerprint").GetString(), SshAuth.FingerprintFromOpenSshBlob(blob)));
+            Assert.Equal((row.GetProperty("name").GetString(), row.GetProperty("ok").GetBoolean()), (row.GetProperty("name").GetString(), refused is null));
         }
-        finally
-        {
-            File.Delete(path);
-        }
+    }
+
+    /// <summary>One Ed25519 key in 43 ends in a byte that reads as space. It is part of the key.</summary>
+    [Theory]
+    [InlineData('\t')]
+    [InlineData('\n')]
+    [InlineData('\v')]
+    [InlineData('\f')]
+    [InlineData('\r')]
+    [InlineData(' ')]
+    public void Auth_Fingerprint_Is_Of_Every_Byte_Of_A_Key_In_Wire_Format(char space)
+    {
+        byte[] wire = [0, 0, 0, 11, .. "ssh-ed25519"u8, 0, 0, 0, 32, .. Enumerable.Range(1, 31).Select(n => (byte)n), (byte)space];
+        var line = Encoding.ASCII.GetBytes("ssh-ed25519 " + Convert.ToBase64String(wire));
+        Assert.Equal(SshAuth.FingerprintFromWireKey(wire), SshAuth.FingerprintFromOpenSshBlob(wire));
+        Assert.Equal(SshAuth.FingerprintFromWireKey(wire), SshAuth.FingerprintFromOpenSshBlob(line));
+        byte[] shifted = [(byte)space, .. wire];
+        Assert.Equal(SshAuth.FingerprintFromWireKey(shifted), SshAuth.FingerprintFromOpenSshBlob(shifted));
     }
 
     [Fact]
@@ -185,7 +205,7 @@ public class ClientDefaultsAuthConfigTests
                 browser_rate_limit_per_sec = 12.5
                 max_workers = 50
                 max_connections_per_principal = 3
-                worker_frame_on_invalid = "close"
+                worker_frame_on_invalid = "reject"
 
                 [server]
                 host = "0.0.0.0"
@@ -211,7 +231,6 @@ public class ClientDefaultsAuthConfigTests
 
                 [security]
                 mode = "strict"
-                metrics_require_auth = true
                 default_session_visibility = "private"
 
                 [[sessions]]
@@ -232,7 +251,6 @@ public class ClientDefaultsAuthConfigTests
             Assert.Equal("tenant", cfg.Auth.JWTTenantClaim);
             Assert.True(cfg.Auth.ApiKeysEnabled);
             Assert.Equal("memory", cfg.ControlPlane.Backend);
-            Assert.True(cfg.Security.MetricsRequireAuth);
             Assert.Single(cfg.Sessions);
             Assert.Equal("demo", cfg.Sessions[0].SessionId);
         }
@@ -304,35 +322,6 @@ public class ClientDefaultsAuthConfigTests
         });
         Assert.Equal("Alice", presence["name"]?.ToString());
         Assert.False(presence.ContainsKey("skip"));
-    }
-
-    [Fact]
-    public void DeckMux_Identity_ParseAndPresence()
-    {
-        var frame = Builders.MakeIdentity("alice",
-            claims: new Dictionary<string, object?> { ["display_name"] = "Alice", ["role"] = "admin", ["color"] = "#ff0000" },
-            includeClaims: true);
-        var id = Identity.ParseIdentityFrame(frame!);
-        Assert.NotNull(id);
-        Assert.Equal("alice", id!.Subject);
-
-        var presence = Identity.PresenceFromIdentity(id, "conn-1");
-        Assert.Equal("Alice", presence.Name);
-        Assert.Equal("admin", presence.Role);
-        Assert.Equal("#ff0000", presence.Color);
-        Assert.Equal("AL", presence.Initials);
-
-        var principal = Identity.IdentityAsPrincipal(id);
-        Assert.Equal("alice", principal.SubjectId);
-        Assert.Equal("Alice", principal.DisplayName);
-
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?> { ["type"] = "other" }));
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 99,
-            ["subject"] = "x",
-        }));
     }
 
     [Fact]

@@ -63,14 +63,26 @@ const (
 	WSPingInterval = 20
 	// WSPingTimeout is the websocket ping response timeout (seconds).
 	WSPingTimeout = 20
+	// WSOpenTimeout is the TCP/TLS/HTTP opening deadline (seconds).
+	WSOpenTimeout = 10.0
 	// WSCloseTimeout is the websocket close timeout (seconds).
 	WSCloseTimeout = 10
 	// ReconnectMaxRetries is the number of reconnect attempts before giving up.
 	ReconnectMaxRetries = 5
+	// ShutdownLimitS is how long (seconds) a server that ends waits for the requests
+	// that are open. Port of TerminalDefaults.SHUTDOWN_LIMIT_S.
+	ShutdownLimitS = 10
 	// ReconnectBaseBackoffS is the initial reconnect backoff (seconds).
 	ReconnectBaseBackoffS = 0.5
 	// ReconnectMaxBackoffS is the ceiling for reconnect backoff (seconds).
 	ReconnectMaxBackoffS = 30.0
+	// SnapshotPushDebounceS is the window (seconds) that coalesces
+	// change-driven snapshot pushes, so a burst of output does not put one
+	// rendered screen on the wire per chunk.
+	SnapshotPushDebounceS = 0.1
+	// MaxEventDataChars is the most characters a hub retains per terminal
+	// event.
+	MaxEventDataChars = 8192
 	// RecordedScreenSettleS is how long (seconds) a session's output must
 	// pause before its recording takes the screen, when
 	// recording.screen_interval_s asks for its screens. A repaint arrives as

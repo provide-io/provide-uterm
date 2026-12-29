@@ -10,8 +10,10 @@ import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.client import connect_test_ws
 from provide.uterm.server.bridge.hub import TermHub
@@ -21,7 +23,7 @@ from ..helpers import decode_chunk  # noqa: TID252
 
 
 def _make_app(**hub_kwargs: Any) -> tuple[TermHub, FastAPI, TestClient]:
-    hub = TermHub(**hub_kwargs)
+    hub = TermHub(**hub_kwargs, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     client = TestClient(app, raise_server_exceptions=True)
@@ -43,18 +45,14 @@ def _read_initial(browser: Any) -> tuple[dict, dict]:
 
 
 class TestWsWorkerAuthRejection:
-    def test_worker_auth_rejected_closes_with_1008(self) -> None:
-        """Lines 64-66: provided token != hub token → accept + close 1008."""
-        hub, app, client = _make_app(worker_token="correct-token")
+    def test_worker_auth_rejected_before_the_upgrade(self) -> None:
+        """provided token != hub token → 401 instead of the upgrade."""
+        _hub, _app, client = _make_app(worker_token="correct-token")
 
-        with connect_test_ws(client, "/ws/worker/w1/term", headers={"Authorization": "Bearer wrong-token"}) as ws:
-            # After auth rejection the server closes with 1008
-            # The TestClient raises on disconnect, so we just check it was accepted
-            # then closed (connection ends)
-            import contextlib
-
-            with contextlib.suppress(Exception):
-                ws.receive_json()  # Expected — connection closed by server
+        wrong = {"Authorization": "Bearer wrong-token"}
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            connect_test_ws(client, "/ws/worker/w1/term", headers=wrong).__enter__()
+        assert refused.value.status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +94,7 @@ class TestWsWorkerHelloMode:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -139,6 +138,7 @@ class TestWsWorkerTermEmptyData:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -175,6 +175,7 @@ class TestWsWorkerStatusMessage:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -248,7 +249,7 @@ class TestWsBrowserWasOwnerDisconnect:
                     return msg
             raise AssertionError(f"Did not receive action={action!r} within {max_msgs} messages")
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             # Read initial snapshot_req
             worker.receive_json()  # snapshot_req
 
@@ -283,7 +284,7 @@ class TestWsBrowserResumeWithoutOwner:
         """Lines 339->363: resume_without_owner=True → resume sent."""
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             worker.receive_json()  # snapshot_req
 
             # Simulate: worker_hello with input_mode=hijack (default)
@@ -321,7 +322,7 @@ class TestBrowserHandlerAnalyzeReqNotOwner:
         """Line 57->178: touch_if_owner returns None → request_analysis not called."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         ws = MagicMock()
         ws.send_text = AsyncMock()
 
@@ -341,7 +342,7 @@ class TestBrowserHandlerHijackStepNotOwner:
         """Line 122->178: touch_if_owner returns None → send_worker not called."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         ws = MagicMock()
         ws.send_text = AsyncMock()
 
@@ -360,7 +361,7 @@ class TestBrowserHandlerHijackRelease:
         """Lines 147->152, 153->155: _do_resume=True → send resume + notify."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_ws = MagicMock()
         worker_ws.send_text = AsyncMock()
         owner_ws = MagicMock()
@@ -403,7 +404,7 @@ class TestBrowserHandlerHijackRelease:
         """Line 146: _do_resume=False after re-check finds hijack still active."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_ws = MagicMock()
         worker_ws.send_text = AsyncMock()
         owner_ws = MagicMock()

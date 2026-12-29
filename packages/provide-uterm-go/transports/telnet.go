@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // maxRxBufBytes bounds the unconsumed telnet receive buffer. An upstream that
@@ -79,7 +79,7 @@ func (t *TelnetTransport) resetNegotiation() {
 // Connect opens a telnet connection to host:port and offers WILL BINARY /
 // WILL SGA.
 func (t *TelnetTransport) Connect(ctx context.Context, host string, port int, opts ConnectOptions) error {
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.telnet")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.telnet")
 	opts = opts.withDefaults()
 
 	t.mu.Lock()
@@ -91,8 +91,7 @@ func (t *TelnetTransport) Connect(ctx context.Context, host string, port int, op
 	t.mu.Unlock()
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	dialer := net.Dialer{Timeout: opts.Timeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	conn, err := dialer(ctx, opts.Timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to connect to %s: %w", addr, err)
 	}
@@ -120,9 +119,17 @@ func (t *TelnetTransport) Connect(ctx context.Context, host string, port int, op
 func (t *TelnetTransport) Disconnect(ctx context.Context) error {
 	t.mu.Lock()
 	conn := t.conn
-	if conn == nil {
+	t.mu.Unlock()
+	t.hangUp(ctx, conn)
+	return nil
+}
+
+// hangUp closes conn, if that is the connection still.
+func (t *TelnetTransport) hangUp(ctx context.Context, conn net.Conn) {
+	t.mu.Lock()
+	if conn == nil || t.conn != conn {
 		t.mu.Unlock()
-		return nil
+		return
 	}
 	t.conn = nil
 	t.rxBuf = t.rxBuf[:0]
@@ -130,11 +137,11 @@ func (t *TelnetTransport) Disconnect(ctx context.Context) error {
 	t.mu.Unlock()
 
 	_ = conn.Close()
-	ptel.GetLogger(ctx, "provide.uterm.transports.telnet").Debug("telnet_transport disconnected")
-	return nil
+	diagnostics.GetLogger(ctx, "provide.uterm.transports.telnet").Debug("telnet_transport disconnected")
 }
 
-// Send transmits data after remapping DEL(0x7f)→BS(0x08) and IAC-escaping 0xFF.
+// Send transmits data after remapping DEL(0x7f)→BS(0x08) and IAC-escaping 0xFF. After one
+// that fails, Receive still hands out what came in before, for LastOutputFor at most.
 func (t *TelnetTransport) Send(ctx context.Context, data []byte) error {
 	t.mu.Lock()
 	conn := t.conn
@@ -146,7 +153,7 @@ func (t *TelnetTransport) Send(ctx context.Context, data []byte) error {
 	_, err := conn.Write(escaped)
 	t.mu.Unlock()
 	if err != nil {
-		_ = t.Disconnect(ctx)
+		time.AfterFunc(LastOutputFor, func() { t.hangUp(context.WithoutCancel(ctx), conn) })
 		return closedError("send failed", closeFromSocketError(err), err)
 	}
 	return nil
@@ -207,7 +214,7 @@ func (t *TelnetTransport) Receive(ctx context.Context, maxBytes int, timeout tim
 		t.mu.Unlock()
 		_ = t.Disconnect(ctx)
 		return nil, closedError(
-			fmt.Sprintf("telnet receive buffer exceeded %d bytes (likely IAC SB without IAC SE)", maxRxBufBytes),
+			fmt.Sprintf("telnet receive buffer exceeded %d bytes (likely IAC SB without IAC SE) — closing connection", maxRxBufBytes),
 			TransportClose{Initiator: CloseLocal, Reason: "receive buffer exceeded"},
 			nil,
 		)
@@ -272,7 +279,7 @@ func (t *TelnetTransport) SetSize(ctx context.Context, cols, rows int) error {
 // respondToEventsLocked answers negotiation/subnegotiation events. Caller holds
 // t.mu. This is the synchronous-negotiation deviation from Python.
 func (t *TelnetTransport) respondToEventsLocked(ctx context.Context, events []telnetEvent) {
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.telnet")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.telnet")
 	for _, ev := range events {
 		if ev.kind == evSubneg {
 			t.handleSubnegotiationLocked(ev.payload)

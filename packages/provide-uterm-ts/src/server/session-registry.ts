@@ -10,9 +10,9 @@
  * together with the filtering, sorting and paging that
  * `sessions.list` applies on top of it.
  *
- * The registry holds definitions and the runtime state each one is in. What it
- * does *not* do here is run a connector: this is the store the HTTP surface
- * reads, and starting a session is a separate concern with a separate seam.
+ * The registry holds definitions and the runtime state each one is in, and does
+ * nothing with them: `session-lifecycle.ts` adds, changes and removes sessions,
+ * and `session-runtime.ts` runs them.
  */
 
 import {
@@ -113,12 +113,15 @@ export class SessionRegistry {
   readonly #definitions = new Map<string, SessionDefinition>();
   readonly #writes = new Map<string, Promise<void>>();
   readonly #states = new Map<string, SessionRuntimeState>();
+  readonly #lives = new Map<string, symbol>();
+  /** Those it was made with, for as long as they are there. */
+  readonly #configured = new Set<string>();
   readonly #recordingEnabledByDefault: boolean;
 
   constructor(definitions: readonly SessionDefinition[], recordingEnabledByDefault: boolean) {
     for (const definition of definitions) {
-      this.#definitions.set(definition.session_id, definition);
-      this.#states.set(definition.session_id, { ...INITIAL_RUNTIME_STATE });
+      this.add(definition);
+      this.#configured.add(definition.session_id);
     }
     this.#recordingEnabledByDefault = recordingEnabledByDefault;
   }
@@ -140,12 +143,6 @@ export class SessionRegistry {
     }
   }
 
-  /** Commit a validated replacement and its restart flag together. */
-  replace(definition: SessionDefinition, pending?: boolean): void {
-    this.#definitions.set(definition.session_id, definition);
-    if (pending !== undefined) this.setState(definition.session_id, { config_pending_restart: pending });
-  }
-
   /** How many sessions there are. What health reports as `active_sessions`. */
   get size(): number {
     return this.#definitions.size;
@@ -154,6 +151,19 @@ export class SessionRegistry {
   /** One session's definition, or nothing when no session has that id. */
   definition(sessionId: string): SessionDefinition | undefined {
     return this.#definitions.get(sessionId);
+  }
+
+  /**
+   * What tells a session from any other that ever had its id, or nothing when
+   * there is none. It stays the same however the session is changed.
+   */
+  life(sessionId: string): symbol | undefined {
+    return this.#lives.get(sessionId);
+  }
+
+  /** Whether a session is one of the configuration, and not another that was made since under its id. */
+  isConfigured(sessionId: string): boolean {
+    return this.#configured.has(sessionId);
   }
 
   /** One session's status, or nothing when no session has that id. */
@@ -178,13 +188,27 @@ export class SessionRegistry {
     return this.definitions().map((definition) => this.status(definition.session_id) as SessionRuntimeStatus);
   }
 
-  /**
-   * Move a session to a new runtime state.
-   *
-   * The seam a connector-driving layer reaches through. Nothing in the HTTP
-   * read surface calls it, and a session nobody has started stays stopped —
-   * which is what the reference reports until its own startup gets further.
-   */
+  /** Take in a session, which nobody has started yet. */
+  add(definition: SessionDefinition): void {
+    this.#definitions.set(definition.session_id, definition);
+    this.#states.set(definition.session_id, { ...INITIAL_RUNTIME_STATE });
+    this.#lives.set(definition.session_id, Symbol(definition.session_id));
+  }
+
+  /** Have a session be what `definition` says from now on. How it is doing stays. */
+  replace(definition: SessionDefinition): void {
+    this.#definitions.set(definition.session_id, definition);
+  }
+
+  /** Forget a session. */
+  remove(sessionId: string): void {
+    this.#definitions.delete(sessionId);
+    this.#states.delete(sessionId);
+    this.#lives.delete(sessionId);
+    this.#configured.delete(sessionId);
+  }
+
+  /** Move a session to a new runtime state. One that is gone has none. */
   setState(sessionId: string, state: Partial<SessionRuntimeState>): void {
     const current = this.#states.get(sessionId);
     if (current === undefined) {

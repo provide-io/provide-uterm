@@ -7,7 +7,8 @@ package server
 
 import (
 	"net/http"
-	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // registerTunnelRoutes wires POST /api/connect (quick-connect) plus the full
@@ -15,7 +16,7 @@ import (
 // consumer from app/routes_wiring.py. The lifecycle routes are registered by
 // registerTunnelLifecycleRoutes (routes_tunnels_full.go), backed by the tunnel
 // package (BLAKE2b token hashing, one-time invites, share cookies).
-func (s *Server) registerTunnelRoutes(mux *http.ServeMux) {
+func (s *Server) registerTunnelRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/connect", s.authenticated(s.handleQuickConnect))
 	s.registerTunnelLifecycleRoutes(mux)
 }
@@ -33,10 +34,26 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
-	connectorType := strDefault(strings.TrimSpace(stringField(body, "connector_type")), "ssh")
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
+	connectorType := givenText(body, "connector_type", "ssh")
+	if !s.deps.Authz.CanUseConnector(p, connectorType) {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
+		return
+	}
+	if refusesTenant(w, body) {
+		return
+	}
+	if !s.mayRunPrograms(w, p, connectorType) {
+		return
+	}
 	displayName := strDefault(stringField(body, "display_name"), connectorType)
-	inputMode := strDefault(stringField(body, "input_mode"), "open")
+	inputMode, given := body["input_mode"] // The registry judges it as it is spelled.
+	if !given {
+		inputMode = "open"
+	}
 	connectorConfig := map[string]any{}
 	for k, v := range body {
 		if _, reserved := reservedConnectKeys[k]; !reserved {
@@ -50,7 +67,9 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		"connector_config": connectorConfig,
 		"input_mode":       inputMode,
 		"owner":            p.SubjectID,
+		"tenant_id":        nullable(p.TenantID),
 		"visibility":       "private",
+		"auto_start":       true,
 		"ephemeral":        true,
 		"tags":             stringList(body["tags"]),
 	}
@@ -62,6 +81,6 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		s.writeCreateError(w, err)
 		return
 	}
-	s.audit(r, "session.create", map[string]any{"connector_type": connectorType, "ephemeral": true})
+	s.audit(r, "session.create", st.SessionID, p.TenantID, map[string]any{"connector_type": connectorType, "ephemeral": true})
 	writeJSON(w, http.StatusOK, s.sessionConnectResponse(st))
 }

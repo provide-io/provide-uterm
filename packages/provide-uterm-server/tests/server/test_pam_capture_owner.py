@@ -126,6 +126,22 @@ class TestCaptureOwnerHook:
             assert call.args[3] == "pam-alice-capture-1234-98765"  # session_id positional
 
 
+async def test_nobody_is_asked_about_a_session_that_was_not_created() -> None:
+    # It would answer for a login with no session, or for another session that has the id.
+    cfg = _make_cfg(
+        capture_owner="hook",
+        capture_owner_hook_url="http://127.0.0.1:8787/hook",
+        capture_owner_hook_secret="a" * 32,
+    )
+    registry = MagicMock(create_session=AsyncMock(side_effect=ValueError("session already exists")))
+    with patch.object(pam_integration, "_resolve_owner_via_hook", AsyncMock()) as hook:
+        await _create_capture_session(_make_event(), cfg, registry, "pam-alice-capture-1234-98765")
+        hook.assert_not_called()
+        registry.create_session.side_effect = None
+        await _create_capture_session(_make_event(), cfg, registry, "pam-alice-capture-1234-98765")
+        hook.assert_called_once()
+
+
 # ── _resolve_owner_via_hook ──────────────────────────────────────────────────
 
 
@@ -320,8 +336,8 @@ class TestResolveOwnerViaHook:
 @pytest.mark.parametrize(
     ("asked", "patched", "message"),
     [
-        (RuntimeError("no answer"), None, "pam_capture_owner_hook_failed session_id=%s reason=unexpected error=%s"),
-        (None, KeyError("gone"), "pam_capture_owner_hook_patch_failed session_id=%s error=%s"),
+        (RuntimeError("no answer"), None, "pam_capture_owner_hook_failed"),
+        (None, KeyError("gone"), "pam_capture_owner_hook_patch_failed"),
     ],
 )
 async def test_a_failure_is_logged_when_nothing_counts_it(
@@ -338,13 +354,14 @@ async def test_a_failure_is_logged_when_nothing_counts_it(
 
     await _resolve_owner_via_hook(_make_event(), _make_cfg(), registry, "s1")
 
-    logger.warning.assert_called_once_with(message, "s1", asked or patched)
+    fields = {"reason": "unexpected"} if asked else {}
+    logger.warning.assert_called_once_with(message, error_type=type(asked or patched).__name__, **fields)
 
 
 async def test_unavailable_owner_hook_without_metrics_leaves_login_ownerless(monkeypatch: pytest.MonkeyPatch) -> None:
     from provide.uterm.server import pam_owner_hook
 
-    url = "http://127.0.0.1:8787/owner"
+    url = "http://127.0.0.1/owner"
     cfg = _make_cfg(capture_owner="hook", capture_owner_hook_url=url, capture_owner_hook_secret="a" * 32)
     post = AsyncMock(return_value=(503, {}, b"private details"))
     monkeypatch.setattr(pam_owner_hook, "_http_post", post)
@@ -356,4 +373,4 @@ async def test_unavailable_owner_hook_without_metrics_leaves_login_ownerless(mon
 
     post.assert_awaited_once()
     registry.update_session.assert_not_awaited()
-    logger.warning.assert_called_once_with("pam_capture_owner_hook_failed session_id=%s reason=%s", "s1", "status_503")
+    logger.warning.assert_called_once_with("pam_capture_owner_hook_failed", reason="status_503")

@@ -1,0 +1,395 @@
+{
+  "max_length": 200,
+  "screens": [
+    "",
+    "$ ",
+    "user@host:~$ ",
+    "LOGIN: ",
+    "login: ",
+    "one\nlogin:\ntwo",
+    "aaaa",
+    "a|b",
+    "a{,3}",
+    "x\n"
+  ],
+  "guards": [
+    {
+      "pattern": "",
+      "none": true
+    },
+    {
+      "pattern": "login:",
+      "matches": [
+        "login: ",
+        "one\nlogin:\ntwo"
+      ]
+    },
+    {
+      "pattern": "^login:",
+      "matches": [
+        "login: "
+      ]
+    },
+    {
+      "pattern": "\\$ $",
+      "matches": [
+        "$ ",
+        "user@host:~$ "
+      ]
+    },
+    {
+      "pattern": "a+",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a+b*",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a*",
+      "matches": [
+        "",
+        "$ ",
+        "user@host:~$ ",
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo",
+        "aaaa",
+        "a|b",
+        "a{,3}",
+        "x\n"
+      ]
+    },
+    {
+      "pattern": "a?",
+      "matches": [
+        "",
+        "$ ",
+        "user@host:~$ ",
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo",
+        "aaaa",
+        "a|b",
+        "a{,3}",
+        "x\n"
+      ]
+    },
+    {
+      "pattern": "a+?",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a|b",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a\\|b",
+      "matches": [
+        "a|b"
+      ]
+    },
+    {
+      "pattern": "[|]",
+      "matches": [
+        "a|b"
+      ]
+    },
+    {
+      "pattern": "[a|b]+",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(a)",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(a)+",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(a+)+",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: may take too long"
+    },
+    {
+      "pattern": "(?i)login",
+      "matches": [
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo"
+      ]
+    },
+    {
+      "pattern": "(?:a)",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(?=a)",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(a)\\1",
+      "matches": [
+        "aaaa"
+      ]
+    },
+    {
+      "pattern": "\\1",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "\\9",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "\\g<1>",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "\\\\1",
+      "matches": []
+    },
+    {
+      "pattern": "[\\1]",
+      "matches": []
+    },
+    {
+      "pattern": "[\\]|]",
+      "matches": [
+        "a|b"
+      ]
+    },
+    {
+      "pattern": "[\\d]+",
+      "matches": [
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "\\+",
+      "matches": []
+    },
+    {
+      "pattern": "\\+\\*",
+      "matches": []
+    },
+    {
+      "pattern": "\\d+",
+      "matches": [
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a{3}",
+      "matches": [
+        "aaaa"
+      ]
+    },
+    {
+      "pattern": "a{2,3}",
+      "matches": [
+        "aaaa"
+      ]
+    },
+    {
+      "pattern": "a{2,}",
+      "matches": [
+        "aaaa"
+      ]
+    },
+    {
+      "pattern": "a{,3}",
+      "matches": [
+        "",
+        "$ ",
+        "user@host:~$ ",
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo",
+        "aaaa",
+        "a|b",
+        "a{,3}",
+        "x\n"
+      ]
+    },
+    {
+      "pattern": "a{3}b{2}",
+      "matches": []
+    },
+    {
+      "pattern": "a{3}b+",
+      "matches": []
+    },
+    {
+      "pattern": "a{2,3}b+",
+      "matches": []
+    },
+    {
+      "pattern": "a{,x}",
+      "matches": []
+    },
+    {
+      "pattern": "a{x}",
+      "matches": []
+    },
+    {
+      "pattern": "a{}",
+      "matches": []
+    },
+    {
+      "pattern": "a{",
+      "matches": [
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a{3",
+      "matches": []
+    },
+    {
+      "pattern": "a}+",
+      "matches": []
+    },
+    {
+      "pattern": "{3}",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "a{1,2,3}b+",
+      "matches": []
+    },
+    {
+      "pattern": "a{2,b+",
+      "matches": []
+    },
+    {
+      "pattern": "a{2,3b+",
+      "matches": []
+    },
+    {
+      "pattern": "[a]b+",
+      "matches": []
+    },
+    {
+      "pattern": "[a]b+c+",
+      "matches": []
+    },
+    {
+      "pattern": "[a]|b",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "[a][|]",
+      "matches": [
+        "a|b"
+      ]
+    },
+    {
+      "pattern": "[+*]b+",
+      "matches": []
+    },
+    {
+      "pattern": "[(?]",
+      "matches": []
+    },
+    {
+      "pattern": "\\(?a+",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "\\\\+a+",
+      "matches": []
+    },
+    {
+      "pattern": "a{2,3}b{x}",
+      "matches": []
+    },
+    {
+      "pattern": "a{\u0663}",
+      "matches": []
+    },
+    {
+      "pattern": "a{\u0662,\u0663}b+",
+      "matches": []
+    },
+    {
+      "pattern": "[",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "(",
+      "refused": "invalid"
+    },
+    {
+      "pattern": ")",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "*a",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "a\\",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "matches": []
+    },
+    {
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "refused": "too_long",
+      "error": "expect_regex too long"
+    },
+    {
+      "pattern": "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++",
+      "refused": "too_long",
+      "error": "expect_regex too long"
+    }
+  ]
+}

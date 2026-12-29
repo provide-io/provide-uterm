@@ -6,17 +6,118 @@
 package screen
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
-// isPySpace reports whether r matches Python's re \s (equivalently
-// str.isspace) for str patterns. That set is Go's unicode.IsSpace plus the
-// information separators U+001C-U+001F (bidirectional classes B/S), which
-// lack the Unicode White_Space property and are therefore missed by
-// unicode.IsSpace.
-func isPySpace(r rune) bool {
-	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
+// What \w is, for a character class of a Go pattern, where \w itself knows ASCII
+// only.
+const (
+	// PyWord is \w in Python's re: what str.isalnum accepts, and "_".
+	PyWord = `\p{L}\p{N}_`
+
+	// PydanticWord is \w in the pattern of a pydantic model or a FastAPI path
+	// parameter, which is that of Rust's regex: the alphabetic characters, marks,
+	// decimal digits, connecting punctuation and the two joiners.
+	PydanticWord = `\p{L}\p{Nl}\x{24B6}-\x{24E9}\x{1F130}-\x{1F149}\x{1F150}-\x{1F169}\x{1F170}-\x{1F189}` +
+		`\p{M}\p{Nd}\p{Pc}\x{200C}\x{200D}`
+)
+
+// PyStrRepr quotes s as repr() does: in single quotes, unless it holds a single
+// quote and no double quote.
+func PyStrRepr(s string) string {
+	quote := '\''
+	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
+		quote = '"'
+	}
+	var b strings.Builder
+	b.WriteRune(quote)
+	for _, c := range s {
+		switch {
+		case c == quote || c == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\r':
+			b.WriteString(`\r`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case unicode.IsPrint(c):
+			b.WriteRune(c)
+		case c < 0x100:
+			fmt.Fprintf(&b, `\x%02x`, c)
+		case c < 0x10000:
+			fmt.Fprintf(&b, `\u%04x`, c)
+		default:
+			fmt.Fprintf(&b, `\U%08x`, c)
+		}
+	}
+	b.WriteRune(quote)
+	return b.String()
+}
+
+// PyStr writes a decoded JSON value as str() does.
+func PyStr(value any) string {
+	if text, is := value.(string); is {
+		return text
+	}
+	return PyRepr(value)
+}
+
+// PyRepr writes a decoded JSON value as repr() does, the entries of an object by their
+// names. A float64 that is whole stands for the whole number that a decoder made it of,
+// as nearly every one is; one that keeps a [json.Number] tells the two apart.
+func PyRepr(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return "None"
+	case bool:
+		if v {
+			return "True"
+		}
+		return "False"
+	case string:
+		return PyStrRepr(v)
+	case json.Number:
+		return numberRepr(v)
+	case float64:
+		if v == math.Trunc(v) && math.Abs(v) < 1<<53 {
+			return strconv.FormatInt(int64(v), 10)
+		}
+		return pynumber.Repr(v)
+	case []any:
+		items := make([]string, len(v))
+		for i, item := range v {
+			items[i] = PyRepr(item)
+		}
+		return "[" + strings.Join(items, ", ") + "]"
+	case map[string]any:
+		entries := make([]string, 0, len(v))
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			entries = append(entries, PyStrRepr(key)+": "+PyRepr(v[key]))
+		}
+		return "{" + strings.Join(entries, ", ") + "}"
+	}
+	return fmt.Sprint(value)
+}
+
+// numberRepr is number as the reference has it once it was read: a float if it has a
+// fraction or an exponent, however it was written.
+func numberRepr(number json.Number) string {
+	if !strings.ContainsAny(string(number), ".eE") {
+		return string(number)
+	}
+	read, _ := number.Float64() // too large is infinite, there too
+	return pynumber.Repr(read)
 }
 
 // isPyDigit reports whether r matches Python's re \d for str patterns:
@@ -26,10 +127,10 @@ func isPyDigit(r rune) bool {
 	return unicode.IsDigit(r)
 }
 
-// pyStrip mirrors Python's str.strip() with no arguments (trims the
+// PyStrip mirrors Python's str.strip() with no arguments (trims the
 // str.isspace character set from both ends).
-func pyStrip(s string) string {
-	return strings.TrimFunc(s, isPySpace)
+func PyStrip(s string) string {
+	return strings.TrimFunc(s, pynumber.IsSpace)
 }
 
 // isPyLineTerminator reports whether r is one of the line boundaries
@@ -42,11 +143,11 @@ func isPyLineTerminator(r rune) bool {
 	return false
 }
 
-// pySplitLines mirrors Python's str.splitlines(): it splits on the full set
+// PySplitLines mirrors Python's str.splitlines(): it splits on the full set
 // of Python line boundaries (treating "\r\n" as a single boundary), drops
 // the terminators, and yields no trailing empty line. An empty string
 // yields an empty slice.
-func pySplitLines(s string) []string {
+func PySplitLines(s string) []string {
 	rs := []rune(s)
 	lines := []string{}
 	start := 0

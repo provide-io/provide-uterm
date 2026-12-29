@@ -255,49 +255,57 @@ func TestStartRunAsDropsPrivilegeOrFails(t *testing.T) {
 	waitForScreen(t, c, u.Uid)
 }
 
-func TestBuildEnvInjectsCaptureLibrary(t *testing.T) {
-	origLib, origDarwin := getCaptureLibPath, isDarwin
-	t.Cleanup(func() { getCaptureLibPath, isDarwin = origLib, origDarwin })
-	getCaptureLibPath = func() string { return "/opt/libcap.so" }
-	c := makeConn(t, "/bin/true", nil, nil)
-
-	isDarwin = func() bool { return false }
-	env := strings.Join(c.buildEnv(nil, nil, "/tmp/cap.sock"), "\n")
-	if !strings.Contains(env, "LD_PRELOAD=/opt/libcap.so") || strings.Contains(env, "DYLD_INSERT_LIBRARIES") {
-		t.Fatalf("linux env = %q", env)
+func TestATerminalWhoseEchoStaysOnStartsNothing(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	orig := setNoEcho
+	t.Cleanup(func() { setNoEcho = orig })
+	setNoEcho = func(int) error { return errSeam }
+	child, err := spawnPTY("/usr/bin/touch", []string{marker}, nil, nil, 80, 24)
+	if !errors.Is(err, errSeam) || child != nil {
+		t.Errorf("spawnPTY = %v, %v", child, err)
 	}
-	isDarwin = func() bool { return true }
-	env = strings.Join(c.buildEnv(nil, nil, "/tmp/cap.sock"), "\n")
-	if !strings.Contains(env, "DYLD_INSERT_LIBRARIES=/opt/libcap.so") ||
-		!strings.Contains(env, "DYLD_FORCE_FLAT_NAMESPACE=1") || strings.Contains(env, "LD_PRELOAD") {
-		t.Fatalf("darwin env = %q", env)
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("it ran")
 	}
 }
 
-func TestSpawnPTYEchoFailureReapsChild(t *testing.T) {
+// What a program wrote stays readable when it has ended, however late the
+// server gets to it. macOS drops it when the terminal is set up only then.
+func TestNothingIsLostOfAProgramThatEndsAtOnce(t *testing.T) {
 	orig := setNoEcho
-	setNoEcho = func(int) error { return errSeam }
 	t.Cleanup(func() { setNoEcho = orig })
-	child, err := spawnPTY("/bin/sh", []string{"-c", "sleep 30"}, nil, nil, 80, 24)
-	if !errors.Is(err, errSeam) || child != nil {
-		t.Fatalf("spawnPTY = %v, %v; want the echo failure", child, err)
+	setNoEcho = func(fd int) error {
+		time.Sleep(200 * time.Millisecond) // the server is busy
+		return orig(fd)
 	}
+	c := makeConn(t, "/bin/echo", []string{"hi"}, nil)
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Stop(t.Context()) }()
+	waitForScreen(t, c, "hi")
 }
 
 func TestSupplementaryGroups(t *testing.T) {
-	me := &ResolvedUser{UID: os.Getuid(), GID: os.Getgid()}
+	// A container runner can have a numeric UID with no account entry.
+	// Resolve a known account and keep its primary group distinct from 4242.
+	primary := 1234
+	account, err := NewUidMap(nil, false).Resolve("nobody", ResolveOpts{RunAsGID: &primary})
+	if err != nil {
+		t.Fatal(err)
+	}
 	orig := userGroupIDs
 	t.Cleanup(func() { userGroupIDs = orig })
 
 	userGroupIDs = func(*user.User) ([]string, error) { return nil, errSeam }
-	if got := supplementaryGroups(me); got != nil {
+	if got := supplementaryGroups(account); got != nil {
 		t.Fatalf("groups = %v, want nil on a lookup failure", got)
 	}
 
-	gid := strconv.Itoa(me.GID)
+	gid := strconv.Itoa(primary)
 	userGroupIDs = func(*user.User) ([]string, error) { return []string{gid, "not-a-gid", "4242", "4242"}, nil }
-	got := supplementaryGroups(me)
-	if len(got) != 2 || int(got[0]) != me.GID || got[1] != 4242 {
+	got := supplementaryGroups(account)
+	if len(got) != 2 || int(got[0]) != primary || got[1] != 4242 {
 		t.Fatalf("groups = %v, want primary then 4242, deduplicated", got)
 	}
 }
@@ -317,7 +325,7 @@ func TestResolveNamedAndNumericUsers(t *testing.T) {
 	if err != nil || r.GID != 4242 {
 		t.Fatalf("Resolve with gid override = %+v, %v", r, err)
 	}
-	r, err = m.Resolve("", ResolveOpts{RunAs: "4243"})
+	r, err = m.Resolve("", ResolveOpts{RunAs: strPtr("4243")})
 	if err != nil || r.UID != 4243 {
 		t.Fatalf("Resolve(run_as uid) = %+v, %v", r, err)
 	}

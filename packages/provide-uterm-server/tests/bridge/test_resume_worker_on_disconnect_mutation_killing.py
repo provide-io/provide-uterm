@@ -50,7 +50,7 @@ EXPECTED_PAYLOAD = {
     "lease_s": 0,
     "ts": NOW,
 }
-EXPECTED_WARNING_MESSAGE = "ws_disconnect_resume_failed worker_id=%s error=%s"
+EXPECTED_WARNING_MESSAGE = "ws_disconnect_resume_failed"
 
 
 class _Hub:
@@ -198,11 +198,7 @@ def test_warns_with_the_exact_message_when_not_cancelled_and_an_exception_occurr
     t.exception() is not None`` — with ``cancelled=False`` this is False, so
     it would never warn here), mutmut_40 (``is not None`` -> ``is None`` —
     with a real exception this flips to False, so it would never warn here),
-    and mutmut_30-37 (every mutation of the ``logger.warning`` call itself:
-    the format string's case/content, each positional argument replaced with
-    ``None`` or dropped, and the two-argument-only rewrites — any of these
-    makes the recorded call's args tuple compare unequal to the exact
-    expected 3-tuple).
+    and mutmut_30-37 (changes to the diagnostic event or its fields).
     """
     created = _install_fake_create_task(monkeypatch)
     hub = _Hub()
@@ -219,7 +215,7 @@ def test_warns_with_the_exact_message_when_not_cancelled_and_an_exception_occurr
 
     task.callbacks[1](task)
 
-    assert fake_logger.warnings == [((EXPECTED_WARNING_MESSAGE, WID, boom), {})]
+    assert fake_logger.warnings == [((EXPECTED_WARNING_MESSAGE,), {"error_type": "RuntimeError"})]
 
 
 def test_does_not_warn_when_the_task_was_cancelled_with_no_exception(monkeypatch: Any) -> None:

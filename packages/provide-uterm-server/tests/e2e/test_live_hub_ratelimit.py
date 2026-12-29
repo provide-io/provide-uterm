@@ -27,6 +27,7 @@ async def _tight_rate_hub(acquire_rate: float = 1.0, send_rate: float = 2.0):
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         rest_acquire_rate_limit_per_sec=acquire_rate,
         rest_send_rate_limit_per_sec=send_rate,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())

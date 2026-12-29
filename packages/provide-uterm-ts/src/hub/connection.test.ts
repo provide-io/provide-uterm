@@ -9,12 +9,16 @@ import {
   type ConnectionHubCallbacks,
   ConnectionManager,
   ConnectionQuotaError,
+  closeReplaced,
+  type StartupBacklog,
   scanEventsForResume,
   WorkerCapacityError,
   WorkerRegistry,
+  WorkerReplacedError,
   WorkerTermState,
+  workerArrival,
 } from "./index.ts";
-import type { Connection, InputMode } from "./models.ts";
+import type { Connection, InputMode, WorkerSocket } from "./models.ts";
 
 interface HubConnectionGolden {
   now: number;
@@ -28,6 +32,13 @@ interface HubConnectionGolden {
     session_after: number | null;
     owner_cleared: boolean;
     worker_attached: boolean;
+  }>;
+  arrivals: Array<{
+    name: string;
+    steps: Array<{ action: "register" | "end"; connection: string; arrival: number | null }>;
+    refused: string[];
+    stands: string;
+    closed: Record<string, Array<{ code: number; reason: string }>>;
   }>;
   worker_caps: Array<{
     name: string;
@@ -107,9 +118,11 @@ function socket(name: string, subjectId?: unknown) {
 class FakeHub implements ConnectionHubCallbacks {
   readonly registry = new WorkerRegistry<WorkerTermState>();
   readonly startupPendingBrowsers = new Set<Connection>();
-  readonly startupPendingFrames = new Map<Connection, Record<string, unknown>[]>();
+  readonly startupPendingFrames = new Map<Connection, StartupBacklog>();
   maxWorkers = 100;
   maxConnectionsPerPrincipal = 100;
+
+  async requestScreenFor(): Promise<void> {}
 
   isHijacked(state: WorkerTermState): boolean {
     return this.isDashboardHijackActive(state) || this.hasValidRestLease(state);
@@ -149,6 +162,56 @@ function stateFor(restExpiry: number | null, hasOwner: boolean): WorkerTermState
 }
 
 describe("ConnectionManager.registerWorker", () => {
+  it.each(golden.arrivals)("$name", ({ steps, refused, stands, closed }) => {
+    const { hub, manager } = build();
+    const told: Record<string, Array<{ code: number; reason: string }>> = {};
+    const sockets = new Map(
+      ["a", "b", "c"].map((name) => {
+        const close = (code: number, reason: string) => {
+          told[name] = [...(told[name] ?? []), { code, reason }];
+        };
+        return [name, { ...socket(name), close }];
+      }),
+    );
+    const turnedAway: string[] = [];
+    for (const { action, connection, arrival } of steps) {
+      const ws = sockets.get(connection) as WorkerSocket;
+      if (action === "end") {
+        manager.deregisterWorker("w1", ws);
+        continue;
+      }
+      try {
+        manager.registerWorker("w1", ws, arrival as number);
+      } catch (error) {
+        expect(error).toBeInstanceOf(WorkerReplacedError);
+        turnedAway.push(connection);
+        closeReplaced(ws);
+      }
+    }
+    expect(turnedAway).toEqual(refused);
+    expect(hub.registry.get("w1")?.workerWs).toBe(sockets.get(stands));
+    expect(told).toEqual(closed);
+  });
+
+  it("takes a worker whose predecessor cannot be told that it is gone", () => {
+    const { hub, manager } = build();
+    const close = () => {
+      throw new Error("gone");
+    };
+    manager.registerWorker("w1", { ...socket("first"), close });
+    const second = socket("second");
+    manager.registerWorker("w1", second);
+    expect(hub.registry.get("w1")?.workerWs).toBe(second);
+  });
+
+  it("takes a connection that says nothing of when it arrived for the newest", () => {
+    const { hub, manager } = build();
+    const [first, second] = [socket("first"), socket("second")];
+    manager.registerWorker("w1", first, workerArrival());
+    manager.registerWorker("w1", second);
+    expect(hub.registry.get("w1")?.workerWs).toBe(second);
+  });
+
   it.each(golden.registers)("$name", (record) => {
     // A worker socket dropping is routine — a Durable Object rotating, a
     // manager restarting, a blip — so a reconnect must not invalidate a lease
@@ -234,7 +297,7 @@ describe("ConnectionManager browser quota", () => {
     } else {
       await expect(attempt).rejects.toThrow(record.reason ?? "");
     }
-    expect(manager.principalConnectionCount("alice")).toBe(record.after);
+    expect(manager.principalConnectionCount("/alice")).toBe(record.after);
   });
 
   it.each(Object.entries(golden.quota_exemptions))("counts %s correctly", async (label, outcome) => {
@@ -278,7 +341,7 @@ describe("ConnectionManager browser quota", () => {
       "resume store unavailable",
     );
     expect(expected.raised).toBe(true);
-    expect(failing.principalConnectionCount("alice")).toBe(expected.count_after);
+    expect(failing.principalConnectionCount("/alice")).toBe(expected.count_after);
   });
 });
 
@@ -350,6 +413,10 @@ describe("a hello against a decided input mode", () => {
 
     expect(manager.setWorkerHello("w1", "hijack")).toBe(true);
     expect(hub.registry.get("w1")?.inputMode).toBe("hijack");
+    // Which retires the decision: the mode is the worker's now, so it may go
+    // back to what it and the operator both asked for.
+    expect(manager.setWorkerHello("w1", "open")).toBe(true);
+    expect(hub.registry.get("w1")?.inputMode).toBe("open");
   });
 
   it("does not treat agreement with a decided open as a downgrade", () => {
@@ -360,6 +427,7 @@ describe("a hello against a decided input mode", () => {
     state.inputModeSetByOperator = true;
 
     expect(manager.setWorkerHello("w1", "open")).toBe(true);
+    expect(state.inputModeSetByOperator).toBe(true);
   });
 
   it("holds the decision across repeated reconnects", () => {
@@ -460,7 +528,7 @@ describe("ConnectionManager.cleanupBrowserDisconnect", () => {
       restStillActive: record.rest_still_active,
       resumeWithoutOwner: record.resume_without_owner,
     });
-    expect(manager.principalConnectionCount("alice")).toBe(record.count_after);
+    expect(manager.principalConnectionCount("/alice")).toBe(record.count_after);
     expect(state.browsers.size).toBe(record.browsers_left);
   });
 
@@ -475,9 +543,9 @@ describe("ConnectionManager.cleanupBrowserDisconnect", () => {
     await manager.registerBrowser("w1", first, "viewer");
     await manager.registerBrowser("w1", second, "viewer");
     manager.cleanupBrowserDisconnect("w1", first, false);
-    expect(manager.principalConnectionCount("alice")).toBe(1);
+    expect(manager.principalConnectionCount("/alice")).toBe(1);
     manager.cleanupBrowserDisconnect("w1", second, false);
-    expect(manager.principalConnectionCount("alice")).toBe(0);
+    expect(manager.principalConnectionCount("/alice")).toBe(0);
   });
 
   it("defaults to the monotonic clock", () => {

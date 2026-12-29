@@ -7,14 +7,19 @@
 from __future__ import annotations
 
 import base64
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from provide.uterm.cli import _build_parser
-from provide.uterm.cli._watch_app import Exchange, _decode_body, human_size, parse_http_frames, status_style
+from provide.uterm.cli._watch_app import Exchange, HttpFrames, _decode_body, human_size, status_style
 from provide.uterm.cli.watch import extract_tunnel_id
 from provide.uterm.control_channel import encode_control_frame
+
+#: One, two, three and four bytes to a character.
+URLS = ["/a", "/\u00fc", "/\u2192", "/\U0001f600", "/last"]
 
 
 class TestWatchArgParsing:
@@ -23,6 +28,20 @@ class TestWatchArgParsing:
         args = parser.parse_args(["watch", "tunnel-abc123", "-s", "https://example.com"])
         assert args.tunnel == "tunnel-abc123"
         assert args.server == "https://example.com"
+
+    def test_message_limits(self) -> None:
+        parser = _build_parser()
+        assert parser.parse_args(["watch", "t"]).max_message_bytes == 1 << 20
+        path = Path(__file__).parents[3] / "provide-uterm-ts/testdata/tunnelclient_golden.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))["message_limits"]
+        assert len(rows) == 5
+        for row in rows:
+            command = ["watch", "t", "--max-message-bytes", str(row["bytes"])]
+            if row["valid"]:
+                assert parser.parse_args(command).max_message_bytes == row["bytes"]
+            else:
+                with pytest.raises(SystemExit):
+                    parser.parse_args(command)
 
     def test_watch_requires_tunnel(self) -> None:
         parser = _build_parser()
@@ -78,7 +97,7 @@ class TestParseHttpFrames:
         raw = encode_control_frame(
             {"type": "http_req", "id": "r1", "_channel": "http", "method": "GET", "url": "/test"}
         )
-        frames = parse_http_frames(raw)
+        frames = HttpFrames().read(raw)
         assert len(frames) == 1
         assert frames[0]["method"] == "GET"
 
@@ -86,22 +105,42 @@ class TestParseHttpFrames:
         raw = encode_control_frame(
             {"type": "http_res", "id": "r1", "_channel": "http", "status": 200, "duration_ms": 42}
         )
-        frames = parse_http_frames(raw)
+        frames = HttpFrames().read(raw)
         assert len(frames) == 1
         assert frames[0]["status"] == 200
 
     def test_ignores_non_http(self) -> None:
         raw = encode_control_frame({"type": "hello", "worker_id": "x"})
-        frames = parse_http_frames(raw)
+        frames = HttpFrames().read(raw)
         assert len(frames) == 0
 
     def test_ignores_plain_data(self) -> None:
-        assert parse_http_frames("plain terminal data") == []
+        assert HttpFrames().read("plain terminal data") == []
+
+    def test_every_frame_of_a_message_whatever_their_characters(self) -> None:
+        sent = [{"type": "http_req", "id": str(at), "_channel": "http", "url": url} for at, url in enumerate(URLS)]
+        message = "sch\u00f6n".join(encode_control_frame(frame) for frame in sent)
+        assert HttpFrames().read(message) == sent
+
+    def test_a_frame_in_two_messages(self) -> None:
+        sent = {"type": "http_req", "id": "r1", "_channel": "http", "url": "/\u00fc"}
+        whole = encode_control_frame(sent)
+        for cut in range(1, len(whole)):
+            frames = HttpFrames()
+            assert frames.read(whole[:cut]) == []
+            assert frames.read(whole[cut:]) == [sent]
+
+    @pytest.mark.parametrize("broken", ["\x10\x02zzzzzzzz:{}", "\x10\x0200000002:[]", "\x10\x0200000004:nope", "\x10x"])
+    def test_what_follows_a_message_that_makes_no_sense(self, broken: str) -> None:
+        sent = {"type": "http_req", "id": "r1", "_channel": "http"}
+        frames = HttpFrames()
+        assert frames.read(broken + encode_control_frame(sent)) == []
+        assert frames.read(encode_control_frame(sent)) == [sent]
 
     def test_multiple_frames(self) -> None:
         f1 = encode_control_frame({"type": "http_req", "id": "r1", "_channel": "http", "method": "GET"})
         f2 = encode_control_frame({"type": "http_res", "id": "r1", "_channel": "http", "status": 200})
-        frames = parse_http_frames(f1 + f2)
+        frames = HttpFrames().read(f1 + f2)
         assert len(frames) == 2
 
 
@@ -168,18 +207,18 @@ class TestParseHttpFramesEdge:
     def test_malformed_json_in_control(self) -> None:
         """Line 84-85: invalid JSON inside a valid control frame envelope."""
         raw = "\x10\x0200000010:not valid json"
-        frames = parse_http_frames(raw)
+        frames = HttpFrames().read(raw)
         assert frames == []
 
     def test_dle_not_followed_by_stx(self) -> None:
         """Line 88: DLE followed by non-STX char (data chunk)."""
         raw = "\x10Xsome data"
-        frames = parse_http_frames(raw)
+        frames = HttpFrames().read(raw)
         assert frames == []
 
     def test_dle_at_end(self) -> None:
         raw = "data\x10"
-        frames = parse_http_frames(raw)
+        frames = HttpFrames().read(raw)
         assert frames == []
 
 
@@ -226,11 +265,13 @@ class TestCmdWatch:
                 tunnel_id: str,
                 initial_layout: str,
                 headers: dict[str, str] | None,
+                max_message_bytes: int,
             ) -> None:
                 captured["ws_url"] = ws_url
                 captured["tunnel_id"] = tunnel_id
                 captured["initial_layout"] = initial_layout
                 captured["headers"] = headers
+                assert max_message_bytes == 4096
 
             def run(self) -> None:
                 captured["ran"] = True
@@ -241,6 +282,7 @@ class TestCmdWatch:
             server="https://example.test",
             layout="horizontal",
             token="secret-token",
+            max_message_bytes=4096,
             token_file=None,
         )
 

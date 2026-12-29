@@ -14,9 +14,25 @@
  * is a parameter, which is what makes each of them assertable on its own.
  */
 
+import { getLogger } from "@provide-io/telemetry";
+import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
-import type { JwtConfig } from "./config.ts";
-import { extractBearerOrCookie, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
+import type { BrowserRole } from "./attachment.ts";
+import type { CloudflareConfig, JwtConfig } from "./config.ts";
+import { readCookie } from "./http.ts";
+import {
+  extractBearerOrCookie,
+  isAdminOf,
+  isOwnerOf,
+  JwtValidationError,
+  type Principal,
+  reaches,
+  resolveRole,
+} from "./jwt.ts";
+import type { SessionMeta } from "./registry.ts";
+import type { SessionEntry } from "./session-entry.ts";
+import { isAShell } from "./session-id.ts";
 
 /** The roles a share cookie can carry. */
 const CONTROL_ROLE = "admin";
@@ -41,6 +57,8 @@ export interface SessionAuthContext {
   controlTokenHash?: string | undefined;
   /** The digest of the share token, if one was issued. */
   shareTokenHash?: string | undefined;
+  /** The registry could not be asked, so whether these are the tokens is open. */
+  unreadable?: boolean | undefined;
   /** When the tunnel's tokens stop authorising, in seconds. */
   expiresAt?: number | undefined;
   /** The address the tokens were issued to, when the tunnel binds them. */
@@ -49,38 +67,79 @@ export interface SessionAuthContext {
   ipBinding?: boolean | undefined;
   /** The session's owner, if it has one. */
   owner?: string | undefined;
-}
-
-/** Read one cookie from a request's `Cookie` header. */
-export function readCookie(header: string, name: string): string | undefined {
-  for (const part of header.split(";")) {
-    const trimmed = part.trim();
-    const separator = trimmed.indexOf("=");
-    if (separator === -1) {
-      continue;
-    }
-    if (trimmed.slice(0, separator).trim() === name) {
-      const value = trimmed.slice(separator + 1).trim();
-      if (value !== "") {
-        return value;
-      }
-    }
-  }
-  return undefined;
+  /** The tenant that the session is of, if any. */
+  tenantId?: string | undefined;
+  /** Who may see it, if anybody said what the session is. */
+  visibility?: string | undefined;
 }
 
 /** A request, as much of one as these decisions read. */
 export interface AuthRequest {
-  headers?: { get(name: string): string | null | undefined } | undefined;
+  headers: Pick<Headers, "get">;
 }
 
-/** Read a header, or nothing if the request cannot answer. */
-function header(request: AuthRequest, name: string): string {
-  try {
-    return String(request.headers?.get(name) ?? "");
-  } catch {
-    return "";
+/** What a decision about a caller of a session is made from. */
+export function sessionAuthContext(
+  workerId: string,
+  { jwt, tunnel_ip_binding }: CloudflareConfig,
+  { controlTokenHash, shareTokenHash, expiresAt, issuedIp, unreadable }: SessionEntry,
+  { owner, tenant_id, visibility }: Pick<SessionMeta, "owner" | "tenant_id" | "visibility"> = {},
+): SessionAuthContext {
+  return {
+    workerId,
+    jwt,
+    // No link opens a shell.
+    ...(isAShell(workerId) ? {} : { controlTokenHash, shareTokenHash }),
+    unreadable,
+    expiresAt,
+    issuedIp,
+    ipBinding: tunnel_ip_binding,
+    owner: owner ?? undefined,
+    tenantId: tenant_id ?? undefined,
+    visibility,
+  };
+}
+
+/**
+ * Whether a tunnel's tokens are good for a caller, whichever of them it is.
+ *
+ * They run out together, and are good only from the address that asked for them
+ * where the deployment says so. One that recorded no address has nothing to
+ * compare with.
+ */
+const takesTokensFrom = (
+  request: AuthRequest,
+  { expiresAt, issuedIp, ipBinding }: Pick<SessionAuthContext, "expiresAt" | "issuedIp" | "ipBinding">,
+  now: number,
+): boolean =>
+  now <= (expiresAt ?? Number.POSITIVE_INFINITY) &&
+  (!(ipBinding && issuedIp) || request.headers.get("CF-Connecting-IP") === issuedIp);
+
+/**
+ * What a worker came with: the deployment's worker token, or that of this session's tunnel.
+ *
+ * Only the latter is written down, for only that can be taken back.
+ *
+ * @returns Nothing for whoever has neither.
+ */
+export function workerOf(
+  request: AuthRequest,
+  config: CloudflareConfig,
+  { workerTokenHash, expiresAt, issuedIp }: SessionEntry,
+  now: number,
+): Visitor | undefined {
+  const token = extractBearerOrCookie(request);
+  if (token === undefined) {
+    return undefined;
   }
+  if (digestsMatch(token, config.worker_bearer_token as string)) {
+    return {};
+  }
+  const isTunnels =
+    workerTokenHash !== undefined &&
+    verifyToken(token, workerTokenHash) &&
+    takesTokensFrom(request, { expiresAt, issuedIp, ipBinding: config.tunnel_ip_binding }, now);
+  return isTunnels ? { tunnel: workerTokenHash } : undefined;
 }
 
 /**
@@ -98,48 +157,23 @@ export function shareRoleForRequest(
   context: SessionAuthContext,
   now: number,
 ): string | undefined {
-  const cookies = header(request, "cookie") || header(request, "Cookie");
-  const token = readCookie(cookies, shareCookieName(context.workerId));
+  const token = readCookie(request.headers.get("Cookie"), shareCookieName(context.workerId));
   if (token === undefined) {
     return undefined;
   }
 
   // Compared against digests, not tokens: the object holds hashes so that a
   // disclosure leaks nothing usable.
-  // The presence tests cannot change an answer — an absent digest verifies
-  // nothing, because an empty stored hash already refuses — and are here so
-  // "no token was issued" reads as a fact about the session rather than as a
-  // property of the comparison.
   let role: string | undefined;
   if (context.controlTokenHash !== undefined && verifyToken(token, context.controlTokenHash)) {
     role = CONTROL_ROLE;
   } else if (context.shareTokenHash !== undefined && verifyToken(token, context.shareTokenHash)) {
     role = SHARE_ROLE;
   }
-  // Returning early cannot change an answer either: the checks below only
-  // ever return undefined, and the function ends by returning this same
-  // value. Kept because the checks that follow are about a role that exists,
-  // and running them against nothing reads as though they might grant one.
-  if (role === undefined) {
-    return undefined;
-  }
 
-  // Stamped at issuance. A cookie outliving its tunnel would keep a revoked
-  // share working against the object directly.
-  if (context.expiresAt !== undefined && now > context.expiresAt) {
-    return undefined;
-  }
-
-  if (context.ipBinding === true) {
-    const issued = context.issuedIp ?? "";
-    const client = header(request, "CF-Connecting-IP");
-    // Only enforced where an address was recorded: a tunnel issued before
-    // binding was switched on has nothing to compare against.
-    if (issued !== "" && client !== issued) {
-      return undefined;
-    }
-  }
-  return role;
+  // A cookie outliving its tunnel would keep a revoked share working against
+  // the object directly.
+  return takesTokensFrom(request, context, now) ? role : undefined;
 }
 
 /** How a caller's token is turned into a principal. */
@@ -158,73 +192,119 @@ export function elevateOwner(jwtRole: string, owner: string | undefined, subject
   }
   // An owner recorded as nothing is not an owner, and a subject of nothing
   // does not match one.
-  return owner !== undefined && owner !== "" && subject === owner ? "operator" : jwtRole;
+  return owner !== "" && subject === owner ? "operator" : jwtRole;
 }
 
-/**
- * The role a caller acts with.
- *
- * A share cookie wins over a token: it is the narrower grant, issued for this
- * session alone. Anything unreadable falls back to viewer — the token was
- * already validated before this runs, so this is role extraction rather than
- * authentication, and refusing here would turn a role question into a 500.
- */
-export async function browserRoleForRequest(
-  request: AuthRequest,
-  context: SessionAuthContext,
-  decode: PrincipalDecoder,
-  now: number,
-): Promise<string> {
-  if (OPEN_MODES.has(context.jwt.mode)) {
-    return CONTROL_ROLE;
-  }
-  const shareRole = shareRoleForRequest(request, context, now);
-  if (shareRole !== undefined) {
-    return shareRole;
-  }
-  const token = extractBearerOrCookie(request);
-  if (token === undefined) {
-    return FALLBACK_ROLE;
-  }
-  let principal: Principal;
-  try {
-    principal = await decode(token, context.jwt);
-  } catch (error) {
-    // Only a validation failure is a viewer. Anything else — a JWKS endpoint
-    // that cannot be reached, say — propagates, so the caller answers 5xx
-    // rather than silently downgrading somebody who is not a viewer.
-    if (error instanceof JwtValidationError) {
-      return FALLBACK_ROLE;
-    }
-    throw error;
-  }
-  return elevateOwner(resolveRole(principal), context.owner, principal.subjectId);
-}
+/** The session that a decision is about, as whoever is of a tenant is judged by it. */
+export const sessionOf = ({ workerId, owner, tenantId, visibility }: SessionAuthContext) => ({
+  session_id: workerId,
+  tenant_id: tenantId,
+  owner,
+  visibility,
+});
 
 /**
- * The subject a caller is, for the per-session ownership checks.
+ * Whose token a request carries, if it is anybody's.
  *
- * Nothing in an open mode: there is no subject to speak of, and inventing one
- * would make every session look owned.
+ * Nobody in an open mode: there is no subject to speak of, and inventing one
+ * would make every session look owned. Only a token that is not valid is
+ * nobody's. That the keys cannot be fetched, say, propagates, so the caller
+ * answers 5xx rather than taking somebody for one who did not sign in.
  */
-export async function browserSubjectForRequest(
+export async function whoSignedIn(
   request: AuthRequest,
-  context: SessionAuthContext,
+  { jwt }: SessionAuthContext,
   decode: PrincipalDecoder,
-): Promise<string | undefined> {
-  if (OPEN_MODES.has(context.jwt.mode)) {
-    return undefined;
-  }
-  const token = extractBearerOrCookie(request);
+): Promise<Principal | undefined> {
+  const token = OPEN_MODES.has(jwt.mode) ? undefined : extractBearerOrCookie(request);
   if (token === undefined) {
     return undefined;
   }
   try {
-    return (await decode(token, context.jwt)).subjectId;
+    return await decode(token, jwt);
   } catch (error) {
     if (error instanceof JwtValidationError) {
       return undefined;
     }
     throw error;
   }
+}
+
+/** The link that somebody came with. */
+export interface Link {
+  /** What it lets its holder do. */
+  role: BrowserRole;
+  /** The digest of the token that it was exchanged for. */
+  digest: string;
+  /** When that ends, in seconds since the epoch, if it does. */
+  expiresAt?: number | undefined;
+}
+
+/** What somebody came with: who they signed in as, a link to the session, both or neither. */
+export interface Visitor {
+  principal?: Principal | undefined;
+  link?: Link | undefined;
+  /** The digest of the tunnel's own token, for a worker that came with that. */
+  tunnel?: string | undefined;
+}
+
+/**
+ * Whether a link is good as long as the session has the token it was exchanged for, and that lasts.
+ *
+ * That the registry does not answer says nothing against it.
+ */
+export const isLinkGood = (link: Link, context: SessionAuthContext, now: number): boolean =>
+  now <= (link.expiresAt ?? Number.POSITIVE_INFINITY) &&
+  (context.unreadable === true ||
+    link.digest === (link.role === CONTROL_ROLE ? context.controlTokenHash : context.shareTokenHash));
+
+/** What a request was sent with. */
+export async function visitorOf(
+  request: AuthRequest,
+  context: SessionAuthContext,
+  decode: PrincipalDecoder,
+  now: number,
+): Promise<Visitor> {
+  const role = shareRoleForRequest(request, context, now) as BrowserRole | undefined;
+  const digest = role === CONTROL_ROLE ? context.controlTokenHash : context.shareTokenHash;
+  const link = role && { role, digest: digest as string, expiresAt: context.expiresAt };
+  const signedIn = whoSignedIn(request, context, decode).catch((error: unknown) => {
+    if (link === undefined) {
+      throw error;
+    }
+    // The link was good before they signed in, and is no worse now.
+    getLogger("provide.uterm.cloudflare").warn({ error: diagnosticCode(error) }, "worker_link_verification_failed");
+    return undefined;
+  });
+  const principal = await signedIn;
+  return {
+    link,
+    // The strongest role stands for all, for it is written down who has something open.
+    principal: principal && { ...principal, roles: [resolveRole(principal)] },
+  };
+}
+
+/**
+ * The role somebody acts with at the terminal.
+ *
+ * Who holds a link to the session besides signing in has the higher role of
+ * the two. Who is of another tenant, or let in by the link alone, at most looks
+ * on by themselves. Everybody who gets here
+ * may look on at least, so this is role extraction rather than authentication.
+ */
+export function roleOf({ principal, link }: Visitor, context: SessionAuthContext): BrowserRole {
+  if (OPEN_MODES.has(context.jwt.mode) || link?.role === CONTROL_ROLE) {
+    return CONTROL_ROLE;
+  }
+  const session = sessionOf(context);
+  if (principal === undefined || !reaches(principal, session)) {
+    return FALLBACK_ROLE;
+  }
+  if (isAdminOf(principal, session)) {
+    return CONTROL_ROLE;
+  }
+  const own = elevateOwner(resolveRole(principal), context.owner, principal.subjectId) as BrowserRole;
+  const { visibility } = context;
+  const isLetIn = visibility === "public" || visibility === "operator" || isOwnerOf(principal, session);
+  return isLetIn ? own : FALLBACK_ROLE;
 }

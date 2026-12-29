@@ -12,12 +12,17 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.models import ServerConfig, TunnelConfig
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, encode_frame
+
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(30)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -80,8 +85,9 @@ def _consume_invite_cookie(client: TestClient, invite_url: str, tunnel_id: str) 
 
 
 def _get_with_tunnel_cookie(client: TestClient, path: str, tunnel_id: str, token: str) -> Any:
+    """What somebody gets who holds the link and did not sign in."""
     client.cookies.set(f"uterm_tunnel_{tunnel_id}", token)
-    return client.get(path)
+    return client.get(path, headers={"X-Uterm-Principal": "", "X-Uterm-Role": ""})
 
 
 # ---------------------------------------------------------------------------
@@ -93,13 +99,12 @@ class TestFullDataFlow:
     def test_agent_to_browser_data_flow(self) -> None:
         """POST /api/tunnels -> agent /tunnel/{id} -> browser /ws/browser/{id}/term."""
         _cfg, app = _make_app()
-        client = TestClient(app)
+        with TestClient(app) as client:
+            # Create tunnel
+            tunnel = _create_tunnel(client, display_name="flow-test")
+            self._flows(client, tunnel["tunnel_id"], tunnel["worker_token"])
 
-        # Create tunnel
-        tunnel = _create_tunnel(client, display_name="flow-test")
-        tunnel_id = tunnel["tunnel_id"]
-        worker_token = tunnel["worker_token"]
-
+    def _flows(self, client: TestClient, tunnel_id: str, worker_token: str) -> None:
         # Agent connects to /tunnel/{id} with worker_token
         with (
             client.websocket_connect(
@@ -156,14 +161,10 @@ class TestShareTokenAuth:
         client_bad = TestClient(app)
         resp_bad = _get_with_tunnel_cookie(client_bad, f"/app/session/{tunnel_id}", tunnel_id, "wrong-token-value")
 
-        # Both return 200 in none-auth mode, but the principal differs.
         assert resp_good.status_code == 200
-        assert resp_bad.status_code == 200
-        # Check the principal cookie to confirm different auth paths
+        assert resp_bad.status_code == 401
         good_cookies = {c.name: c.value for c in resp_good.cookies.jar}
-        bad_cookies = {c.name: c.value for c in resp_bad.cookies.jar}
         assert "share:" in good_cookies.get("uterm_principal", "")
-        assert "share:" not in bad_cookies.get("uterm_principal", "")
 
 
 # ---------------------------------------------------------------------------
@@ -220,10 +221,7 @@ class TestTokenExpiry:
         # Token fails after expiry (fresh client)
         client_fresh2 = TestClient(app)
         resp = _get_with_tunnel_cookie(client_fresh2, f"/app/session/{tunnel_id}", tunnel_id, share_token)
-        assert resp.status_code == 200  # still 200 because auth=none fallback
-        cookies = {c.name: c.value for c in resp.cookies.jar}
-        # But the share principal is NOT set (expired token)
-        assert "share:" not in cookies.get("uterm_principal", "")
+        assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +338,7 @@ class TestWorkerPerSessionToken:
 
 class TestWorkerAuthRejected:
     def test_wrong_worker_token_rejected(self) -> None:
-        """Agent with wrong token gets 1008 close when hub has worker_token."""
+        """Agent with wrong token is told so in the answer to the handshake."""
         _cfg, app = _make_app()
         # The hub already has worker_token=None for auth_mode=none.
         # We need to create a tunnel (which puts per-session tokens in tunnel_tokens)
@@ -350,13 +348,10 @@ class TestWorkerAuthRejected:
         tunnel_id = tunnel["tunnel_id"]
 
         # The tunnel has tokens now, so the /tunnel route checks them.
-        # Connect with wrong token — should be accepted then closed with 1008.
-        with client.websocket_connect(
-            f"/tunnel/{tunnel_id}",
-            headers={"Authorization": "Bearer totally-wrong-token"},
-        ):
-            # Server should close the connection — the context manager exits
-            pass  # The WS handler accepts then closes with 1008
+        wrong = {"Authorization": "Bearer totally-wrong-token"}
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            client.websocket_connect(f"/tunnel/{tunnel_id}", headers=wrong).__enter__()
+        assert refused.value.status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -375,8 +370,8 @@ class TestCookieAuth:
 
         # Send via cookie instead of query param
         cookie_name = f"uterm_tunnel_{tunnel_id}"
-        client.cookies.set(cookie_name, share_token)
-        resp = client.get(f"/app/session/{tunnel_id}")
+        assert client.cookies[cookie_name] == share_token
+        resp = _get_with_tunnel_cookie(client, f"/app/session/{tunnel_id}", tunnel_id, share_token)
         assert resp.status_code == 200
         cookies = {c.name: c.value for c in resp.cookies.jar}
         assert "share:" in cookies.get("uterm_principal", "")
@@ -390,8 +385,8 @@ class TestCookieAuth:
         control_token = _consume_invite_cookie(client, tunnel["control_url"], tunnel_id)
 
         cookie_name = f"uterm_tunnel_{tunnel_id}"
-        client.cookies.set(cookie_name, control_token)
-        resp = client.get(f"/app/operator/{tunnel_id}")
+        assert client.cookies[cookie_name] == control_token
+        resp = _get_with_tunnel_cookie(client, f"/app/operator/{tunnel_id}", tunnel_id, control_token)
         assert resp.status_code == 200
         cookies = {c.name: c.value for c in resp.cookies.jar}
         assert "share:" in cookies.get("uterm_principal", "")

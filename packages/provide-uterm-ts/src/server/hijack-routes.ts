@@ -79,17 +79,23 @@
  * than approximated.
  */
 
-import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
-import { canMutateSession, canReadSession } from "./authorization.ts";
+import { identityOf } from "../auth/tenancy.ts";
+import { extractPromptId, type HijackSession, type InputMode, TUNNEL_NOT_STEPPED } from "../hub/index.ts";
+import { pyLen } from "../pycompat/index.ts";
+import type { AuthorizableSession } from "./authorization.ts";
+import { inputContext } from "./browser-input.ts";
+import { typedKeys } from "./event-log.ts";
+import { type Acquire, acquireOf, heartbeatOf, inputModeOf, type Send, sendOf } from "./lease-bodies.ts";
+import { endLease } from "./lease-end.ts";
+import { LEASE_READS } from "./lease-reads.ts";
+import { QueryReader } from "./query-params.ts";
+import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
+import { decoded, HIJACK_IN_PATH, SESSION_IN_PATH } from "./route-binding.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRegistry } from "./session-registry.ts";
-import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 
 /** The refusal every unauthenticated request gets, whatever it asked for. */
 export const HIJACK_UNAUTHENTICATED_DETAIL = "authentication required";
-
-/** What the lease routes say about a lease that is gone. */
-export const INVALID_LEASE_ERROR = "Invalid or expired hijack session.";
 
 /** What an acquire is refused with when the session is open to everyone. */
 export const OPEN_MODE_ERROR = "Hijack not available in open input mode.";
@@ -110,23 +116,6 @@ export const WORKER_MODE_NO_WORKER_ERROR = "No worker registered.";
 export const WORKER_MODE_ACTIVE_HIJACK_ERROR = "Cannot switch to open while hijack is active.";
 
 /**
- * What this port substitutes for the reference's per-field validation list.
- *
- * The reference validates this route's body with its framework's model, so an
- * `input_mode` outside the two permitted values is refused with a list of
- * per-field errors rather than a sentence. Reproducing that envelope is a unit
- * of its own and no scenario reads it, so the status is held exactly and the
- * body is this port's own one-string `detail` — the same divergence the path
- * parameters and the query validators already carry.
- *
- * Note that the *session* route's 422 is a real sentence in the reference too
- * (`app.ts`'s `INPUT_MODE_DETAIL`), because that one is hand-written rather
- * than generated. Two routes onto one field, refused in two envelopes, and
- * both are the reference's.
- */
-export const WORKER_MODE_INVALID_BODY_DETAIL = "invalid request body parameters";
-
-/**
  * The bucket a caller with no address of its own is charged to.
  *
  * One shared bucket rather than one apiece: a caller the runtime could not
@@ -134,29 +123,24 @@ export const WORKER_MODE_INVALID_BODY_DETAIL = "invalid request body parameters"
  */
 export const UNKNOWN_CLIENT = "unknown";
 
-/** What a worker id may be, as the reference's path pattern has it. */
-const WORKER_ID = /^[\w-]+$/;
-
-/** What a hijack id may be. A UUID's alphabet, and nothing wider. */
-const HIJACK_ID = /^[0-9a-f-]{1,64}$/;
-
-/** How long a hijack snapshot waits for a fresh screen, in milliseconds. */
-export const HIJACK_SNAPSHOT_WAIT_MS = 1500;
-
-/** How long a guarded send waits for its prompt, in milliseconds. */
-const SEND_GUARD_TIMEOUT_MS = 1500;
-
-/** How often a guarded send re-reads the screen, in milliseconds. */
-const SEND_GUARD_INTERVAL_MS = 100;
+/** What the verbs that take a body read from it. */
+const ASKED: ReadonlyMap<string, (request: Request) => Promise<unknown>> = new Map([
+  ["acquire", acquireOf],
+  ["heartbeat", heartbeatOf],
+  ["send", sendOf],
+] as [string, (request: Request) => Promise<unknown>][]);
 
 /** As much of a caller as a lease decision reads. */
 export interface HijackPrincipal {
   subject_id: string;
+  tenant_id?: string | null | undefined;
   roles: ReadonlySet<string>;
   scopes: ReadonlySet<string>;
   admin_session_scope?: string | null | undefined;
   /** The token's claims, which a share-viewer revocation reads `iat` from. */
   claims?: Readonly<Record<string, unknown>> | undefined;
+  /** The tunnel link the caller holds besides. */
+  link?: HijackPrincipal | undefined;
 }
 
 /** What the lease routes are served from. */
@@ -176,13 +160,27 @@ export interface HijackRouteOptions {
    * reference says the same thing in the same place, and for the same reason.
    */
   clientAddress?: string | undefined;
-  /** Share-viewer cutoffs, when the app keeps them: a revoked viewer reads nothing. */
-  revocations?: ShareViewerRevocations | undefined;
+  /** Told of a lease that the caller has just been given, before they are. */
+  taken?: ((workerId: string, hijackId: string) => Promise<void>) | undefined;
+  /** Told that the caller has done something with a lease that is there. */
+  used?: (() => void) | undefined;
 }
 
 /** One refusal, in the shape the framework — and so the gate — emits. */
 function detail(status: number, message: string, headers: Record<string, string> = {}): Response {
   return Response.json({ detail: message }, { status, headers });
+}
+
+/** The gate's refusal, which whoever watches the sessions is told of. */
+function denied(
+  { hub, principal }: HijackRouteOptions,
+  workerId: string,
+  reason: "unknown_session" | "read_denied" | "mutate_denied",
+): Response {
+  const [status, message] =
+    reason === "unknown_session" ? [404, `unknown session: ${workerId}`] : [403, "insufficient privileges"];
+  hub.report("auth.denied", workerId, { principal: principal.subject_id, metadata: { status, reason } });
+  return detail(status, message);
 }
 
 /** One refusal, in the shape the lease routes emit. */
@@ -210,7 +208,7 @@ export function parseHijackPath(path: string): HijackPath | undefined {
   if (segments.length < 5 || segments[0] !== "" || segments[1] !== "worker" || segments[3] !== "hijack") {
     return undefined;
   }
-  const workerId = segments[2] as string;
+  const workerId = decoded(segments[2] as string);
   if (segments.length === 5) {
     return { workerId, verb: segments[4] as string };
   }
@@ -223,10 +221,8 @@ export function parseHijackPath(path: string): HijackPath | undefined {
 /**
  * Read a `/worker/{id}/{verb}` path, for the verbs that are not lease routes.
  *
- * Returns nothing for anything else, including a verb this port does not
- * serve: `disconnect_worker` is a real route in the reference and is not one
- * here, and it has to fall through to the 404 an unserved path gets rather
- * than reach a handler that would answer it approximately.
+ * Returns nothing for anything else, `disconnect_worker` included, which is
+ * answered in `worker-routes.ts`.
  */
 export function parseWorkerControlPath(path: string): { workerId: string; verb: string } | undefined {
   const segments = path.split("/");
@@ -234,19 +230,20 @@ export function parseWorkerControlPath(path: string): { workerId: string; verb: 
     return undefined;
   }
   const verb = segments[3] as string;
-  return WORKER_CONTROL_VERBS.has(verb) ? { workerId: segments[2] as string, verb } : undefined;
+  return WORKER_CONTROL_VERBS.has(verb) ? { workerId: decoded(segments[2] as string), verb } : undefined;
 }
 
 /** The worker-control verbs this port serves, and the capability each needs. */
 const WORKER_CONTROL_VERBS: ReadonlyMap<string, string> = new Map([["input_mode", "session.control.mode"]]);
 
 /** Whether a verb reads the session rather than driving it. */
-const READ_VERBS: ReadonlySet<string> = new Set(["snapshot"]);
+const READ_VERBS: ReadonlySet<string> = new Set(LEASE_READS.keys());
 
 /** The verbs that name a lease, and the method each is called with. */
 const LEASED_VERBS: ReadonlyMap<string, string> = new Map([
   ["heartbeat", "POST"],
   ["snapshot", "GET"],
+  ["events", "GET"],
   ["send", "POST"],
   ["step", "POST"],
   ["release", "POST"],
@@ -302,29 +299,20 @@ function clientIdOf(address: string | undefined): string {
  * @returns The refusal, or nothing when the verb is free or the caller had a
  *   token left.
  */
-function overBudget(verb: string, options: HijackRouteOptions): Response | undefined {
+function overBudget({ workerId, verb }: HijackPath, options: HijackRouteOptions): Response | undefined {
   const policy = RATE_LIMITED.get(verb);
   if (policy === undefined) {
     return undefined;
   }
-  if (policy.charge(options.hub, clientIdOf(options.clientAddress))) {
+  const clientId = clientIdOf(options.clientAddress);
+  if (policy.charge(options.hub, clientId)) {
     return undefined;
   }
   options.hub.store.metric(policy.metric);
+  options.hub.report("rate_limit.triggered", workerId, {
+    metadata: { client_id: clientId, limit_type: `rest_${verb}` },
+  });
   return leaseError(429, RATE_LIMITED_ERROR);
-}
-
-/** The body of a request, or an empty object when there is not one. */
-export async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const parsed: unknown = await request.json();
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    // A body that is absent or malformed is the same as one that said
-    // nothing: every field below has a default, and the reference's model
-    // validates an empty payload for exactly that reason.
-    return {};
-  }
 }
 
 /**
@@ -366,7 +354,7 @@ async function answerControl(
   verb: string,
   options: HijackRouteOptions,
 ): Promise<Response> {
-  if (!WORKER_ID.test(workerId)) {
+  if (!SESSION_IN_PATH.test(workerId)) {
     return detail(422, "invalid route path parameters");
   }
   if (request.method.toUpperCase() !== "POST") {
@@ -375,18 +363,19 @@ async function answerControl(
   if (!options.authenticated) {
     return detail(401, HIJACK_UNAUTHENTICATED_DETAIL);
   }
+  const { hub, principal } = options;
   const session = options.registry.definition(workerId);
-  if (session === undefined) {
-    return detail(404, `unknown session: ${workerId}`);
+  if (session === undefined || !(await hub.authorization.canKnowOf(principal, session))) {
+    return denied(options, workerId, "unknown_session");
   }
   // Present, because `parseWorkerControlPath` only returns verbs it is keyed
   // by. Nothing is charged against the rate limiter here: the reference meters
   // acquires, sends and steps, and metering a mode change would let a flood of
   // them throttle the routes that drive a held terminal.
-  if (!canMutateSession(options.principal, session, WORKER_CONTROL_VERBS.get(verb) as string)) {
-    return detail(403, "insufficient privileges");
+  if (!(await hub.authorization.canDriveSession(principal, session, WORKER_CONTROL_VERBS.get(verb) as string))) {
+    return denied(options, workerId, "mutate_denied");
   }
-  return await setWorkerInputMode(request, workerId, options.hub);
+  return await setWorkerInputMode(request, workerId, hub);
 }
 
 /**
@@ -402,11 +391,12 @@ async function answerControl(
  * a padded `" open"` is refused here and obeyed there.
  */
 async function setWorkerInputMode(request: Request, workerId: string, hub: SessionHub): Promise<Response> {
-  const mode = (await readJsonBody(request)).input_mode;
-  if (typeof mode !== "string" || !INPUT_MODES.has(mode)) {
-    return detail(422, WORKER_MODE_INVALID_BODY_DETAIL);
+  const asked = await inputModeOf(request);
+  if (asked instanceof Response) {
+    return asked;
   }
-  const result = await hub.setInputMode(workerId, mode as InputMode);
+  const { mode } = asked;
+  const result = await hub.setInputMode(workerId, mode);
   if (!result.ok) {
     // The session registry and the hub's worker table are not the same table:
     // a configured session whose connector never came up is past the gate and
@@ -420,10 +410,10 @@ async function setWorkerInputMode(request: Request, workerId: string, hub: Sessi
 
 /** The refusal a path's own grammar earns, or nothing when it is well-formed. */
 function malformed(parsed: HijackPath): Response | undefined {
-  if (!WORKER_ID.test(parsed.workerId)) {
+  if (!SESSION_IN_PATH.test(parsed.workerId)) {
     return detail(422, "invalid route path parameters");
   }
-  if (parsed.hijackId !== undefined && !HIJACK_ID.test(parsed.hijackId)) {
+  if (parsed.hijackId !== undefined && !HIJACK_IN_PATH.test(parsed.hijackId)) {
     return detail(422, "invalid route path parameters");
   }
   return undefined;
@@ -459,40 +449,49 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   if (!options.authenticated) {
     return detail(401, HIJACK_UNAUTHENTICATED_DETAIL);
   }
+  const { hub, principal } = options;
   const session = options.registry.definition(parsed.workerId);
-  if (session === undefined) {
-    return detail(404, `unknown session: ${parsed.workerId}`);
+  if (session === undefined || !(await hub.authorization.canKnowOf(principal, session))) {
+    return denied(options, parsed.workerId, "unknown_session");
   }
-  const allowed = READ_VERBS.has(parsed.verb)
-    ? canReadSession(options.principal, session) &&
-      options.revocations?.revoked(options.principal, session.session_id) !== true
-    : canMutateSession(options.principal, session, "session.control.hijack");
+  const reads = READ_VERBS.has(parsed.verb);
+  const allowed = reads
+    ? await hub.authorization.canReadSession(principal, session)
+    : await hub.authorization.canDriveSession(principal, session, "session.control.hijack");
   if (!allowed) {
-    return detail(403, "insufficient privileges");
+    return denied(options, parsed.workerId, reads ? "read_denied" : "mutate_denied");
+  }
+
+  // A request that cannot be meant costs nothing, and hears nothing of the lease.
+  const asked = await ASKED.get(parsed.verb)?.(request);
+  if (asked instanceof Response) {
+    return asked;
   }
 
   // After the gate and before anything is looked up: a caller who cannot get
   // past the gate never spends a token, and a caller who is over the budget
   // is told so rather than told whether the lease they named exists.
-  const refused = overBudget(parsed.verb, options);
+  const refused = overBudget(parsed, options);
   if (refused !== undefined) {
     return refused;
   }
 
   if (parsed.hijackId === undefined) {
-    return await acquire(request, parsed.workerId, options);
+    return await acquire(asked as Acquire, parsed.workerId, options);
   }
-  return await throughLease(request, parsed.workerId, parsed.hijackId, parsed.verb, options);
+  const { workerId, hijackId, verb } = parsed;
+  const read = LEASE_READS.get(verb);
+  if (read !== undefined) {
+    const query = new QueryReader(new URL(request.url).searchParams);
+    return await read({ hub: options.hub, workerId, hijackId, query, reader: options });
+  }
+  return await throughLease(asked, workerId, hijackId, verb, options);
 }
 
 /** Take the lease. */
-async function acquire(request: Request, workerId: string, options: HijackRouteOptions): Promise<Response> {
+async function acquire({ owner, leaseS }: Acquire, workerId: string, options: HijackRouteOptions): Promise<Response> {
   const hub = options.hub;
-  const body = await readJsonBody(request);
-  // The reference's model defaults: a caller that names neither is an
-  // `operator` holding the lease for ninety seconds.
-  const owner = String(body.owner ?? "operator");
-  const leaseSeconds = hub.clampLease(Number(body.lease_s ?? 90));
+  const leaseSeconds = hub.clampLease(leaseS);
 
   await hub.lease.cleanupExpired(workerId);
   const hijackId = crypto.randomUUID();
@@ -502,6 +501,9 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
     leaseSeconds,
     hijackId,
     now: hub.monotonic(),
+    // The *authenticated* subject, which is not the self-declared `owner`
+    // label: release checks ownership against this one.
+    acquiredBy: identityOf(options.principal),
   });
   if (!result.ok) {
     if (result.reason !== "already_hijacked") {
@@ -518,16 +520,15 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
     }
     return leaseError(409, refusalFor(result.reason));
   }
+  hub.report("hijack.acquired", workerId, {
+    principal: owner,
+    metadata: { hijack_type: "rest", lease_s: leaseSeconds },
+  });
   hub.store.metric("hijack_acquires_total");
   hub.store.notifyHijackChanged(workerId, { enabled: true, owner });
   await hub.appendEvent(workerId, "hijack_acquired", { hijack_id: hijackId, owner, lease_s: leaseSeconds });
   await hub.router.broadcastHijackState(workerId);
-  // The *authenticated* subject, which is not the self-declared `owner`
-  // label: release checks ownership against this one. Present, because the
-  // acquire above committed it and nothing has awaited since — the same
-  // reading the reference marks `pragma: no branch`.
-  const held = (await hub.lease.getRestSession(workerId, hijackId)) as HijackSession;
-  held.acquiredBy = options.principal.subject_id;
+  await options.taken?.(workerId, hijackId);
   return Response.json({
     ok: true,
     worker_id: workerId,
@@ -550,7 +551,7 @@ function refusalFor(reason?: string): string {
 
 /** Every route that acts through a lease somebody already holds. */
 async function throughLease(
-  request: Request,
+  asked: unknown,
   workerId: string,
   hijackId: string,
   verb: string,
@@ -561,31 +562,44 @@ async function throughLease(
   if (held === undefined) {
     return leaseError(404, INVALID_LEASE_ERROR);
   }
-  if (verb === "heartbeat") {
-    return await heartbeat(request, workerId, hijackId, held.owner, hub);
+  if (verb === "release") {
+    return await release(workerId, hijackId, held, options);
   }
-  if (verb === "snapshot") {
-    return await snapshot(workerId, hijackId, held.leaseExpiresAt, hub);
+  const answer = await use(asked, workerId, held, verb, options);
+  // Not when it was refused, or waits for somebody's decision.
+  if (answer.status === 200) {
+    options.used?.();
   }
-  if (verb === "send") {
-    return await send(request, workerId, hijackId, held.leaseExpiresAt, hub);
+  return answer;
+}
+
+/** Do what `verb` says through a lease that is `held`. */
+function use(
+  asked: unknown,
+  workerId: string,
+  { hijackId, owner, leaseExpiresAt }: HijackSession,
+  verb: string,
+  options: HijackRouteOptions,
+): Promise<Response> {
+  switch (verb) {
+    case "heartbeat":
+      return heartbeat(asked as Acquire, workerId, hijackId, owner, options.hub);
+    case "send":
+      return send(asked as Send, workerId, hijackId, leaseExpiresAt, options);
+    default:
+      return step(workerId, hijackId, owner, leaseExpiresAt, options.hub);
   }
-  if (verb === "step") {
-    return await step(workerId, hijackId, held.owner, held.leaseExpiresAt, hub);
-  }
-  return await release(workerId, hijackId, held, options);
 }
 
 /** Keep the lease alive. */
 async function heartbeat(
-  request: Request,
+  { leaseS }: Pick<Acquire, "leaseS">,
   workerId: string,
   hijackId: string,
   owner: string,
   hub: SessionHub,
 ): Promise<Response> {
-  const body = await readJsonBody(request);
-  const leaseSeconds = hub.clampLease(Number(body.lease_s ?? 90));
+  const leaseSeconds = hub.clampLease(leaseS);
   const expires = await hub.lease.extendLease(workerId, hijackId, owner, leaseSeconds, hub.monotonic());
   if (expires === undefined) {
     return leaseError(404, INVALID_LEASE_ERROR);
@@ -600,49 +614,27 @@ async function heartbeat(
   });
 }
 
-/** Read the screen through the lease. */
-async function snapshot(
-  workerId: string,
-  hijackId: string,
-  fallbackExpires: number,
-  hub: SessionHub,
-): Promise<Response> {
-  const screen = await hub.polling.waitForSnapshot(workerId, HIJACK_SNAPSHOT_WAIT_MS);
-  // Re-read the expiry: a concurrent heartbeat may have extended it while the
-  // poll above was waiting, and answering with the stale one would tell the
-  // holder their lease is shorter than it is.
-  const expires = await hub.lease.getFreshExpiry(workerId, hijackId, fallbackExpires);
-  return Response.json({
-    ok: true,
-    worker_id: workerId,
-    hijack_id: hijackId,
-    snapshot: screen ?? null,
-    prompt_id: extractPromptId(screen) ?? null,
-    lease_expires_at: hub.monoToWall(expires),
-  });
-}
-
 /** Type through the lease. */
 async function send(
-  request: Request,
+  { keys: typed, expectPromptId, expectRegex, timeoutMs, pollIntervalMs }: Send,
   workerId: string,
   hijackId: string,
   fallbackExpires: number,
-  hub: SessionHub,
+  { hub, principal }: HijackRouteOptions,
 ): Promise<Response> {
-  const body = await readJsonBody(request);
-  const keys = String(body.keys ?? "");
+  let keys = typed;
   if (keys === "") {
     return leaseError(400, "keys must not be empty.");
   }
-  if (keys.length > hub.maxInputChars) {
-    return leaseError(400, `keys too long: ${keys.length} > ${hub.maxInputChars}`);
+  const length = pyLen(keys);
+  if (length > hub.maxInputChars) {
+    return leaseError(400, `keys too long: ${length} > ${hub.maxInputChars}`);
   }
   const guard = await hub.polling.waitForGuard(workerId, {
-    ...(typeof body.expect_prompt_id === "string" ? { expectPromptId: body.expect_prompt_id } : {}),
-    ...(typeof body.expect_regex === "string" ? { expectRegex: body.expect_regex } : {}),
-    timeoutMs: Number(body.timeout_ms ?? SEND_GUARD_TIMEOUT_MS),
-    pollIntervalMs: Number(body.poll_interval_ms ?? SEND_GUARD_INTERVAL_MS),
+    ...(expectPromptId !== undefined && { expectPromptId }),
+    ...(expectRegex !== undefined && { expectRegex }),
+    timeoutMs,
+    pollIntervalMs,
   });
   if (!guard.matched) {
     return Response.json(
@@ -656,15 +648,21 @@ async function send(
       { status: 409 },
     );
   }
-  // Re-checked after the wait: a lease can lapse or be replaced inside the
-  // poll window, and keystrokes must never be sent on a lease that is gone.
-  if (!(await hub.lease.checkValid(workerId, hijackId))) {
-    return leaseError(404, INVALID_LEASE_ERROR);
+  if (hub.inputPolicy !== undefined) {
+    const typing = { hub, hijackId, context: inputContext(hub, workerId, principal) };
+    const admitted = await admitRestInput(hub.inputPolicy, typing, keys);
+    if (admitted instanceof Response) {
+      return admitted;
+    }
+    keys = admitted;
   }
-  if (!(await hub.sendWorker(workerId, { type: "input", data: keys, ts: hub.wallNow() }))) {
-    return leaseError(409, NO_WORKER_ERROR);
+  // Checked again after the waits: a lease can lapse or be replaced meanwhile,
+  // and keystrokes must never be sent on a lease that is gone.
+  const refusedBy = await hub.typeThroughLease(workerId, hijackId, keys);
+  if (refusedBy !== undefined) {
+    return refusedBy === "no_worker" ? leaseError(409, NO_WORKER_ERROR) : leaseError(404, INVALID_LEASE_ERROR);
   }
-  await hub.appendEvent(workerId, "hijack_send", { hijack_id: hijackId, keys: keys.slice(0, 120) });
+  await hub.appendEvent(workerId, "hijack_send", { hijack_id: hijackId, keys: typedKeys(keys) });
   return Response.json({
     ok: true,
     worker_id: workerId,
@@ -686,6 +684,9 @@ async function step(
   if (!(await hub.lease.checkValid(workerId, hijackId))) {
     return leaseError(404, INVALID_LEASE_ERROR);
   }
+  if (hub.registry.get(workerId)?.isTunnelWorker) {
+    return leaseError(409, TUNNEL_NOT_STEPPED);
+  }
   const sent = await hub.sendWorker(workerId, {
     type: "control",
     action: "step",
@@ -706,6 +707,25 @@ async function step(
   });
 }
 
+/**
+ * Whether a caller may drop a lease: whoever took it, the session's owner, or
+ * an administrator, but by a link nobody of another tenant is either of the
+ * last two. A lease with no acquirer recorded keeps the older
+ * model: possession of the unguessable id is the capability.
+ */
+async function mayRelease(
+  { hub, principal }: HijackRouteOptions,
+  held: HijackSession,
+  session: AuthorizableSession,
+): Promise<boolean> {
+  return (
+    held.acquiredBy === undefined ||
+    held.acquiredBy === identityOf(principal) ||
+    ((await hub.authorization.belongs(principal, session)) &&
+      ((await hub.authorization.isOwner(principal, session)) || (await hub.authorization.isAdmin(principal))))
+  );
+}
+
 /** Give the lease back. */
 async function release(
   workerId: string,
@@ -713,31 +733,14 @@ async function release(
   held: HijackSession,
   options: HijackRouteOptions,
 ): Promise<Response> {
-  const hub = options.hub;
-  const owner = held.owner;
-  // Only whoever took the lease may drop it — not every operator who can
-  // reach the route. A lease with no acquirer recorded keeps the older
-  // model: possession of the unguessable id is the capability.
-  if (held.acquiredBy !== undefined && held.acquiredBy !== options.principal.subject_id) {
+  // Present, because the gate found it.
+  const session = options.registry.definition(workerId) as AuthorizableSession;
+  if (!(await mayRelease(options, held, session))) {
     return leaseError(403, "Not the lease owner.");
   }
-  const { ok, shouldResume } = await hub.lease.releaseRest(workerId, hijackId);
-  if (!ok) {
+  if (!(await endLease(options.hub, workerId, held))) {
     return leaseError(404, INVALID_LEASE_ERROR);
   }
-  // Re-checked: a concurrent acquire may have taken the worker between the
-  // release above and the resume below, and resuming then would unpause a
-  // session somebody else is now driving.
-  if (shouldResume && !(await hub.lease.stillHijacked(workerId))) {
-    await hub.sendWorker(workerId, { type: "control", action: "resume", owner, lease_s: 0, ts: hub.wallNow() });
-  }
-  // Always, whether or not a resume frame went out: this lease is gone either
-  // way, and a subscriber left believing otherwise refuses the next acquire.
-  hub.store.notifyHijackChanged(workerId, { enabled: false });
-  hub.store.metric("hijack_releases_total");
-  await hub.appendEvent(workerId, "hijack_released", { hijack_id: hijackId, owner });
-  await hub.router.broadcastHijackState(workerId);
-  await hub.pruneIfIdle(workerId);
   return Response.json({ ok: true, worker_id: workerId, hijack_id: hijackId });
 }
 

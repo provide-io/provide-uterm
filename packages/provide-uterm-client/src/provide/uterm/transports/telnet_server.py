@@ -107,9 +107,7 @@ async def start_telnet_server(
     """
 
     async def _client_cb(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        peername = writer.get_extra_info("peername")
-        addr = f"{peername[0]}:{peername[1]}" if peername else "unknown"
-        logger.info("telnet client connected addr=%s", addr)
+        logger.info("telnet client connected")
 
         try:
             writer.write(_build_telnet_handshake())
@@ -119,7 +117,7 @@ async def start_telnet_server(
             BrokenPipeError,
             OSError,
         ):  # pragma: no cover - requires peer drop during handshake
-            logger.warning("connection lost during handshake addr=%s", addr)
+            logger.warning("connection lost during handshake")
             writer.close()
             return
 
@@ -133,5 +131,5 @@ async def start_telnet_server(
                 await writer.wait_closed()
 
     server = await asyncio.start_server(_client_cb, host, port)
-    logger.info("telnet server started host=%s port=%d", host, port)
+    logger.info("telnet server started port=%d", port)
     return server

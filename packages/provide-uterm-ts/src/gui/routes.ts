@@ -16,8 +16,8 @@
  *   that could tell "forbidden" from "not found" could enumerate another
  *   tenant's consoles by name, so a target it may not see is simply not
  *   there.
- * * **Injecting** is bound to the principal who took the lease, not to
- *   whoever holds the hijack id. Possession of an unguessable string is not
+ * * **Reading and injecting** are bound to the principal who took the lease,
+ *   not to whoever holds the hijack id. Possession of an unguessable string is not
  *   the same as being the one who asked for it. A lease nobody claimed keeps
  *   the older model, where possession *was* the capability.
  *
@@ -26,19 +26,22 @@
  * hub router. Mount these behind it.
  */
 
-import { assertConnectorTargetAllowed } from "../egress/index.ts";
+import type { Duplex } from "node:stream";
+import { identityIn } from "../auth/tenancy.ts";
+import type { Resolver } from "../egress/index.ts";
 import {
   type GraphicalTarget,
   type GraphicalTargetScope,
+  PROTOCOL_LITEVIRT,
   PROTOCOL_MEMORY,
-  PROTOCOL_RFB,
-  parseRfbEndpoint,
   scopeForTenant,
 } from "../graphical/index.ts";
 import { pyStr } from "../pycompat/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
-import { RfbGraphicalSession, type RfbStream } from "./rfb.ts";
+import { RfbGraphicalSession } from "./rfb.ts";
 import { encodeRgbaPng, type GraphicalSession, MemoryGraphicalSession } from "./session.ts";
+import { type ConsoleDial, consoleDialOf } from "./upstream.ts";
 
 /** The capability attaching a console needs. */
 export const CAP_GRAPHICAL_ATTACH = "graphical.session.attach";
@@ -53,6 +56,11 @@ export const CAP_GRAPHICAL_ATTACH = "graphical.session.attach";
  */
 export const ATTACH_EGRESS_REFUSED = "invalid endpoint: the target's host is not an allowed destination";
 export const ATTACH_RFB_FAILED = "rfb connect failed: the console did not accept a session";
+export const ATTACH_LITEVIRT_FAILED = "litevirt connect failed: the console did not accept a session";
+export const ATTACH_HANDSHAKE_FAILED = "gui handshake failed: the console did not complete the handshake";
+
+/** How long attaching may take, from looking up the console's host until it is ready. */
+export const ATTACH_TIMEOUT_S = 15;
 
 /** Key name to X11 keysym, as the C# and Go ports spell it. */
 export const GUI_KEY_SYMS: Readonly<Record<string, number>> = {
@@ -75,11 +83,6 @@ export interface RouteResponse {
   body: unknown;
 }
 
-/** As much of a worker's state as these handlers touch. */
-export interface GuiWorkerState {
-  graphicalSession: GraphicalSession | null;
-}
-
 /** The hijack lease behind a request. */
 export interface GuiLease {
   /** When the lease runs out, on a clock that only counts forward. */
@@ -90,10 +93,6 @@ export interface GuiLease {
 
 /** The hub surface these handlers drive. */
 export interface GuiHub {
-  registry: {
-    get(workerId: string): GuiWorkerState | undefined;
-    put(workerId: string, state: GuiWorkerState): void;
-  };
   getRestSession(workerId: string, hijackId: string): Promise<GuiLease | null>;
 }
 
@@ -108,13 +107,19 @@ export interface Clocks {
 /** Everything a handler reaches outside the request. */
 export interface GuiDeps {
   hub: GuiHub;
+  /** The console attached to each worker. */
+  consoles: Pick<Map<string, GraphicalSession>, "get" | "set">;
   authz: { hasCapability(principal: unknown, capability: string): Promise<boolean> };
   targets: { get(scope: GraphicalTargetScope, targetId: string): GraphicalTarget | null };
   clock?: () => Clocks;
-  /** Refuse private/loopback rfb endpoints. Off by default, as the references have it. */
+  /** Refuse consoles at private and loopback addresses. Off by default, as the references have it. */
   blockPrivateConnectorTargets?: boolean;
-  /** Inject a socket for tests; production dials for real. */
-  dialRfb?: (host: string, port: number) => RfbStream;
+  /** Connect to one checked address, or reject. TCP unless a test says otherwise. */
+  connect?: (address: string, port: number) => Promise<Duplex>;
+  /** Certificates a console over TLS is verified against. The platform's unless supplied. */
+  ca?: string | undefined;
+  /** How a console's name is turned into addresses. The platform's unless a test says otherwise. */
+  resolve?: Resolver;
   /** Where a refused or failed attach's detail goes. Defaults to the server logger. */
   logger?: Logger;
 }
@@ -122,9 +127,20 @@ export interface GuiDeps {
 /** A request, as much of one as these handlers read. */
 export interface GuiRequest {
   principal: { tenantId?: unknown; subjectId?: unknown } | null;
-  /** The parsed body. Anything unreadable arrives as nothing. */
+  /** The parsed body, or what is said to one that could not be read. */
   body?: unknown;
 }
+
+/** A body that could not be read, and the answer to it, once it is known that the caller may do this at all. */
+export class RefusedBody {
+  readonly answer: RouteResponse;
+
+  constructor(status: number, detail: string) {
+    this.answer = { status, body: { detail } };
+  }
+}
+
+const NO_OBJECT = new RefusedBody(422, "request body must be a JSON object");
 
 /** A lease expiry as a wall-clock instant a client can read. */
 export function monoToWall(monotonic: number, clock: () => Clocks): number {
@@ -132,9 +148,14 @@ export function monoToWall(monotonic: number, clock: () => Clocks): number {
   return now.wall + (monotonic - now.monotonic);
 }
 
-/** A body as an object; anything else — a list, a number, nothing — is empty. */
-function bodyObject(body: unknown): Record<string, unknown> {
-  return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+/**
+ * A request's body as an object. Anything else — a list, a number, nothing — is
+ * refused, not taken for an empty one, which would click at the corner of the screen.
+ */
+function bodyOf({ body }: GuiRequest): Record<string, unknown> | RefusedBody {
+  return typeof body === "object" && body !== null && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : NO_OBJECT;
 }
 
 /**
@@ -165,32 +186,99 @@ export function strField(body: Record<string, unknown>, key: string, fallback = 
   return typeof raw === "string" ? raw : fallback;
 }
 
-/** Attach a graphical session to a worker. */
 /** The logger an attach failure is written to. */
 function attachLogger(deps: GuiDeps): Logger {
   return deps.logger ?? getLogger("provide.uterm.server.gui");
 }
 
-/** The message from a thrown value, without assuming it is an Error. */
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** The console `target` describes, or the refusal, which it is too when that takes too long. */
+async function consoleInTime(deps: GuiDeps, target: GraphicalTarget): Promise<GraphicalSession | RouteResponse> {
+  const limit = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  // Whoever asked is answered now, and not when all that was begun has ended.
+  const late = new Promise<RouteResponse>((resolve) => {
+    timer = setTimeout(() => {
+      attachLogger(deps).info({ target: target.targetId }, "gui_attach_timed_out");
+      resolve({ status: 502, body: { error: ATTACH_HANDSHAKE_FAILED } });
+      limit.abort(new Error("the console was not ready in time"));
+    }, ATTACH_TIMEOUT_S * 1000);
+  });
+  try {
+    return await Promise.race([openConsole(deps, target, limit.signal), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-/** Open an RFB console, honouring an injected dial when one is supplied. */
-async function connectRfb(host: string, port: number, deps: GuiDeps): Promise<GraphicalSession> {
-  const dial = deps.dialRfb;
-  return dial === undefined
-    ? await RfbGraphicalSession.connect(host, port)
-    : await RfbGraphicalSession.connect(host, port, { dial });
+/** The console `target` describes, or the refusal. Nothing stays connected when it is `over` before that. */
+async function openConsole(
+  deps: GuiDeps,
+  target: GraphicalTarget,
+  over: AbortSignal,
+): Promise<GraphicalSession | RouteResponse> {
+  const protocol = target.protocol.trim().toLowerCase();
+  if (protocol === PROTOCOL_MEMORY) {
+    // Floored at one pixel: a size the framebuffer would refuse can only come
+    // from a store written behind the registry's back, and refusing to serve is
+    // worse than serving something small.
+    return new MemoryGraphicalSession(Math.max(1, target.width), Math.max(1, target.height));
+  }
+  let dial: ConsoleDial | undefined;
+  try {
+    dial = consoleDialOf(target);
+  } catch {
+    return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
+  }
+  if (dial === undefined) {
+    return { status: 501, body: { error: `graphical protocol not supported: ${protocol}` } };
+  }
+  let addresses: readonly string[];
+  try {
+    // Connector-grade egress before the dial, as the references do: a tenant
+    // who can name a target must not be able to name 169.254.169.254.
+    // blockPrivate stays off by default because reaching an internal console
+    // is the point; cloud-metadata is refused either way.
+    addresses = await dial.addresses({
+      blockPrivate: deps.blockPrivateConnectorTargets ?? false,
+      resolve: deps.resolve,
+    });
+  } catch (error) {
+    attachLogger(deps).info(
+      { target: target.targetId, host: dial.host, reason: diagnosticCode(error) },
+      "gui_attach_egress_blocked",
+    );
+    return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
+  }
+  // The registry entry is valid and the console is not answering, which is
+  // the gateway's failure and not that of the request. Go, which litevirt is
+  // from, tells one that is not reached from one that does not go on.
+  const isLitevirt = protocol === PROTOCOL_LITEVIRT;
+  let failure = isLitevirt
+    ? { status: 500, body: { error: ATTACH_LITEVIRT_FAILED } }
+    : { status: 502, body: { error: ATTACH_RFB_FAILED } };
+  try {
+    const stream = await dial.open(addresses, { connect: deps.connect, ca: deps.ca, over });
+    if (isLitevirt) {
+      failure = { status: 502, body: { error: ATTACH_HANDSHAKE_FAILED } };
+    }
+    return await RfbGraphicalSession.over(stream);
+  } catch (error) {
+    attachLogger(deps).info({ target: target.targetId, error: diagnosticCode(error) }, `gui_attach_${protocol}_failed`);
+    return failure;
+  }
 }
 
+/** Attach a graphical session to a worker. */
 export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: string): Promise<RouteResponse> {
   // First, so a refusal says nothing about which targets exist.
   if (!(await deps.authz.hasCapability(request.principal, CAP_GRAPHICAL_ATTACH))) {
     return { status: 403, body: { error: "insufficient privileges" } };
   }
 
-  const body = bodyObject(request.body);
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
   const targetId = strField(body, "target_id").trim();
   if (targetId === "") {
     return { status: 422, body: { error: "target_id is required for gui attach" } };
@@ -209,71 +297,32 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
     return { status: 404, body: { error: "target not found" } };
   }
 
-  const protocol = target.protocol.trim().toLowerCase();
-  if (protocol !== PROTOCOL_MEMORY && protocol !== PROTOCOL_RFB) {
-    return { status: 501, body: { error: `graphical protocol not supported: ${protocol}` } };
+  const session = await consoleInTime(deps, target);
+  if (isRefusal(session)) {
+    return session;
   }
-
-  let session: GraphicalSession;
-  if (protocol === PROTOCOL_RFB) {
-    let host: string;
-    let port: number;
-    try {
-      [host, port] = parseRfbEndpoint(target.endpoint);
-    } catch (error) {
-      return { status: 403, body: { error: `invalid endpoint: ${errorText(error)}` } };
-    }
-    try {
-      // Connector-grade egress before the dial, as the references do: a tenant
-      // who can name a target must not be able to name 169.254.169.254.
-      // blockPrivate stays off by default because reaching an internal console
-      // is the point; cloud-metadata is refused either way.
-      await assertConnectorTargetAllowed(host, { blockPrivate: deps.blockPrivateConnectorTargets ?? false });
-    } catch (error) {
-      attachLogger(deps).info(
-        { target: target.targetId, host, reason: errorText(error) },
-        "gui_attach_egress_blocked",
-      );
-      return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
-    }
-    try {
-      session = await connectRfb(host, port, deps);
-    } catch (error) {
-      // The registry entry is valid and the console is not answering, which is
-      // a gateway failure rather than a bad request.
-      attachLogger(deps).info({ target: target.targetId, error: errorText(error) }, "gui_attach_rfb_failed");
-      return { status: 502, body: { error: ATTACH_RFB_FAILED } };
-    }
-  } else {
-    // Floored at one pixel: a size the framebuffer would refuse can only come
-    // from a store written behind the registry's back, and refusing to serve is
-    // worse than serving something small.
-    session = new MemoryGraphicalSession(Math.max(1, target.width), Math.max(1, target.height));
+  try {
+    // Or its socket stays open for as long as this process runs.
+    deps.consoles.get(workerId)?.close?.();
+  } catch (error) {
+    attachLogger(deps).debug({ error: diagnosticCode(error) }, "gui_attach_previous_close_failed");
   }
-  let state = deps.hub.registry.get(workerId);
-  if (state === undefined) {
-    state = { graphicalSession: null };
-    deps.hub.registry.put(workerId, state);
-  }
-  state.graphicalSession = session;
+  deps.consoles.set(workerId, session);
   return { status: 200, body: { ok: true, target_id: targetId } };
 }
 
-/** The console attached to a worker, or nothing. */
-function graphicalSession(deps: GuiDeps, workerId: string): GraphicalSession | null {
-  return deps.hub.registry.get(workerId)?.graphicalSession ?? null;
-}
-
-/** Capture the console behind an active lease. */
-export async function guiScreenshot(deps: GuiDeps, workerId: string, hijackId: string): Promise<RouteResponse> {
-  const lease = await deps.hub.getRestSession(workerId, hijackId);
-  if (lease === null) {
-    return { status: 404, body: { error: "Invalid or expired hijack session." } };
+/** Capture the console behind an active lease the caller owns. */
+export async function guiScreenshot(
+  deps: GuiDeps,
+  request: GuiRequest,
+  workerId: string,
+  hijackId: string,
+): Promise<RouteResponse> {
+  const leased = await requireSession(deps, request, workerId, hijackId);
+  if (isRefusal(leased)) {
+    return leased;
   }
-  const gui = graphicalSession(deps, workerId);
-  if (gui === null) {
-    return { status: 404, body: { error: "No graphical session attached." } };
-  }
+  const { gui, lease } = leased;
   const image = gui.screenshot();
   const png = encodeRgbaPng(image.width, image.height, image.pixels);
   return {
@@ -293,11 +342,17 @@ function systemClock(): Clocks {
   return { wall: Date.now() / 1000, monotonic: performance.now() / 1000 };
 }
 
+/** A console, and the lease it is reached through. */
+interface LeasedConsole {
+  gui: GraphicalSession;
+  lease: GuiLease;
+}
+
 /**
  * The console behind an active lease the caller owns, or the refusal.
  *
- * Injecting is principal-bound: the caller must be the one who took the
- * lease, not merely hold the hijack id. A lease nobody claimed keeps the
+ * Reading it and driving it are both principal-bound: the caller must be the
+ * one who took the lease, not merely hold the hijack id. A lease nobody claimed keeps the
  * older model, where possession of an unguessable string *was* the capability.
  */
 async function requireSession(
@@ -305,7 +360,7 @@ async function requireSession(
   request: GuiRequest,
   workerId: string,
   hijackId: string,
-): Promise<GraphicalSession | RouteResponse> {
+): Promise<LeasedConsole | RouteResponse> {
   const lease = await deps.hub.getRestSession(workerId, hijackId);
   if (lease === null) {
     return { status: 404, body: { error: "Invalid or expired hijack session." } };
@@ -314,26 +369,26 @@ async function requireSession(
   if (lease.acquiredBy !== null && requester !== lease.acquiredBy) {
     return { status: 403, body: { error: "hijack lease not owned by caller" } };
   }
-  const gui = graphicalSession(deps, workerId);
-  if (gui === null) {
+  const gui = deps.consoles.get(workerId);
+  if (gui === undefined) {
     return { status: 404, body: { error: "No graphical session attached." } };
   }
-  return gui;
+  return { gui, lease };
 }
 
 /**
- * Who is asking, or nobody.
+ * Who is asking, among the people of every tenant, or nobody.
  *
  * A principal that never arrived and one carrying no subject are the same
  * thing here — neither may inherit somebody else's lease.
  */
 function principalSubject(request: GuiRequest): string | null {
-  const subject = request.principal?.subjectId ?? null;
-  return subject === null ? null : pyStr(subject);
+  const { subjectId = null, tenantId = null } = request.principal ?? {};
+  return subjectId === null ? null : identityIn(tenantId === null ? null : pyStr(tenantId), pyStr(subjectId));
 }
 
 /** Whether a resolution came back as a refusal. */
-function isRefusal(value: GraphicalSession | RouteResponse): value is RouteResponse {
+function isRefusal(value: object): value is RouteResponse {
   return "status" in value;
 }
 
@@ -344,11 +399,15 @@ export async function guiClick(
   workerId: string,
   hijackId: string,
 ): Promise<RouteResponse> {
-  const gui = await requireSession(deps, request, workerId, hijackId);
-  if (isRefusal(gui)) {
-    return gui;
+  const leased = await requireSession(deps, request, workerId, hijackId);
+  if (isRefusal(leased)) {
+    return leased;
   }
-  const body = bodyObject(request.body);
+  const { gui } = leased;
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
   const button = strField(body, "button", "left");
   const mask = GUI_BUTTON_MASKS[button];
   if (mask === undefined) {
@@ -370,13 +429,18 @@ export async function guiType(
   workerId: string,
   hijackId: string,
 ): Promise<RouteResponse> {
-  const gui = await requireSession(deps, request, workerId, hijackId);
-  if (isRefusal(gui)) {
-    return gui;
+  const leased = await requireSession(deps, request, workerId, hijackId);
+  if (isRefusal(leased)) {
+    return leased;
+  }
+  const { gui } = leased;
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
   }
   // By code point, as the reference iterates: split into two, a single emoji
   // would arrive as two keys that are not the one that was typed.
-  for (const character of strField(body(request), "text")) {
+  for (const character of strField(body, "text")) {
     const keySym = character.codePointAt(0) as number;
     gui.injectKey(keySym, true);
     gui.injectKey(keySym, false);
@@ -391,13 +455,18 @@ export async function guiKey(
   workerId: string,
   hijackId: string,
 ): Promise<RouteResponse> {
-  const gui = await requireSession(deps, request, workerId, hijackId);
-  if (isRefusal(gui)) {
-    return gui;
+  const leased = await requireSession(deps, request, workerId, hijackId);
+  if (isRefusal(leased)) {
+    return leased;
+  }
+  const { gui } = leased;
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
   }
   // A name nobody knows sends nothing rather than a refusal, as the reference
   // does: the key table is a convenience, not the contract.
-  const keySym = GUI_KEY_SYMS[strField(body(request), "key_name")] ?? 0;
+  const keySym = GUI_KEY_SYMS[strField(body, "key_name")] ?? 0;
   gui.injectKey(keySym, true);
   gui.injectKey(keySym, false);
   return { status: 200, body: { ok: true } };
@@ -410,23 +479,22 @@ export async function guiDrag(
   workerId: string,
   hijackId: string,
 ): Promise<RouteResponse> {
-  const gui = await requireSession(deps, request, workerId, hijackId);
-  if (isRefusal(gui)) {
-    return gui;
+  const leased = await requireSession(deps, request, workerId, hijackId);
+  if (isRefusal(leased)) {
+    return leased;
   }
-  const fields = body(request);
-  const startX = intField(fields, "start_x");
-  const startY = intField(fields, "start_y");
-  const endX = intField(fields, "end_x");
-  const endY = intField(fields, "end_y");
+  const { gui } = leased;
+  const body = bodyOf(request);
+  if (body instanceof RefusedBody) {
+    return body.answer;
+  }
+  const startX = intField(body, "start_x");
+  const startY = intField(body, "start_y");
+  const endX = intField(body, "end_x");
+  const endY = intField(body, "end_y");
   // Held between the two points, then released where it lands.
   gui.injectPointer(startX, startY, 1);
   gui.injectPointer(endX, endY, 1);
   gui.injectPointer(endX, endY, 0);
   return { status: 200, body: { ok: true } };
-}
-
-/** A request's body as an object. */
-function body(request: GuiRequest): Record<string, unknown> {
-  return bodyObject(request.body);
 }

@@ -633,25 +633,14 @@ func TestCaptureProcessTree(t *testing.T) {
 	if _, ok := loginPidFromSessionID("pam-user-capture-999999999999999999999-10"); ok {
 		t.Fatal("accepted overflowing pid")
 	}
-	saved := readProcessStat
-	t.Cleanup(func() { readProcessStat = saved })
+	// The processgroup parser discards the command name before handing us these fields.
 	for _, tc := range []struct {
 		stat  string
 		found bool
 	}{
-		{"41 (a name with ) parens) S 25", true},
-		{"41 (incomplete", false}, {"41 (missing) S", false}, {"41 (invalid) S ?", false},
-		{"41 (init) S 1", false}, {"41 (cycle) S 41", false},
+		{"S 25", true}, {"S", false}, {"S ?", false}, {"S 1", false}, {"S 41", false},
 	} {
-		readProcessStat = func(path string) ([]byte, error) {
-			if path == "/proc/25/stat" {
-				return []byte("25 (parent) S 10"), nil
-			}
-			if path != "/proc/41/stat" {
-				t.Fatalf("unexpected process %q", path)
-			}
-			return []byte(tc.stat), nil
-		}
+		fakeProc(t, map[int]string{25: "S 10", 41: tc.stat})
 		if got := isDescendantOf(41, 10); got != tc.found {
 			t.Errorf("stat %q: got %t, want %t", tc.stat, got, tc.found)
 		}

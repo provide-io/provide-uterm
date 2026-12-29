@@ -26,6 +26,7 @@ What is load-bearing here:
 
 from __future__ import annotations
 
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -34,6 +35,8 @@ import pytest
 from fastapi import HTTPException
 
 from provide.uterm.server.registry import SessionValidationError
+
+from .tenant_helpers import authz_in_tenant
 
 MODULE = "provide.uterm.server.routes.sessions"
 _SID = "s-1"
@@ -46,23 +49,25 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id="globex", subject_id=subject_id, roles=set())
 
 
 def _authz(
     *, admin: bool = False, can_create: bool = True, can_mutate: bool = True, can_read: bool = True
 ) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.is_admin = AsyncMock(return_value=admin)
     az.can_create_session = AsyncMock(return_value=can_create)
+    az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
+    az.can_drive_session = AsyncMock(return_value=can_mutate)
     az.can_read_session = AsyncMock(return_value=can_read)
     return az
 
 
 def _registry(**methods: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, tenant_id="acme", owner=None))
     for name in (
         "create_session",
         "get_session",
@@ -165,6 +170,48 @@ class TestCreateSessionOwnership:
 
         assert payload == {}
 
+    async def test_a_kind_for_admins_is_a_403(self) -> None:
+        reg = _registry()
+        principal = _principal("bob")
+        az = _authz(can_create=True, admin=False)
+        req = _request(registry=reg, authz_obj=az, principal=principal)
+
+        with pytest.raises(HTTPException) as exc:
+            await _call("sessions.create", req, {"connector_type": "ushell"})
+
+        assert (exc.value.status_code, exc.value.detail) == (403, "insufficient privileges")
+        az.can_use_connector.assert_awaited_once_with(principal, "ushell")
+        reg.create_session.assert_not_awaited()
+
+    async def test_what_somebody_may_is_asked_about_themselves(self) -> None:
+        principal = _principal("bob")
+        az = _authz(admin=False)
+        req = _request(registry=_registry(), authz_obj=az, principal=principal)
+
+        assert await _call("sessions.create", req, {"connector_type": "ssh"}) == {"dumped": "create_session"}
+
+        az.can_create_session.assert_awaited_once_with(principal)
+        az.can_run_programs.assert_awaited_once_with(principal, "ssh")
+        az.is_admin.assert_awaited_once_with(principal)
+
+    async def test_who_may_run_no_programs_on_the_server_creates_nothing_that_does(self) -> None:
+        reg = _registry()
+        az = _authz(admin=True)
+        az.can_run_programs = AsyncMock(return_value=False)
+
+        with pytest.raises(HTTPException) as exc:
+            await _call("sessions.create", _request(registry=reg, authz_obj=az), {"connector_type": "pty"})
+
+        assert (exc.value.status_code, exc.value.detail) == (403, "only an admin of the server may run programs on it")
+        reg.create_session.assert_not_awaited()
+
+    async def test_a_session_is_of_the_tenant_of_whoever_creates_it(self) -> None:
+        reg = _registry()
+
+        await _call("sessions.create", _request(registry=reg, authz_obj=_authz(admin=True)), {"session_id": "new-1"})
+
+        reg.create_session.assert_awaited_once_with({"session_id": "new-1", "tenant_id": "globex"})
+
     async def test_creation_privileges_are_checked_before_ownership(self) -> None:
         reg = _registry()
         req = _request(registry=reg, authz_obj=_authz(can_create=False, admin=False))
@@ -233,7 +280,9 @@ class TestCreateSessionObservability:
         audit.assert_called_once_with(
             "session.create",
             principal="root",
+            tenant_id="globex",
             session_id="new-1",
+            session_tenant_id="globex",
             source_ip="1.2.3.4",
         )
 
@@ -259,6 +308,16 @@ class TestGetSession:
         req = _request(registry=reg, authz_obj=_authz())
 
         assert await _call("sessions.get", req, _SID) == {"id": _SID}
+
+    async def test_whose_it_is_stays_within_its_tenant(self) -> None:
+        whose = {"owner": "alice", "tenant_id": "acme"}
+        for within, said in ((True, whose), (False, dict.fromkeys(whose))):
+            az = _authz()
+            az.reaches = AsyncMock(return_value=within)
+            reg = _registry(get_session=AsyncMock(return_value={"id": _SID, **whose}))
+            req = _request(registry=reg, authz_obj=az)
+
+            assert await _call("sessions.get", req, _SID) == {"id": _SID, **said}
 
     async def test_an_unreadable_session_is_a_403(self) -> None:
         req = _request(registry=_registry(), authz_obj=_authz(can_read=False))
@@ -314,6 +373,25 @@ class TestPatchSessionOwnerChange:
 
         assert reg.update_session.await_args.kwargs == {"allow_owner_change": True}
 
+    @pytest.mark.parametrize("runs", [True, False])
+    async def test_the_settings_of_a_connector_are_for_who_may_run_it(self, runs: bool) -> None:
+        reg = _registry()
+        reg.get_definition.return_value.connector_type = "pty"
+        principal = _principal("bob")
+        az = _authz(admin=False)
+        az.can_run_programs = AsyncMock(return_value=runs)
+        req = _request(registry=reg, authz_obj=az, principal=principal)
+
+        if runs:
+            await _call("sessions.update", req, _SID, {"connector_config": {}})
+        else:
+            with pytest.raises(HTTPException) as exc:
+                await _call("sessions.update", req, _SID, {"connector_config": {}})
+            assert exc.value.detail == "only an admin of the server may run programs on it"
+
+        az.can_run_programs.assert_awaited_once_with(principal, "pty")
+        assert reg.update_session.await_count == runs
+
     async def test_a_non_admin_may_still_patch_other_fields(self) -> None:
         reg = _registry()
         req = _request(registry=reg, authz_obj=_authz(admin=False))
@@ -321,6 +399,41 @@ class TestPatchSessionOwnerChange:
         await _call("sessions.update", req, _SID, {"display_name": "x"})
 
         assert reg.update_session.await_args.args == (_SID, {"display_name": "x"})
+
+    @pytest.mark.parametrize("failure", [None, KeyError(_SID)])
+    async def test_a_changed_owner_is_audited_whatever_follows(self, failure: Exception | None) -> None:
+        definition = SimpleNamespace(session_id=_SID, tenant_id="acme", owner="alice")
+
+        async def change(*_: Any, **__: Any) -> Any:
+            definition.owner = "bob"
+            if failure is not None:
+                raise failure
+
+        req = _request(
+            registry=_registry(get_definition=AsyncMock(return_value=definition), update_session=change),
+            authz_obj=_authz(admin=True),
+        )
+        dump, audit = _patched()
+        with dump, audit as audited, contextlib.suppress(HTTPException):
+            await _handler("sessions.update")(req, _SID, {"owner": "bob"})
+
+        audited.assert_called_once_with(
+            "session.owner_change",
+            principal="alice",
+            tenant_id="globex",
+            session_id=_SID,
+            session_tenant_id="acme",
+            source_ip="1.2.3.4",
+            detail={"from": "alice", "to": "bob"},
+        )
+
+    async def test_an_owner_who_stays_is_not_audited(self) -> None:
+        dump, audit = _patched()
+        with dump, audit as audited:
+            await _handler("sessions.update")(
+                _request(registry=_registry(), authz_obj=_authz(admin=True)), _SID, {"owner": None}
+            )
+        audited.assert_not_called()
 
 
 class TestPatchSessionFailures:
@@ -428,7 +541,9 @@ class TestDeleteSession:
         audit.assert_called_once_with(
             "session.delete",
             principal="root",
+            tenant_id="globex",
             session_id=_SID,
+            session_tenant_id="acme",
             source_ip="1.2.3.4",
         )
 
@@ -508,15 +623,7 @@ class TestSetMode:
 
         reg.set_mode.assert_awaited_once_with(_SID, mode)
 
-    async def test_the_mode_is_stripped_before_validation(self) -> None:
-        reg = _registry()
-        req = _request(registry=reg, authz_obj=_authz())
-
-        await _call("sessions.set_mode", req, _SID, {"input_mode": "  open  "})
-
-        reg.set_mode.assert_awaited_once_with(_SID, "open")
-
-    @pytest.mark.parametrize("mode", ["", "OPEN", "readonly", "open hijack"])
+    @pytest.mark.parametrize("mode", ["", "OPEN", "readonly", "open hijack", "  open  "])
     async def test_any_other_mode_is_a_422(self, mode: str) -> None:
         reg = _registry()
         req = _request(registry=reg, authz_obj=_authz())
@@ -542,7 +649,7 @@ class TestSetMode:
 
         await _call("sessions.set_mode", req, _SID, {"input_mode": "open"})
 
-        assert az.can_mutate_session.await_args.args[2] == "session.control.mode"
+        assert az.can_drive_session.await_args.args[2] == "session.control.mode"
 
     async def test_a_vanished_session_is_a_404(self) -> None:
         reg = _registry(set_mode=AsyncMock(side_effect=KeyError(_SID)))

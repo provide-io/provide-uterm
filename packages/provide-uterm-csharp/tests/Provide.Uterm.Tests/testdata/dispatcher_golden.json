@@ -1,17 +1,16 @@
 {
   "prompt": "\u001b[32m❯\u001b[0m ",
-  "help": "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2mpy <expr>           \u001b[0mevaluate Python expression or statement\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n",
+  "help": "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n",
   "command_help": {
-    "cast": "cast [--fps N] [--loop] <url>\r\n  Fetch and replay an asciicast v2 (.cast) recording file.\r\n  Supports http://, https://, and file:// URLs.\r\n  --fps N    playback speed (default: 15)\r\n  --loop     repeat the recording until interrupted\r\n",
+    "cast": "cast [--fps N] [--loop] <url>\r\n  Fetch and replay an asciicast v2 (.cast) recording file.\r\n  Supports http:// and https:// URLs.\r\n  --fps N    playback speed (default: 15, at most 1000)\r\n  --loop     repeat the recording until interrupted\r\n",
     "clear": "clear — erase the terminal screen (ANSI reset).\r\n",
     "env": "env — show available context keys and their types.\r\n",
     "exit": "exit / quit — end this shell session.\r\n",
-    "fetch": "fetch [-X METHOD] <url> [body] — HTTP request.\r\n  Default method is GET.  Use -X POST, -X PUT, etc. to change it.\r\n  Optional body is sent as the request body.\r\n",
+    "fetch": "fetch [-X METHOD] <url> [body] — HTTP request.\r\n  Default method is GET.  Use -X POST, -X PUT, etc. to change it.\r\n  Optional body is sent as the request body.\r\n  Supports http:// and https:// URLs.\r\n",
     "help": "help [cmd] — show all commands or detail for <cmd>.\r\n",
     "kv": "kv list                  — list all KV keys with session: prefix.\r\nkv get <key>             — read a KV value (session: prefix added if absent).\r\nkv set <key> <value>     — write a KV entry.\r\nkv delete <key>          — delete a KV entry.\r\n",
-    "py": "py <expr> — evaluate a Python expression or exec a statement.\r\nVariables persist across py calls for the session lifetime.\r\nAvailable: json, datetime, re, hashlib, base64, plus safe builtins.\r\n",
     "quit": "exit / quit — end this shell session.\r\n",
-    "render": "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n  Render an image as ANSI art in the terminal.\r\n  Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.\r\n  Animated images stream frames; use --loop to repeat.\r\n  Requires: pip install 'provide-uterm[emulator]'\r\n",
+    "render": "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n  Render an image as ANSI art in the terminal.\r\n  Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.\r\n  Supports http:// and https:// URLs.\r\n  At most 1000 columns, 500 rows and 1000 frames per second.\r\n  Animated images stream frames; use --loop to repeat.\r\n  Requires: pip install 'provide-uterm[emulator]'\r\n",
     "sessions": "sessions — list all sessions from the KV registry.\r\nsessions kill <id> — force-terminate a session Durable Object.\r\n",
     "storage": "storage list         — list all DO storage keys.\r\nstorage get <key>    — read a DO storage value by key.\r\n"
   },
@@ -76,21 +75,21 @@
       "name": "asking for help",
       "line": "help",
       "output": [
-        "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2mpy <expr>           \u001b[0mevaluate Python expression or statement\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n\u001b[32m❯\u001b[0m "
+        "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n\u001b[32m❯\u001b[0m "
       ]
     },
     {
       "name": "asking about a command",
       "line": "help render",
       "output": [
-        "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n  Render an image as ANSI art in the terminal.\r\n  Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.\r\n  Animated images stream frames; use --loop to repeat.\r\n  Requires: pip install 'provide-uterm[emulator]'\r\n\u001b[32m❯\u001b[0m "
+        "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n  Render an image as ANSI art in the terminal.\r\n  Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.\r\n  Supports http:// and https:// URLs.\r\n  At most 1000 columns, 500 rows and 1000 frames per second.\r\n  Animated images stream frames; use --loop to repeat.\r\n  Requires: pip install 'provide-uterm[emulator]'\r\n\u001b[32m❯\u001b[0m "
       ]
     },
     {
       "name": "asking about a command, shouted",
       "line": "help RENDER",
       "output": [
-        "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n  Render an image as ANSI art in the terminal.\r\n  Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.\r\n  Animated images stream frames; use --loop to repeat.\r\n  Requires: pip install 'provide-uterm[emulator]'\r\n\u001b[32m❯\u001b[0m "
+        "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n  Render an image as ANSI art in the terminal.\r\n  Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.\r\n  Supports http:// and https:// URLs.\r\n  At most 1000 columns, 500 rows and 1000 frames per second.\r\n  Animated images stream frames; use --loop to repeat.\r\n  Requires: pip install 'provide-uterm[emulator]'\r\n\u001b[32m❯\u001b[0m "
       ]
     },
     {
@@ -129,17 +128,31 @@
       ]
     },
     {
+      "name": "code, which nothing evaluates",
+      "line": "py 1 + 1",
+      "output": [
+        "\u001b[31merror:\u001b[0m unknown command: 'py' — type \u001b[1mhelp\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "name": "asking about evaluating code",
+      "line": "help py",
+      "output": [
+        "\u001b[31merror:\u001b[0m no help for 'py'\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
       "name": "a command with leading spaces",
       "line": "   help   ",
       "output": [
-        "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2mpy <expr>           \u001b[0mevaluate Python expression or statement\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n\u001b[32m❯\u001b[0m "
+        "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n\u001b[32m❯\u001b[0m "
       ]
     },
     {
       "name": "a command in mixed case",
       "line": "HeLp",
       "output": [
-        "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2mpy <expr>           \u001b[0mevaluate Python expression or statement\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n\u001b[32m❯\u001b[0m "
+        "\u001b[1m\u001b[36mushell commands\u001b[0m\r\n  \u001b[2mhelp [cmd]          \u001b[0mthis help text, or detail for <cmd>\r\n  \u001b[2mclear               \u001b[0merase the terminal screen\r\n  \u001b[2msessions            \u001b[0mlist active sessions from KV registry\r\n  \u001b[2msessions kill <id>  \u001b[0mforce-terminate a session DO\r\n  \u001b[2mkv list             \u001b[0mlist all KV session keys\r\n  \u001b[2mkv get <key>        \u001b[0mread a KV value\r\n  \u001b[2mkv set <key> <value>\u001b[0mwrite a KV entry\r\n  \u001b[2mkv delete <key>     \u001b[0mdelete a KV entry\r\n  \u001b[2mfetch [-X METHOD] <url> [body]\u001b[0mHTTP request (GET by default)\r\n  \u001b[2mrender [flags] <url>\u001b[0mrender image as ANSI art\r\n  \u001b[2mcast [--fps N] [--loop] <url>\u001b[0mfetch and replay an asciicast v2 file\r\n  \u001b[2mstorage list        \u001b[0mlist DO storage keys\r\n  \u001b[2mstorage get <key>   \u001b[0mread a DO storage value\r\n  \u001b[2menv                 \u001b[0mshow available context keys\r\n  \u001b[2mexit / quit         \u001b[0mend this shell session\r\n\u001b[32m❯\u001b[0m "
       ]
     }
   ],
@@ -178,6 +191,451 @@
       ],
       "output": [
         "\u001b[1m\u001b[36mcontext\u001b[0m\r\n  \u001b[2mshown               \u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    }
+  ],
+  "registry": [
+    {
+      "stored": "{\"session_id\": \"s1\", \"display_name\": \"a name\", \"connected\": true, \"tags\": [\"b\", \"a\"]}",
+      "name": "a session, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"display_name\":\"a name\",\"connected\":true,\"tags\":[\"b\",\"a\"]}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"display_name\": \"a name\", \"connected\": true, \"tags\": [\"b\", \"a\"]}",
+      "name": "a session, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"display_name\":\"a name\",\"connected\":true,\"tags\":[\"b\",\"a\"]}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"display_name\": \"a name\", \"connected\": true, \"tags\": [\"b\", \"a\"]}",
+      "name": "a session, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": \"d1\", \"share_token_hash\": \"d2\", \"control_token_hash\": \"d3\", \"share_invite_hash\": \"d4\", \"share_invite_token\": \"sealed 1\", \"share_invite_expires_at\": 1700000000.5, \"control_invite_hash\": \"d5\", \"control_invite_token\": \"sealed 2\", \"token_expires_at\": 1700003600.5}",
+      "name": "a tunnel, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"share_invite_expires_at\":1700000000.5,\"token_expires_at\":1700003600.5}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": \"d1\", \"share_token_hash\": \"d2\", \"control_token_hash\": \"d3\", \"share_invite_hash\": \"d4\", \"share_invite_token\": \"sealed 1\", \"share_invite_expires_at\": 1700000000.5, \"control_invite_hash\": \"d5\", \"control_invite_token\": \"sealed 2\", \"token_expires_at\": 1700003600.5}",
+      "name": "a tunnel, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"share_invite_expires_at\":1700000000.5,\"token_expires_at\":1700003600.5}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": \"d1\", \"share_token_hash\": \"d2\", \"control_token_hash\": \"d3\", \"share_invite_hash\": \"d4\", \"share_invite_token\": \"sealed 1\", \"share_invite_expires_at\": 1700000000.5, \"control_invite_hash\": \"d5\", \"control_invite_token\": \"sealed 2\", \"token_expires_at\": 1700003600.5}",
+      "name": "a tunnel, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"worker_token\": \"one\", \"share_token\": \"two\", \"control_token\": \"three\", \"connector_type\": \"tunnel\"}",
+      "name": "a tunnel with its tokens as they are, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"connector_type\":\"tunnel\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"worker_token\": \"one\", \"share_token\": \"two\", \"control_token\": \"three\", \"connector_type\": \"tunnel\"}",
+      "name": "a tunnel with its tokens as they are, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"connector_type\":\"tunnel\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"worker_token\": \"one\", \"share_token\": \"two\", \"control_token\": \"three\", \"connector_type\": \"tunnel\"}",
+      "name": "a tunnel with its tokens as they are, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": null, \"share_token_hash\": null}",
+      "name": "a tunnel that was ended, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": null, \"share_token_hash\": null}",
+      "name": "a tunnel that was ended, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": null, \"share_token_hash\": null}",
+      "name": "a tunnel that was ended, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"meta\": {\"share_token\": \"of something else\"}, \"Share_Token\": 1}",
+      "name": "a name like a secret's in another place, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"meta\":{\"share_token\":\"of something else\"},\"Share_Token\":1}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"meta\": {\"share_token\": \"of something else\"}, \"Share_Token\": 1}",
+      "name": "a name like a secret's in another place, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"meta\":{\"share_token\":\"of something else\"},\"Share_Token\":1}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"meta\": {\"share_token\": \"of something else\"}, \"Share_Token\": 1}",
+      "name": "a name like a secret's in another place, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"share_token\": \"two\"}",
+      "name": "nothing but secrets, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"share_token\": \"two\"}",
+      "name": "nothing but secrets, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"share_token\": \"two\"}",
+      "name": "nothing but secrets, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"\\u00e9 <&> \\ud83d\\ude00 \\u001b[2J\"}",
+      "name": "text that is no ASCII, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"é <&> 😀 \\u001b[2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"\\u00e9 <&> \\ud83d\\ude00 \\u001b[2J\"}",
+      "name": "text that is no ASCII, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"é <&> 😀 \\u001b[2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"\\u00e9 <&> \\ud83d\\ude00 \\u001b[2J\"}",
+      "name": "text that is no ASCII, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "two  words",
+      "name": "no entry but text, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\ntwo  words\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "two  words",
+      "name": "no entry but text, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\ntwo  words\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "two  words",
+      "name": "no entry but text, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "[\"share_token\", 1]",
+      "name": "no entry but a list, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n[\"share_token\", 1]\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "[\"share_token\", 1]",
+      "name": "no entry but a list, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n[\"share_token\", 1]\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "[\"share_token\", 1]",
+      "name": "no entry but a list, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\"",
+      "name": "half an entry, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\": \"s1\"\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\"",
+      "name": "half an entry, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\": \"s1\"\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\"",
+      "name": "half an entry, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "\u001b]0;x\u0007 a\tb\r\nc2J",
+      "name": "what a terminal would obey, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n�]0;x� a�b��c��2J\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "\u001b]0;x\u0007 a\tb\r\nc2J",
+      "name": "what a terminal would obey, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n�]0;x� a�b��c��2J\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "\u001b]0;x\u0007 a\tb\r\nc2J",
+      "name": "what a terminal would obey, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"2J\"}",
+      "name": "an entry with what a terminal would obey, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"��2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"2J\"}",
+      "name": "an entry with what a terminal would obey, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"��2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"2J\"}",
+      "name": "an entry with what a terminal would obey, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    }
+  ],
+  "kills": [
+    {
+      "ended": true,
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill s1', True",
+      "line": "sessions kill s1",
+      "output": [
+        "\u001b[32mended s1\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": false,
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill s1', False",
+      "line": "sessions kill s1",
+      "output": [
+        "\u001b[31merror:\u001b[0m session not found: s1\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": "s1 answered 503",
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill s1', s1 answered 503",
+      "line": "sessions kill s1",
+      "output": [
+        "\u001b[31merror:\u001b[0m s1 answered 503\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill   s1  ', True",
+      "line": "sessions kill   s1  ",
+      "output": [
+        "\u001b[32mended s1\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [],
+      "name": "'sessions kill', True",
+      "line": "sessions kill",
+      "output": [
+        "\u001b[31merror:\u001b[0m usage: sessions kill <session_id>\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [],
+      "name": "'sessions kill a/b', True",
+      "line": "sessions kill a/b",
+      "output": [
+        "\u001b[31merror:\u001b[0m usage: sessions kill <session_id>\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [],
+      "name": "'sessions kill s1 s2', True",
+      "line": "sessions kill s1 s2",
+      "output": [
+        "\u001b[31merror:\u001b[0m usage: sessions kill <session_id>\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [
+        "séance-1_b"
+      ],
+      "name": "'Sessions kill séance-1_b', True",
+      "line": "Sessions kill séance-1_b",
+      "output": [
+        "\u001b[32mended séance-1_b\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    }
+  ],
+  "listings": [
+    {
+      "sessions": [],
+      "name": "no session",
+      "line": "sessions",
+      "output": [
+        "\u001b[2mno sessions found\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "keys": [],
+      "name": "no session, by key",
+      "line": "kv list",
+      "output": [
+        "\u001b[2mno keys found\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "sessions": [
+        {
+          "session_id": "s1",
+          "lifecycle_state": "running",
+          "connector_type": "tunnel",
+          "connected": true
+        },
+        {
+          "session_id": "s2"
+        }
+      ],
+      "name": "two sessions",
+      "line": "sessions",
+      "output": [
+        "  \u001b[1msession_id\u001b[0m  \u001b[1mstate  \u001b[0m  \u001b[1mtype  \u001b[0m  \u001b[1mstatus\u001b[0m\r\n  ----------  -------  ------  ------\r\n  s1          running  tunnel  live  \r\n  s2          ?        ?       idle  \r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "keys": [
+        "session:s1",
+        "session:s2"
+      ],
+      "name": "two sessions, by key",
+      "line": "kv list",
+      "output": [
+        "  \u001b[36msession:s1\u001b[0m\r\n  \u001b[36msession:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "sessions": [
+        {
+          "session_id": "\u001b]0;x\u00072J",
+          "lifecycle_state": "a\nb",
+          "connector_type": "\t"
+        }
+      ],
+      "name": "what a terminal would obey",
+      "line": "sessions",
+      "output": [
+        "  \u001b[1msession_id\u001b[0m  \u001b[1mstate\u001b[0m  \u001b[1mtype\u001b[0m  \u001b[1mstatus\u001b[0m\r\n  ----------  -----  ----  ------\r\n  �]0;x��2J   a�b    �     idle  \r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "keys": [
+        "session:\u001b]0;x\u00072J"
+      ],
+      "name": "what a terminal would obey, by key",
+      "line": "kv list",
+      "output": [
+        "  \u001b[36msession:�]0;x��2J\u001b[0m\r\n\u001b[32m❯\u001b[0m "
       ]
     }
   ]

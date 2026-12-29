@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { SERVER_HOST } from "../defaults/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import {
   DEFAULT_MAX_PAYLOAD_BYTES,
   pathOf,
@@ -59,6 +60,26 @@ function converse(
     client.on("close", () => (failure === undefined ? resolve(received) : reject(failure)));
   });
 }
+
+describe("closing a connection with a reason", () => {
+  const { denials } = loadGolden<{
+    denials: { reason: string | null; close: { code: number; reason: string } }[];
+  }>("router_behavioral_golden.json");
+
+  it("is recorded for nine reasons", () => expect(denials).toHaveLength(9));
+
+  it.each(denials)("$reason", async ({ reason, close }) => {
+    const server = await serve(async (connection) => {
+      // The default is the behavioral gate's, which this port does not have.
+      connection.close(close.code, reason || close.reason);
+    });
+    const client = new WebSocket(`ws://${server.host}:${server.port}/`);
+    const closed = await new Promise((resolve) => {
+      client.on("close", (code: number, told: Buffer) => resolve({ code, reason: told.toString("utf8") }));
+    });
+    expect(closed).toEqual(close);
+  });
+});
 
 describe("a live WebSocket server", () => {
   it("carries a message both ways", async () => {
@@ -142,8 +163,9 @@ describe("a live WebSocket server", () => {
         }
       },
     });
-    await expect(converse(server, [], "/nope")).rejects.toThrow();
-    expect(events[0]?.path).toBe("/nope");
+    // The query is left out of the event: it is where a share token travels.
+    await expect(converse(server, [], "/nope?token=hunter2")).rejects.toThrow(); // pragma: allowlist secret
+    expect(events).toStrictEqual([{ path: "/nope" }]);
     await expect(converse(server, [], "/api/ws/term")).resolves.toEqual([]);
   });
 
@@ -156,21 +178,22 @@ describe("a live WebSocket server", () => {
 
   it("keeps one connection's failure from taking the server down", async () => {
     let connections = 0;
-    const events: string[] = [];
+    const events: Record<string, unknown>[] = [];
     const server = await serve(
       async (connection) => {
         connections += 1;
         if (connections === 1) {
-          throw new Error("first connection fails");
+          throw Object.assign(new Error("private-message"), { name: "private-name", code: "private-code" });
         }
         connection.send("second works");
         connection.close();
       },
-      { onEvent: (event) => events.push(event) },
+      { onEvent: (event, detail) => events.push({ event, ...detail }) },
     );
     await converse(server, []);
     expect(await converse(server, [])).toEqual(["second works"]);
-    expect(events).toContain("connection_failed");
+    expect(events).toContainEqual(expect.objectContaining({ event: "connection_failed", error: "Error" }));
+    expect(JSON.stringify(events)).not.toContain("private");
   });
 
   it("refuses a message larger than the cap", async () => {

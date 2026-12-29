@@ -16,11 +16,9 @@ production" — always. A placeholder token on an edge deployment is an open
 door, so a known placeholder or anything under 32 characters is refused at
 startup rather than served.
 
-**HMAC and asymmetric JWT settings must not be combined.** With both an HS*
-algorithm and an asymmetric public key or JWKS URL configured, an attacker
-forges an HS* token using the public key bytes as the HMAC secret. The
-combination is refused loudly, because the resulting deployment looks fine
-and accepts forged tokens.
+**The worker verifies RS256, with the keys of a JWKS URL.** Any other algorithm,
+and a pinned key without a URL, would have it answer every token with a 401, so
+they are refused at startup.
 
 **There is no open auth mode.** `dev` and `none` are gone: on a Worker they
 would be an admin bypass regardless of environment.
@@ -55,6 +53,8 @@ OUT = Path(__file__).with_name("cfconfig_golden.json")
 # build. A corpus fixture, not a credential — nothing has ever accepted it.
 GOOD_TOKEN = "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"  # noqa: S105
 
+PEM = "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----"
+
 BASE_ENV: dict[str, str] = {"WORKER_BEARER_TOKEN": GOOD_TOKEN}
 
 # (name, env) — configurations the reference accepts.
@@ -71,7 +71,7 @@ VALID: list[tuple[str, dict[str, str]]] = [
             "AUTH_MODE": "jwt",
             "JWT_ISSUER": "https://issuer.example",
             "JWT_AUDIENCE": "uterm",
-            "JWT_ALGORITHMS": "RS256,ES256",
+            "JWT_ALGORITHMS": "RS256",
             "JWT_JWKS_URL": "https://issuer.example/.well-known/jwks.json",
             "JWT_CLOCK_SKEW_SECONDS": "60",
             "JWT_ROLES_CLAIM": "groups",
@@ -91,6 +91,7 @@ VALID: list[tuple[str, dict[str, str]]] = [
             "UPSTREAM_HEARTBEAT_S": "30",
             "UPSTREAM_MAX_BACKOFF_S": "10",
             "TUNNEL_TOKEN_TTL_S": "7200",
+            "SESSION_RETENTION_S": "1800",
             "TUNNEL_TOKEN_TRANSPORT": "header",
             "TUNNEL_IP_BINDING": "true",
             "SECURITY_MODE": "dev",
@@ -102,6 +103,7 @@ VALID: list[tuple[str, dict[str, str]]] = [
             "SECURITY_PERMISSIONS_POLICY": "camera=()",
             "DECKMUX_AUTO_TRANSFER_IDLE_S": "45",
             "DECKMUX_KEYSTROKE_QUEUE": "replay",
+            "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "false",
             "RESUME_TTL_S": "600",
             "RESUME_ENABLED": "0",
         },
@@ -133,11 +135,9 @@ VALID: list[tuple[str, dict[str, str]]] = [
     ("an empty auth mode defaults to jwt", {**BASE_ENV, "AUTH_MODE": "   "}),
     ("auth mode is case-insensitive", {**BASE_ENV, "AUTH_MODE": "JWT"}),
     ("an empty algorithm list falls back", {**BASE_ENV, "JWT_ALGORITHMS": " , , "}),
-    ("algorithms are trimmed", {**BASE_ENV, "JWT_ALGORITHMS": " RS256 , ES384 "}),
-    ("an HMAC algorithm on its own", {**BASE_ENV, "JWT_ALGORITHMS": "HS256"}),
-    ("several HMAC algorithms", {**BASE_ENV, "JWT_ALGORITHMS": "HS256,HS512"}),
-    # A raw HMAC secret has no PEM header, so it is not an asymmetric key.
-    ("an HMAC algorithm with a raw secret", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": "sekrit"}),
+    ("algorithms are trimmed", {**BASE_ENV, "JWT_ALGORITHMS": " RS256 , "}),
+    ("a blank key is no key", {**BASE_ENV, "JWT_PUBLIC_KEY_PEM": " \t "}),
+    ("a key beside a JWKS URL", {**BASE_ENV, "JWT_JWKS_URL": "https://x/jwks", "JWT_PUBLIC_KEY_PEM": PEM}),
     ("empty optional strings become absent", {**BASE_ENV, "JWT_ISSUER": "", "JWT_AUDIENCE": "", "JWT_JWKS_URL": ""}),
     # Present-but-empty is different from absent for the security headers.
     ("an empty security header is kept", {**BASE_ENV, "SECURITY_CSP": ""}),
@@ -147,7 +147,6 @@ VALID: list[tuple[str, dict[str, str]]] = [
     ("role map values are stringified", {**BASE_ENV, "JWT_ROLE_MAP": '{"a": 1, "2": "admin"}'}),
     ("a boolean read from yes", {**BASE_ENV, "TUNNEL_IP_BINDING": "yes"}),
     ("a boolean read from on", {**BASE_ENV, "TUNNEL_IP_BINDING": "ON"}),
-    ("a boolean read from anything else is false", {**BASE_ENV, "TUNNEL_IP_BINDING": "maybe"}),
     ("resume disabled", {**BASE_ENV, "RESUME_ENABLED": "no"}),
     ("an empty transport falls back", {**BASE_ENV, "TUNNEL_TOKEN_TRANSPORT": ""}),
     ("an empty queue mode falls back", {**BASE_ENV, "DECKMUX_KEYSTROKE_QUEUE": ""}),
@@ -156,6 +155,13 @@ VALID: list[tuple[str, dict[str, str]]] = [
         {**BASE_ENV, "JWT_ROLES_CLAIM": "", "JWT_SCOPES_CLAIM": "", "JWT_DEFAULT_ROLE": ""},
     ),
     ("a boolean with padding", {**BASE_ENV, "TUNNEL_IP_BINDING": "  yes  "}),
+    *(
+        (f"where a shell may go, read from {word}", {**BASE_ENV, "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": word})
+        for word in ("1", "true", " Yes ", "y", "ON", "0", "False", "no", "n", "off")
+    ),
+    ("an admin by address", {**BASE_ENV, "JWT_ADMIN_EMAILS": "alice@example.com"}),
+    ("admins by address", {**BASE_ENV, "JWT_ADMIN_EMAILS": " Alice@Example.COM ,,o'neil+uterm@mail.example.com, "}),
+    ("an empty list of admins", {**BASE_ENV, "JWT_ADMIN_EMAILS": " "}),
     ("a boolean with padding and case", {**BASE_ENV, "RESUME_ENABLED": "  NO  "}),
 ]
 
@@ -172,6 +178,12 @@ NON_STRING: list[tuple[str, dict[str, Any]]] = [
 
 # (name, env) — configurations the reference refuses to start with.
 INVALID: list[tuple[str, dict[str, str]]] = [
+    *[
+        (f"invalid session retention {v!r}", {**BASE_ENV, "SESSION_RETENTION_S": v})
+        for v in ("", "-1", "0", "1.1", "oops", "2147483648")
+    ],
+    ("bad replay confirmation", {**BASE_ENV, "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "unknown"}),
+    ("bad keystroke queue", {**BASE_ENV, "DECKMUX_KEYSTROKE_QUEUE": "unknown"}),
     ("no bearer token", {}),
     ("an empty bearer token", {"WORKER_BEARER_TOKEN": ""}),
     ("a placeholder bearer token", {"WORKER_BEARER_TOKEN": "change-me"}),
@@ -189,39 +201,67 @@ INVALID: list[tuple[str, dict[str, str]]] = [
     ("an open auth mode", {**BASE_ENV, "AUTH_MODE": "none"}),
     ("a development auth mode", {**BASE_ENV, "AUTH_MODE": "dev"}),
     ("an unknown auth mode", {**BASE_ENV, "AUTH_MODE": "header"}),
-    # Algorithm confusion, in each of its shapes.
-    ("HMAC combined with an asymmetric algorithm", {**BASE_ENV, "JWT_ALGORITHMS": "HS256,RS256"}),
-    ("HMAC combined with a JWKS URL", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_JWKS_URL": "https://x/jwks"}),
-    (
-        "HMAC combined with a public key PEM",
-        {
-            **BASE_ENV,
-            "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
-        },
+    # Whatever the worker does not verify.
+    *(
+        (" and ".join([f"the algorithms {algorithms}", *keys]), {**BASE_ENV, **keys, "JWT_ALGORITHMS": algorithms})
+        for algorithms, keys in (
+            ("HS256", {}),
+            ("HS256", {"JWT_PUBLIC_KEY_PEM": GOOD_TOKEN}),
+            ("HS512", {"JWT_JWKS_URL": "https://x/jwks"}),
+            ("HS256,RS256", {}),
+            ("RS256, ES256", {"JWT_JWKS_URL": "https://x/jwks"}),
+            ("ES256", {}),
+            ("PS256", {}),
+            ("RS384", {}),
+            ("EdDSA", {}),
+            ("rs256", {}),
+            ("none", {}),
+        )
     ),
+    ("a public key without a JWKS URL", {**BASE_ENV, "JWT_PUBLIC_KEY_PEM": PEM}),
+    ("a text that is no key, without a JWKS URL", {**BASE_ENV, "JWT_PUBLIC_KEY_PEM": "k"}),
+    ("a blank bearer token", {**BASE_ENV, "WORKER_BEARER_TOKEN": " " * 40}),
     # Numeric settings are parsed with int()/float(), which raise rather than
     # coerce. A Worker that started with a silently-zeroed limit would have
     # the protection disabled and no sign of it.
     ("a limit that is not a number", {**BASE_ENV, "MAX_WS_MESSAGE_BYTES": "lots"}),
     ("a limit that is a float", {**BASE_ENV, "MAX_INPUT_CHARS": "1000.5"}),
     ("an empty numeric setting", {**BASE_ENV, "UPSTREAM_HEARTBEAT_S": ""}),
-    ("a grace period that is not a number", {**BASE_ENV, "BACKPRESSURE_ACK_GRACE_S": "soon"}),
-    (
-        "HMAC combined with a certificate",
-        {
-            **BASE_ENV,
-            "JWT_ALGORITHMS": "HS512",
-            "JWT_PUBLIC_KEY_PEM": "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
-        },
+    # A guard is not to stay off because of a slip of the pen.
+    *(
+        (f"where a shell may go, read from {word!r}", {**BASE_ENV, "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": word})
+        for word in ("", " ", "maybe", "yess", "2")
     ),
+    *(
+        (f"{name}, read from {word!r}", {**BASE_ENV, name: word})
+        for name in ("JWT_SERVICE_TOKEN_ADMIN", "TUNNEL_IP_BINDING", "RESUME_ENABLED")
+        for word in ("", "maybe")
+    ),
+    # Somebody would wonder why they are no admin, or somebody else would be one.
+    *(
+        (f"an admin by address, which is {name}", {**BASE_ENV, "JWT_ADMIN_EMAILS": entries})
+        for name, entries in (
+            ("a name", "alice"),
+            ("a domain", "@example.com"),
+            ("a wildcard", "bob@example.com,*@example.com"),
+            ("a wildcard for a domain", "alice@*"),
+            ("cut off", "alice@"),
+            ("two without a comma", "alice@example.com bob@example.com"),
+            ("written with a name", "Alice <alice@example.com>"),
+            ("one with two signs", "alice@@example.com"),
+            ("one with an empty label", "alice@example..com"),
+            ("in another script", "bob@example.com, ,\u212aim@example.com"),
+        )
+    ),
+    ("a grace period that is not a number", {**BASE_ENV, "BACKPRESSURE_ACK_GRACE_S": "soon"}),
 ]
 
 
 def _dump(config: CloudflareConfig) -> dict[str, Any]:
     """The config as plain data, with tuples as lists."""
     data = asdict(config)
-    data["jwt"]["algorithms"] = list(data["jwt"]["algorithms"])
+    for name in ("algorithms", "jwt_admin_emails"):
+        data["jwt"][name] = list(data["jwt"][name])
     return data
 
 

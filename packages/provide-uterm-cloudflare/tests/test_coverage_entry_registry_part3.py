@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, patch
 # loaded before entry.py is imported — entry.py's module-level class definition
 # ``class Default(WorkerEntrypoint)`` needs WorkerEntrypoint to be non-None.
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -29,8 +30,7 @@ def _make_default(env_attrs: dict | None = None):
     # in-memory mode to ``dev`` unless the caller explicitly requested jwt enforcement.
     attrs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     force_dev = not (env_attrs and env_attrs.get("AUTH_MODE") == "jwt")
@@ -69,13 +69,13 @@ async def test_default_fetch_api_connect_post() -> None:
     kv.put = AsyncMock()
     d = _make_default({"SESSION_REGISTRY": kv})
 
-    async def _json():
-        return {"connector_type": "telnet", "display_name": "Test"}
+    async def _text() -> str:
+        return json.dumps({"connector_type": "telnet", "display_name": "Test"})
 
     req = SimpleNamespace(
         url="https://x/api/connect",
         method="POST",
-        json=_json,
+        text=_text,
         headers=SimpleNamespace(get=lambda k, default=None: None),
     )
     resp = await d.fetch(req)
@@ -107,8 +107,7 @@ async def test_route_request_cf_service_token_header_does_not_bypass_jwt() -> No
     d = Default(
         SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="uterm-test-secret-32-byte-minimum-key",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
     )

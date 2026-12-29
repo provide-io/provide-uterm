@@ -10,11 +10,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -29,13 +30,13 @@ var validConfigKeys = map[string]struct{}{
 	"rows": {}, "input_mode": {},
 }
 
-// Grace-window tuning for Stop: a child that outlives SIGHUP + PTY EOF is given
+// Grace-window tuning for Stop: a child that outlives SIGHUP is given
 // stopGraceWindow to run its hangup path before being SIGKILLed. Mirrors
 // connector.py's _STOP_GRACE_POLLS (20) * _STOP_GRACE_POLL_S (0.05s) ≈ 1s.
 // A var (not const) so tests can shorten it to exercise the SIGKILL path fast.
 var stopGraceWindow = time.Second
 
-// bufferCap bounds the rendered buffer. Port of connector.py's 32768 cap.
+// bufferCap bounds the rendered buffer, in characters. Port of connector.py's 32768 cap.
 const bufferCap = 32768
 
 // PTYConnector is a local PTY session connector (connector_type="pty").
@@ -55,7 +56,7 @@ type PTYConnector struct {
 	args        []string
 	username    string
 	password    string
-	runAs       string
+	runAs       *string
 	runAsUID    *int
 	runAsGID    *int
 	extraEnv    map[string]string
@@ -70,11 +71,13 @@ type PTYConnector struct {
 	master     *os.File
 	child      *spawnedChild
 	connected  bool
+	keyboard   *Keyboard // types into master
 	paused     bool
 	flowPaused bool
 	buffer     string
 	dirty      bool
 	decoder    *screen.UTF8Decoder
+	output     io.WriteCloser
 
 	captureSocket *CaptureSocket
 	captureTmpDir string
@@ -109,7 +112,10 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		return nil, err
 	}
 
-	username, _ := optString(config, "username")
+	username, err := identityString(config, "username")
+	if err != nil {
+		return nil, err
+	}
 	if username != "" {
 		if err := ValidateUsername(username); err != nil {
 			return nil, err
@@ -130,7 +136,7 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 	if v, ok := config["input_mode"]; ok && v != nil {
 		inputMode = fmt.Sprintf("%v", v)
 		if _, ok := validModes[inputMode]; !ok {
-			return nil, fmt.Errorf("invalid input_mode %q: must be one of %v", inputMode, sortedModes())
+			return nil, fmt.Errorf("invalid input_mode %s: must be one of ['hijack', 'open']", screen.PyStrRepr(inputMode))
 		}
 	}
 
@@ -142,8 +148,23 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 	if err != nil {
 		return nil, err
 	}
-	password, _ := optString(config, "password")
-	runAs, _ := optString(config, "run_as")
+	password, err := identityString(config, "password")
+	if err != nil {
+		return nil, err
+	}
+	runAs, err := runAsSpec(config)
+	if err != nil {
+		return nil, err
+	}
+
+	cols, err := intOr(config, "cols", 80)
+	if err != nil {
+		return nil, fmt.Errorf("cols: %w", err)
+	}
+	rows, err := intOr(config, "rows", 24)
+	if err != nil {
+		return nil, fmt.Errorf("rows: %w", err)
+	}
 
 	c := &PTYConnector{
 		sessionID:   sessionID,
@@ -156,9 +177,9 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		runAsUID:    runAsUID,
 		runAsGID:    runAsGID,
 		extraEnv:    extraEnv,
-		inject:      coerceBool(config["inject"]),
-		cols:        coerceIntOr(config["cols"], 80),
-		rows:        coerceIntOr(config["rows"], 24),
+		inject:      truthy(config["inject"]),
+		cols:        cols,
+		rows:        rows,
 		inputMode:   inputMode,
 		uidMap:      NewUidMap(nil, false),
 		decoder:     &screen.UTF8Decoder{},
@@ -166,6 +187,20 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		newPam:      NewPamSession,
 	}
 	return c, nil
+}
+
+// Command is the program that Start runs.
+func (c *PTYConnector) Command() string { return c.command }
+
+// Size is that of the program's terminal.
+func (c *PTYConnector) Size() (cols, rows int) { return c.cols, c.rows }
+
+// SetOutput has the next Start write what the program writes to sink as well,
+// as it is, and close sink when the program has ended.
+func (c *PTYConnector) SetOutput(sink io.WriteCloser) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.output = sink
 }
 
 // Start authenticates (optionally), resolves the user, sets up capture, and
@@ -193,15 +228,9 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 		pamEnv = c.pam.Env()
 	}
 
-	var resolved *ResolvedUser
-	if c.username != "" || c.runAs != "" || c.runAsUID != nil {
-		r, err := c.uidMap.Resolve(c.username, ResolveOpts{
-			RunAs: c.runAs, RunAsUID: c.runAsUID, RunAsGID: c.runAsGID,
-		})
-		if err != nil {
-			return err
-		}
-		resolved = r
+	resolved, err := c.resolveUser()
+	if err != nil {
+		return err
 	}
 
 	var capturePath string
@@ -222,70 +251,44 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 		c.captureSocket = cs
 	}
 
-	env := c.buildEnv(pamEnv, resolved, capturePath)
-	child, err := spawnPTY(c.command, c.args, env, resolved, c.cols, c.rows)
+	environment := Environment{
+		PAM: pamEnv, User: resolved, Configured: c.extraEnv,
+		CaptureSocket: capturePath, CaptureLibrary: getCaptureLibPath(), Darwin: runtime.GOOS == "darwin",
+	}
+	child, err := spawnPTY(c.command, c.args, environment.Of(os.Environ()), resolved, c.cols, c.rows)
 	if err != nil {
 		return err
 	}
 
 	c.mu.Lock()
-	c.master = child.master
+	c.hasMaster(child.master)
 	c.child = child
-	c.connected = true
 	c.waitDone = make(chan struct{})
 	c.readDone = make(chan struct{})
 	master := child.master
 	waitDone := c.waitDone
+	output := c.output
 	c.mu.Unlock()
 
+	go child.reap(waitDone)
+	if output == nil {
+		go c.readLoop(master)
+		return nil
+	}
 	go func() {
-		_ = child.cmd.Wait()
-		close(waitDone)
+		defer func() { _ = output.Close() }()
+		c.readLoop(io.TeeReader(master, output))
 	}()
-	go c.readLoop(master)
 	return nil
 }
 
-// buildEnv assembles the child environment. Port of the env-assembly block in
-// PTYConnector.start (os.environ + pam_env + resolved defaults + extra_env +
-// capture vars).
-func (c *PTYConnector) buildEnv(pamEnv map[string]string, resolved *ResolvedUser, capturePath string) []string {
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := splitEnv(kv); ok {
-			env[k] = v
-		}
+// resolveUser returns who the child runs as, or nil when the config names
+// nobody and it runs as the server's own user.
+func (c *PTYConnector) resolveUser() (*ResolvedUser, error) {
+	if c.username == "" && c.runAs == nil && c.runAsUID == nil {
+		return nil, nil //nolint:nilnil // nil means "nobody was named"
 	}
-	for k, v := range pamEnv {
-		env[k] = v
-	}
-	if resolved != nil {
-		setDefault(env, "HOME", resolved.Home)
-		setDefault(env, "SHELL", resolved.Shell)
-		setDefault(env, "USER", resolved.Name)
-		setDefault(env, "LOGNAME", resolved.Name)
-	}
-	for k, v := range c.extraEnv {
-		env[k] = v
-	}
-	if capturePath != "" {
-		env["UTERM_CAPTURE_SOCKET"] = capturePath
-		if lib := getCaptureLibPath(); lib != "" {
-			// Platform-C injection library (stubbed: getCaptureLibPath returns "").
-			if isDarwin() {
-				env["DYLD_INSERT_LIBRARIES"] = lib
-				env["DYLD_FORCE_FLAT_NAMESPACE"] = "1"
-			} else {
-				env["LD_PRELOAD"] = lib
-			}
-		}
-	}
-	out := make([]string, 0, len(env))
-	for k, v := range env {
-		out = append(out, k+"="+v)
-	}
-	sort.Strings(out) // deterministic ordering (cosmetic; execve order-agnostic)
-	return out
+	return c.uidMap.Resolve(c.username, ResolveOpts{RunAs: c.runAs, RunAsUID: c.runAsUID, RunAsGID: c.runAsGID})
 }
 
 // readLoop continuously reads r and feeds decoded output into the buffer.
@@ -328,10 +331,7 @@ func (c *PTYConnector) readLoop(r io.Reader) {
 // feed incrementally decodes data into the buffer (capped) and marks it dirty.
 func (c *PTYConnector) feed(data []byte) {
 	c.mu.Lock()
-	c.buffer += c.decoder.Decode(data)
-	if len(c.buffer) > bufferCap {
-		c.buffer = c.buffer[len(c.buffer)-bufferCap:]
-	}
+	c.buffer = screen.LastChars(c.buffer+c.decoder.Decode(data), bufferCap)
 	c.dirty = true
 	c.mu.Unlock()
 }
@@ -342,20 +342,34 @@ func (c *PTYConnector) Stop(ctx context.Context) error {
 	c.mu.Lock()
 	child := c.child
 	master := c.master
-	waitDone := c.waitDone
+	waitDone, readDone := c.waitDone, c.readDone
 	c.child = nil
 	c.master = nil
 	c.mu.Unlock()
 
 	if child != nil {
+		deadline := time.Now().Add(stopGraceWindow)
 		if child.cmd.Process != nil {
 			_ = child.cmd.Process.Signal(syscall.SIGHUP)
 		}
-		if master != nil {
-			_ = master.Close() // slave receives HUP; unblocks readLoop
+		// With no reader, macOS can hold up exit indefinitely on unread
+		// output. There is nothing that can drain it in that case.
+		if readDone == nil && master != nil {
+			_ = master.Close()
+			master = nil
 		}
+		// Closing the master sends another hangup and can interrupt the
+		// handler. Keep reading until the child exits, then use only the
+		// remainder of the same grace window to drain its last output.
 		c.reapChild(child, waitDone)
-	} else if master != nil {
+		if readDone != nil {
+			select {
+			case <-readDone:
+			case <-time.After(time.Until(deadline)):
+			}
+		}
+	}
+	if master != nil {
 		_ = master.Close()
 	}
 
@@ -381,10 +395,10 @@ func (c *PTYConnector) Stop(ctx context.Context) error {
 	return nil
 }
 
-// reapChild waits up to the grace window for the child to exit, then escalates
-// to SIGKILL and blocks until reaped — so no zombie is left behind. Port of the
-// WNOHANG → grace-poll → SIGKILL escalation in PTYConnector.stop /
-// _reap_within_grace.
+// reapChild waits up to the grace window for the child to exit, then escalates to
+// SIGKILL for its whole process group and blocks until the child is reaped and
+// nobody is left. Port of the WNOHANG → grace-poll → SIGKILL escalation in
+// PTYConnector.stop / _reap_within_grace.
 func (c *PTYConnector) reapChild(child *spawnedChild, waitDone chan struct{}) {
 	if waitDone == nil {
 		return
@@ -394,8 +408,16 @@ func (c *PTYConnector) reapChild(child *spawnedChild, waitDone chan struct{}) {
 		return
 	case <-time.After(stopGraceWindow):
 	}
-	if child.cmd.Process != nil {
-		_ = child.cmd.Process.Kill() // SIGKILL
+	if process := child.cmd.Process; process != nil {
+		// The child leads a session, so its process group is its own.
+		_ = processgroup.Signal(process.Pid, syscall.SIGKILL)
+		_ = process.Kill()
+		defer processgroup.KillTheRest(process.Pid)
+	}
+	// A stalled output sink may still be holding up exit on macOS.
+	// Release the master before the final wait, even in that case.
+	if child.master != nil {
+		_ = child.master.Close()
 	}
 	<-waitDone
 }

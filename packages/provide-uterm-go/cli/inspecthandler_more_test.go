@@ -22,21 +22,15 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
-func TestActionRIDCoercion(t *testing.T) {
-	if actionRID("r3") != "r3" {
-		t.Fatalf("string rid = %q", actionRID("r3"))
-	}
-	if actionRID(float64(7)) != "7" {
-		t.Fatalf("float rid = %q", actionRID(float64(7)))
-	}
-	if actionRID(json.Number("12")) != "12" {
-		t.Fatalf("json.Number rid = %q", actionRID(json.Number("12")))
-	}
-	if actionRID(nil) != "" {
-		t.Fatalf("nil rid = %q", actionRID(nil))
-	}
-	if actionRID(true) != "true" {
-		t.Fatalf("bool rid = %q", actionRID(true))
+func TestInspectRejectsNonStringIDs(t *testing.T) {
+	for _, id := range []any{float64(7), json.Number("12"), nil, true, ""} {
+		raw, err := json.Marshal(map[string]any{"type": "http_action", "action": "drop", "id": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := decodeActionMessage(true, raw); ok {
+			t.Fatalf("accepted id %v", id)
+		}
 	}
 }
 
@@ -175,4 +169,31 @@ func TestInspectInterceptModify(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	t.Fatalf("modify never applied within deadline: status=%d body=%q", last.status, last.body)
+}
+
+// The request log is written after http_req, before the handler starts waiting.
+type decideOnLog struct {
+	gate            *tunnelclient.InterceptGate
+	tried, accepted bool
+}
+
+func (w *decideOnLog) Write(p []byte) (int, error) {
+	if !w.tried {
+		w.tried = true
+		w.accepted = w.gate.Resolve("r1", tunnelclient.InterceptDecision{Action: "drop"})
+	}
+	return len(p), nil
+}
+
+func TestInspectAcceptsDecisionAtAnnouncement(t *testing.T) {
+	gate := tunnelclient.NewInterceptGate(1, "forward")
+	gate.SetEnabled(true)
+	log := &decideOnLog{gate: gate}
+	s := &inspectSession{gate: gate, client: mustConnectDiscardTunnel(t), errw: log,
+		targetPort: originServer(t, func(http.ResponseWriter, *http.Request) { t.Error("dropped request reached the origin") })}
+	rec := httptest.NewRecorder()
+	s.handle(rec, httptest.NewRequest("GET", "/", nil))
+	if !log.accepted || rec.Code != http.StatusBadGateway || gate.PendingCount() != 0 {
+		t.Fatalf("accepted=%v status=%d pending=%d", log.accepted, rec.Code, gate.PendingCount())
+	}
 }

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -25,6 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, DataChunk, encode_control_frame
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.config_schema import SessionDefinition
+from provide.uterm.server.webhook_signing import build_webhook_signature
 
 WORKER_TOKEN = "test-bearer-token-32-chars-long-x"
 POLICY_SECRET = "lifecycle-policy-secret"  # pragma: allowlist secret
@@ -221,7 +223,11 @@ async def _policy_server(
         body: dict[str, Any] = {"action": decision, "reason": f"fixture_{decision}"}
         if timeout_s is not None:
             body["timeout_s"] = timeout_s
-        return JSONResponse(body)
+        response = JSONResponse(body)
+        timestamp = str(time.time())
+        response.headers["X-Uterm-Timestamp"] = timestamp
+        response.headers["X-Uterm-Signature"] = build_webhook_signature(POLICY_SECRET, bytes(response.body), timestamp)
+        return response
 
     async with _serve(app, f"python governance {decision}") as base_url:
         yield f"{base_url}/policy", calls

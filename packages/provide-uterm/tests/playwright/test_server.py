@@ -6,7 +6,11 @@
 
 from __future__ import annotations
 
+import time
+
 from playwright.sync_api import Page, expect
+
+_ADMIN = {"X-Uterm-Principal": "admin", "X-Uterm-Role": "admin"}
 
 
 def _operator_url(base_url: str, session_id: str = "provide-shell") -> str:
@@ -68,6 +72,18 @@ class TestReferenceServerPages:
         expect(page.get_by_role("button", name="Hijack")).to_have_count(0)
         expect(page.locator("#inputfield")).to_be_visible(timeout=5000)
 
+    def test_session_page_stays_on_the_socket_it_opened(self, page: Page, reference_server: str) -> None:
+        sockets: list[str] = []
+        page.on("websocket", lambda socket: sockets.append(socket.url))
+        page.goto(_user_url(reference_server), wait_until="domcontentloaded")
+
+        expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
+        # Presence is what the first socket used to be closed over.
+        expect(page.get_by_text("1 watching")).to_be_visible(timeout=5000)
+        # Longer than the page's first reconnect delay.
+        page.wait_for_timeout(1500)
+        assert len(sockets) == 1
+
     def test_operator_page_can_switch_modes_and_hijack(self, page: Page, reference_server: str) -> None:
         page.goto(_operator_url(reference_server), wait_until="domcontentloaded")
 
@@ -83,6 +99,11 @@ class TestReferenceServerPages:
         expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
 
     def test_replay_page_loads_events_and_navigation_works(self, page: Page, reference_server: str) -> None:
+        # The page reads the recording once. A server that has just started has recorded little.
+        entries = f"{reference_server}/api/sessions/provide-shell/recording/entries"
+        deadline = time.monotonic() + 10
+        while len(page.request.get(entries, headers=_ADMIN).json()) < 2 and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
         page.goto(f"{reference_server}/app/replay/provide-shell", wait_until="domcontentloaded")
 
         # Breadcrumb shows session name and "Replay"

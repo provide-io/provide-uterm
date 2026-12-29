@@ -27,12 +27,9 @@ public class TermSessionTransportCloseLiveTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
-    // Telnet negotiation TelnetTransport.ConnectAsync writes with default options:
-    // WILL NAWS + WILL TTYPE (6), NAWS 80x25 (9), TTYPE IS "ANSI" (10).
-    private const int TelnetHandshakeBytes = 25;
 
     /// <summary>One-route WebSocket server on an ephemeral loopback port.</summary>
-    private static async Task<(WebApplication App, string Url)> StartWsServer(Func<HttpContext, WebSocket, Task> onSocket)
+    internal static async Task<(WebApplication App, string Url)> StartWsServer(Func<HttpContext, WebSocket, Task> onSocket)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -49,7 +46,7 @@ public class TermSessionTransportCloseLiveTests
         return (app, address.Replace("http://", "ws://", StringComparison.Ordinal) + "/ws");
     }
 
-    private static Task ConnectWs(WebSocketTransport transport, string url) =>
+    internal static Task ConnectWs(WebSocketTransport transport, string url) =>
         transport.ConnectAsync("", 0, new ConnectOptions { Ws = new WsOptions { Url = url } });
 
     [Fact]
@@ -149,7 +146,7 @@ public class TermSessionTransportCloseLiveTests
             try
             {
                 using var socket = await listener.AcceptSocketAsync();
-                var buf = new byte[TelnetHandshakeBytes];
+                var buf = new byte[TelnetTransport.Offer.Length];
                 var got = 0;
                 while (got < buf.Length)
                 {

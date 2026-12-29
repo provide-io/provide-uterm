@@ -71,16 +71,13 @@ func (s *msgSink) seen(msg string) bool {
 	}
 }
 
-func TestControlMsgAndPromptIDHelpers(t *testing.T) {
+func TestControlMsg(t *testing.T) {
 	m := controlMsg("pause", "op", 30, 1.5, "h-1")
 	if m["hijack_id"] != "h-1" || m["action"] != "pause" {
 		t.Fatalf("controlMsg = %v", m)
 	}
 	if _, ok := controlMsg("step", "op", 0, 1, "")["hijack_id"]; ok {
 		t.Fatal("empty hijack id must be omitted")
-	}
-	if got := extractPromptID(map[string]any{"prompt_detected": map[string]any{"prompt_id": ""}}); got != nil {
-		t.Fatalf("empty prompt id = %v, want nil", got)
 	}
 }
 
@@ -189,7 +186,7 @@ func TestEgressGuardDefaultsResolveAndTime(t *testing.T) {
 	ts := newTestServer(t, nil)
 	// A DNS-name webhook target goes through the TTL cache, which reads the
 	// server-clock-backed now().
-	if err := ts.srv.egress.AssertWebhookTargetAllowed(context.Background(), "http://localhost:9/hook"); err != nil {
+	if _, err := ts.srv.egress.WebhookRoute(context.Background(), "http://localhost:9/hook"); err != nil {
 		t.Fatalf("server guard refused localhost webhook: %v", err)
 	}
 }
@@ -260,7 +257,7 @@ func TestServeReturnsNilAfterShutdown(t *testing.T) {
 	wrapped := acceptFunc{Listener: ln, accept: func() (net.Conn, error) {
 		// Shutdown waits for Serve to return, so it cannot run on this
 		// goroutine; wait instead until it has closed the listener.
-		once.Do(func() { go func() { shutdownDone <- ts.srv.httpSrv.Shutdown(context.Background()) }() })
+		once.Do(func() { go func() { shutdownDone <- ts.srv.httpSrv.Server.Shutdown(context.Background()) }() })
 		<-ln.closed
 		return nil, net.ErrClosed
 	}}
@@ -280,7 +277,7 @@ func TestPamCaptureSocketConfinedResolveFailures(t *testing.T) {
 	for _, failOn := range []string{socket, dir} {
 		t.Run(filepath.Base(failOn), func(t *testing.T) {
 			log := &recordingLogger{}
-			pi := NewPamIntegration(serverconfig.PamConfig{CaptureSocketDir: strptr(dir)}, newFakeRegistry(), nil, log)
+			pi := NewPamIntegration(serverconfig.PamConfig{CaptureSocketDir: strptr(dir)}, newFakeRegistry(), nil, nil, log)
 			orig := filepathAbs
 			filepathAbs = func(p string) (string, error) {
 				if p == failOn {
@@ -303,7 +300,7 @@ func TestPamRelayCallsFailBeforeSending(t *testing.T) {
 	srv, hits := countingServer(t, nil)
 	log := &recordingLogger{}
 	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify", RelayURL: strptr(srv.URL), RelayToken: strptr("t")},
-		newFakeRegistry(), nil, log)
+		newFakeRegistry(), nil, nil, log)
 	pi.forwardToRelay(context.Background(), map[string]any{"bad": make(chan int)})
 	if !log.has("pam_relay_forward_failed") || hits.Load() != 0 {
 		t.Fatalf("unencodable event: logged=%v hits=%d", log.has("pam_relay_forward_failed"), hits.Load())
@@ -311,7 +308,7 @@ func TestPamRelayCallsFailBeforeSending(t *testing.T) {
 
 	log2 := &recordingLogger{}
 	bad := NewPamIntegration(serverconfig.PamConfig{Mode: "notify", RelayURL: strptr("http://127.0.0.1:1/\x7f"), RelayToken: strptr("t")},
-		newFakeRegistry(), nil, log2)
+		newFakeRegistry(), nil, nil, log2)
 	bad.forwardToRelay(context.Background(), map[string]any{"event": "open"})
 	if !log2.has("pam_relay_forward_failed") {
 		t.Fatal("malformed relay URL not logged on forward")

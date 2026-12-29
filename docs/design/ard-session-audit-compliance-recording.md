@@ -59,8 +59,8 @@ Implementations: `InMemoryRecordingStore` (tests), `FileRecordingStore` (JSONL o
 > `WebhookRecordingStore` (`server/recording.py`). The proposed
 > `S3RecordingStore` and `SqliteRecordingStore` were never built.
 >
-> **Multi-language ports:** Go (`packages/provide-uterm-go/recording`) and C#
-> (`Provide.Uterm.Recording`) implement the same store contract. Query parity
+> **Multi-language ports:** Go (`packages/provide-uterm-go/recording`), C#
+> (`Provide.Uterm.Recording`) and Rust (`packages/provide-uterm-rust/src/recording`) implement the same store contract. Query parity
 > includes `limit=0` → default 200, clamp 1..500, and negative `offset` → skip
 > nothing. See [recording-store-parity.md](../operations/recording-store-parity.md)
 > for method maps, mermaid diagrams, and the asciinema demo matrix.

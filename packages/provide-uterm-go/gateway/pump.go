@@ -14,11 +14,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // helloFrame is the capability hello the gateways send upstream on every
@@ -91,32 +94,13 @@ func normalizeCRLF(raw []byte) []byte {
 	return []byte(s)
 }
 
-// telnetWriteTransform applies the telnet-side output transforms: DEL→BS, CRLF
-// normalization, and the ANSI color downgrade.
+// telnetWriteTransform applies the telnet-side output transforms: CRLF
+// normalization and the ANSI color downgrade. A DEL is legal in the art of a server.
 func telnetWriteTransform(mode colors.ColorMode) func([]byte) []byte {
 	return func(raw []byte) []byte {
-		raw = replaceByte(raw, 0x7f, 0x08)
 		raw = normalizeCRLF(raw)
 		return colors.ApplyColorModeBytes(raw, mode)
 	}
-}
-
-// sshWriteTransform applies only the color downgrade (SSH keeps its own line
-// discipline; no CRLF/DEL rewriting — mirrors _ws_to_ssh).
-func sshWriteTransform(mode colors.ColorMode) func([]byte) []byte {
-	return func(raw []byte) []byte { return colors.ApplyColorModeBytes(raw, mode) }
-}
-
-func replaceByte(b []byte, from, to byte) []byte {
-	out := make([]byte, len(b))
-	for i, c := range b {
-		if c == from {
-			out[i] = to
-		} else {
-			out[i] = c
-		}
-	}
-	return out
 }
 
 // applyRedirect validates and applies a same-origin redirect path to
@@ -124,18 +108,18 @@ func replaceByte(b []byte, from, to byte) []byte {
 // ok=false for a relative, protocol-relative, or absolute (cross-origin) path.
 // Mirrors _apply_redirect.
 func applyRedirect(currentURL, path string) (string, bool) {
-	if path == "" || strings.HasPrefix(path, "//") || strings.Contains(path, "://") || !strings.HasPrefix(path, "/") {
+	const maxRedirectBytes = 8 * 1024
+	if len(path) > maxRedirectBytes || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") ||
+		strings.Contains(path, "://") || strings.ContainsAny(path, " #") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
 		return "", false
 	}
 	u, err := url.Parse(currentURL)
 	if err != nil {
 		return "", false
 	}
-	newPath, newQuery, _ := strings.Cut(path, "?")
-	u.Path = newPath
-	u.RawQuery = newQuery
-	u.Fragment = ""
-	return u.String(), true
+	// Keep escapes intact. Assigning the escaped path to URL.Path would encode it twice.
+	origin := url.URL{Scheme: u.Scheme, User: u.User, Host: u.Host}
+	return origin.String() + path, true
 }
 
 // pumpConfig carries everything one WebSocket pump attempt needs. The client
@@ -146,11 +130,11 @@ func applyRedirect(currentURL, path string) (string, bool) {
 type pumpConfig struct {
 	tlsConfig      *tls.Config
 	header         http.Header
-	identityFrame  map[string]any // sent first when non-nil (SSH identity)
 	clientRx       <-chan []byte
 	clientDone     <-chan struct{}
 	writeClient    func([]byte) error
 	readTransform  func([]byte) (up, reply []byte)
+	encode         func(string) []byte // what a text of the upstream is for the client
 	writeTransform func([]byte) []byte
 	st             *controlState
 }
@@ -158,22 +142,19 @@ type pumpConfig struct {
 // pumpOnce dials wsURL, performs one bidirectional pump, and returns the WS
 // close code (or -1 when unavailable). Mirrors _pipe_ws / _ssh_pump.
 func pumpOnce(ctx context.Context, wsURL string, cfg pumpConfig) (int, error) {
-	dialOpts := &websocket.DialOptions{HTTPHeader: cfg.header}
+	var transport http.RoundTripper
 	if cfg.tlsConfig != nil {
-		dialOpts.HTTPClient = &http.Client{Transport: &http.Transport{TLSClientConfig: cfg.tlsConfig}}
+		transport = &http.Transport{TLSClientConfig: cfg.tlsConfig}
 	}
-	conn, _, err := websocket.Dial(ctx, wsURL, dialOpts)
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPClient: egress.NamedClient(transport), HTTPHeader: cfg.header,
+	})
 	if err != nil {
 		return -1, err
 	}
-	conn.SetReadLimit(-1)
-	defer conn.CloseNow() //nolint:errcheck // best-effort close on pump exit
+	conn.SetReadLimit(1 << 20) // Match the upstream gateway message limit.
+	defer conn.CloseNow()      //nolint:errcheck // best-effort close on pump exit
 
-	if cfg.identityFrame != nil {
-		if err := sendPumpFrame(ctx, conn, cfg.identityFrame); err != nil {
-			return -1, err
-		}
-	}
 	if cfg.st.token != nil {
 		if err := sendPumpFrame(ctx, conn, resumeFrame(cfg.st.token)); err != nil {
 			return -1, err
@@ -226,7 +207,7 @@ func pumpClientToWS(ctx context.Context, conn *websocket.Conn, cfg pumpConfig) {
 func pumpWSToClient(ctx context.Context, conn *websocket.Conn, cfg pumpConfig) int {
 	dec := controlchannel.NewDecoder(controlchannel.DecoderOptions{})
 	for {
-		typ, msg, err := conn.Read(ctx)
+		typ, msg, err := wsalive.Read(ctx, conn)
 		if err != nil {
 			if cs := websocket.CloseStatus(err); cs != -1 {
 				return int(cs)
@@ -259,8 +240,7 @@ func dispatchTextMessage(msg string, dec *controlchannel.Decoder, cfg pumpConfig
 				return true
 			}
 		case controlchannel.DataChunk:
-			raw := controlchannel.ChannelStrToBytes(e.Data)
-			_ = cfg.writeClient(cfg.writeTransform(raw))
+			_ = cfg.writeClient(cfg.writeTransform(cfg.encode(e.Data)))
 		}
 	}
 	return false
@@ -285,8 +265,8 @@ type driveParams struct {
 	header         http.Header
 	tlsConfig      *tls.Config
 	client         io.ReadWriter
-	identityFrame  map[string]any
 	readTransform  func([]byte) (up, reply []byte)
+	encode         func(string) []byte
 	writeTransform func([]byte) []byte
 	showReconnect  func()
 	maxReconnects  int
@@ -310,11 +290,11 @@ func drive(ctx context.Context, p driveParams) {
 	cfg := pumpConfig{
 		tlsConfig:      p.tlsConfig,
 		header:         p.header,
-		identityFrame:  p.identityFrame,
 		clientRx:       clientRx,
 		clientDone:     clientDone,
 		writeClient:    func(b []byte) error { _, err := p.client.Write(b); return err },
 		readTransform:  p.readTransform,
+		encode:         p.encode,
 		writeTransform: p.writeTransform,
 		st:             st,
 	}
@@ -373,8 +353,8 @@ type sessionParams struct {
 	maxRedirects    int
 }
 
-// runGatewaySession is the shared reconnect/redirect loop for the telnet and
-// SSH gateways. Mirrors _run_gateway_session.
+// runGatewaySession is the shared reconnect/redirect loop for the telnet
+// gateway. Mirrors _run_gateway_session.
 func runGatewaySession(ctx context.Context, p sessionParams) {
 	current := p.wsURL
 	attempt := 0

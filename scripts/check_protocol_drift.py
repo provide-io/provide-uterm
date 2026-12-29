@@ -8,20 +8,20 @@
 Four independent drifts, none of which any existing check could see:
 
 1. **Protocol-version disagreement.** The negotiated ``min``/``max``/
-   ``preferred`` triple is declared in *six* places. Python and TypeScript keep
-   one declaration each, but Go and C# each declare it twice — once for the
+   ``preferred`` triple is declared in *seven* places. Python, TypeScript and
+   Rust keep one declaration each, but Go and C# each declare it twice — once for the
    bridge and once for the shell's ``worker_hello`` — with nothing tying the two
    together. A port that bumped ``max`` in its bridge and not its shell would
    advertise one range and negotiate another, and every test in that port would
    still pass, because each side is self-consistent.
 
-2. **Divergent copies of a shared fixture.** ``signature_corpus.json`` is
-   committed twice, byte-identical, under the Go and C# test trees. Regenerating
-   one leaves the other asserting the old behaviour. ``ci/check_fuzz_corpus.sh``
+2. **Divergent copies of a shared fixture.** Corpora such as
+   ``builder_golden.json`` are committed twice, byte-identical, under the Go and
+   C# test trees. Regenerating one leaves the other asserting the old behaviour. ``ci/check_fuzz_corpus.sh``
    covers the two ``conformance/fuzz`` corpora and does not reach these.
 
 3. **Capture-channel disagreement.** The capture wire's channel bytes are
-   declared in Python, Go, TypeScript and the C shim. An unknown channel is
+   declared in Python, Go, TypeScript, Rust, C# and the C shim. An unknown channel is
    ignored by design, so a port missing one fails nothing -- it just quietly
    does less (Go lacked ``stats`` for as long as it existed). Every site must
    name the same channels with the same bytes.
@@ -104,6 +104,15 @@ VERSION_SITES: tuple[tuple[str, str, dict[str, str]], ...] = (
             "preferred": r"\bPREFERRED_PROTOCOL_VERSION\s*=\s*(\d+)",
         },
     ),
+    (
+        "rust/bridge.contracts",
+        "packages/provide-uterm-rust/src/bridge/contracts.rs",
+        {
+            "min": r"^pub const MIN_PROTOCOL_VERSION: i64 = (\d+);",
+            "max": r"^pub const MAX_PROTOCOL_VERSION: i64 = (\d+);",
+            "preferred": r"^pub const PREFERRED_PROTOCOL_VERSION: i64 = (\d+);",
+        },
+    ),
 )
 
 # (label, path, pattern). The pattern captures (name, hex byte) for every channel
@@ -126,6 +135,16 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
         r"^export const CHANNEL_([A-Z][A-Z0-9_]*)\s*=\s*(0x[0-9A-Fa-f]+)\b",
     ),
     (
+        "rust/pty.captureframe",
+        "packages/provide-uterm-rust/src/pty/captureframe.rs",
+        r"^pub const CHANNEL_([A-Z][A-Z0-9_]*): u8 = (0x[0-9A-Fa-f]+);",
+    ),
+    (
+        "csharp/pty.capture",
+        "packages/provide-uterm-csharp/src/Provide.Uterm/Pty/CaptureConnector.cs",
+        r"^\s*internal const byte Channel([A-Z][A-Za-z0-9]*) = (0x[0-9A-Fa-f]+);",
+    ),
+    (
         "c/native.capture",
         "packages/provide-uterm-platform/native/capture/capture.c",
         r"^#define\s+CHANNEL_([A-Z][A-Z0-9_]*)\s+(0x[0-9A-Fa-f]+)\b",
@@ -134,7 +153,7 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
 
 # Fixtures committed in more than one place that must stay byte-identical.
 #
-# Only the signature corpus was listed here at first, and the omission was not
+# Only one corpus was listed here at first, and the omission was not
 # theoretical: the C# copy of frames/python_golden.json had already drifted from
 # Go's, having lost `bytes_read`/`chunks_read` and `mcp_supported`/
 # `vnc_supported`. That mattered because C# had no snapshot counters at all, so
@@ -146,10 +165,6 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
 # level deeper. Until that is fixed, this list is the only thing holding them
 # together.
 TWINNED_FIXTURES: tuple[tuple[str, ...], ...] = (
-    (
-        "packages/provide-uterm-go/ctrlmsg/testdata/signature_corpus.json",
-        "packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/testdata/ctrlmsg/signature_corpus.json",
-    ),
     (
         "packages/provide-uterm-go/ctrlmsg/testdata/builder_golden.json",
         "packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/testdata/ctrlmsg/builder_golden.json",
@@ -240,13 +255,23 @@ PROTOCOL_SOURCES: tuple[str, ...] = (
     "spec/uterm-api.yaml",
     "spec/session_lifecycle_security_scenarios.json",
     "spec/fanout_security_scenarios.json",
+    "spec/gateway_redirects.json",
+    "spec/inspect_actions.json",
+    "spec/tunnel_registration.json",
     "packages/provide-uterm/src/provide/uterm/bridge/schemas.py",
     *(path for _, path, _ in VERSION_SITES),
     *(path for _, path, _ in CAPTURE_CHANNEL_SITES),
 )
 
 # A protocol source may not move without the matrix that documents it moving too.
-PROTOCOL_DOCS: tuple[str, ...] = ("docs/protocol-matrix.md",)
+PROTOCOL_DOCS: tuple[str, ...] = (
+    "docs/protocol-matrix.md",
+    "docs/protocol/sessions.md",
+    "docs/protocol/tunnels.md",
+    "docs/protocol/capture.md",
+    "docs/protocol/operations.md",
+    "docs/protocol/typescript.md",
+)
 
 
 def check_versions() -> list[str]:

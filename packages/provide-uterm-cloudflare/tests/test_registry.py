@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.state.registry import get_kv_session, list_kv_sessions, update_kv_session
 
 
@@ -16,14 +17,14 @@ def _make_kv() -> SimpleNamespace:
     async def put(key: str, value: str, **_kwargs: object) -> None:
         store[key] = value
 
-    async def get(key: str) -> str | None:
-        return store.get(key)
+    async def get(key: str) -> str | JsNull:
+        return store.get(key, JsNull())
 
     async def delete(key: str) -> None:
         store.pop(key, None)
 
     async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-        keys = [{"name": k} for k in store if k.startswith(prefix)]
+        keys = [SimpleNamespace(name=k) for k in store if k.startswith(prefix)]
         return SimpleNamespace(keys=keys)
 
     kv = SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)
@@ -49,16 +50,6 @@ async def test_update_kv_session_writes_on_connect() -> None:
     assert data["session_id"] == "worker-1"
     assert data["connected"] is True
     assert data["hijacked"] is False
-
-
-@pytest.mark.asyncio
-async def test_update_kv_session_deletes_on_disconnect() -> None:
-    kv = _make_kv()
-    env = SimpleNamespace(SESSION_REGISTRY=kv)
-    await update_kv_session(env, "worker-1", connected=True)
-    assert "session:worker-1" in kv._store
-    await update_kv_session(env, "worker-1", connected=False)
-    assert "session:worker-1" not in kv._store
 
 
 @pytest.mark.asyncio
@@ -114,7 +105,9 @@ async def test_get_kv_session_returns_none_for_missing_key() -> None:
 async def test_get_kv_session_returns_session_data() -> None:
     kv = _make_kv()
     env = SimpleNamespace(SESSION_REGISTRY=kv)
-    await update_kv_session(env, "w1", connected=True, meta={"owner": "alice", "display_name": "Test"})
+    await update_kv_session(
+        env, "w1", connected=True, meta={"owner": "alice", "display_name": "Test", "visibility": "private"}
+    )
     result = await get_kv_session(env, "w1")
     assert result is not None
     assert result["session_id"] == "w1"
@@ -142,7 +135,7 @@ def _seed_tunnel_entry(kv: SimpleNamespace, tunnel_id: str, **overrides: object)
 @pytest.mark.asyncio
 async def test_update_kv_session_preserves_tunnel_credentials() -> None:
     # A status heartbeat (worker connect) must NOT wipe the credential / lifecycle
-    # fields the tunnel API wrote: _ensure_credentials reads this same key, so a
+    # fields the tunnel API wrote: _ensure_entry reads this same key, so a
     # blind overwrite would null tunnel auth ~60s after every connect.
     kv = _make_kv()
     env = SimpleNamespace(SESSION_REGISTRY=kv)
@@ -208,7 +201,7 @@ async def test_update_kv_session_ignores_nondict_existing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_update_kv_session_survives_get_error() -> None:
+async def test_update_kv_session_writes_nothing_while_the_entry_is_unreadable() -> None:
     kv = _make_kv()
 
     async def boom(_key: str) -> str | None:
@@ -216,7 +209,6 @@ async def test_update_kv_session_survives_get_error() -> None:
 
     kv.get = boom
     env = SimpleNamespace(SESSION_REGISTRY=kv)
-    # The merge read failing must not stop the status write.
+    # The entry may hold the digests of a tunnel's tokens, which would be gone.
     await update_kv_session(env, "tunnel-5", connected=True)
-    data = json.loads(kv._store["session:tunnel-5"])
-    assert data["session_id"] == "tunnel-5"
+    assert "session:tunnel-5" not in kv._store

@@ -22,6 +22,12 @@ import (
 	"time"
 )
 
+// plainAgentIDRe is what an agent id may be. It names a log file and is an
+// argument to the worker, so it is a plain word: nothing that is a path, and no
+// leading dash for the worker to read as an option. Mirrors the spawn module's
+// _AGENT_ID_RE.
+var plainAgentIDRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+
 // agentIDRe matches the canonical agent_NNN id, mirroring _AGENT_ID_RE.
 var agentIDRe = regexp.MustCompile(`^agent_(\d+)$`)
 
@@ -62,9 +68,19 @@ type AgentProcessManager struct {
 	getenv       func(string) string
 	environ      func() []string
 
+	// These are guarded by the manager's lock: the agents whose process is being
+	// started, what waits for an agent to end to start it again, and whether nothing is
+	// started any more.
+	starting   map[string]*launch
+	restarting map[string]*restart
+	closing    bool
+
+	// round is held for a look at the whole fleet.
+	round sync.Mutex
+
+	// mu is taken last, also while the manager's lock is held.
 	mu                sync.Mutex
-	spawnCancel       context.CancelFunc
-	spawnWG           sync.WaitGroup
+	spawns            *spawnTasks
 	queuedSince       map[string]float64
 	queuedLaunchDelay float64
 	nextAgentIndex    int
@@ -88,6 +104,8 @@ func NewAgentProcessManager(mgr *AgentManager, workerRegistry map[string]WorkerR
 		SpawnCommand:      defaultSpawnCommand,
 		getenv:            os.Getenv,
 		environ:           os.Environ,
+		starting:          map[string]*launch{},
+		restarting:        map[string]*restart{},
 		queuedSince:       map[string]float64{},
 		queuedLaunchDelay: 30.0,
 		spawnNameStyle:    "random",
@@ -114,28 +132,33 @@ func parseAgentIndex(agentID string) (int, bool) {
 
 // SyncNextAgentIndex advances nextAgentIndex past every known id.
 func (pm *AgentProcessManager) SyncNextAgentIndex() int {
-	maxSeen := -1
-	seen := map[string]struct{}{}
 	pm.manager.mu.Lock()
-	for id := range pm.manager.Agents {
-		seen[id] = struct{}{}
-	}
-	for id := range pm.manager.Processes {
-		seen[id] = struct{}{}
-	}
-	pm.manager.mu.Unlock()
-	for id := range seen {
-		if idx, ok := parseAgentIndex(id); ok && idx > maxSeen {
-			maxSeen = idx
-		}
-	}
+	defer pm.manager.mu.Unlock()
+	return pm.reserveIndexes(0)
+}
+
+// reserveIndexes returns the first of count indexes that no agent has had, and none else
+// gets. The caller holds the manager's lock.
+func (pm *AgentProcessManager) reserveIndexes(count int) int {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	if maxSeen+1 > pm.nextAgentIndex {
-		pm.nextAgentIndex = maxSeen + 1
+	next := pm.nextAgentIndex
+	for id := range pm.manager.Agents {
+		if index, ok := parseAgentIndex(id); ok {
+			next = max(next, index+1)
+		}
 	}
-	return pm.nextAgentIndex
+	for id := range pm.manager.Processes {
+		if index, ok := parseAgentIndex(id); ok {
+			next = max(next, index+1)
+		}
+	}
+	pm.nextAgentIndex = next + count
+	return next
 }
+
+// indexedAgentID is the id of the agent that has an index.
+func indexedAgentID(index int) string { return fmt.Sprintf("agent_%03d", index) }
 
 // NoteAgentID advances nextAgentIndex to accommodate an externally supplied id.
 func (pm *AgentProcessManager) NoteAgentID(agentID string) {
@@ -150,17 +173,11 @@ func (pm *AgentProcessManager) NoteAgentID(agentID string) {
 	}
 }
 
-// AllocateAgentID returns a fresh unused agent_NNN id. SyncNextAgentIndex
-// first moves the counter past every id the manager knows, so the counter's
-// value is free; taking it and advancing under one lock also keeps two
-// concurrent allocations from handing out the same id.
+// AllocateAgentID returns an agent_NNN id that nobody has, and nobody else gets.
 func (pm *AgentProcessManager) AllocateAgentID() string {
-	pm.SyncNextAgentIndex()
-	pm.mu.Lock()
-	defer pm.mu.Unlock()
-	idx := pm.nextAgentIndex
-	pm.nextAgentIndex++
-	return fmt.Sprintf("agent_%03d", idx)
+	pm.manager.mu.Lock()
+	defer pm.manager.mu.Unlock()
+	return indexedAgentID(pm.reserveIndexes(1))
 }
 
 // loadWorkerType reads worker_type and the raw config from a config file.
@@ -171,7 +188,7 @@ func (pm *AgentProcessManager) loadWorkerType(configPath string) (string, map[st
 	raw := map[string]any{}
 	data, err := os.ReadFile(configPath) //nolint:gosec // path is sandbox-validated by the route
 	if err != nil {
-		pm.logger.Warn("worker_type_read_failed", "config_path", configPath, "error", err.Error())
+		pm.logger.Warn("worker_type_read_failed", "error_type", fmt.Sprintf("%T", err))
 		return "default", raw
 	}
 	if json.Unmarshal(data, &raw) == nil {
@@ -230,11 +247,14 @@ func (pm *AgentProcessManager) buildWorkerEnv(envPrefix string, agentEntry *Agen
 		}
 	}
 	pm.scopeWorkerTokens(env, agentID)
-	if pm.spawnNameStyle != "" {
-		env[envPrefix+"NAME_STYLE"] = pm.spawnNameStyle
+	pm.mu.Lock()
+	style, base := pm.spawnNameStyle, pm.spawnNameBase
+	pm.mu.Unlock()
+	if style != "" {
+		env[envPrefix+"NAME_STYLE"] = style
 	}
-	if pm.spawnNameBase != "" {
-		env[envPrefix+"NAME_BASE"] = pm.spawnNameBase
+	if base != "" {
+		env[envPrefix+"NAME_BASE"] = base
 	}
 	if agentEntry != nil && registryEntry != nil {
 		registryEntry.ConfigureWorkerEnv(env, agentEntry, pm.manager, rawConfig)
@@ -267,33 +287,21 @@ func envSlice(env map[string]string) []string {
 	return out
 }
 
-// SpawnAgent spawns a worker for agentID from configPath, mirroring
-// process_impl_spawn.spawn_agent.
-func (pm *AgentProcessManager) SpawnAgent(ctx context.Context, configPath, agentID string) (string, error) {
-	pm.NoteAgentID(agentID)
-	pm.manager.mu.Lock()
-	nAgents := len(pm.manager.Agents)
-	pm.manager.mu.Unlock()
-	if nAgents >= pm.manager.MaxAgents {
-		return "", fmt.Errorf("Max agents (%d) reached", pm.manager.MaxAgents) //nolint:staticcheck // matches Python error text
-	}
-	if _, err := os.Stat(configPath); err != nil {
-		return "", fmt.Errorf("Config not found: %s", configPath) //nolint:staticcheck // matches Python error text
-	}
-
-	pm.logger.Info("spawning_agent", "agent_id", agentID, "config_path", configPath)
+// start starts an agent there is room for, and enters it.
+func (pm *AgentProcessManager) start(ctx context.Context, configPath, agentID string) error {
+	pm.logger.Info("spawning_agent", "agent_id", agentID)
 
 	workerType, raw := pm.loadWorkerType(configPath)
 
 	if !pm.policyGate.InterceptSpawn(ctx, agentID, configPath, raw) {
 		pm.logger.Warn("agent_spawn_rejected_by_policy", "agent_id", agentID)
-		return "", fmt.Errorf("Spawn rejected by policy for agent %s", agentID) //nolint:staticcheck // matches Python error text
+		return fmt.Errorf("Spawn rejected by policy for agent %s", agentID) //nolint:staticcheck // matches Python error text
 	}
 
 	registryEntry, err := pm.getRegistryEntry(workerType, configPath)
 	if err != nil {
-		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error", err.Error())
-		return "", fmt.Errorf("Failed to spawn agent: %w", err) //nolint:staticcheck // matches Python error text
+		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error_type", fmt.Sprintf("%T", err))
+		return fmt.Errorf("Failed to spawn agent: %w", err) //nolint:staticcheck // matches Python error text
 	}
 	cmd := pm.SpawnCommand(registryEntry.WorkerModule(), configPath, agentID)
 
@@ -305,18 +313,21 @@ func (pm *AgentProcessManager) SpawnAgent(ctx context.Context, configPath, agent
 
 	proc, err := pm.spawnProcess(agentID, cmd, env)
 	if err != nil {
-		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error", err.Error())
-		return "", fmt.Errorf("Failed to spawn agent: %w", err) //nolint:staticcheck // matches Python error text
+		pm.logger.Error("agent_spawn_failed", "agent_id", agentID, "error_type", fmt.Sprintf("%T", err))
+		return fmt.Errorf("Failed to spawn agent: %w", err) //nolint:staticcheck // matches Python error text
 	}
 
 	now := nowUnix()
 	pm.manager.mu.Lock()
 	if agent, ok := pm.manager.Agents[agentID]; ok {
 		agent.PID = intPtr(proc.PID())
+		agent.Config = strPtr(configPath) // what a restart starts it from again
 		agent.State = "running"
 		agent.LastUpdateTime = now
 		agent.StartedAt = floatPtr(now)
-		agent.StoppedAt = nil
+		// How the process before it ended says nothing about this one.
+		agent.StoppedAt, agent.CompletedAt, agent.ErrorTimestamp = nil, nil, nil
+		agent.ExitReason, agent.ErrorMessage, agent.ErrorType = nil, nil, nil
 	} else {
 		a := newAgentStatus(agentID)
 		a.PID = intPtr(proc.PID())
@@ -335,7 +346,7 @@ func (pm *AgentProcessManager) SpawnAgent(ctx context.Context, configPath, agent
 
 	pm.logger.Info(EventAgentSpawned, "agent_id", agentID, "pid", proc.PID(), "worker_type", workerType)
 	pm.manager.BroadcastStatus()
-	return agentID, nil
+	return nil
 }
 
 // spawnProcess opens the worker log (rotating an oversized one), starts the
@@ -376,37 +387,29 @@ func (pm *AgentProcessManager) spawnProcess(agentID string, argv []string, env m
 	return newManagedProcess(cmd), nil
 }
 
-// resolveStopPid mirrors _resolve_stop_pid.
-func resolveStopPid(process processHandle, pid int) int {
-	if pid > 0 {
-		return pid
-	}
-	if process != nil {
-		return process.PID()
-	}
-	return 0
-}
-
-// stopProcessTree terminates a process group gracefully then forcefully,
-// mirroring _stop_process_tree. When process is nil, only the fallback SIGKILL
-// signal is sent (no wait).
-func (pm *AgentProcessManager) stopProcessTree(agentID string, process processHandle, pid int, timeout time.Duration) {
-	resolvedPid := resolveStopPid(process, pid)
-	if resolvedPid <= 0 {
+// stopProcessTree terminates a worker this manager started, and everything in
+// its group: gracefully, then forcefully. Mirrors _stop_process_tree.
+//
+// The only process ever signalled is the child the manager holds a handle to.
+// An agent record carries a pid too, but the worker reports that one about
+// itself, so it is for display: signalling it would let any worker aim the
+// manager's SIGKILL at another process group.
+func (pm *AgentProcessManager) stopProcessTree(agentID string, process processHandle, timeout time.Duration) {
+	if process == nil {
 		return
 	}
-	if process == nil {
-		_ = signalGroupByPID(resolvedPid, syscall.SIGKILL)
-		pm.logger.Warn("agent_force_killed", "agent_id", agentID)
+	if !process.GroupLives() {
 		return
 	}
 	_ = process.SignalGroup(syscall.SIGTERM)
 	if err := process.WaitExit(timeout); err == nil {
+		process.FinishGroup()
 		pm.logger.Info("agent_terminated", "agent_id", agentID)
 		return
 	}
 	_ = process.SignalGroup(syscall.SIGKILL)
 	_ = process.WaitExit(1 * time.Second)
+	process.FinishGroup()
 	pm.logger.Warn("agent_force_killed", "agent_id", agentID)
 }
 
@@ -414,16 +417,13 @@ func (pm *AgentProcessManager) stopProcessTree(agentID string, process processHa
 // kill_agent.
 func (pm *AgentProcessManager) KillAgent(agentID string) {
 	pm.logger.Info(EventAgentKilled, "agent_id", agentID)
+	pm.cancelRestarts(agentID)
+	pm.settled(agentID)
 	pm.manager.mu.Lock()
 	process := pm.manager.Processes[agentID]
-	agent := pm.manager.Agents[agentID]
-	fallbackPid := 0
-	if process == nil && agent != nil && agent.PID != nil {
-		fallbackPid = *agent.PID
-	}
 	pm.manager.mu.Unlock()
 
-	pm.stopProcessTree(agentID, process, fallbackPid, time.Duration(stopTimeoutS*float64(time.Second)))
+	pm.stopProcessTree(agentID, process, time.Duration(stopTimeoutS*float64(time.Second)))
 
 	now := nowUnix()
 	pm.manager.mu.Lock()
@@ -433,9 +433,15 @@ func (pm *AgentProcessManager) KillAgent(agentID string) {
 	}
 	delete(pm.manager.Processes, agentID)
 	pm.manager.mu.Unlock()
-	pm.releaseAgentAccount(agentID)
 	pm.manager.BroadcastStatus()
 }
 
-// releaseAgentAccount is a no-op in the bare manager (no account pool plugin).
-func (pm *AgentProcessManager) releaseAgentAccount(_ string) {}
+// endProcess ends what runs under an id, if anything does. The agent stays registered as
+// it is.
+func (pm *AgentProcessManager) endProcess(agentID string) {
+	pm.manager.mu.Lock()
+	process := pm.manager.Processes[agentID]
+	delete(pm.manager.Processes, agentID)
+	pm.manager.mu.Unlock()
+	pm.stopProcessTree(agentID, process, stopTimeout)
+}

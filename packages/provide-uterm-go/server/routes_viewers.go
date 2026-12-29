@@ -11,36 +11,26 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"unicode/utf8"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
-
-// viewerRevokedCloseCode is the close code a revoked share viewer's socket gets:
-// an application code (4000-4999) so a client can tell "access was taken away"
-// from a drop or a policy refusal and stop reconnecting. 4410 echoes HTTP 410.
-const viewerRevokedCloseCode = 4410
-
-// viewerRevokedReason is deliberately generic: the embedder knows why.
-const viewerRevokedReason = "viewer access revoked"
 
 // registerViewerRoutes wires POST /api/sessions/{session_id}/viewers/revoke
 // (port of routes/viewers.py). Runtime-native, not a shared RouteDef.
-func (s *Server) registerViewerRoutes(mux *http.ServeMux) {
+func (s *Server) registerViewerRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/sessions/{session_id}/viewers/revoke", s.authenticated(s.handleRevokeViewers))
 }
 
 // jsonWhitespace is the whitespace JSON allows around a value (RFC 8259).
 const jsonWhitespace = " \t\r\n"
 
-// errInvalidRevokeBody and errNotThisSessionsSubject are the two ways a
-// revoke body is refused, each answered 422 with its own detail.
-var (
-	errInvalidRevokeBody      = errors.New("invalid request body")
-	errNotThisSessionsSubject = errors.New("subject must be a share subject of this session")
-)
+// errNotThisSessionsSubject refuses a revoke body that is one, but not for this session.
+var errNotThisSessionsSubject = errors.New("subject must be a share subject of this session")
 
 // requestedSubject returns the share subject the body names, or "" to revoke
 // every share viewer (a session's share subject is never empty). No body, a
@@ -54,7 +44,7 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	// reading is a 512-byte subject in its envelope.
 	raw, err := io.ReadAll(io.LimitReader(r.Body, serverauth.ShareViewerRevokeBodyMaxBytes+1))
 	if err != nil || len(raw) > serverauth.ShareViewerRevokeBodyMaxBytes {
-		return "", errInvalidRevokeBody
+		return "", errBodyInvalid
 	}
 	// JSON's own whitespace only, as every port trims, so a body of other
 	// Unicode spaces is malformed everywhere rather than empty in some ports.
@@ -62,11 +52,17 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	if len(raw) == 0 {
 		return "", nil
 	}
+	if !isJSONType(r.Header.Get("Content-Type")) {
+		return "", errBodyInvalid
+	}
 	// Invalid UTF-8 is refused, as the reference refuses it, rather than
 	// decoded with replacement characters into a subject nobody holds.
+	if !utf8.Valid(raw) {
+		return "", errBodyNotUTF8
+	}
 	var fields map[string]json.RawMessage
-	if !utf8.Valid(raw) || json.Unmarshal(raw, &fields) != nil {
-		return "", errInvalidRevokeBody
+	if boundedjson.Unmarshal(raw, &fields) != nil {
+		return "", errBodyInvalid
 	}
 	// Only a null body decodes to a nil map ({} is an empty one).
 	if fields == nil {
@@ -74,7 +70,7 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	}
 	for key := range fields {
 		if key != "subject" {
-			return "", errInvalidRevokeBody
+			return "", errBodyInvalid
 		}
 	}
 	token, named := fields["subject"]
@@ -86,8 +82,8 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	var value any
 	_ = json.Unmarshal(token, &value)
 	subject, isString := value.(string)
-	if !isString || spellsLoneSurrogate(token) {
-		return "", errInvalidRevokeBody
+	if !isString || controlchannel.HasLoneSurrogate(string(token)) {
+		return "", errBodyInvalid
 	}
 	if !serverauth.IsShareSubjectOf(subject, sessionID) {
 		return "", errNotThisSessionsSubject
@@ -95,47 +91,31 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	return subject, nil
 }
 
-// spellsLoneSurrogate reports whether a JSON string token (quotes included)
-// holds a \u escape of a surrogate that is not half of a pair. encoding/json
-// decodes one to U+FFFD, a subject other than the one sent; the other ports
-// refuse it as not text, and so does this one. The token has already decoded,
-// so every escape in it is complete.
-func spellsLoneSurrogate(token []byte) bool {
-	high := false
-	for i := 0; i < len(token); i++ {
-		code := -1
-		if token[i] == '\\' {
-			i++
-			if token[i] == 'u' {
-				parsed, _ := strconv.ParseUint(string(token[i+1:i+5]), 16, 16)
-				code = int(parsed)
-				i += 4
-			}
-		}
-		low := code >= 0xDC00 && code <= 0xDFFF
-		if high != low {
-			return true
-		}
-		high = code >= 0xD800 && code <= 0xDBFF
-	}
-	return false
-}
-
 // handleRevokeViewers records a share-viewer cutoff for the session, or for one
 // share subject of it when the body names one, and closes every live browser
 // socket held by a share viewer it now refuses. Allowed to whoever may change
 // the session (session.control.update).
 func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
-	id, _, ok := s.gatedSession(w, r, "session.control.update")
+	id, def, ok := s.gatedSession(w, r, "session.control.update")
 	if !ok {
 		return
 	}
 	subject, err := requestedSubject(r, id)
-	if err != nil {
+	if errors.Is(err, errNotThisSessionsSubject) {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if !refuseBody(w, err) {
+		return
+	}
 	authz := s.deps.Authz
+	// Cutoffs of sessions that have since been deleted go first: nothing is
+	// left for them to refuse, and keeping them is what would fill the table.
+	for _, held := range authz.ShareViewerRevokedSessions() {
+		if _, known := s.deps.Registry.GetDefinition(r.Context(), held); !known {
+			authz.ForgetShareViewers(held)
+		}
+	}
 	var revokedAt float64
 	if subject == "" {
 		revokedAt, ok = s.revokeSession(w, r, id)
@@ -153,23 +133,18 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 	// than viewer, and what is revoked is the token, not the role. The predicate
 	// is the same either way: a subject cutoff refuses that subject's sockets
 	// and nobody else's.
-	closed := s.deps.Hub.CloseBrowsersWhere(r.Context(), id, func(ws hub.BrowserConn, _ string) bool {
-		bc, isBrowser := ws.(*browserConn)
-		return isBrowser && authz.ShareViewerRevoked(bc.principal, id)
-	}, viewerRevokedCloseCode, viewerRevokedReason)
-	// Live event streams opened with a revoked token end too, and count.
-	closed += s.viewerStreams.revoke(authz, id)
-	detail := map[string]any{"session_id": id, "closed": closed, "revoked_at": revokedAt}
+	closed := s.visits.ViewersRevoked(id)
+	detail := map[string]any{"closed": closed, "revoked_at": revokedAt}
 	if subject != "" {
 		detail["subject"] = subject
 	}
-	s.audit(r, "session.viewers.revoke", detail)
+	s.audit(r, "session.viewers.revoke", id, def.TenantID, detail)
 	answer := map[string]any{
 		"session_id":   id,
 		"revoked_at":   revokedAt,
 		"closed":       closed,
-		"close_code":   viewerRevokedCloseCode,
-		"close_reason": viewerRevokedReason,
+		"close_code":   withdrawal.LinkEnded.Code,
+		"close_reason": withdrawal.LinkEnded.Reason,
 	}
 	// The subject that was applied, so a caller can see its body was honoured.
 	// Absent for a whole-session revoke, whose answer keeps its original shape.
@@ -184,14 +159,15 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, id string) (float64, bool) {
 	authz := s.deps.Authz
 	// The embedder's service token is a global admin and revokes for everyone,
-	// so only other callers are held to a per-principal share of the table.
+	// so only other callers are held to a per-principal share of the table. An
+	// admin of a tenant is one of them: the table is the whole server's.
 	var revokedAt float64
 	var evicted string
 	var err error
-	if p := principalOf(r); authz.IsAdmin(p) {
+	if p := principalOf(r); p.TenantID == nil && authz.IsAdmin(p) {
 		revokedAt, err = authz.RevokeShareViewers(id, s.deps.Clock.Wall())
 	} else {
-		revokedAt, evicted, err = authz.RevokeShareViewersBy(id, s.deps.Clock.Wall(), p.SubjectID)
+		revokedAt, evicted, err = authz.RevokeShareViewersBy(id, s.deps.Clock.Wall(), identityOf(p))
 	}
 	if err != nil {
 		detailError(w, http.StatusTooManyRequests, "too many sessions with revoked viewers; try again later")
@@ -200,7 +176,7 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, id string
 	// The cap made room by dropping this principal's oldest cutoff, so that
 	// session's earlier share tokens are admitted again: say so.
 	if evicted != "" {
-		s.audit(r, "session.viewers.cutoff_evicted", map[string]any{"session_id": evicted, "revoked_session_id": id})
+		s.audit(r, "session.viewers.cutoff_evicted", evicted, s.sessionTenant(evicted), map[string]any{"revoked_session_id": id})
 	}
 	return revokedAt, true
 }

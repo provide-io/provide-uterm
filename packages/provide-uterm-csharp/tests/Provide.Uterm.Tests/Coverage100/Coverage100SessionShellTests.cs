@@ -147,36 +147,9 @@ public sealed class Coverage100SessionShellTests
         Assert.Contains("late", clamped, StringComparison.Ordinal);
 
         Assert.Contains("no displayable output", await CastAsync("{\"version\":2}\n[0.0,\"o\",\"\"]\n"), StringComparison.Ordinal);
-        Assert.Contains("no output events", await CastAsync("{\"version\":2}\n[true,\"o\",\"x\"]\n"), StringComparison.Ordinal);
+        Assert.Contains("no output events", await CastAsync("{\"version\":2}\n[null,\"o\",\"x\"]\n"), StringComparison.Ordinal);
         Assert.Contains("version: None", await CastAsync("{\"version\":null}\n"), StringComparison.Ordinal);
         Assert.Contains("version: 2.5", await CastAsync("{\"version\":2.5}\n"), StringComparison.Ordinal);
         Assert.Contains("version: True", await CastAsync("{\"version\":true}\n"), StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task Ushell_connector_streams_an_animation_and_ends_it_with_a_prompt()
-    {
-        using var http = new HttpClient(new CastHandler("{\"version\":2}\n[0.0,\"o\",\"x\"]\n[0.002,\"o\",\"y\"]\n"));
-        var connector = new UshellConnector("c100-shell", new UshellConnectorConfig { HttpClient = http, PollDelay = TimeSpan.FromMilliseconds(1) });
-        Assert.Equal("c100-shell", connector.SessionId);
-        IConnector ic = connector;
-        Assert.Throws<ArgumentException>(() => ic.SetMode("sideways"));
-        connector.Start();
-        Assert.Equal(2, ic.Events().Count); // welcome
-        Assert.Empty(ic.Events()); // nothing pending
-        Assert.Empty(connector.PollMessages()); // idle poll sleeps the (default) poll delay
-
-        await ic.HandleInputAsync("cast --fps 1000 http://example.test/c.cast\r");
-        var frames = new List<string>();
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!frames.Any(f => f.EndsWith(ShellOutput.Prompt, StringComparison.Ordinal) && f.Length == ShellOutput.Prompt.Length))
-        {
-            Assert.True(DateTime.UtcNow < deadline, "animation never finished");
-            frames.AddRange(ic.Events().Select(e => e.GetValueOrDefault("data")?.ToString() ?? ""));
-            await Task.Delay(5);
-        }
-
-        Assert.Contains("y", frames);
-        connector.Stop();
     }
 }

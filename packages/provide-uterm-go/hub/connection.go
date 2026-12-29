@@ -5,7 +5,14 @@
 
 package hub
 
-import "context"
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
+)
 
 // ConnectionManager owns the worker/browser connection-churn surface: the REST
 // rate-limit gates, worker WS lifecycle (register/deregister/hello/tunnel-flag/
@@ -47,21 +54,64 @@ func (c *ConnectionManager) AllowRESTSendFor(clientID string) bool {
 // WorkerToken returns the configured worker bearer token. Port of worker_token.
 func (c *ConnectionManager) WorkerToken() *string { return c.hub.workerToken }
 
+// IsWorkerToken reports whether provided is the worker bearer token; it never is
+// when there is none, which a blank one is. Port of is_worker_token.
+func (c *ConnectionManager) IsWorkerToken(provided string) bool {
+	return c.hasWorkerToken() && subtle.ConstantTimeCompare([]byte(provided), []byte(*c.hub.workerToken)) == 1
+}
+
+// AdmitsWorker reports whether a peer that presents provided may register a
+// worker. Without a token anybody who reaches the hub could, and a worker answers
+// for its session, so the program that builds the hub has to ask for that. Port
+// of admits_worker.
+func (c *ConnectionManager) AdmitsWorker(provided string) bool {
+	if c.hasWorkerToken() {
+		return c.IsWorkerToken(provided)
+	}
+	return c.hub.allowWorkersWithoutToken
+}
+
+func (c *ConnectionManager) hasWorkerToken() bool {
+	return c.hub.workerToken != nil && strings.TrimSpace(*c.hub.workerToken) != ""
+}
+
 // -- Worker connection lifecycle ---------------------------------------------
 
-// RegisterWorker registers ws as the active worker for workerID, clearing stale
-// (expired) hijack state from a prior session. Port of register_worker. Returns
-// (prevWasHijacked, error); a full worker map for a brand-new worker id yields a
-// [WebSocketRejection] with code 1008.
+// RegisterWorker registers ws as the active worker for workerID. A lease lives on until
+// it expires, whoever comes and goes: a worker that connects meanwhile is told to pause
+// before anything else reaches it. A tunnel has no agent that could, so it is told
+// nothing. Port of register_worker. Returns whether the session had a lease that has
+// expired and has none now, which the caller tells the browsers; a full worker map for a
+// brand-new worker id yields a [WebSocketRejection] with code 1008.
 func (c *ConnectionManager) RegisterWorker(ctx context.Context, workerID string, ws WorkerWS) (bool, error) {
-	return c.RegisterWorkerWithTransport(ctx, workerID, ws, false)
+	return c.RegisterWorkerWithTransport(ctx, workerID, ws, false, c.hub.NextArrival())
 }
+
+// ErrWorkerReplaced reports that a newer connection of the worker stands, which an
+// older one is not to displace. Port of WorkerReplacedError.
+var ErrWorkerReplaced = errors.New("a newer connection of the worker stands")
+
+// CloseReplaced tells a worker that a later connection of its id stands. It may be
+// gone already. Port of close_replaced.
+func CloseReplaced(ctx context.Context, ws WorkerWS) {
+	if closer, ok := ws.(WorkerCloser); ok {
+		_ = closer.Close(ctx, bridge.WorkerReplacedCloseCode, bridge.WorkerReplacedReason) //nolint:errcheck // see above
+	}
+}
+
+// NextArrival numbers the connections of workers in the order they arrive. A route
+// takes a number before it answers the upgrade, for the answer may take longer than
+// the worker waits: it comes back, and its older connection is registered after the
+// newer. Port of worker_arrivals.
+func (h *TermHub) NextArrival() uint64 { return h.arrivals.Add(1) }
 
 // RegisterWorkerWithTransport publishes the worker identity and wire codec in
 // one lock transition, so no input reservation can capture a mismatched codec.
+// arrival is the connection's [TermHub.NextArrival]; when one that arrived later
+// stands, the error is ErrWorkerReplaced.
 func (c *ConnectionManager) RegisterWorkerWithTransport(
-	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool,
-) (bool, error) {
+	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool, arrival uint64,
+) (leaseEnded bool, err error) {
 	hub := c.hub
 	for {
 		hub.lock.Lock()
@@ -77,31 +127,63 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 			}
 			continue
 		}
-		if hub.State.HasValidRESTLease(st) {
+		if st.WorkerWS != nil && arrival < st.WorkerArrival {
 			hub.lock.Unlock()
-			return false, &WebSocketRejection{Code: 1008, Reason: "worker has active REST hijack"}
+			return false, ErrWorkerReplaced
 		}
 		if len(st.Events) > hub.eventDequeMaxlen {
 			st.Events = st.Events[len(st.Events)-hub.eventDequeMaxlen:]
 		}
-		now := hub.clock.Monotonic()
-		expired := st.HijackSession != nil && st.HijackSession.LeaseExpiresAt <= now
-		prevWasHijacked := expired || (st.HijackSession == nil && st.HijackOwner != nil)
-		if expired {
-			st.HijackSession = nil
+		lease := st.Lease()
+		if rest, dash := lease.Expire(hub.clock.Monotonic()); rest || dash {
+			if dash {
+				_ = hub.markBrowserResumeOwnerLocked(ctx, st.HijackOwner, false) // It ends as well.
+			}
+			st.ApplyLease(lease)
+			leaseEnded = lease.IsIdle()
 		}
-		if prevWasHijacked {
-			st.clearDashboardOwner()
+		var lifecycle *LifecycleReservation
+		if !isTunnel && !lease.IsIdle() {
+			// Not under the lock, for it may take a while. Nobody ends the lease, nor takes
+			// the worker's place, before it has been told.
+			lifecycle = hub.beginLifecycleLocked(st, "register_pause")
+			hub.lock.Unlock()
+			c.tellWhoseItIs(ctx, workerID, ws, lease)
+			hub.lock.Lock()
+			st.LifecyclePending = nil
+		}
+		replaced := st.WorkerWS
+		if st.IsTunnelWorker || isTunnel {
+			st.LastSnapshot = nil
 		}
 		st.WorkerWS = ws
+		st.WorkerArrival = arrival
 		st.IsTunnelWorker = isTunnel
+		st.forgetWhoWaits() // It is asked for a screen for everybody.
 		// A fresh socket has not announced its mode yet, whatever the previous
 		// one said. See WorkerTermState.HelloApplied.
 		st.HelloApplied = false
 		st.WorkerGeneration++
+		if lifecycle != nil {
+			close(lifecycle.Done)
+		}
 		hub.lock.Unlock()
+		if replaced != nil && replaced != ws {
+			// Not waited for: a peer that is gone answers no close.
+			go CloseReplaced(context.WithoutCancel(ctx), replaced)
+		}
 		hub.logger.Info(eventSessionRegistered, "worker_id", workerID, "session_type", "worker")
-		return prevWasHijacked, nil
+		return leaseEnded, nil
+	}
+}
+
+// tellWhoseItIs tells a worker that has just connected to pause. One that is gone
+// already ends soon.
+func (c *ConnectionManager) tellWhoseItIs(ctx context.Context, workerID string, ws WorkerWS, lease HijackLease) {
+	opCtx, cancel := boundedOperationContext(ctx)
+	defer cancel()
+	if err := c.hub.Router.deliverWorker(opCtx, ws, false, pauseFrameFor(lease, c.hub.clock.Wall())); err != nil {
+		c.hub.logger.Debug("pause_worker_failed", "worker_id", workerID, "error", err)
 	}
 }
 
@@ -185,17 +267,6 @@ func (c *ConnectionManager) SetWorkerHello(ctx context.Context, workerID, mode s
 	}
 }
 
-// UpdateLastSnapshot stores snapshot as the most recent snapshot for workerID.
-// Port of update_last_snapshot.
-func (c *ConnectionManager) UpdateLastSnapshot(_ context.Context, workerID string, snapshot map[string]any) {
-	hub := c.hub
-	hub.lock.Lock()
-	defer hub.lock.Unlock()
-	if st := hub.registry.Get(workerID); st != nil {
-		st.LastSnapshot = snapshot
-	}
-}
-
 // DeregisterWorker clears ws as the active worker if it is still current. Port
 // of deregister_worker. Returns (shouldBroadcastDisconnect, wasHijacked).
 func (c *ConnectionManager) DeregisterWorker(ctx context.Context, workerID string, ws WorkerWS) (bool, bool) {
@@ -215,7 +286,7 @@ func (c *ConnectionManager) DeregisterWorker(ctx context.Context, workerID strin
 			continue
 		}
 		wasHijacked := st.HijackSession != nil || st.HijackOwner != nil
-		st.WorkerWS = nil
+		st.clearWorker()
 		st.WorkerGeneration++
 		st.HijackSession = nil
 		st.clearDashboardOwner()
@@ -226,10 +297,9 @@ func (c *ConnectionManager) DeregisterWorker(ctx context.Context, workerID strin
 
 // -- Browser connection lifecycle --------------------------------------------
 
-// browserPrincipalSubjectID returns the principal subject_id for quota tracking,
-// or nil for an exempt connection (no principal, or the "anonymous" subject).
-// Port of _browser_principal_subject_id.
-func browserPrincipalSubjectID(ws BrowserConn) *string {
+// browserPrincipal is who a browser is of, or nil when nobody signed in there, which
+// counts against no quota. Port of _browser_principal_identity.
+func browserPrincipal(ws BrowserConn) *Principal {
 	pc, ok := ws.(principalCarrier)
 	if !ok {
 		return nil
@@ -242,55 +312,7 @@ func browserPrincipalSubjectID(ws BrowserConn) *string {
 	if pr.SubjectID == "" || pr.SubjectID == "anonymous" {
 		return nil
 	}
-	return strp(pr.SubjectID)
-}
-
-// ActivateBrowserBroadcasts releases a browser from its startup window,
-// delivering what it missed first. Port of activate_browser_broadcasts.
-//
-// The socket stays pending until its queue is empty, so a frame broadcast
-// while the flush is in flight is buffered behind the ones already waiting
-// instead of overtaking them. Only when nothing is left does the browser join
-// the normal broadcast set.
-func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) {
-	hub := c.hub
-	for {
-		hub.lock.Lock()
-		batch := hub.startupPendingFrames[ws]
-		if len(batch) == 0 {
-			delete(hub.startupPendingFrames, ws)
-			st := hub.registry.Get(workerID)
-			// Guard preserved from before this buffered: a browser that
-			// disconnected mid-startup is left pending on purpose.
-			if st != nil {
-				if _, ok := st.Browsers[ws]; ok {
-					delete(hub.startupPendingBrowsers, ws)
-				}
-			}
-			hub.lock.Unlock()
-			return
-		}
-		hub.startupPendingFrames[ws] = nil
-		hub.lock.Unlock()
-
-		for _, buffered := range batch {
-			payload, err := encodeBrowserFrame(buffered)
-			if err == nil {
-				err = sendToBrowser(ctx, ws, payload)
-			}
-			if err != nil {
-				// A socket that cannot take its own backlog is gone. Drop the
-				// backlog, but leave it PENDING: pending means the broadcast
-				// path skips it, which is what you want for a socket that just
-				// failed a write. The disconnect path removes it from both.
-				hub.logger.Warn("startup_frame_flush_failed", "worker_id", workerID, "error", err)
-				hub.lock.Lock()
-				delete(hub.startupPendingFrames, ws)
-				hub.lock.Unlock()
-				return
-			}
-		}
-	}
+	return pr
 }
 
 // rollbackBrowserQuota undoes the per-principal quota increment for ws (caller
@@ -298,16 +320,16 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 func (c *ConnectionManager) rollbackBrowserQuota(ws BrowserConn) {
 	hub := c.hub
 	delete(hub.wsToResumeToken, ws)
-	subjectID, ok := hub.wsPrincipal[ws]
+	person, ok := hub.wsPrincipal[ws]
 	if !ok {
 		return
 	}
 	delete(hub.wsPrincipal, ws)
-	remaining := hub.principalBrowserCounts[subjectID] - 1
+	remaining := hub.principalBrowserCounts[person] - 1
 	if remaining <= 0 {
-		delete(hub.principalBrowserCounts, subjectID)
+		delete(hub.principalBrowserCounts, person)
 	} else {
-		hub.principalBrowserCounts[subjectID] = remaining
+		hub.principalBrowserCounts[person] = remaining
 	}
 }
 
@@ -337,14 +359,14 @@ func (c *ConnectionManager) updateLockState(st *WorkerTermState, ws BrowserConn,
 	wasOwner := hub.State.IsDashboardHijackActive(st) && st.HijackOwner == ws
 	restStillActive := false
 	resumeWithoutOwner := false
-	delete(st.Browsers, ws)
-	if subjectID, ok := hub.wsPrincipal[ws]; ok {
+	st.removeBrowser(ws)
+	if person, ok := hub.wsPrincipal[ws]; ok {
 		delete(hub.wsPrincipal, ws)
-		remaining := hub.principalBrowserCounts[subjectID] - 1
+		remaining := hub.principalBrowserCounts[person] - 1
 		if remaining <= 0 {
-			delete(hub.principalBrowserCounts, subjectID)
+			delete(hub.principalBrowserCounts, person)
 		} else {
-			hub.principalBrowserCounts[subjectID] = remaining
+			hub.principalBrowserCounts[person] = remaining
 		}
 	}
 	switch {

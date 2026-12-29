@@ -15,7 +15,7 @@ from provide.uterm.cloudflare.do.session_runtime.flow_control import (
 
 
 def _fc(high: int = 1000, low: int = 400, grace: float = 5.0) -> FlowController:
-    return FlowController(high_water=high, low_water=low, ack_grace_s=grace)
+    return FlowController(high_water=high, low_water=low, ack_grace_s=grace, room=10**9, idle_s=10**9)
 
 
 def test_on_sent_accumulates_per_browser() -> None:
@@ -152,6 +152,32 @@ def test_all_active_congested_ignores_silent_browser() -> None:
     fc.on_ack("a", 0, now=0.0)
     fc.on_sent("a", 1500)  # congested, last ack at t=0
     assert fc.all_active_congested(now=10.0) is False  # a is silent (>grace) → no active
+
+
+def test_never_congested_without_an_ack_and_after_the_grace() -> None:
+    fc = _fc(high=1000, low=400, grace=5.0)
+    fc.on_sent("a", 1500)
+    assert fc.is_congested("a") is False
+    fc.on_ack("a", 0, now=0.0)
+    fc.on_ack("b", 0, now=0.0)
+    assert fc.decide(now=5.0) is None  # b keeps up
+    assert fc.is_congested("a") is True
+    assert fc.decide(now=5.1) is None
+    assert fc.is_congested("a") is False
+    assert fc.take_recovered() == {"a"}  # b missed nothing
+    fc.on_sent("a", 1500)
+    assert fc.decide(now=6.0) is None
+    assert fc.take_recovered() == set()
+
+
+def test_an_ack_of_more_than_was_counted_moves_the_count() -> None:
+    fc = _fc(high=1000, low=400)
+    fc.on_ack("a", 50_000, now=0.0)
+    fc.on_sent("a", 1000)
+    assert fc.max_inflight(now=0.0) == 1000
+    assert fc.is_congested("a") is False
+    fc.on_sent("a", 1)
+    assert fc.is_congested("a") is True
 
 
 def test_forget_clears_congestion_and_recovery() -> None:

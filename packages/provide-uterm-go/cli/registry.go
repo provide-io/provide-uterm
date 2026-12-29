@@ -10,20 +10,23 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"reflect"
 	"sync"
 	"time"
-
-	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/annotation"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
 // sessionEntry is one managed session: its immutable definition plus the mutable
@@ -36,10 +39,21 @@ type sessionEntry struct {
 	lifecycle server.SessionLifecycleState
 	inputMode string
 	conn      connectors.Connector // nil when no live connector
+	// starting is what brings conn up, nil while nothing does.
+	starting *bringUp
+	// gone is closed when nothing is left of what the session last held; nil for one
+	// that held nothing yet.
+	gone chan struct{}
+	// waits is how long the session waits before each further attempt of this start.
+	waits *retryWaits
+	// restartOwed is that conn runs with another connector_config than def's.
+	restartOwed bool
 	// bridge is the worker-side link that attaches this session to the hub
 	// (nil when no hub is wired, or the session is stopped). See
 	// registry_worker.go.
-	bridge    *bridge.TermBridge
+	bridge *bridge.TermBridge
+	// linked is that the bridge has a connection to the hub.
+	linked    bool
 	lastErr   *string
 	stoppedAt *float64
 	createdAt string
@@ -88,16 +102,31 @@ type SessionRegistryImpl struct {
 	capture *capturestate.Store
 	// connect builds the live connector; overridable in tests with a fake.
 	connect connectFn
+	// retryAfter is [retryBackoff]; overridable in tests.
+	retryAfter []time.Duration
 	// egress is the SSRF / connector-target guard; blockPrivate carries
 	// security.block_private_connector_targets. Together they enforce the egress
-	// policy at the CreateSession chokepoint (port of assert_session_egress_allowed).
+	// policy at the CreateSession chokepoint (port of assert_session_egress_allowed)
+	// and again on each address a connector dials.
 	egress       *server.EgressGuard
 	blockPrivate bool
 	// captureSocketMode is pam.capture_socket_mode: the permissions every
 	// capture session's socket is bound with, however the session was made.
 	captureSocketMode int
-	// eventBus is the hub EventBus for long-poll events/watch (optional).
-	eventBus *hub.EventBus
+	// ushellWeb makes the requests of the commands of every ushell session; nil lets
+	// them go wherever they are told. Wired by SetUshellWeb.
+	ushellWeb http.RoundTripper
+	// defaultVisibility is security.default_session_visibility: who may see a
+	// session created without a visibility.
+	defaultVisibility string
+	// maxSessions is server.max_sessions; nil is no limit.
+	maxSessions *int
+	// tunnels holds the share links and tokens of the sessions, which go when
+	// their session does. Wired by SetTunnelStore; nil in a registry without.
+	tunnels tunnel.Store
+	// webhooks holds the webhooks of the sessions, which go with them too. Wired
+	// by SetWebhooks; nil in a registry without.
+	webhooks *server.WebhookRegistry
 	// hub, managerURL and workerToken are the hub link a started session
 	// attaches itself to; bridgeCtx bounds the worker bridges' lifetime. All
 	// four are wired once by SetHubLink (registry_worker.go) and are nil/empty
@@ -118,6 +147,7 @@ var _ server.SessionRegistry = (*SessionRegistryImpl)(nil)
 func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImpl {
 	r := &SessionRegistryImpl{
 		entries:      map[string]*sessionEntry{},
+		retryAfter:   retryBackoff(),
 		retiring:     map[string]chan struct{}{},
 		recDeflt:     cfg.Recording.EnabledByDefault,
 		recCfg:       cfg.Recording,
@@ -126,9 +156,15 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		// A config built in code rather than loaded leaves it zero, which is
 		// the reference's default: owner-only.
 		captureSocketMode: cmp.Or(cfg.Pam.CaptureSocketMode, uptty.OwnerOnlySocketMode),
+		maxSessions:       cfg.Server.MaxSessions,
+		defaultVisibility: cmp.Or(cfg.Security.DefaultSessionVisibility, "public"),
 	}
 	r.connect = func(ctx context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
-		return connectPrepared(ctx, withCaptureSocketMode(def, r.captureSocketMode), r.prepareCapture)
+		ctx = transports.WithPeerCheck(ctx, func(ip string) error {
+			return server.AssertIPAllowed(ip, r.blocksPrivate(def.ConnectorConfig))
+		})
+		def = withUshellWeb(withCaptureSocketMode(def, r.captureSocketMode), r.ushellWeb)
+		return connectPrepared(ctx, def, r.prepareCapture)
 	}
 	for _, def := range cfg.Sessions {
 		r.seed(def)
@@ -136,19 +172,32 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 	return r
 }
 
-// SetEventBus wires the hub EventBus so WatchSessionEvents can long-poll.
-// Safe to call once after NewSessionRegistry (server boot).
-func (r *SessionRegistryImpl) SetEventBus(bus *hub.EventBus) {
+// SetTunnelStore wires the store the tunnel credentials of the sessions are in.
+// Call it once, at server boot.
+func (r *SessionRegistryImpl) SetTunnelStore(store tunnel.Store) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.eventBus = bus
+	r.tunnels = store
 }
 
-// EventBus returns the wired EventBus, or nil.
-func (r *SessionRegistryImpl) EventBus() *hub.EventBus {
+// SetWebhooks wires where the webhooks of the sessions are registered. Call it
+// once, at server boot.
+func (r *SessionRegistryImpl) SetWebhooks(webhooks *server.WebhookRegistry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.eventBus
+	r.webhooks = webhooks
+}
+
+// SetUshellWeb wires what makes the requests of the commands of ushell. Call it once, at
+// server boot, before anything is started.
+func (r *SessionRegistryImpl) SetUshellWeb(web http.RoundTripper) { r.ushellWeb = web }
+
+// blocksPrivate reports whether a session with this connector_config is kept off
+// internal hosts: when the server says so, or the session does. A session can
+// only make it stricter.
+func (r *SessionRegistryImpl) blocksPrivate(config map[string]any) bool {
+	asked := config["block_private_connector_targets"]
+	return r.blockPrivate || (asked != nil && !reflect.ValueOf(asked).IsZero())
 }
 
 // seed inserts a definition as a fresh entry (stopped, per-def input mode).
@@ -167,6 +216,10 @@ func (r *SessionRegistryImpl) seed(def serverconfig.SessionDefinition) {
 		inputMode: def.InputMode,
 		createdAt: created.UTC().Format(time.RFC3339),
 	}
+	if r.hub != nil {
+		// In the same step: what is open is of another session, that had this id before.
+		r.hub.Registry.SessionCreated(def.SessionID)
+	}
 }
 
 // recordingEnabled resolves the per-session recording flag against the default.
@@ -177,9 +230,14 @@ func (r *SessionRegistryImpl) recordingEnabled(def serverconfig.SessionDefinitio
 	return r.recDeflt
 }
 
+// connectedLocked reports whether a session can be used: its connector is up, and the
+// hub reaches it, if there is one. Caller holds r.mu.
+func connectedLocked(e *sessionEntry) bool {
+	return e.conn != nil && e.conn.IsConnected() && (e.bridge == nil || e.linked)
+}
+
 // snapshotStatus builds the wire status for an entry (caller holds r.mu).
 func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionStatus {
-	connected := e.conn != nil && e.conn.IsConnected()
 	tags := e.def.Tags
 	if tags == nil {
 		tags = []string{}
@@ -191,7 +249,7 @@ func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionSta
 		ConnectorType:    e.def.ConnectorType,
 		LifecycleState:   e.lifecycle,
 		InputMode:        e.inputMode,
-		Connected:        connected,
+		Connected:        connectedLocked(e),
 		AutoStart:        e.def.AutoStart,
 		Tags:             tags,
 		RecordingEnabled: r.recordingEnabled(e.def),
@@ -199,9 +257,12 @@ func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionSta
 		// there is a store to record into.
 		RecordingAvailable: r.recording != nil && r.recordingEnabled(e.def),
 		Owner:              e.def.Owner,
+		TenantID:           e.def.TenantID,
 		Visibility:         e.def.Visibility,
 		StoppedAt:          e.stoppedAt,
-		LastError:          e.lastErr,
+
+		ConfigPendingRestart: e.restartOwed,
+		LastError:            e.lastErr,
 	}
 }
 
@@ -265,12 +326,12 @@ func (r *SessionRegistryImpl) CreateSessionInternal(ctx context.Context, payload
 func (r *SessionRegistryImpl) createSession(
 	ctx context.Context, payload map[string]any, validateEgress bool,
 ) (*server.SessionStatus, error) {
-	def, err := definitionFromPayload(payload)
+	def, err := definitionFromPayload(payload, r.defaultVisibility)
 	if err != nil {
 		return nil, err
 	}
 	if validateEgress {
-		if err := r.egress.AssertSessionEgressAllowed(ctx, def.ConnectorType, def.ConnectorConfig, r.blockPrivate); err != nil {
+		if err := r.egress.AssertSessionEgressAllowed(ctx, def.ConnectorType, def.ConnectorConfig, r.blocksPrivate(def.ConnectorConfig)); err != nil {
 			return nil, err
 		}
 	}
@@ -307,9 +368,15 @@ func (r *SessionRegistryImpl) createSession(
 	if retireErr != nil {
 		return nil, retireErr
 	}
+	if err := r.fullLocked(); err != nil {
+		return nil, err
+	}
 	r.seed(def)
 	e := r.entries[def.SessionID]
 	flush = r.setDefinitionLocked(e)
+	if def.AutoStart {
+		r.startLocked(ctx, e)
+	}
 	return r.snapshotStatus(e), nil
 }
 
@@ -332,7 +399,7 @@ func defaultRemovalStopTimeout() time.Duration { return 10 * time.Second }
 
 // registryLogger is where stopRemoved logs; swappable in tests.
 var registryLogger = func(ctx context.Context) *slog.Logger {
-	return ptel.GetLogger(ctx, "provide.uterm.server.registry")
+	return diagnostics.GetLogger(ctx, "provide.uterm.server.registry")
 }
 
 // reserveForCreate reserves id for a create, waiting out a teardown (or
@@ -347,6 +414,10 @@ func (r *SessionRegistryImpl) reserveForCreate(ctx context.Context, id string) (
 	defer timer.Stop()
 	for {
 		r.mu.Lock()
+		if err := r.fullLocked(); err != nil {
+			r.mu.Unlock()
+			return nil, err
+		}
 		if _, exists := r.entries[id]; exists {
 			r.mu.Unlock()
 			return nil, &server.SessionConflictError{Msg: "session already exists: " + id}
@@ -369,6 +440,15 @@ func (r *SessionRegistryImpl) reserveForCreate(ctx context.Context, id string) (
 	}
 }
 
+// fullLocked says that there is no room for another session, nil if there is.
+// Caller holds r.mu.
+func (r *SessionRegistryImpl) fullLocked() error {
+	if r.maxSessions == nil || len(r.entries) < *r.maxSessions {
+		return nil
+	}
+	return &server.SessionConflictError{Msg: fmt.Sprintf("session limit reached: max_sessions=%d", *r.maxSessions)}
+}
+
 // releaseLocked releases a reserved id and wakes whatever waits on it.
 // Caller holds r.mu.
 func (r *SessionRegistryImpl) releaseLocked(id string) {
@@ -386,46 +466,23 @@ func retireIn(store recording.Store, id string) error {
 	return recording.Retire(store, id)
 }
 
-// UpdateSession applies a partial update (display_name, input_mode, visibility,
-// tags). Unknown id → 404.
-func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payload map[string]any) (*server.SessionStatus, error) {
-	var flush func()
-	// Deferred first, so it runs once r.mu is released: no disk under the lock.
-	defer func() {
-		if flush != nil {
-			flush()
-		}
-	}()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok := r.entries[id]
-	if !ok {
-		return nil, server.ErrSessionNotFound
-	}
-	if v, ok := payload["display_name"].(string); ok {
-		e.def.DisplayName = v
-	}
-	if v, ok := payload["input_mode"].(string); ok {
-		if v != "hijack" && v != "open" {
-			return nil, &server.SessionValidationError{Msg: "invalid input_mode: " + v}
-		}
-		e.inputMode = v
-		e.def.InputMode = v
-	}
-	if v, ok := payload["visibility"].(string); ok {
-		e.def.Visibility = v
-	}
-	if v, ok := payload["tags"].([]string); ok {
-		e.def.Tags = v
-	}
-	flush = r.setDefinitionLocked(e)
-	return r.snapshotStatus(e), nil
+// DeleteSession removes a session (idempotent), detaching its worker bridge and
+// stopping any live connector. However a session ends for good, it ends here,
+// and the credentials of its tunnel, tokens and pending invites, go with it, as
+// do its webhooks: they would otherwise open a later session of the same name,
+// or be sent its events.
+func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) error {
+	return r.remove(ctx, id, nil)
 }
 
-// DeleteSession removes a session (idempotent), detaching its worker bridge and
-// stopping any live connector.
-func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) error {
+// remove is DeleteSession of the session that only names, or of any under id
+// when it is nil.
+func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessionEntry) error {
 	r.mu.Lock()
+	if only != nil && r.entries[id] != only {
+		r.mu.Unlock()
+		return nil
+	}
 	if _, held := r.retiring[id]; held {
 		// Already being torn down by another call; that call retires it.
 		r.mu.Unlock()
@@ -433,7 +490,7 @@ func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) erro
 	}
 	r.retiring[id] = make(chan struct{})
 	// Released however this returns, a panic in the teardown included. A panic
-	// while r.mu is still held (in takeBridge, say) must not re-lock it.
+	// while r.mu is still held (in takeRunning, say) must not re-lock it.
 	locked := true
 	defer func() {
 		if !locked {
@@ -444,13 +501,9 @@ func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) erro
 	}()
 	store := r.recording
 	e, ok := r.entries[id]
-	var br *bridge.TermBridge
-	var conn connectors.Connector
-	var rec *sessionRecorder
-	var keeper *captureKeeper
+	var old runningSession
 	if ok {
-		br = takeBridge(e)
-		conn, rec, keeper = e.conn, e.recorder, e.keeper
+		old = takeRunning(e)
 		delete(r.entries, id)
 		for i, oid := range r.order {
 			if oid == id {
@@ -459,10 +512,20 @@ func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) erro
 			}
 		}
 	}
-	capture := r.capture
+	if r.tunnels != nil {
+		r.tunnels.DeleteToken(id)
+		r.tunnels.DiscardInvitesForSession(id)
+	}
+	if r.webhooks != nil {
+		r.webhooks.UnregisterSession(id)
+	}
+	capture, hub := r.capture, r.hub
 	locked = false
 	r.mu.Unlock()
-	stopRemoved(ctx, id, br, rec, keeper, conn)
+	if hub != nil {
+		hub.Registry.EndSession(id)
+	}
+	stopRemoved(ctx, id, old)
 	if capture != nil {
 		// After the stop, whose last screen this keeps.
 		capture.End(id)
@@ -476,10 +539,7 @@ func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) erro
 // a stop that hangs must not hold the id forever, so past the timeout it is
 // logged and left running, and the delete goes on to retire and release. A
 // panic in it is recovered and logged for the same reason.
-func stopRemoved(
-	ctx context.Context, id string, br *bridge.TermBridge, rec *sessionRecorder, keeper *captureKeeper,
-	conn connectors.Connector,
-) {
+func stopRemoved(ctx context.Context, id string, old runningSession) {
 	logger := registryLogger(ctx)
 	timeout := removalStopTimeout // read once: the goroutine may outlive this call
 	done := make(chan struct{})
@@ -490,17 +550,9 @@ func stopRemoved(
 				logger.Warn("session_removal_stop_panicked", "session_id", id, "panic", fmt.Sprint(p))
 			}
 		}()
-		// Same order as StopSession: detach from the hub before the connector
-		// goes, or a worker whose socket outlived its terminal keeps
-		// reconnecting against a session id the registry can no longer list.
-		stopBridge(br)
-		settleRecording(rec)
-		saveLastScreen(keeper)
-		if conn != nil {
-			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-			defer cancel()
-			_ = conn.Stop(stopCtx)
-		}
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+		defer cancel()
+		old.stop(stopCtx)
 	}()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -510,87 +562,8 @@ func stopRemoved(
 		logger.Warn("session_removal_stop_timed_out", "session_id", id, "timeout_s", timeout.Seconds())
 		// The stop is left running; whatever it still writes must not reach
 		// the store once the recording is retired and the id released.
-		if rec != nil {
-			rec.retire()
+		if old.recorder != nil {
+			old.recorder.retire()
 		}
 	}
-}
-
-// definitionFromPayload builds a SessionDefinition from a create payload,
-// applying the same required/enum rules the Python model enforces.
-func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefinition, error) {
-	id, _ := payload["session_id"].(string)
-	if id == "" {
-		return serverconfig.SessionDefinition{}, &server.SessionValidationError{Msg: "session_id is required"}
-	}
-	if !sessionIDValid(id) {
-		return serverconfig.SessionDefinition{}, &server.SessionValidationError{Msg: "session_id must match ^[\\w\\-]+$"}
-	}
-	if len(id) > serverconfig.MaxSessionIDBytes {
-		return serverconfig.SessionDefinition{}, &server.SessionValidationError{
-			Msg: fmt.Sprintf("session_id must be at most %d bytes (UTF-8)", serverconfig.MaxSessionIDBytes),
-		}
-	}
-	connType, _ := payload["connector_type"].(string)
-	if connType == "" {
-		connType = "shell"
-	}
-	inputMode, _ := payload["input_mode"].(string)
-	if inputMode == "" {
-		inputMode = "open"
-	}
-	visibility, _ := payload["visibility"].(string)
-	if visibility == "" {
-		visibility = "public"
-	}
-	display, _ := payload["display_name"].(string)
-	if display == "" {
-		display = id
-	}
-	cc, _ := payload["connector_config"].(map[string]any)
-	if cc == nil {
-		cc = map[string]any{}
-	}
-	def := serverconfig.SessionDefinition{
-		SessionID:       id,
-		DisplayName:     display,
-		ConnectorType:   connType,
-		ConnectorConfig: cc,
-		InputMode:       inputMode,
-		Visibility:      visibility,
-		Tags:            []string{},
-		CreatedAt:       time.Now().UTC(),
-		// The model's defaults, which a kept capture session's file carries
-		// and its reader requires.
-		AutoTransferIdleS: 30,
-		KeystrokeQueue:    "display",
-	}
-	// Per-session override of recording.enabled_by_default; absent means
-	// "use the default", as the reference's recording_enabled: bool | None.
-	if v, ok := payload["recording_enabled"].(bool); ok {
-		def.RecordingEnabled = &v
-	}
-	return def, nil
-}
-
-// sessionIDValid mirrors the ^[\w\-]+$ constraint without pulling in the
-// unexported serverconfig validator.
-func sessionIDValid(id string) bool {
-	if id == "" {
-		return false
-	}
-	for _, c := range id {
-		// The accepted classes are one boolean statement rather than a switch
-		// with an empty arm: Go's cover tool instruments case BODIES, not case
-		// expressions, so in switch form every comparison here lands outside any
-		// covered block and the mutation gate reports it NOT COVERED —
-		// unkillable by any test. As an assignment the comparisons sit inside a
-		// covered block, so the boundary mutants are reachable and killed by
-		// TestSessionIDValidCharsetBoundaries.
-		allowed := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
-		if !allowed {
-			return false
-		}
-	}
-	return true
 }

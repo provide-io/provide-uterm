@@ -412,3 +412,15 @@ class TestInterceptGateStress:
         g.cancel_all("forward")
         await asyncio.gather(*tasks)
         assert all(r == "forward" for r in results)
+
+
+async def test_announcement_failure_clears_the_pending_request() -> None:
+    gate = InterceptGate()
+
+    async def fail() -> None:
+        assert gate.pending_count == 1
+        raise TimeoutError("send timed out")
+
+    with pytest.raises(TimeoutError, match="send timed out"):
+        await gate.await_decision("r1", fail)
+    assert gate.pending_count == 0

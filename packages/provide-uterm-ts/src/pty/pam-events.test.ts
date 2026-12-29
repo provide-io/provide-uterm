@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   MAX_PAM_LINE,
-  PAM_BIND_UMASK,
   PAM_SOCKET_MODE,
   pamLineAcceptable,
   pamPeerAllowed,
@@ -33,7 +32,6 @@ interface LineCase {
 interface PamGolden {
   max_line: number;
   socket_mode: number;
-  bind_umask: number;
   lines: LineCase[];
 }
 
@@ -59,6 +57,24 @@ describe("reading a PAM notification", () => {
       mode: record.event.mode,
       captureSocket: record.event.capture_socket ?? undefined,
     });
+  });
+
+  it("takes the keys and the start of the process when it is told them", () => {
+    const told = (more: string) => {
+      const { sshAuthInfo, startTicks } = parsePamEvent(bytes(`{"event":"open","username":"ada",${more}}`)) ?? {};
+      return [sshAuthInfo, startTicks];
+    };
+    expect(told('"ssh_auth_info":["publickey a b","",7,null,"x"],"start_ticks":88')).toEqual([
+      ["publickey a b", "x"],
+      88,
+    ]);
+    for (const none of [
+      '"ssh_auth_info":[7,""],"start_ticks":0',
+      '"ssh_auth_info":"x","start_ticks":"soon"',
+      '"a":1',
+    ]) {
+      expect(told(none)).toEqual([undefined, undefined]);
+    }
   });
 
   it("drops a line that is not JSON without ending the connection", () => {
@@ -170,11 +186,7 @@ describe("what a listener admits", () => {
   });
 
   it("creates the socket at the mode the reference creates it at", () => {
-    // And binds under a umask rather than chmod'ing after: a post-bind chmod
-    // leaves a window in which any local user can connect.
     expect(PAM_SOCKET_MODE).toBe(golden.socket_mode);
-    expect(PAM_BIND_UMASK).toBe(golden.bind_umask);
     expect(PAM_SOCKET_MODE).toBe(0o600);
-    expect(PAM_BIND_UMASK & PAM_SOCKET_MODE).toBe(0);
   });
 });

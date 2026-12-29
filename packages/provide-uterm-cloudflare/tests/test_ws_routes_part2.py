@@ -59,6 +59,17 @@ class _Runtime:
     def input_delivery_guard(self):
         return nullcontext()
 
+    async def _ensure_entry(self) -> None:
+        """What there is to know is in ``meta``."""
+
+    def _meets_people(self, _ws: object) -> bool:
+        return bool(self.meta.get("presence"))
+
+    async def _send_worker_frame(self, payload: dict) -> bool:
+        if self.worker_ws is not None:
+            await self.send_ws(self.worker_ws, payload)
+        return self.worker_ws is not None
+
     async def push_worker_input(self, data: str) -> bool:
         self._pushed.append(data)
         return True
@@ -278,4 +289,11 @@ async def test_http_action_dropped_no_worker() -> None:
     runtime = _Runtime(input_mode="open")
     runtime.worker_ws = None
     await handle_socket_message(runtime, _Ws(), _raw("http_action", id="r1", action="drop"), is_worker=False)
+    assert not runtime._sent
+
+
+async def test_queue_without_a_controller_is_never_broadcast() -> None:
+    runtime = _Runtime()
+    runtime.meta["presence"] = True
+    await handle_socket_message(runtime, _Ws(), _raw("queued_input", keys="private"), is_worker=False)
     assert not runtime._sent

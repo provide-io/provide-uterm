@@ -16,8 +16,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-BACKENDS = ("python", "go", "csharp", "typescript")
-STATUSES = {"execute", "unsupported_fail_closed", "component_execute", "unserved"}
+BACKENDS = ("python", "go", "csharp", "rust", "typescript")
+STATUSES = {"execute", "unsupported_fail_closed", "unserved"}
 RESULT_FIELDS = {
     "status_code",
     "error",
@@ -29,12 +29,7 @@ RESULT_FIELDS = {
     "failed_members",
     "output",
 }
-EXPECTED_SURFACES = {
-    "python": {"surface": "server", "advertised": True},
-    "go": {"surface": "server", "advertised": True},
-    "csharp": {"surface": "server", "advertised": True},
-    "typescript": {"surface": "component", "advertised": False},
-}
+EXPECTED_SURFACE = {"surface": "server", "advertised": True}
 INPUT_FIELDS = {"surface", "operation", "actor", "group", "visibility", "policy", "workers", "command"}
 REQUIRED_CATEGORY_CARDINALITY = {
     "authentication refusal": 1,
@@ -78,24 +73,6 @@ def applicable_ids(contract: dict[str, Any], backend: str) -> set[str]:
         for scenario in contract.get("scenarios", [])
         if _dict(_dict(scenario).get("backends")).get(backend, {}).get("status") != "unserved"
     }
-
-
-def semantic_status(scenario: dict[str, Any], backend: str) -> str:
-    """Derive backend support from scenario semantics rather than its opaque ID."""
-    input_data = _dict(scenario.get("input"))
-    governed = _dict(input_data.get("policy")).get("action") != "allow"
-    # continuous_output excuses nobody any more. Every port's collector now
-    # records whether a collect stopped with output still queued at
-    # max_response_ms, and every port's controller reports such a member as
-    # not ok -- so a member that never falls quiet is a result all four can
-    # state rather than one any of them has to sit out.
-    if backend == "typescript":
-        return "component_execute"
-    if backend == "python":
-        # Python is the reference server and the only port with a policy gate,
-        # so a governed scenario is one it executes rather than refuses.
-        return "execute"
-    return "unsupported_fail_closed" if governed else "execute"
 
 
 def semantic_categories(scenario: dict[str, Any]) -> set[str]:
@@ -162,13 +139,10 @@ def validate_contract(contract: dict[str, Any]) -> list[str]:
         errors.append("status vocabulary mismatch")
     backends = _dict(contract.get("backends"))
     if set(backends) != set(BACKENDS):
-        errors.append("backends must be exactly python, go, csharp, and typescript")
+        errors.append("backends must be exactly python, go, csharp, rust, and typescript")
     for backend in BACKENDS:
-        if _dict(backends.get(backend)) != EXPECTED_SURFACES[backend]:
-            if backend == "typescript":
-                errors.append("typescript must remain a component surface and must not advertise a server")
-            else:
-                errors.append(f"{backend}: server capability metadata mismatch")
+        if _dict(backends.get(backend)) != EXPECTED_SURFACE:
+            errors.append(f"{backend}: server capability metadata mismatch")
 
     scenarios = contract.get("scenarios")
     if not isinstance(scenarios, list):
@@ -206,7 +180,9 @@ def validate_contract(contract: dict[str, Any]) -> list[str]:
             status = claim.get("status")
             if status not in STATUSES:
                 errors.append(f"{scenario_id}.{backend}: invalid status {status!r}")
-            if status != semantic_status(scenario, backend):
+            # Every port serves fan-out and asks a policy gate, so there is no
+            # scenario any of them has to refuse or sit out.
+            if status != "execute":
                 errors.append(f"{scenario_id}.{backend}: false capability status {status!r}")
             overrides = _dict(claim.get("expected"))
             if set(overrides) - RESULT_FIELDS or set(expected_for(scenario, backend)) != RESULT_FIELDS:
@@ -280,6 +256,7 @@ _SETUP_HINTS = {
     "python": "uv sync --group dev",
     "go": "go build ./... (in packages/provide-uterm-go)",
     "csharp": ("dotnet build tests/Provide.Uterm.Tests/Provide.Uterm.Tests.csproj (in packages/provide-uterm-csharp)"),
+    "rust": "cargo test --locked --no-run --test fanout_security_scenarios (in packages/provide-uterm-rust)",
     "typescript": "npm ci (in packages/provide-uterm-ts)",
 }
 
@@ -335,6 +312,14 @@ def _command(root: Path, backend: str) -> tuple[list[str], Path]:
             "xUnit.ParallelizeAssembly=false",
             "xUnit.MaxParallelThreads=1",
         ], root / "packages/provide-uterm-csharp"
+    if backend == "rust":
+        return [
+            "cargo",
+            "test",
+            "--locked",
+            "--test",
+            "fanout_security_scenarios",
+        ], root / "packages/provide-uterm-rust"
     return ["npx", "vitest", "run", "src/fanout/security-scenarios.test.ts"], root / "packages/provide-uterm-ts"
 
 

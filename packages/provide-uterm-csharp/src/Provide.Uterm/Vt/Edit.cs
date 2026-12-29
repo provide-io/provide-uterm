@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text;
+
 namespace Provide.Uterm.Vt;
 
 public partial class Screen
@@ -55,16 +57,11 @@ public partial class Screen
             {
                 if (_cursor.X > 0)
                 {
-                    var last = VtHelpers.CellAt(line, _cursor.X - 1, DefaultChar());
-                    var normalized = Normalize.NfcNormalize(last.Data + char.ConvertFromUtf32(charCode));
-                    line[_cursor.X - 1] = VtHelpers.WithData(last, normalized);
+                    CombineInto(line, _cursor.X - 1, new Rune(charCode));
                 }
                 else if (_cursor.Y > 0)
                 {
-                    var prev = Line(_cursor.Y - 1);
-                    var last = VtHelpers.CellAt(prev, _columns - 1, DefaultChar());
-                    var normalized = Normalize.NfcNormalize(last.Data + char.ConvertFromUtf32(charCode));
-                    prev[_columns - 1] = VtHelpers.WithData(last, normalized);
+                    CombineInto(Line(_cursor.Y - 1), _columns - 1, new Rune(charCode));
                 }
             }
             else
@@ -79,11 +76,29 @@ public partial class Screen
         }
     }
 
+    // Merge a combining mark into the cell at column x of line. A mark that would
+    // take the cell past Limits.MaxCombiningBytes is discarded.
+    private void CombineInto(Dictionary<int, Char> line, int x, Rune mark)
+    {
+        var last = VtHelpers.CellAt(line, x, DefaultChar());
+        Rune.DecodeFromUtf16(last.Data, out var first, out _);
+        var marks = Encoding.UTF8.GetByteCount(last.Data) - (last.Data.Length == 0 ? 0 : first.Utf8SequenceLength);
+        if (marks + mark.Utf8SequenceLength > Limits.MaxCombiningBytes)
+        {
+            return;
+        }
+
+        line[x] = VtHelpers.WithData(last, Normalize.NfcNormalize(last.Data + mark));
+    }
+
+    internal Action<string>? OnScroll { get; set; }
+
     public void Index()
     {
         var (top, bottom) = MarginsOrScreen();
         if (_cursor.Y == bottom)
         {
+            if (top == 0 && bottom == _lines - 1) OnScroll?.Invoke(DisplayLine(0).TrimEnd());
             for (var y = top; y < bottom; y++)
             {
                 if (_buffer.TryGetValue(y + 1, out var src))

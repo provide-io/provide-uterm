@@ -1,0 +1,152 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/** The command line, by its commands. */
+
+import { EventEmitter } from "node:events";
+import { describe, expect, it } from "vitest";
+import { noTerminal } from "../testing/command.ts";
+import { loadGolden } from "../testing/golden.ts";
+import { VERIFY_USAGE } from "./audit.ts";
+import { type Command, usageOf } from "./command.ts";
+import { GATEWAY, INIT_USAGE, RUN_USAGE } from "./gateway.ts";
+import { INSPECT_USAGE } from "./inspect-command.ts";
+import { LISTEN_USAGE } from "./listen.ts";
+import { COMMANDS, runUterm } from "./main.ts";
+import { MANAGER } from "./manager.ts";
+import { PROXY_USAGE } from "./proxy.ts";
+import { SERVER_USAGE } from "./server.ts";
+import { SHARE_USAGE } from "./share-command.ts";
+import { shutdownSignal } from "./shutdown.ts";
+import { SSH_KEY } from "./ssh-key.ts";
+import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
+import { WATCH_USAGE } from "./watch-command.ts";
+
+const USAGES = [
+  PROXY_USAGE,
+  LISTEN_USAGE,
+  SHARE_USAGE,
+  TUNNEL_COMMAND_USAGE,
+  INSPECT_USAGE,
+  WATCH_USAGE,
+  VERIFY_USAGE,
+  usageOf(GATEWAY),
+  usageOf(SSH_KEY),
+  SERVER_USAGE,
+  MANAGER.usage,
+];
+
+describe("uterm-ts", () => {
+  const run = async (...argv: string[]) => {
+    const said: string[] = [];
+    const printed: string[] = [];
+    const code = await runUterm(argv, {
+      env: {},
+      say: (line) => said.push(line),
+      print: (line) => printed.push(line),
+      terminal: noTerminal,
+      until: async () => undefined,
+    });
+    return { code, said, printed };
+  };
+
+  it.each([[[]], [["serve"]]])("has no command %j", async (argv) => {
+    expect(await run(...argv)).toEqual({ code: 2, said: USAGES, printed: [] });
+  });
+
+  it.each(["--help", "-h"])("says how it is called when asked with %s", async (flag) => {
+    expect(await run(flag)).toEqual({ code: 0, said: [], printed: USAGES });
+    expect(await run("listen", "ws://h/", flag)).toEqual({ code: 0, said: [], printed: [LISTEN_USAGE] });
+    // Behind the marker it is an argument like any other.
+    expect((await run("listen", "--", "ws://h/", flag)).code).toBe(2);
+  });
+
+  it("shows of a group what its actions take, and of an action only what it takes itself", async () => {
+    const both = `${INIT_USAGE}\n${RUN_USAGE.replace("usage:", "      ")}`;
+    expect(await run("gateway", "-h")).toEqual({ code: 0, said: [], printed: [both] });
+    expect(await run("gateway", "run", "-h")).toEqual({ code: 0, said: [], printed: [RUN_USAGE] });
+    expect(await run("gateway")).toEqual({ code: 2, said: ["an action is needed: init or run", both], printed: [] });
+    expect((await run("ssh-key", "list", "-h")).printed.join("\n")).not.toContain("--name");
+  });
+
+  it("hands a command what comes after it", async () => {
+    const { code, said } = await run("server", "--port", "none");
+    expect([code, said[0]]).toEqual([2, '--port must be a number from 0 to 65535, got "none"']);
+  });
+});
+
+interface CommandLineGolden {
+  commands: {
+    command: string;
+    arguments: {
+      name: string;
+      short: string | null;
+      takes: "value" | "nothing" | "rest";
+      required: boolean;
+      default: string | null;
+      choices: string[] | null;
+    }[];
+  }[];
+  differences: { ports: string[]; command: string; name: string | null; why: string }[];
+}
+
+describe("what the reference takes", () => {
+  const golden = loadGolden<CommandLineGolden>("commandline_golden.json");
+  const besides = golden.differences.filter(({ ports }) => ports.includes("ts"));
+  const ours = new Map<string, Command>();
+  for (const [name, one] of COMMANDS) {
+    for (const [action, command] of "actions" in one ? one.actions : [["", one] as const]) {
+      ours.set(`${name} ${action}`.trim(), command);
+    }
+  }
+
+  it("is there under the same names, and nothing else is", () => {
+    const all = golden.commands.map(({ command }) => command);
+    // Those that others are below are the groups, and the program itself.
+    const names = all.filter((name) => name !== "" && !all.some((other) => other.startsWith(`${name} `)));
+    const more = besides.filter(({ name }) => name === null).map(({ command }) => command);
+    expect([names.length, more.length]).toEqual([13, 1]);
+    expect([...ours.keys()]).toEqual([...names, ...more]);
+  });
+
+  it.each(golden.commands.filter(({ command }) => ours.has(command)))("is taken by $command", (row) => {
+    const { usage, options } = ours.get(row.command) as Command;
+    const more = besides.flatMap(({ command, name }) => (command === row.command && name !== null ? [name] : []));
+    const wanted = row.arguments.filter(({ name }) => name.startsWith("--"));
+    const taken = Object.entries(options).map(([name, { type, short, default: usual }]) => ({
+      name: `--${name}`,
+      short: short === undefined ? null : `-${short}`,
+      takes: type === "boolean" ? "nothing" : "value",
+      default: typeof usual === "string" ? usual : null,
+    }));
+    const byName = (one: { name: string }, other: { name: string }) => (one.name < other.name ? -1 : 1);
+    expect(taken.filter(({ name }) => !more.includes(name)).sort(byName)).toEqual(
+      wanted.map(({ name, short, takes, default: usual }) => ({ name, short, takes, default: usual })).sort(byName),
+    );
+    expect(taken.map(({ name }) => name)).toEqual(expect.arrayContaining(more));
+
+    // The usage says the rest: what is in brackets need not be given.
+    const words = (text: string) => text.match(/--[a-z-]+|(?<=^|\s)[A-Z_]{2,}(?=\s|$)/g) ?? [];
+    const line = usage.replace(`usage: uterm-ts ${row.command}`, "");
+    const needed = line.replace(/\[[^\]]*\]/g, "").replace(/(--[a-z-]+) [A-Z]+/g, "$1");
+    expect(words(needed)).toEqual(row.arguments.filter(({ required }) => required).map(({ name }) => name));
+    for (const { name, choices } of row.arguments) {
+      expect(line).toContain(choices === null ? name : `${name} ${choices.join("|")}`);
+    }
+    for (const name of more) {
+      expect(line).toContain(name);
+    }
+  });
+});
+
+describe("a command that runs until it is stopped", () => {
+  it.each(["SIGINT", "SIGTERM"])("is by %s, and leaves the next one alone", async (signal) => {
+    const process = new EventEmitter();
+    const stopped = shutdownSignal(process);
+    process.emit(signal);
+    await stopped;
+    expect([process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")]).toEqual([0, 0]);
+  });
+});

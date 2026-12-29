@@ -9,11 +9,12 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from cf_tokens import JWKS_URL
+from provide.uterm.cloudflare._invitations import seal
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.tunnel.token_hash import hash_token
 
-_KEY = "test-secret-key-32-bytes-minimum!"
 _INTERNAL_HEADER = "X-Provide-Uterm-Internal"
 _INTERNAL_VALUE = "worker-invite-redemption-v1"
 
@@ -36,14 +37,13 @@ def _runtime(entry: dict[str, object], *, worker_id: str = "tunnel-serial") -> t
     connection = sqlite3.connect(":memory:")
     ctx = SimpleNamespace(
         storage=SimpleNamespace(sql=SimpleNamespace(exec=connection.execute), setAlarm=lambda _ms: None),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
     kv = SimpleNamespace(get=AsyncMock(return_value=json.dumps(entry)), put=AsyncMock())
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=_KEY,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         SESSION_REGISTRY=kv,
     )
@@ -54,7 +54,7 @@ def _entry() -> dict[str, object]:
     return {
         "share_token_hash": hash_token("share-token"),
         "share_invite_hash": hash_token("one-time-invite"),
-        "share_invite_token": "share-token",
+        "share_invite_token": seal("share-token", "one-time-invite"),
         "share_invite_expires_at": time.time() + 300,
         "expires_at": time.time() + 3600,
         "share_page": "session",
@@ -156,3 +156,12 @@ async def test_redemption_does_not_restore_kv_after_concurrent_rotation() -> Non
     assert current["control_token_hash"] == hash_token("rotated-control-token")
     assert current["share_invite_hash"] == hash_token("rotated-invite")
     assert kv.put.await_count == 0
+
+
+async def test_an_invitation_to_tokens_that_have_changed_since_leads_nowhere() -> None:
+    runtime, _ = _runtime({**_entry(), "share_token_hash": hash_token("another-share-token")})
+
+    response = await runtime.fetch(_Request("one-time-invite"))
+
+    assert response.status == 404
+    assert runtime.store.load_tunnel_invite_state("tunnel-serial") is None

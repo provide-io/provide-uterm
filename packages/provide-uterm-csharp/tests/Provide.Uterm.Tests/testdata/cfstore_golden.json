@@ -28,7 +28,8 @@
       "created_at",
       "tags_json",
       "visibility",
-      "owner"
+      "owner",
+      "tenant_id"
     ],
     "session_state": [
       "worker_id",
@@ -164,6 +165,7 @@
           "a",
           "b"
         ],
+        "tenant_id": null,
         "visibility": "private"
       },
       "meta": {
@@ -187,7 +189,8 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "tenant_id": null,
+        "visibility": "private"
       },
       "meta": {},
       "name": "nothing supplied",
@@ -200,7 +203,8 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "tenant_id": null,
+        "visibility": "private"
       },
       "meta": {
         "connector_type": "",
@@ -218,7 +222,8 @@
         "display_name": "x",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "tenant_id": null,
+        "visibility": "private"
       },
       "meta": {
         "display_name": "x",
@@ -234,7 +239,8 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "tenant_id": null,
+        "visibility": "private"
       },
       "meta": {
         "created_at": 0
@@ -249,7 +255,8 @@
         "display_name": "héllo → ✓",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "tenant_id": null,
+        "visibility": "private"
       },
       "meta": {
         "display_name": "héllo → ✓"
@@ -265,7 +272,8 @@
       "display_name": "second",
       "owner": null,
       "tags": [],
-      "visibility": "public"
+      "tenant_id": null,
+      "visibility": "private"
     },
     "missing": null,
     "rows": 2
@@ -352,6 +360,23 @@
     },
     "after_delete_has_timestamp": true,
     "after_delete_keeps_row": true,
+    "after_delete_others": [
+      null,
+      null,
+      null
+    ],
+    "after_delete_row": {
+      "acquired_by": null,
+      "deleted_at": 1760000000.0,
+      "event_seq": 0,
+      "hijack_id": null,
+      "input_mode": "hijack",
+      "last_snapshot": null,
+      "lease_expires_at": null,
+      "owner": null,
+      "worker_generation": null,
+      "worker_id": "w1"
+    },
     "after_lease": {
       "acquired_by": null,
       "deleted_at": null,

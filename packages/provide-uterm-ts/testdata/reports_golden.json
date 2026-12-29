@@ -1,0 +1,239 @@
+{
+  "denied_telemetry": {
+    "cases": [
+      {
+        "event": {
+          "event_type": "auth.denied",
+          "metadata": {
+            "reason": "admin_required",
+            "status": 403
+          },
+          "principal": "mallory",
+          "role": null,
+          "worker_id": "private"
+        },
+        "path": "/worker/private/disconnect_worker",
+        "status": 403
+      },
+      {
+        "event": {
+          "event_type": "auth.denied",
+          "metadata": {
+            "reason": "unknown_session",
+            "status": 404
+          },
+          "principal": "mallory",
+          "role": null,
+          "worker_id": "missing"
+        },
+        "path": "/worker/missing/hijack/acquire",
+        "status": 404
+      },
+      {
+        "event": {
+          "event_type": "auth.denied",
+          "metadata": {
+            "reason": "read_denied",
+            "status": 403
+          },
+          "principal": "mallory",
+          "role": null,
+          "worker_id": "private"
+        },
+        "path": "/worker/private/hijack/00000000-0000-4000-8000-000000000000/snapshot",
+        "status": 403
+      },
+      {
+        "event": {
+          "event_type": "auth.denied",
+          "metadata": {
+            "reason": "mutate_denied",
+            "status": 403
+          },
+          "principal": "mallory",
+          "role": null,
+          "worker_id": "private"
+        },
+        "path": "/worker/private/hijack/acquire",
+        "status": 403
+      },
+      {
+        "event": {
+          "event_type": "auth.denied",
+          "metadata": {
+            "reason": "mutate_denied",
+            "status": 403
+          },
+          "principal": "mallory",
+          "role": null,
+          "worker_id": "private"
+        },
+        "path": "/worker/private/input_mode",
+        "status": 403
+      }
+    ],
+    "principal": {
+      "claims": {
+        "email": "mallory@example.org",
+        "jti": "token-1",
+        "sub": "mallory"
+      },
+      "roles": [
+        "viewer"
+      ],
+      "scopes": [
+        "session.read"
+      ],
+      "subject_id": "mallory",
+      "tenant_id": "acme"
+    }
+  },
+  "owner_changes": [
+    {
+      "body": {
+        "owner": "eve"
+      },
+      "records": [
+        {
+          "action": "session.owner_change",
+          "detail": {
+            "from": "ada",
+            "to": "eve"
+          },
+          "principal": "root",
+          "session_id": "s1",
+          "session_tenant_id": null,
+          "tenant_id": null
+        }
+      ],
+      "status": 200
+    },
+    {
+      "body": {
+        "owner": null
+      },
+      "records": [
+        {
+          "action": "session.owner_change",
+          "detail": {
+            "from": "ada",
+            "to": null
+          },
+          "principal": "root",
+          "session_id": "s1",
+          "session_tenant_id": null,
+          "tenant_id": null
+        }
+      ],
+      "status": 200
+    },
+    {
+      "body": {
+        "display_name": "x",
+        "owner": "eve"
+      },
+      "records": [
+        {
+          "action": "session.owner_change",
+          "detail": {
+            "from": "ada",
+            "to": "eve"
+          },
+          "principal": "root",
+          "session_id": "s1",
+          "session_tenant_id": null,
+          "tenant_id": null
+        }
+      ],
+      "status": 200
+    },
+    {
+      "body": {
+        "owner": "ada"
+      },
+      "records": [],
+      "status": 200
+    },
+    {
+      "body": {
+        "owner": 5
+      },
+      "records": [],
+      "status": 422
+    },
+    {
+      "body": {
+        "owner": "eve",
+        "visibility": "secret"
+      },
+      "records": [],
+      "status": 422
+    },
+    {
+      "body": {
+        "display_name": "x"
+      },
+      "records": [],
+      "status": 200
+    }
+  ],
+  "webhook_lifetime": [
+    {
+      "delivered": [
+        "the next user's"
+      ],
+      "listed": 1,
+      "meanwhile": [],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete"
+      ],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete",
+        "create"
+      ],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete all",
+        "create"
+      ],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete"
+      ],
+      "registered": 404,
+      "when": "during"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete",
+        "create"
+      ],
+      "registered": 404,
+      "when": "during"
+    }
+  ]
+}

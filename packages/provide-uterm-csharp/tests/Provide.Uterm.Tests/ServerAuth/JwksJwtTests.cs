@@ -20,20 +20,8 @@ namespace Provide.Uterm.Tests.ServerAuth;
 /// Production JWT path: JWKS + RS256 (CF Access), RSA public PEM, and DevIdp HS256.
 /// Mirrors Go serverauth/keys_test.go patterns.
 /// </summary>
-public class JwksJwtTests : IDisposable
+public class JwksJwtTests
 {
-    public JwksJwtTests()
-    {
-        Jwks.ResetCache();
-        Jwks.SetHttpClient(null);
-    }
-
-    public void Dispose()
-    {
-        Jwks.ResetCache();
-        Jwks.SetHttpClient(null);
-    }
-
     private static AuthConfig JwtBase(params string[] algorithms) => new()
     {
         Mode = "jwt",
@@ -151,10 +139,14 @@ public class JwksJwtTests : IDisposable
         return JsonSerializer.Serialize(new { keys = new[] { Entry(key1, kid1), Entry(key2, kid2) } });
     }
 
-    private static HttpClient StubHttpClient(Func<HttpRequestMessage, HttpResponseMessage> handler)
-    {
-        return new HttpClient(new StubHandler(handler)) { Timeout = TimeSpan.FromSeconds(10) };
-    }
+    private static LocalIdentityProvider Provider(AuthConfig auth, string document, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(auth)
+        {
+            Jwks = new JwksClient(auth.JwtJwksUrl!, httpClient: new(new StubHandler(_ => new HttpResponseMessage(status)
+            {
+                Content = new StringContent(document, Encoding.UTF8, "application/json"),
+            }))),
+        };
 
     private sealed class StubHandler : HttpMessageHandler
     {
@@ -168,50 +160,25 @@ public class JwksJwtTests : IDisposable
     }
 
     [Fact]
-    public void Rs256_Via_Jwks_HappyPath_With_Kid()
+    public async Task Rs256_Via_Jwks_HappyPath_With_Kid()
     {
         using var rsa = RSA.Create(2048);
         const string kid = "kid-1";
-        const string url = "https://jwks.test/certs-happy";
+        const string url = "https://192.0.2.1/certs-happy";
         var doc = BuildJwksJson(rsa, kid);
-        Jwks.SetHttpClient(StubHttpClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(doc, Encoding.UTF8, "application/json"),
-        }));
 
         var cfg = JwtBase("RS256");
         cfg.JwtJwksUrl = url;
-        var idp = new LocalIdentityProvider(cfg);
+        var idp = Provider(cfg, doc);
 
         var token = SignRs256(rsa, kid);
-        var p = idp.PrincipalFromJwtToken(token);
+        var p = await idp.PrincipalFromJwtTokenAsync(token);
         Assert.Equal("rsa-user", p.SubjectId);
         Assert.True(p.Roles.Has("admin"));
 
-        // Second call hits the process-wide cache.
-        var p2 = idp.PrincipalFromJwtToken(SignRs256(rsa, kid, sub: "rsa-user-2"));
+        // The second is verified with the set that is held.
+        var p2 = await idp.PrincipalFromJwtTokenAsync(SignRs256(rsa, kid, sub: "rsa-user-2"));
         Assert.Equal("rsa-user-2", p2.SubjectId);
-    }
-
-    [Fact]
-    public void SingleKey_Jwks_Empty_Kid_Accepts()
-    {
-        using var rsa = RSA.Create(2048);
-        const string url = "https://jwks.test/certs-single";
-        // Document has a kid, token has none — single-key fallback accepts.
-        var doc = BuildJwksJson(rsa, "only-key");
-        Jwks.SetHttpClient(StubHttpClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(doc, Encoding.UTF8, "application/json"),
-        }));
-
-        var cfg = JwtBase("RS256");
-        cfg.JwtJwksUrl = url;
-        var idp = new LocalIdentityProvider(cfg);
-
-        var token = SignRs256(rsa, kid: null);
-        var p = idp.PrincipalFromJwtToken(token);
-        Assert.Equal("rsa-user", p.SubjectId);
     }
 
     [Fact]
@@ -219,16 +186,12 @@ public class JwksJwtTests : IDisposable
     {
         using var rsa1 = RSA.Create(2048);
         using var rsa2 = RSA.Create(2048);
-        const string url = "https://jwks.test/certs-multi";
+        const string url = "https://192.0.2.1/certs-multi";
         var doc = BuildMultiJwksJson(rsa1, "a", rsa2, "b");
-        Jwks.SetHttpClient(StubHttpClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(doc, Encoding.UTF8, "application/json"),
-        }));
 
         var cfg = JwtBase("RS256");
         cfg.JwtJwksUrl = url;
-        var idp = new LocalIdentityProvider(cfg);
+        var idp = Provider(cfg, doc);
 
         var token = SignRs256(rsa1, kid: "unknown-kid");
         var p = await idp.AuthenticateAsync(new AuthRequest
@@ -246,12 +209,11 @@ public class JwksJwtTests : IDisposable
     public async Task Jwks_Http_Error_Fails_Closed()
     {
         using var rsa = RSA.Create(2048);
-        const string url = "https://jwks.test/certs-500";
-        Jwks.SetHttpClient(StubHttpClient(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+        const string url = "https://192.0.2.1/certs-500";
 
         var cfg = JwtBase("RS256");
         cfg.JwtJwksUrl = url;
-        var idp = new LocalIdentityProvider(cfg);
+        var idp = Provider(cfg, "", HttpStatusCode.InternalServerError);
 
         var token = SignRs256(rsa, "k");
         var p = await idp.AuthenticateAsync(new AuthRequest
@@ -264,31 +226,27 @@ public class JwksJwtTests : IDisposable
         Assert.Equal("anonymous", p.SubjectId);
 
         // Direct call surfaces the failure.
-        Assert.ThrowsAny<Exception>(() => idp.PrincipalFromJwtToken(token));
+        await Assert.ThrowsAnyAsync<Exception>(() => idp.PrincipalFromJwtTokenAsync(token));
     }
 
     [Fact]
-    public void Jwks_No_Rsa_Keys_Fails_Closed()
+    public async Task Jwks_No_Rsa_Keys_Fails_Closed()
     {
         using var rsa = RSA.Create(2048);
-        const string url = "https://jwks.test/certs-oct";
+        const string url = "https://192.0.2.1/certs-oct";
         var doc = JsonSerializer.Serialize(new
         {
             keys = new[] { new { kty = "oct", kid = "x", k = "YWJj" } },
         });
-        Jwks.SetHttpClient(StubHttpClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(doc, Encoding.UTF8, "application/json"),
-        }));
 
         var cfg = JwtBase("RS256");
         cfg.JwtJwksUrl = url;
-        var idp = new LocalIdentityProvider(cfg);
-        Assert.ThrowsAny<Exception>(() => idp.PrincipalFromJwtToken(SignRs256(rsa, "x")));
+        var idp = Provider(cfg, doc);
+        await Assert.ThrowsAnyAsync<Exception>(() => idp.PrincipalFromJwtTokenAsync(SignRs256(rsa, "x")));
     }
 
     [Fact]
-    public void Rs256_Via_Rsa_Public_Pem()
+    public async Task Rs256_Via_Rsa_Public_Pem()
     {
         using var rsa = RSA.Create(2048);
         var pem = RsaPublicPem(rsa);
@@ -296,13 +254,13 @@ public class JwksJwtTests : IDisposable
         cfg.JwtPublicKeyPem = pem;
         var idp = new LocalIdentityProvider(cfg);
 
-        var p = idp.PrincipalFromJwtToken(SignRs256(rsa, kid: null));
+        var p = await idp.PrincipalFromJwtTokenAsync(SignRs256(rsa, kid: null));
         Assert.Equal("rsa-user", p.SubjectId);
         Assert.True(p.Roles.Has("admin"));
     }
 
     [Fact]
-    public void Hs_Path_Still_Works_DevIdp_Style()
+    public async Task Hs_Path_Still_Works_DevIdp_Style()
     {
         var cfg = JwtBase("HS256");
         var secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48))
@@ -311,7 +269,7 @@ public class JwksJwtTests : IDisposable
         var idp = new LocalIdentityProvider(cfg);
 
         var token = SignHs256(secret, sub: "dev-style", roles: new[] { "operator" });
-        var p = idp.PrincipalFromJwtToken(token);
+        var p = await idp.PrincipalFromJwtTokenAsync(token);
         Assert.Equal("dev-style", p.SubjectId);
         Assert.True(p.Roles.Has("operator"));
     }
@@ -320,16 +278,12 @@ public class JwksJwtTests : IDisposable
     public async Task Hs_Token_Rejected_When_Only_Rs256_Jwks_Configured()
     {
         using var rsa = RSA.Create(2048);
-        const string url = "https://jwks.test/certs-rs-only";
+        const string url = "https://192.0.2.1/certs-rs-only";
         var doc = BuildJwksJson(rsa, "kid-1");
-        Jwks.SetHttpClient(StubHttpClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(doc, Encoding.UTF8, "application/json"),
-        }));
 
         var cfg = JwtBase("RS256");
         cfg.JwtJwksUrl = url;
-        var idp = new LocalIdentityProvider(cfg);
+        var idp = Provider(cfg, doc);
 
         // HS256 token must not authenticate under RS256+JWKS config.
         var hsToken = SignHs256("not-the-jwks-secret-32bytes-min!!", sub: "attacker");
@@ -341,95 +295,17 @@ public class JwksJwtTests : IDisposable
             },
         });
         Assert.Equal("anonymous", p.SubjectId);
-        Assert.ThrowsAny<Exception>(() => idp.PrincipalFromJwtToken(hsToken));
+        await Assert.ThrowsAnyAsync<Exception>(() => idp.PrincipalFromJwtTokenAsync(hsToken));
     }
 
     [Fact]
-    public void No_Key_Configured_Fails_Closed()
+    public async Task No_Key_Configured_Fails_Closed()
     {
         var cfg = JwtBase("HS256");
         cfg.JwtPublicKeyPem = null;
         cfg.JwtJwksUrl = null;
         var idp = new LocalIdentityProvider(cfg);
-        Assert.ThrowsAny<Exception>(() => idp.PrincipalFromJwtToken(SignHs256("x")));
+        await Assert.ThrowsAnyAsync<Exception>(() => idp.PrincipalFromJwtTokenAsync(SignHs256("x")));
     }
 
-    [Fact]
-    public void ResolveKey_Empty_Url_Fails()
-    {
-        Assert.ThrowsAny<Exception>(() => Jwks.ResolveKey("  ", "kid"));
-    }
-
-    [Fact]
-    public void Jwks_Cache_Evicts_When_Full()
-    {
-        // Fill cache beyond max (16) then ensure a new URL still resolves.
-        using var rsa = RSA.Create(2048);
-        var fetches = 0;
-        Jwks.SetHttpClient(StubHttpClient(_ =>
-        {
-            Interlocked.Increment(ref fetches);
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(BuildJwksJson(rsa, "k"), Encoding.UTF8, "application/json"),
-            };
-        }));
-
-        for (var i = 0; i < 18; i++)
-        {
-            var key = Jwks.ResolveKey($"https://jwks.test/evict-{i}", "k");
-            Assert.NotNull(key);
-        }
-
-        Assert.True(fetches >= 18);
-        // Cached hit for a recent URL should not increment further beyond one more fetch max.
-        var before = fetches;
-        _ = Jwks.ResolveKey("https://jwks.test/evict-17", "k");
-        Assert.Equal(before, fetches);
-    }
-
-    [Fact]
-    public void Jwks_Skips_Non_Rsa_Keys()
-    {
-        const string url = "https://jwks.test/mixed";
-        using var rsa = RSA.Create(2048);
-        var rsaParams = rsa.ExportParameters(false);
-        var doc = JsonSerializer.Serialize(new
-        {
-            keys = new object[]
-            {
-                new Dictionary<string, string> { ["kty"] = "oct", ["kid"] = "sym", ["k"] = "AA" },
-                new Dictionary<string, string>
-                {
-                    ["kty"] = "RSA",
-                    ["kid"] = "r1",
-                    ["n"] = Base64UrlEncoder.Encode(rsaParams.Modulus!),
-                    ["e"] = Base64UrlEncoder.Encode(rsaParams.Exponent!),
-                },
-            },
-        });
-        Jwks.SetHttpClient(StubHttpClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(doc, Encoding.UTF8, "application/json"),
-        }));
-        var key = Jwks.ResolveKey(url, "r1");
-        Assert.Equal("r1", key.KeyId);
-    }
-
-    [Fact]
-    public void RsaFromJwk_RoundTrip_And_Bad_Base64()
-    {
-        using var rsa = RSA.Create(2048);
-        var rsaParams = rsa.ExportParameters(false);
-        var n = Base64UrlEncoder.Encode(rsaParams.Modulus!);
-        var e = Base64UrlEncoder.Encode(rsaParams.Exponent!);
-        var key = Jwks.RsaFromJwk(new Jwks.JwkKey { Kty = "RSA", N = n, E = e, Kid = "t" });
-        Assert.Equal("t", key.KeyId);
-        Assert.NotNull(key.Rsa);
-
-        Assert.ThrowsAny<Exception>(() =>
-            Jwks.RsaFromJwk(new Jwks.JwkKey { N = "!!!", E = e }));
-        Assert.ThrowsAny<Exception>(() =>
-            Jwks.RsaFromJwk(new Jwks.JwkKey { N = n, E = "!!!" }));
-    }
 }

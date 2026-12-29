@@ -19,22 +19,19 @@
  * needs and the `session.recording.read` capability, so a scoped token that
  * kept `session.read` alone sees the session and not what it recorded.
  *
- * What a running session has buffered is flushed before the meta and the
- * entries are answered, as the reference flushes it, so a reader sees what was
- * just typed rather than what the last batch happened to hold.
+ * What a running session has buffered is flushed before any of them answers, as
+ * the reference flushes it, so a reader sees what was just typed rather than
+ * what the last batch happened to hold.
  */
 
 import { realpathSync } from "node:fs";
 import { basename, relative, sep } from "node:path";
 import type { RecordingStore } from "../recording/index.ts";
-import type { ServerPrincipal } from "../serverauth/index.ts";
-import { canReadSession, hasCapability } from "./authorization.ts";
+import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { fileResponse } from "./file-response.ts";
 import { checkInt, checkString, lastQueryValue, type QueryError, validationFailure } from "./query-params.ts";
-import type { RouteHandler } from "./route-binding.ts";
-import type { SessionRegistry } from "./session-registry.ts";
+import { sessionFor } from "./session-access.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
-import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 
 /** Where recordings are, and how to make what is buffered readable. */
 export interface RecordingAccess {
@@ -44,30 +41,6 @@ export interface RecordingAccess {
   readonly recordingDirectory: string;
   /** Write out what a session's recording has buffered. */
   flushRecording(sessionId: string): Promise<void>;
-}
-
-/** What the handlers are built over. */
-export interface RecordingRouteDeps {
-  registry: SessionRegistry;
-  recordings: RecordingAccess;
-  principal: ServerPrincipal;
-  request: Request;
-  url: URL;
-  /** Share-viewer cutoffs, when the app keeps them: a revoked viewer reads nothing. */
-  revocations?: ShareViewerRevocations | undefined;
-}
-
-/** The capability that reading a recording needs beyond reading its session. */
-export const RECORDING_READ_CAPABILITY = "session.recording.read";
-
-/** The reference's `can_read_recording`. */
-export function canReadRecording(principal: ServerPrincipal, session: SessionDefinition): boolean {
-  return canReadSession(principal, session) && hasCapability(principal, RECORDING_READ_CAPABILITY);
-}
-
-/** One refusal, in the shape the reference's framework emits. */
-function refusal(status: number, detail: string): Response {
-  return Response.json({ detail }, { status });
 }
 
 /** The page size when none is asked for, the reference's `Query` default. */
@@ -142,74 +115,61 @@ function resolvesInside(path: string | null, directory: string): boolean {
   return relative(root, real).split(sep)[0] !== "..";
 }
 
-/** The three handlers, by capability. */
-export function recordingHandlers(deps: RecordingRouteDeps): ReadonlyMap<string, RouteHandler> {
-  const { registry, recordings, principal, request, url } = deps;
+/** The session a route names, or the refusal for why its recording cannot be read. */
+function readable(app: AppServices, call: RouteCall): Promise<SessionDefinition | Response> {
+  const { principal } = call;
+  return sessionFor(app, call, (session) => app.hub.authorization.canReadRecording(principal, session));
+}
 
-  /** The session a route names, or the refusal for why it cannot be read. */
-  function readable(sessionId: string): SessionDefinition | Response {
-    const definition = registry.definition(sessionId);
-    if (definition === undefined) {
-      return refusal(404, `unknown session: ${sessionId}`);
-    }
-    if (!canReadRecording(principal, definition) || deps.revocations?.revoked(principal, sessionId) === true) {
-      return refusal(403, "insufficient privileges");
-    }
+async function meta(app: AppServices, call: RouteCall): Promise<Response> {
+  const definition = await readable(app, call);
+  if (definition instanceof Response) {
     return definition;
   }
-
-  return new Map<string, RouteHandler>([
-    [
-      "sessions.recording",
-      async (context) => {
-        const sessionId = context.params.session_id as string;
-        const definition = readable(sessionId);
-        if (definition instanceof Response) {
-          return definition;
-        }
-        // Present, because its definition is.
-        const enabled = (registry.status(sessionId) as SessionRuntimeStatus).recording_enabled;
-        await recordings.flushRecording(sessionId);
-        const meta = await recordings.recordingStore.recordingMeta(sessionId);
-        return Response.json({ ...meta, enabled });
-      },
-    ],
-    [
-      "sessions.recording_entries",
-      async (context) => {
-        const query = parseEntriesQuery(url.searchParams);
-        if (Array.isArray(query)) {
-          return validationFailure(query);
-        }
-        const sessionId = context.params.session_id as string;
-        const definition = readable(sessionId);
-        if (definition instanceof Response) {
-          return definition;
-        }
-        await recordings.flushRecording(sessionId);
-        return Response.json(await recordings.recordingStore.getEntries(sessionId, query));
-      },
-    ],
-    [
-      "sessions.recording_download",
-      async (context) => {
-        const sessionId = context.params.session_id as string;
-        const definition = readable(sessionId);
-        if (definition instanceof Response) {
-          return definition;
-        }
-        const path = await recordings.recordingStore.getPath(sessionId);
-        // A file that has gone, and one that resolves outside the recording
-        // directory — a symbolic link planted there — are the same answer.
-        if (!resolvesInside(path, recordings.recordingDirectory)) {
-          return refusal(404, "recording not available");
-        }
-        return fileResponse(path as string, {
-          filename: basename(path as string),
-          mediaType: "application/json",
-          requestHeaders: request.headers,
-        });
-      },
-    ],
-  ]);
+  const sessionId = definition.session_id;
+  // Present, because its definition is.
+  const enabled = (app.registry.status(sessionId) as SessionRuntimeStatus).recording_enabled;
+  await app.recordings.flushRecording(sessionId);
+  return Response.json({ ...(await app.recordings.recordingStore.recordingMeta(sessionId)), enabled });
 }
+
+async function entries(app: AppServices, call: RouteCall): Promise<Response> {
+  const query = parseEntriesQuery(call.url.searchParams);
+  if (Array.isArray(query)) {
+    return validationFailure(query);
+  }
+  const definition = await readable(app, call);
+  if (definition instanceof Response) {
+    return definition;
+  }
+  await app.recordings.flushRecording(definition.session_id);
+  return Response.json(await app.recordings.recordingStore.getEntries(definition.session_id, query));
+}
+
+async function download(app: AppServices, call: RouteCall): Promise<Response> {
+  const definition = await readable(app, call);
+  if (definition instanceof Response) {
+    return definition;
+  }
+  const { recordings } = app;
+  await recordings.flushRecording(definition.session_id);
+  const path = await recordings.recordingStore.getPath(definition.session_id);
+  // A file that has gone, and one that resolves outside the recording
+  // directory — a symbolic link planted there — are the same answer.
+  if (!resolvesInside(path, recordings.recordingDirectory)) {
+    return refusal(404, "recording not available");
+  }
+  return fileResponse(path as string, {
+    filename: basename(path as string),
+    mediaType: "application/json",
+    requestHeaders: call.request.headers,
+  });
+}
+
+export const RECORDINGS: ServerFeature = {
+  routes: [
+    sharedRoute("sessions.recording", meta),
+    sharedRoute("sessions.recording_entries", entries),
+    sharedRoute("sessions.recording_download", download),
+  ],
+};

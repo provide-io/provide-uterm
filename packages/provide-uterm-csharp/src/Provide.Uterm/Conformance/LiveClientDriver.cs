@@ -343,11 +343,6 @@ public static class LiveClientDriver
     private static bool TryParseWire(string raw, out JsonNode? node)
     {
         node = null;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
         try
         {
             node = JsonNode.Parse(raw);

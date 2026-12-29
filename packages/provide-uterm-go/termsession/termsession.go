@@ -11,6 +11,7 @@ package termsession
 import (
 	"context"
 	"errors"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"time"
@@ -63,12 +64,17 @@ type TransportSession struct {
 
 	emu *emulator.TerminalEmulator
 
+	// step is held while the watchers and then the screen are given what was read. It
+	// comes before mu.
+	step sync.Mutex
+
 	mu        sync.Mutex
 	connected bool
 	closeInfo *transports.TransportClose
 	changeSeq int
 	updateCh  chan struct{}
 	watchers  []WatchFunc
+	finishers []func()
 
 	// controlDecoder is nil unless Options.ControlFrames was set — DLE/STX
 	// parsing is opt-in. Off by default: every byte from the wire (even one
@@ -139,7 +145,10 @@ func (s *TransportSession) Connect(ctx context.Context) error {
 	s.readerDone = make(chan struct{})
 	done := s.readerDone
 	s.mu.Unlock()
-	go s.readerLoop(readerCtx, done)
+	// Inherit diagnostic labels without keeping the caller's request context alive.
+	pprof.Do(ctx, pprof.Labels("uterm.operation", "terminal.reader"), func(context.Context) {
+		go s.readerLoop(readerCtx, done)
+	})
 	return nil
 }
 
@@ -153,7 +162,7 @@ func (s *TransportSession) Close(ctx context.Context) error {
 	}
 	s.connected = false
 	stop, done := s.readerStop, s.readerDone
-	s.readerStop, s.readerDone = nil, nil
+	s.readerStop = nil
 	s.mu.Unlock()
 	if stop != nil {
 		stop()
@@ -217,6 +226,14 @@ func (s *TransportSession) IsConnected() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.connected
+}
+
+// Done is closed when the connection has ended, by whichever side, and the watchers
+// have been given all that came before. It is nil before the first Connect.
+func (s *TransportSession) Done() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readerDone
 }
 
 // CloseInfo returns how the connection ended, or nil while it has not. It is
@@ -308,6 +325,51 @@ func (s *TransportSession) AddWatch(callback WatchFunc) {
 	s.watchers = append(s.watchers, callback)
 }
 
+// AddTextWatch forwards complete characters as UTF-8 and reports resize events.
+// A partial character at the end is replaced without adding bytes to raw records.
+func (s *TransportSession) AddTextWatch(callback WatchFunc) {
+	decode := s.receiveEncoding.Decode
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.receiveEncoding == emulator.UTF8 {
+		decoder := new(screen.UTF8Decoder)
+		decode = decoder.Decode
+		s.finishers = append(s.finishers, func() {
+			if tail := decoder.End(); tail != "" {
+				callback(map[string]any{}, []byte(tail))
+			}
+		})
+	}
+	s.watchers = append(s.watchers, func(state map[string]any, raw []byte) {
+		if raw == nil {
+			callback(state, nil)
+			return
+		}
+		if text := decode(raw); text != "" {
+			callback(state, []byte(text))
+		}
+	})
+}
+
+func (s *TransportSession) finishOutput() {
+	s.mu.Lock()
+	finishers := append([]func(){}, s.finishers...)
+	s.mu.Unlock()
+	for _, finish := range finishers {
+		func() {
+			defer func() { _ = recover() }() // As for an ordinary read.
+			finish()
+		}()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.emu.Finish() {
+		s.changeSeq++
+		close(s.updateCh)
+		s.updateCh = make(chan struct{})
+	}
+}
+
 // AddControlFrameWatch registers a callback fired with each inline control
 // frame's parsed payload. Only invoked when the session was constructed with
 // Options.ControlFrames; a harmless no-op registration otherwise (the
@@ -319,11 +381,28 @@ func (s *TransportSession) AddControlFrameWatch(callback ControlFrameFunc) {
 }
 
 // Emulator exposes the underlying terminal emulator. A Resize replaces it, so
-// fetch it again rather than holding on to it.
+// fetch it again rather than holding on to it. Nothing guards it against the
+// reader of a connected session: draw through Paint and read through Snapshot
+// or ANSIScreen.
 func (s *TransportSession) Emulator() *emulator.TerminalEmulator {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.emu
+}
+
+// Paint draws data on the session's own screen, in step with the reader's
+// output. Nothing goes upstream, and waiters and watchers do not hear of it.
+func (s *TransportSession) Paint(data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emu.Process(data)
+}
+
+// Decoder returns what makes text of the output that a watcher is given, read after
+// read, as the screen does. Bytes of a character that is not complete yet wait for the
+// next read.
+func (s *TransportSession) Decoder() func(raw []byte) string {
+	return s.receiveEncoding.Decoder()
 }
 
 // Resize puts the screen at cols x rows, redrawn from redraw: the output that
@@ -372,6 +451,7 @@ func (s *TransportSession) readerLoop(ctx context.Context, done chan<- struct{})
 		}
 		data, err := s.transport.Receive(ctx, 4096, 500*time.Millisecond)
 		if err != nil {
+			s.InStep(s.finishOutput)
 			s.mu.Lock()
 			// A Receive error caused by Close (which flips connected first)
 			// is our own close, already recorded there.
@@ -393,41 +473,50 @@ func (s *TransportSession) readerLoop(ctx context.Context, done chan<- struct{})
 				continue
 			}
 		}
-		s.mu.Lock()
-		watchers := make([]WatchFunc, len(s.watchers))
-		copy(watchers, s.watchers)
-		s.mu.Unlock()
-		for _, cb := range watchers {
-			func() {
-				defer func() { _ = recover() }() // watcher panics must not kill the reader
-				cb(map[string]any{}, data)
-			}()
-		}
-		s.mu.Lock()
-		s.emu.Process(data)
-		s.changeSeq++
-		close(s.updateCh)
-		s.updateCh = make(chan struct{})
-		s.mu.Unlock()
+		s.InStep(func() { s.take(data) })
 	}
 }
 
-// splitControlFrames runs data through the control-frame decoder. Control
-// chunks are dispatched to control-frame watchers; data chunks are re-joined
-// and returned re-encoded with the receive encoding, matching the raw wire
-// encoding the emulator/watchers already expect. As in the reference each
-// read is decoded on its own here, so with control frames on a character split
-// between two reads is replaced with U+FFFD before the emulator sees it. ok is
-// false when the read contained
-// only control frames — there is nothing left for the caller to feed onward
-// this round.
-func (s *TransportSession) splitControlFrames(data []byte) (out []byte, ok bool) {
-	utf8 := s.receiveEncoding == emulator.UTF8
-	decoded := screen.DecodeCP437(data)
-	if utf8 {
-		decoded = screen.DecodeUTF8(data)
+// InStep calls do while the screen shows all that the watchers were given and nothing
+// else. do must not wait for the reader; a watcher is called in step already.
+func (s *TransportSession) InStep(do func()) {
+	s.step.Lock()
+	defer s.step.Unlock()
+	do()
+}
+
+// take gives data to the watchers and to the screen.
+func (s *TransportSession) take(data []byte) {
+	s.mu.Lock()
+	watchers := make([]WatchFunc, len(s.watchers))
+	copy(watchers, s.watchers)
+	s.mu.Unlock()
+	for _, cb := range watchers {
+		func() {
+			defer func() { _ = recover() }() // watcher panics must not kill the reader
+			cb(map[string]any{}, data)
+		}()
 	}
-	chunks, err := s.controlDecoder.Feed(decoded)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emu.Process(data)
+	s.changeSeq++
+	close(s.updateCh)
+	s.updateCh = make(chan struct{})
+}
+
+// splitControlFrames separates terminal bytes and inline control frames. The
+// frame decoder counts UTF-8 bytes, so it can buffer a split frame unchanged.
+// A terminal character may also span reads. Leave its bytes for the streaming
+// decoders of the screen and text watchers, keeping the raw tap byte-exact.
+func (s *TransportSession) splitControlFrames(data []byte) (out []byte, ok bool) {
+	var wire string
+	if s.receiveEncoding == emulator.UTF8 {
+		wire = string(data)
+	} else {
+		wire = s.receiveEncoding.Decode(data)
+	}
+	chunks, err := s.controlDecoder.Feed(wire)
 	if err != nil {
 		// A malformed control-frame stream is treated like any other
 		// unusable read: skip this round rather than kill the reader.
@@ -454,8 +543,5 @@ func (s *TransportSession) splitControlFrames(data []byte) (out []byte, ok bool)
 	if text.Len() == 0 {
 		return nil, false
 	}
-	if utf8 {
-		return []byte(text.String()), true
-	}
-	return screen.EncodeCP437(text.String()), true
+	return s.receiveEncoding.Encode(text.String()), true
 }

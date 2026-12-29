@@ -62,9 +62,12 @@ async def try_acquire_rest_hijack(
     lease_s: int,
     hijack_id: str,
     now: float,
+    acquired_by: str | None = None,
 ) -> tuple[bool, str | None]:
     """Atomically check availability and create a REST hijack session."""
-    ok, err = await hub.lease.try_acquire_rest(worker_id, owner=owner, lease_s=lease_s, hijack_id=hijack_id, now=now)
+    ok, err = await hub.lease.try_acquire_rest(
+        worker_id, owner=owner, lease_s=lease_s, hijack_id=hijack_id, now=now, acquired_by=acquired_by
+    )
     if ok:
         await hub.emit_telemetry(
             "hijack.acquired",

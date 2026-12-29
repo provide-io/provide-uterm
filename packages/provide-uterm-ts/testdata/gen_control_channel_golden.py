@@ -45,6 +45,11 @@ def _frame(payload: dict[str, Any]) -> str:
     return encode_control_frame(payload)
 
 
+def _raw_frame(payload: str) -> str:
+    """A frame around ASCII text that no encoder would produce."""
+    return f"{DLE}{STX}{len(payload):08x}:{payload}"
+
+
 ENCODE_DATA_INPUTS: list[str] = [
     "",
     "plain terminal output",
@@ -216,6 +221,14 @@ REJECT_CASES: list[tuple[str, list[str], bool]] = [
     ("truncated payload at finish", [DLE + STX + "00000010" + ":" + "{}"], True),
     ("lone trailing DLE at finish", ["data" + DLE], True),
     ("nesting deeper than the depth limit", None, False),
+    # Legal JSON that decodes to infinity, and the bare words CPython's own
+    # decoder reads. None may be passed on: they encode to text that is not JSON.
+    ("a number past the largest double", [_raw_frame('{"n":1e999}')], False),
+    ("a number past the most negative double", [_raw_frame('{"n":-1e999}')], False),
+    ("a number past the largest double, deep inside", [_raw_frame('{"a":{"b":[1,{"c":1e999}]}}')], False),
+    ("a bare NaN", [_raw_frame('{"n":NaN}')], False),
+    ("a bare Infinity", [_raw_frame('{"n":Infinity}')], False),
+    ("a frame before the one refused", [_frame({"a": 1}) + _raw_frame('{"n":1e999}')], False),
 ]
 
 

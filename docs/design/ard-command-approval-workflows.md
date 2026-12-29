@@ -85,8 +85,8 @@ class ApprovalEvent:
 > `reason`) over a `PolicyContext`, all in `server/bridge/hub/ext.py` — not by
 > per-policy regex `ApprovalPolicy` objects. The shipped `ApprovalRequest`
 > (`server/bridge/hub/approvals.py`) has fields
-> `id, worker_id, submitter_id, command, status, created_at, expires_at,
-> group_id, is_fanout` — not the
+> `id, worker_id, submitter_id, submitter_tenant_id, command, status,
+> created_at, expires_at, group_id, is_fanout` — not the
 > `request_id`/`policy_id`/`session_id`/`principal`/`role`/`submitted_at`/
 > `approver`/`decided_at` shown here. `status` is the `ApprovalStatus` enum.
 
@@ -114,7 +114,8 @@ On a policy match, `intercept()`:
 1. Creates an `ApprovalRequest` with a unique `request_id`.
 2. Pauses the worker (sends `control:pause` via `hub.send_worker`).
 3. Dispatches an approval webhook (HTTP POST) with the request payload.
-4. Broadcasts a `{"type": "approval_pending", "request_id": ..., "command": ..., "expires_at": ...}` message to all connected browsers.
+4. Broadcasts a `{"type": "approval_pending", "request_id": ..., "command": ..., "expires_at": ...}` message to all connected browsers. Only an admin who may decide is sent the command whole; everybody else is sent it without its secrets. Such an admin who connects while it waits is sent it too.
+   A fan-out is held for a group: the admins in each of its sessions are sent it, and those sessions' events have the hold (`terminal.fanout.hold`) and the outcome (`approval_resolved`).
 5. Awaits resolution via a per-request `asyncio.Event`, up to `timeout_s`.
 6. On approval: forwards the command and resumes the worker.
 7. On rejection or timeout: discards the command and resumes the worker.
@@ -157,10 +158,11 @@ These endpoints require admin role. `require_different_user` is enforced server-
 > **400** ("Approval request is not pending"), not 409. There is no
 > single-resource `GET /api/approvals/{request_id}`. The `approve` handler
 > takes no request body / `approver` field; `reject` takes only an optional
-> `?reason` query param. **Update (2026-06-06):** `require_different_user` is now
-> enforced (unconditionally, the default) — `approve_command` rejects with 403
-> "Cannot approve your own command" when the admin's `subject_id` equals the
-> request's `submitter_id`. `reject` is unchanged (self-reject is benign).
+> `?reason` query param. `require_different_user` is enforced unconditionally on
+> both decisions: when the admin is the person of the request, by
+> `submitter_id` and `submitter_tenant_id` together, the answer is 403,
+> "Cannot approve your own command" or "Cannot reject your own command", and the
+> request stays pending.
 
 ### Browser WS Protocol
 

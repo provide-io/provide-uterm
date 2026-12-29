@@ -5,7 +5,11 @@
 
 package screen
 
-import "regexp"
+import (
+	"regexp"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
+)
 
 // MenuOption is a (key, description) pair extracted from a menu screen.
 type MenuOption struct {
@@ -55,7 +59,7 @@ func ExtractMenuOptions(screen string, pattern string) []MenuOption {
 		if len(m) < 3 {
 			continue // fewer than two capture groups; Python would raise
 		}
-		if description := pyStrip(m[2]); description != "" {
+		if description := PyStrip(m[2]); description != "" {
 			options = append(options, MenuOption{Key: m[1], Description: description})
 		}
 	}
@@ -72,42 +76,87 @@ func ExtractMenuOptions(screen string, pattern string) []MenuOption {
 // description; Python's non-multiline $ matches at end of string or before
 // a final '\n'. A match whose stripped description is empty is skipped but
 // still advances the scan (exactly like Python).
+//
+// Backtracking literally is cubic in a whitespace run followed by a line that
+// never satisfies the lookahead, so menuScan answers "where would the
+// description end" for each start in constant time. The runs scanned for
+// different openers never overlap, which makes the whole scan linear.
 func extractMenuOptionsDefault(screen string) []MenuOption {
 	options := []MenuOption{}
 	rs := []rune(screen)
 	n := len(rs)
+	var scan menuScan
 	for i := 0; i < n; {
 		if !isMenuOpener(rs[i]) || i+2 >= n || !isMenuKey(rs[i+1]) || !isMenuCloser(rs[i+2]) {
 			i++
 			continue
 		}
+		if scan.descLimit == nil {
+			scan = newMenuScan(rs)
+		}
 		wsStart := i + 3
 		wsEnd := wsStart
-		for wsEnd < n && isPySpace(rs[wsEnd]) {
+		for wsEnd < n && pynumber.IsSpace(rs[wsEnd]) {
 			wsEnd++
 		}
-		matched := false
-		for descStart := wsEnd; descStart > wsStart && !matched; descStart-- {
-			for d := descStart + 1; d <= n; d++ {
-				if c := rs[d-1]; c == '<' || c == '[' || c == '(' || c == '\n' {
-					break // rune not allowed in the description class
-				}
-				if !menuLookahead(rs, d) {
-					continue
-				}
-				if description := pyStrip(string(rs[descStart:d])); description != "" {
-					options = append(options, MenuOption{Key: string(rs[i+1]), Description: description})
-				}
-				i = d
-				matched = true
-				break
+		next := i + 1
+		for descStart := wsEnd; descStart > wsStart; descStart-- {
+			end, ok := scan.descriptionEnd(descStart)
+			if !ok {
+				continue
 			}
+			if description := PyStrip(string(rs[descStart:end])); description != "" {
+				options = append(options, MenuOption{Key: string(rs[i+1]), Description: description})
+			}
+			next = end
+			break
 		}
-		if !matched {
-			i++
-		}
+		i = next
 	}
 	return options
+}
+
+// menuScan holds, for every rune index, the two answers the description match
+// needs.
+type menuScan struct {
+	// descLimit[p] is the first index >= p whose rune the description class
+	// excludes (an opener or '\n'), or the text length.
+	descLimit []int
+	// lookahead[p] is the first index >= p where (?=\s*[<\[\(]|$) holds.
+	lookahead []int
+}
+
+func newMenuScan(rs []rune) menuScan {
+	n := len(rs)
+	scan := menuScan{descLimit: make([]int, n+1), lookahead: make([]int, n+1)}
+	scan.descLimit[n], scan.lookahead[n] = n, n
+	openerFollows := false // the first non-space rune at or after p is an opener
+	for p := n - 1; p >= 0; p-- {
+		r := rs[p]
+		scan.descLimit[p] = scan.descLimit[p+1]
+		if isMenuOpener(r) || r == '\n' {
+			scan.descLimit[p] = p
+		}
+		if !pynumber.IsSpace(r) {
+			openerFollows = isMenuOpener(r)
+		}
+		scan.lookahead[p] = scan.lookahead[p+1]
+		// Python's non-multiline $ also holds just before a final '\n'.
+		if openerFollows || (p == n-1 && r == '\n') {
+			scan.lookahead[p] = p
+		}
+	}
+	return scan
+}
+
+// descriptionEnd returns where a description starting at start ends: the
+// shortest non-empty run the class allows that the lookahead accepts.
+func (m menuScan) descriptionEnd(start int) (int, bool) {
+	if start+1 >= len(m.lookahead) {
+		return 0, false
+	}
+	end := m.lookahead[start+1]
+	return end, end <= m.descLimit[start]
 }
 
 func isMenuOpener(r rune) bool { return r == '<' || r == '[' || r == '(' }
@@ -115,19 +164,6 @@ func isMenuCloser(r rune) bool { return r == '>' || r == ']' || r == ')' }
 
 func isMenuKey(r rune) bool {
 	return (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
-}
-
-// menuLookahead evaluates (?=\s*[<\[\(]|$) at rune index p.
-func menuLookahead(rs []rune, p int) bool {
-	q := p
-	for q < len(rs) && isPySpace(rs[q]) {
-		q++
-	}
-	if q < len(rs) && isMenuOpener(rs[q]) {
-		return true
-	}
-	// Python's non-multiline $: end of string, or just before a final '\n'.
-	return p == len(rs) || (p == len(rs)-1 && rs[p] == '\n')
 }
 
 // ExtractNumberedList extracts numbered lists from screen text, one match
@@ -145,12 +181,12 @@ func menuLookahead(rs []rune, p int) bool {
 func ExtractNumberedList(screen string, pattern string) []NumberedItem {
 	items := []NumberedItem{}
 	if pattern == "" {
-		for _, line := range pySplitLines(screen) {
+		for _, line := range PySplitLines(screen) {
 			number, rawDesc, ok := matchNumberedLine(line)
 			if !ok {
 				continue
 			}
-			if description := pyStrip(rawDesc); description != "" {
+			if description := PyStrip(rawDesc); description != "" {
 				items = append(items, NumberedItem{Number: number, Description: description})
 			}
 		}
@@ -160,12 +196,12 @@ func ExtractNumberedList(screen string, pattern string) []NumberedItem {
 	if err != nil {
 		return items
 	}
-	for _, line := range pySplitLines(screen) {
+	for _, line := range PySplitLines(screen) {
 		m := re.FindStringSubmatch(line)
 		if len(m) < 3 {
 			continue // no match, or fewer than two capture groups
 		}
-		if description := pyStrip(m[2]); description != "" {
+		if description := PyStrip(m[2]); description != "" {
 			items = append(items, NumberedItem{Number: m[1], Description: description})
 		}
 	}
@@ -183,7 +219,7 @@ func matchNumberedLine(line string) (number string, rawDesc string, ok bool) {
 	rs := []rune(line)
 	n := len(rs)
 	i := 0
-	for i < n && isPySpace(rs[i]) {
+	for i < n && pynumber.IsSpace(rs[i]) {
 		i++
 	}
 	digStart := i
@@ -196,7 +232,7 @@ func matchNumberedLine(line string) (number string, rawDesc string, ok bool) {
 	number = string(rs[digStart:i])
 	restStart := i + 1
 	w := restStart
-	for w < n && isPySpace(rs[w]) {
+	for w < n && pynumber.IsSpace(rs[w]) {
 		w++
 	}
 	if w == restStart {

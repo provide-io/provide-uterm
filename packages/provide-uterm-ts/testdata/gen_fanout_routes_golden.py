@@ -37,6 +37,7 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
@@ -44,6 +45,8 @@ from fastapi.responses import JSONResponse
 from provide.uterm.server.bridge.fanout import _routes as routes_module
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
+from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.bridge.routes.websockets_browser import dispatch_browser_event
 
 OUT = Path(__file__).with_name("fanout_routes_golden.json")
 
@@ -51,11 +54,22 @@ PRINCIPAL = "operator@example.org"
 OTHER = "intruder@example.org"
 
 
+AUDITED_COMMANDS = [
+    "uptime\r",
+    "mysql --password=hunter2 prod\r",
+    "curl -H 'Authorization: Bearer abc.def' https://example.org\r",
+    "x" * 100 + " token=abcdefghijklmnopqrstuvwxyz",
+    "x" * 114 + " pwd=" + "s" * 40 + " y\r",
+    "\U0001f511" * 130,
+]
+
+
 class FakeRequest:
     """Stands in for the FastAPI request the handlers read."""
 
-    def __init__(self, principal: str, body: dict[str, Any] | None, *, readable: set[str] | None = None) -> None:
-        self.state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=principal))
+    def __init__(self, principal: str, body: Any, *, readable: set[str] | None = None) -> None:
+        self.state = SimpleNamespace(uterm_principal=Principal(principal, tenant_id="acme"))
+        self.headers = {"content-type": "application/json"}
         self._body = {} if body is None else body
         known = {"w1", "w2", "w3", "secret"} if readable is None else readable | {"secret"}
         allowed = {"w1", "w2", "w3"} if readable is None else readable
@@ -66,6 +80,10 @@ class FakeRequest:
         async def can_read_session(_principal: Any, session_def: Any) -> bool:
             return session_def.worker_id in allowed
 
+        # Whose tenant a session is of is pinned by the corpus tenantaccess.
+        async def always(*_: Any) -> bool:
+            return True
+
         # Every route rejects non-admins before doing anything else; the
         # boundary itself is pinned by hand-written tests on both sides, so
         # the corpus records the admin's view of each route's shaping.
@@ -74,14 +92,16 @@ class FakeRequest:
 
         self.app = SimpleNamespace(
             state=SimpleNamespace(
-                uterm_authz=SimpleNamespace(can_read_session=can_read_session, is_admin=is_admin),
+                uterm_authz=SimpleNamespace(
+                    can_read_session=can_read_session, is_admin=is_admin, can_know_of=always, belongs=always
+                ),
                 uterm_registry=SimpleNamespace(get_definition=get_definition),
             )
         )
 
-    async def json(self) -> Any:
-        """The parsed request body."""
-        return self._body
+    async def body(self) -> bytes:
+        """The request body, as it was sent."""
+        return json.dumps(self._body).encode()
 
 
 class FakeController:
@@ -179,6 +199,16 @@ async def _call(handler: Any, request: FakeRequest, **kwargs: Any) -> dict[str, 
     return {"status": 200, "body": result}
 
 
+async def _send_over_socket(hub: Any, group_id: str, data: str) -> None:
+    """Send to a group as a browser does, by a `fanout_send` frame."""
+    state = SimpleNamespace(uterm_principal=Principal(PRINCIPAL, tenant_id="acme"))
+    app = SimpleNamespace(state=SimpleNamespace(uterm_authz=SimpleNamespace(is_admin=AsyncMock(return_value=True))))
+    browser = SimpleNamespace(state=state, app=app, send_text=AsyncMock())
+    frame = SimpleNamespace(control={"type": "fanout_send", "group_id": group_id, "data": data})
+    plenty = SimpleNamespace(allow=lambda: True)
+    await dispatch_browser_event(hub, browser, "w1", "admin", True, False, frame, plenty, plenty)  # type: ignore[arg-type]
+
+
 async def _record() -> dict[str, Any]:
     """Drive every route through every branch it has."""
     corpus: dict[str, Any] = {}
@@ -206,8 +236,8 @@ async def _record() -> dict[str, Any]:
         send = handlers["POST /api/fanout/groups/{group_id}/send"]
         grant = handlers["POST /api/fanout/groups/{group_id}/grants"]
 
-        # Creation, with everything left to its default.
-        bare = await _call(create, FakeRequest(PRINCIPAL, {}))
+        # Creation, with everything left to its default that has one.
+        bare = await _call(create, FakeRequest(PRINCIPAL, {"name": "fleet", "worker_ids": ["w1"]}))
         created_group = next(iter(controller.groups.values()))
         corpus["create_defaults"] = {
             "response": {**bare, "body": {**bare["body"], "group_id": "<uuid>"}},
@@ -243,46 +273,40 @@ async def _record() -> dict[str, Any]:
         # A session the caller cannot read, and an unknown one, which is not
         # gated here at all.
         corpus["create_forbidden"] = await _call(
-            create, FakeRequest(PRINCIPAL, {"worker_ids": ["w1", "secret"]}, readable={"w1", "w2", "w3"})
+            create,
+            FakeRequest(PRINCIPAL, {"name": "fleet", "worker_ids": ["w1", "secret"]}, readable={"w1", "w2", "w3"}),
         )
-        unknown = await _call(create, FakeRequest(PRINCIPAL, {"worker_ids": ["never-registered"]}))
+        unknown = await _call(create, FakeRequest(PRINCIPAL, {"name": "fleet", "worker_ids": ["never-registered"]}))
         corpus["create_unknown_session"] = {**unknown, "body": {**unknown["body"], "group_id": "<uuid>"}}
 
         # A controller that cannot judge access at all. It does not get to
         # admit members on the strength of the checks that remain, so this is
         # refused before any member is looked at.
+        group = {"name": "fleet", "worker_ids": ["w1"]}
         controller.authorization_ready = False
-        corpus["create_authorization_unavailable"] = await _call(create, FakeRequest(PRINCIPAL, {"worker_ids": ["w1"]}))
+        corpus["create_authorization_unavailable"] = await _call(create, FakeRequest(PRINCIPAL, group))
         controller.authorization_ready = True
 
         # A controller that refuses the group. Only a refusal written for the
         # caller is echoed as a 400; any other error is a server fault.
         controller.create_error = FanOutGroupRejectedError("group too large: 99 > 50")
-        corpus["create_rejected"] = await _call(create, FakeRequest(PRINCIPAL, {"worker_ids": ["w1"]}))
+        corpus["create_rejected"] = await _call(create, FakeRequest(PRINCIPAL, group))
         controller.create_error = None
 
-        # A body that is not an object at all. The reference reaches for
-        # `.get` on it, so this is not a 400 — it is an unhandled error, and a
-        # port that quietly treated it as an empty object would accept a
-        # request the reference rejects.
+        # A body that is not an object at all is refused, not read as an empty
+        # one.
         malformed = {}
         for name, handler, kwargs in (
             ("create", create, {}),
             ("send", send, {"group_id": "g-none"}),
             ("grant", grant, {"group_id": "g-none"}),
         ):
-            request_with_list = FakeRequest(PRINCIPAL, None)
-            request_with_list._body = ["not", "an", "object"]
+            request_with_list = FakeRequest(PRINCIPAL, ["not", "an", "object"])
             if name != "create":
                 controller.groups["g-none"] = FanOutGroup(
-                    group_id="g-none", name="", worker_ids=[], created_by=PRINCIPAL, created_at=1.0
+                    group_id="g-none", name="", worker_ids=[], created_by=f"acme/{PRINCIPAL}", created_at=1.0
                 )
-            try:
-                await _call(handler, request_with_list, **kwargs)
-            except Exception as exc:  # recording what escapes is the point
-                malformed[name] = type(exc).__name__
-            else:
-                malformed[name] = None
+            malformed[name] = await _call(handler, request_with_list, **kwargs)
         controller.groups.pop("g-none", None)
         corpus["malformed_body"] = malformed
 
@@ -307,15 +331,13 @@ async def _record() -> dict[str, Any]:
             group_id=group_id,
         )
         corpus["send_defaults_call"] = None
-        await _call(send, FakeRequest(PRINCIPAL, {}), group_id=group_id)
+        await _call(send, FakeRequest(PRINCIPAL, {"data": ""}), group_id=group_id)
         corpus["send_defaults_call"] = controller.calls[-1]
 
         # The grant and the delete, in that order: the delete removes the
         # group the grant needs.
         corpus["grant"] = await _call(grant, FakeRequest(PRINCIPAL, {"grantee": OTHER}), group_id=group_id)
-        corpus["grant_default_call"] = None
-        await _call(grant, FakeRequest(PRINCIPAL, {}), group_id=group_id)
-        corpus["grant_default_call"] = controller.calls[-1]
+        corpus["grant_call"] = controller.calls[-1]
         corpus["delete"] = await _call(delete, FakeRequest(PRINCIPAL, None), group_id=group_id)
         corpus["delete_removed_it"] = group_id not in controller.groups
 
@@ -324,7 +346,7 @@ async def _record() -> dict[str, Any]:
             group_id="g-long",
             name="",
             worker_ids=["w1"],
-            created_by=PRINCIPAL,
+            created_by=f"acme/{PRINCIPAL}",
             created_at=1.0,
         )
         controller.groups["g-long"] = long_group
@@ -336,6 +358,18 @@ async def _record() -> dict[str, Any]:
             for record in audited
         ]
         corpus["audit_command_length"] = len(audited[-1]["detail"]["command"])
+
+        # Credentials are hidden before the command is cut, not after: the cut
+        # could leave part of one that no rule recognizes.
+        corpus["audit_commands"] = []
+        for data in AUDITED_COMMANDS:
+            await _call(send, FakeRequest(PRINCIPAL, {"data": data}), group_id="g-long")
+            corpus["audit_commands"].append({"data": data, "command": audited[-1]["detail"]["command"]})
+
+        # A send over a browser's socket leaves the same record as one over HTTP.
+        audited.clear()
+        await _send_over_socket(hub, "g-long", AUDITED_COMMANDS[1])
+        corpus["audit_over_socket"] = {"data": AUDITED_COMMANDS[1], "records": list(audited)}
         corpus["_group_id"] = group_id
     finally:
         routes_module.audit_event = real_audit

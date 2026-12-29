@@ -25,6 +25,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import get_type_hints
 
+from cf_reader_double import Comer
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.contracts import SessionStatusItem
@@ -56,7 +57,7 @@ class _Req:
         return self
 
 
-class _Runtime:
+class _Runtime(Comer):
     def __init__(self, worker_ws: object | None = None) -> None:
         self.worker_id = "test-worker"
         self.meta: dict = {
@@ -86,10 +87,14 @@ class _Runtime:
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def resolve_principal(self, request: object) -> tuple[object | None, object | None]:
-        owner = self.hijack.session.owner if self.hijack.session is not None else "test-admin"
-        principal = SimpleNamespace(subject_id=owner)
-        return principal, None
+    async def may_manage_session(self, request: object) -> bool:
+        return self._role == "admin"
+
+    async def identity_for_request(self, request: object) -> str:
+        return self.hijack.session.owner if self.hijack.session is not None else "test-admin"
+
+    async def end_expired_lease(self) -> bool:
+        return False
 
     def persist_lease(self, session: object) -> None:
         self._persisted.append(session)

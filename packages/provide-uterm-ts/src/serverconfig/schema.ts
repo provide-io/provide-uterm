@@ -18,8 +18,12 @@
  * rather than falling back to one.
  */
 
-import { pyRepr as pyStrRepr } from "../pycompat/index.ts";
+// The module and not the barrel, which reaches back into this one.
+import { canonicalTenantId, TENANT_PATTERN } from "../auth/tenancy.ts";
+import { egressProxyUrlComplaint } from "../egress/proxy-url.ts";
+import { pyStrip, pyRepr as pyStrRepr } from "../pycompat/index.ts";
 import { MIN_RATE_PER_SEC } from "../ratelimit/index.ts";
+import { validateGatewayConfig } from "./gateways.ts";
 import { SECTION_FIELD_SPECS, TOP_LEVEL_FIELD_SPEC } from "./schema-fields.ts";
 import {
   captureSocketModeComplaint,
@@ -122,7 +126,7 @@ const TOP_LEVEL: ReadonlyMap<string, FieldSpec> = new Map(
 );
 
 /** What each refusal says. The reference's wording, which operators read. */
-const MESSAGES: Readonly<Record<string, string>> = {
+export const MESSAGES: Readonly<Record<string, string>> = {
   extra_forbidden: "Extra inputs are not permitted",
   missing: "Field required",
   string_type: "Input should be a valid string",
@@ -135,6 +139,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   bool_parsing: "Input should be a valid boolean, unable to interpret input",
   list_type: "Input should be a valid list",
   dict_type: "Input should be a valid dictionary",
+  datetime_type: "Input should be a valid datetime",
   // The class in this one is CPython's own repr of `pathlib.Path`, so it moves
   // with the interpreter the corpus was recorded under.
   path_type: "Input is not a valid path for <class 'pathlib._local.Path'>",
@@ -145,14 +150,15 @@ const TRUE_WORDS = new Set(["1", "on", "t", "true", "y", "yes"]);
 const FALSE_WORDS = new Set(["0", "off", "f", "false", "n", "no"]);
 
 /** A coerced value, or the class of refusal. */
-type Coerced = { value: unknown } | { error: string };
+export type Coerced = { value: unknown } | { error: string };
 
 /** Whether this is a table rather than a list or a null. */
 function isTable(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function coerceBool(value: unknown): Coerced {
+/** Read a `bool` field as the reference's model does. */
+export function coerceBool(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value };
   }
@@ -160,7 +166,7 @@ function coerceBool(value: unknown): Coerced {
     return value === 0 || value === 1 ? { value: value === 1 } : { error: "bool_parsing" };
   }
   if (typeof value === "string") {
-    const word = value.trim().toLowerCase();
+    const word = value.toLowerCase();
     if (TRUE_WORDS.has(word)) {
       return { value: true };
     }
@@ -169,7 +175,11 @@ function coerceBool(value: unknown): Coerced {
   return { error: "bool_type" };
 }
 
-function coerceInt(value: unknown): Coerced {
+/** Text that spells a whole number: digits, apart by single underscores, and a fraction of nothing. */
+const INTEGER_TEXT = /^([+-]?\d+(?:_\d+)*)(?:\.0+)?$/;
+
+/** Read an `int` field as the reference's model does. */
+export function coerceInt(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value: value ? 1 : 0 };
   }
@@ -177,12 +187,14 @@ function coerceInt(value: unknown): Coerced {
     return Number.isInteger(value) ? { value } : { error: "int_from_float" };
   }
   if (typeof value === "string") {
-    return /^[+-]?\d+$/.test(value.trim()) ? { value: Number(value.trim()) } : { error: "int_parsing" };
+    const whole = INTEGER_TEXT.exec(value.trim())?.[1];
+    return whole === undefined ? { error: "int_parsing" } : { value: Number(whole.replaceAll("_", "")) };
   }
   return { error: "int_type" };
 }
 
-function coerceFloat(value: unknown): Coerced {
+/** Read a `float` field as the reference's model does. */
+export function coerceFloat(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value: value ? 1 : 0 };
   }
@@ -226,7 +238,10 @@ function coerceValue(spec: ValueSpec, value: unknown): Coerced {
       // grammar's error taxonomy is a unit of its own. What is checked here is
       // that the field is a time at all and not a table or a list; a caller
       // that needs the instant parses the value it gets.
-      return typeof value === "string" || typeof value === "number" ? { value } : { error: "datetime_type" };
+      // TOML has a time of its own, which arrives as a date object.
+      return typeof value === "string" || typeof value === "number" || value instanceof Date
+        ? { value }
+        : { error: "datetime_type" };
     default:
       return Array.isArray(value) ? { value } : { error: "list_type" };
   }
@@ -253,12 +268,18 @@ type FieldRule = (value: unknown, accepted: Readonly<Record<string, unknown>>) =
 /** A rule that rewrites a field rather than refusing it. */
 type FieldTransform = (value: unknown, accepted: Readonly<Record<string, unknown>>) => unknown;
 
+/** The tenant that a setting names, null when it names none. One that cannot be is kept for the complaint. */
+const tenantFrom: FieldTransform = (value) =>
+  value === null || pyStrip(value as string) === "" ? null : (canonicalTenantId(value as string) ?? value);
+
 const FIELD_TRANSFORMS: Readonly<Record<string, Record<string, FieldTransform>>> = {
   UiConfig: {
     app_path: (value) => cleanPath(value as string, "/app"),
     assets_path: (value) => cleanPath(value as string, "/_terminal"),
   },
+  PamConfig: { tenant_id: tenantFrom },
   SessionDefinition: {
+    tenant_id: tenantFrom,
     // Stripped once, here, so everything downstream — the display name, the
     // complaints that name the entry, the identifier a route is built from —
     // sees the same string.
@@ -276,6 +297,11 @@ const FIELD_TRANSFORMS: Readonly<Record<string, Record<string, FieldTransform>>>
 function notBelow(value: unknown, floor: number, message: string): string | undefined {
   return (value as number) < floor ? message : undefined;
 }
+
+const tenantComplaint: FieldRule = (value) =>
+  value === null || canonicalTenantId(value as string) === value
+    ? undefined
+    : `tenant_id must match ${TENANT_PATTERN.source}, got: ${pyRepr(value)}`;
 
 const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
   RecordingConfig: {
@@ -298,12 +324,17 @@ const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
   TunnelConfig: {
     token_ttl_s: (value) => notBelow(value, 60, `tunnel.token_ttl_s must be >= 60, got: ${value as number}`),
   },
+  SecurityConfig: {
+    egress_proxy_url: (value) => (value === null ? undefined : egressProxyUrlComplaint(value as string)),
+  },
   SessionPersistenceConfig: {
     previous_keep_days: (value) => keepDaysComplaint(value as number),
     previous_scrollback_lines: (value) => scrollbackLinesComplaint(value as number),
     state_dir: (value) => stateDirComplaint(value as string | null),
   },
+  PamConfig: { tenant_id: tenantComplaint },
   SessionDefinition: {
+    tenant_id: tenantComplaint,
     connector_type: (value, accepted) => connectorTypeComplaint(value as string, accepted),
   },
 };
@@ -336,15 +367,7 @@ const BEFORE_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
       if (sessionId === "") {
         return "session_id is required for each [[sessions]] entry";
       }
-      // CPython's `\w` is Unicode-aware, so `café` and `端末` are identifiers
-      // and a JavaScript `\w` — ASCII-only — would refuse them. A combining
-      // accent is not a letter, so `cafe\u0301` is refused by both.
-      if (!SESSION_ID_PATTERN.test(sessionId)) {
-        return `session_id must match ^[\\w\\-]+$, got: ${pyRepr(sessionId)}`;
-      }
-      return Buffer.byteLength(sessionId) > MAX_SESSION_ID_BYTES
-        ? `session_id must be at most ${MAX_SESSION_ID_BYTES} bytes (UTF-8), got: ${pyRepr(sessionId)}`
-        : undefined;
+      return sessionIdComplaint(sessionId);
     },
   },
 };
@@ -356,8 +379,32 @@ const BEFORE_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
  */
 export const MAX_SESSION_ID_BYTES = 200;
 
-/** What the reference's `\w` matches: a letter, a number, or an underscore. */
-const SESSION_ID_PATTERN = /^[\p{L}\p{N}_-]+$/u;
+/**
+ * What may name a session: letters, digits, `_` and `-` of any script.
+ *
+ * CPython's is Unicode-aware, so `café` and `端末` are identifiers and a
+ * JavaScript `\w` — ASCII-only — would refuse them. A combining accent is not
+ * a letter, so `cafe\u0301` is refused by both. A number that is no digit
+ * (`²`, `½`, `①`) is one of its word characters too, and refused all the same:
+ * the matcher of the routes does not take it, so nobody could address the
+ * session.
+ */
+const SESSION_ID_PATTERN = /^[\p{L}\p{Nd}\p{Nl}_-]+$/u;
+
+/** Why no session can have the id `value`, or nothing when one can. */
+export function sessionIdComplaint(value: string): string | undefined {
+  if (!SESSION_ID_PATTERN.test(value)) {
+    return `session_id must match ^[\\w\\-]+$, got: ${pyRepr(value)}`;
+  }
+  return Buffer.byteLength(value) > MAX_SESSION_ID_BYTES
+    ? `session_id must be at most ${MAX_SESSION_ID_BYTES} bytes (UTF-8), got: ${pyRepr(value)}`
+    : undefined;
+}
+
+/** Whether a session could have the id `value`. */
+export function isSessionId(value: string): boolean {
+  return sessionIdComplaint(value) === undefined;
+}
 
 /** How the reference names the entry a complaint is about. */
 function sessionLabel(accepted: Readonly<Record<string, unknown>>): string {
@@ -436,13 +483,8 @@ const TOP_LEVEL_RULES: Readonly<Record<string, FieldRule>> = {
   // The browser ceiling shares the rule because it shares the bucket: same
   // burst-equals-rate relationship, so the same floor follows. In the reference
   // it is the more dangerous of the three — `RateLimiter.__init__` clamps the
-  // REST rates, but the browser rate reaches `TokenBucket` unclamped from
-  // `websockets_impl`, so a configured 0 denied every browser message for the
-  // life of the process. This port cannot reach that state by a different
-  // route: it binds no WebSocket, so nothing consumes the value at all and no
-  // browser bucket is ever minted from it. The refusal is here for parity and
-  // for the day a browser transport lands — a value that already means "never"
-  // must not be sitting in a config file waiting to take effect.
+  // REST rates, but the browser rate reaches `TokenBucket` unclamped, so a
+  // configured 0 would deny every browser message for the life of the process.
   browser_rate_limit_per_sec: (value) => rateComplaint("browser_rate_limit_per_sec", value),
   max_workers: (value) => notBelow(value, 1, `max_workers must be >= 1, got: ${value as number}`),
   // Refused at load rather than at the first request: a server that boots with
@@ -450,6 +492,12 @@ const TOP_LEVEL_RULES: Readonly<Record<string, FieldRule>> = {
   rest_acquire_rate_limit_per_sec: (value) => rateComplaint("rest_acquire_rate_limit_per_sec", value),
   rest_send_rate_limit_per_sec: (value) => rateComplaint("rest_send_rate_limit_per_sec", value),
 };
+
+/** The types whose commands work with the server's own rights: `ushell` fetches whatever address it is told. */
+export const ADMIN_ONLY_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ushell"]);
+
+/** The types that run programs on the server's own machine. What they run is for an admin of the whole server to say. */
+export const HOST_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["pty", "pty_capture"]);
 
 /** The connector types every server has, whatever else is registered. */
 export const BUILTIN_CONNECTOR_TYPES: readonly string[] = ["shell", "ssh", "telnet", "ushell", "websocket"];
@@ -487,11 +535,13 @@ function connectorTypeComplaint(value: string, accepted: Readonly<Record<string,
 /**
  * What a section does to a document before any of it is checked.
  *
- * Only session definitions have one, and it is the one place in this schema
- * where a name nobody defined is *kept* rather than refused.
+ * A session definition is the one place in this schema where a name nobody
+ * defined is *kept* rather than refused.
  */
 const SECTION_PRE: Readonly<Record<string, (input: Record<string, unknown>) => Record<string, unknown>>> = {
   SessionDefinition: foldConnectorConfig,
+  // The defaults are merged under a section, and a gateway stands in a list.
+  GatewayConfig: (input) => ({ allow_admin: false, ...input }),
 };
 
 /**
@@ -502,11 +552,18 @@ const SECTION_PRE: Readonly<Record<string, (input: Record<string, unknown>) => R
  * `recording_enabled` silently configures nothing and recording stays off.
  * The reference's behaviour, carried over rather than corrected, because a
  * connector's own options are open-ended and have to reach it somehow.
+ *
+ * @throws {Error} When `connector_config` is not a table. Its value is not
+ *   named: it may be a credential written in the wrong place.
  */
 function foldConnectorConfig(input: Record<string, unknown>): Record<string, unknown> {
   const known = SECTIONS.get("SessionDefinition") as ReadonlyMap<string, FieldSpec>;
   const data: Record<string, unknown> = {};
-  const connectorConfig: Record<string, unknown> = { ...((input.connector_config as Record<string, unknown>) ?? {}) };
+  const { connector_config: given = {} } = input;
+  if (!isTable(given)) {
+    throw new Error(`invalid connector_config for ${pyStr(input.session_id)}: it must be a table`);
+  }
+  const connectorConfig: Record<string, unknown> = { ...given };
   for (const [key, value] of Object.entries(input)) {
     if (known.has(key)) {
       data[key] = value;
@@ -535,6 +592,7 @@ function foldConnectorConfig(input: Record<string, unknown>): Record<string, unk
  */
 const SECTION_RULES: Readonly<Record<string, (input: Record<string, unknown>) => void>> = {
   AuthConfig: validateAuthConfig,
+  GatewayConfig: validateGatewayConfig,
   AuditConfig: validateAuditConfig,
   RecordingConfig: validateRecordingConfig,
   ControlPlaneConfig: validateControlPlaneConfig,
@@ -594,7 +652,11 @@ function checkFields(
       const items: unknown[] = [];
       for (const [index, item] of (coerced.value as unknown[]).entries()) {
         if (itemSpec.kind === "model") {
-          errors.push(...sectionErrors(itemSpec, item, [field, index]));
+          const complaints = sectionErrors(itemSpec, item, [field, index]);
+          errors.push(...complaints);
+          if (complaints.length === 0) {
+            items.push(coerceSection(itemSpec.name, item as Record<string, unknown>));
+          }
           continue;
         }
         const element = coerceValue(itemSpec, item);
@@ -631,17 +693,18 @@ function checkFields(
  *   operator's.
  */
 export function validateSection(section: string, input: Record<string, unknown>): ConfigError[] {
-  const { errors, values } = checkFields(
-    fieldsOf(section),
-    SECTION_PRE[section]?.(input) ?? input,
-    FIELD_RULES[section] ?? {},
-    FIELD_TRANSFORMS[section] ?? {},
-    BEFORE_RULES[section] ?? {},
-  );
-  if (errors.length > 0) {
-    return errors;
-  }
+  const fields = fieldsOf(section);
   try {
+    const { errors, values } = checkFields(
+      fields,
+      SECTION_PRE[section]?.(input) ?? input,
+      FIELD_RULES[section] ?? {},
+      FIELD_TRANSFORMS[section] ?? {},
+      BEFORE_RULES[section] ?? {},
+    );
+    if (errors.length > 0) {
+      return errors;
+    }
     SECTION_RULES[section]?.(values);
   } catch (error) {
     return [{ type: "value_error", loc: [], msg: `Value error, ${(error as Error).message}` }];
@@ -670,6 +733,23 @@ export function coerceSection(section: string, input: Record<string, unknown>): 
 /** Everything wrong with a whole document, said in terms of where it is. */
 export function validateServerConfig(document: Record<string, unknown>): ConfigError[] {
   return checkFields(TOP_LEVEL, document, TOP_LEVEL_RULES, {}).errors;
+}
+
+/**
+ * A whole document's values as the reference would hold them.
+ *
+ * For a document {@link validateServerConfig} finds nothing wrong with, and
+ * with only the fields it gave, as {@link coerceSection} has it.
+ */
+export function coerceServerConfig(document: Record<string, unknown>): Record<string, unknown> {
+  const { values } = checkFields(TOP_LEVEL, document, TOP_LEVEL_RULES, {});
+  for (const [field, value] of Object.entries(document)) {
+    const spec = TOP_LEVEL.get(field) as FieldSpec;
+    if (spec.kind === "model") {
+      values[field] = coerceSection(spec.name, value as Record<string, unknown>);
+    }
+  }
+  return values;
 }
 
 /** One nested section, with its complaints placed under the section's name. */

@@ -16,11 +16,11 @@
  * The reference repeats several values that live elsewhere in the codebase,
  * because the Cloudflare package is separate and may not import from the
  * server or the core. There is one package here, so the shared ones are
- * imported: the DeckMux idle window, and CPython's own numeric parsing.
+ * imported: the DeckMux idle window and CPython's own numeric parsing.
  */
 
 import { DEFAULT_AUTO_TRANSFER_IDLE_S } from "../deckmux/index.ts";
-import { pyFloat, pyInt } from "../pycompat/index.ts";
+import { pyFloat, pyInt, pyStrip } from "../pycompat/index.ts";
 
 /** JWT settings. */
 export interface JwtConfig {
@@ -33,9 +33,18 @@ export interface JwtConfig {
   clock_skew_seconds: number;
   jwt_roles_claim: string;
   jwt_scopes_claim: string;
+  /** Which claim says the tenant that somebody is of. Without it they are of none. */
+  jwt_tenant_claim: string;
+  /** Which claim says the one session that an admin is one of. Without it they are one of all. */
+  jwt_admin_session_scope_claim: string;
   jwt_default_role: string;
   jwt_role_map: Record<string, string>;
   jwt_service_token_admin: boolean;
+  /**
+   * Who is an admin by their address, in lower case. Cloudflare Access says who
+   * somebody is, and nothing of a role unless an identity provider does.
+   */
+  jwt_admin_emails: readonly string[];
 }
 
 /** Size and rate ceilings. */
@@ -66,6 +75,7 @@ export interface CloudflareConfig {
   limits: LimitsConfig;
   upstream: UpstreamConfig;
   worker_bearer_token: string | null;
+  session_retention_s: number;
   tunnel_token_ttl_s: number;
   tunnel_token_transport: string;
   tunnel_ip_binding: boolean;
@@ -76,8 +86,11 @@ export interface CloudflareConfig {
   security_x_content_type_options: string | null;
   security_referrer_policy: string | null;
   security_permissions_policy: string | null;
+  /** Whether what a shell asks the web for has to be on the internet. Off, an admin asks whatever a Worker reaches. */
+  security_ushell_block_private_addresses: boolean;
   deckmux_auto_transfer_idle_s: number;
   deckmux_keystroke_queue: string;
+  deckmux_keystroke_replay_confirm: boolean;
   resume_ttl_s: number;
   hijack_lease_s: number;
   resume_enabled: boolean;
@@ -86,19 +99,19 @@ export interface CloudflareConfig {
 /** Raised when a configuration must not be started with. */
 export class CloudflareConfigError extends Error {}
 
+/** The only algorithm the Worker's Web Crypto path verifies. */
+const JWT_ALGORITHM = "RS256";
+
 /**
  * The shortest worker bearer token that will be accepted.
  *
  * Thirty-two characters is roughly 128 bits of entropy across the common
  * encodings — raw bytes, hex, base64.
  */
-export const MIN_BEARER_TOKEN_CHARS = 32;
+export const MIN_SECRET_CHARS = 32;
 
-/** The HMAC algorithms, which must never be combined with an asymmetric key. */
-const HMAC_ALGORITHMS: ReadonlySet<string> = new Set(["HS256", "HS384", "HS512"]);
-
-/** Tokens an operator might plausibly have left in by mistake. */
-const PLACEHOLDER_BEARER_VALUES: ReadonlySet<string> = new Set([
+/** Secrets an operator might plausibly have left in by mistake. */
+const PLACEHOLDER_SECRET_VALUES: ReadonlySet<string> = new Set([
   "change-me",
   "changeme",
   "placeholder",
@@ -120,7 +133,7 @@ const PLACEHOLDER_BEARER_VALUES: ReadonlySet<string> = new Set([
  * Kept compound deliberately: a bare "token" as a substring would reject
  * legitimate high-entropy material that happens to contain it.
  */
-const PLACEHOLDER_BEARER_MARKERS: readonly string[] = [
+const PLACEHOLDER_SECRET_MARKERS: readonly string[] = [
   "change-me",
   "changeme",
   "placeholder",
@@ -131,68 +144,53 @@ const PLACEHOLDER_BEARER_MARKERS: readonly string[] = [
 
 /** The words that mean yes. */
 const TRUTHY: ReadonlySet<string> = new Set(["1", "true", "yes", "y", "on"]);
+const FALSY: ReadonlySet<string> = new Set(["0", "false", "no", "n", "off"]);
 
 /**
  * Refuse a placeholder or low-entropy worker bearer token.
  *
  * Applied unconditionally, not only in production: a Worker is always
- * internet-facing, so this token is an edge auth boundary whatever the
+ * internet-facing, so the token is an edge auth boundary whatever the
  * environment claims.
  *
  * @throws {CloudflareConfigError} On a known placeholder or a short token.
  */
-function rejectWeakBearerToken(value: string): void {
-  const text = value.trim();
+function rejectWeakWorkerToken(value: string): void {
+  const text = pyStrip(value);
   const lowered = text.toLowerCase();
-  if (PLACEHOLDER_BEARER_VALUES.has(lowered) || PLACEHOLDER_BEARER_MARKERS.some((marker) => lowered.includes(marker))) {
+  if (PLACEHOLDER_SECRET_VALUES.has(lowered) || PLACEHOLDER_SECRET_MARKERS.some((marker) => lowered.includes(marker))) {
     throw new CloudflareConfigError(
       "WORKER_BEARER_TOKEN uses a known placeholder value. Set a high-entropy runtime " +
         "token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
     );
   }
-  if (text.length < MIN_BEARER_TOKEN_CHARS) {
+  if ([...text].length < MIN_SECRET_CHARS) {
     throw new CloudflareConfigError(
-      `WORKER_BEARER_TOKEN must be at least ${MIN_BEARER_TOKEN_CHARS} characters of ` +
-        "high-entropy material. CF Workers are always internet-facing, so the worker " +
-        "bearer token is an edge auth boundary — use a long random token.",
+      `WORKER_BEARER_TOKEN must be at least ${MIN_SECRET_CHARS} characters of ` +
+        "high-entropy material. CF Workers are always internet-facing, so the " +
+        "worker bearer token is an edge auth boundary — use a long random token.",
     );
   }
 }
 
 /**
- * Whether a PEM carries an asymmetric marker.
+ * Refuse settings with which the Worker would answer every token with a 401.
  *
- * A raw HMAC shared secret has no PEM header, so it is not one — refusing it
- * would block a legitimate shared-secret deployment.
+ * It verifies RS256 alone, and with the keys of a JWKS URL alone.
+ *
+ * @throws {CloudflareConfigError} On another algorithm, or a pinned key with
+ *   no URL.
  */
-function looksLikeAsymmetricKey(pem: string | null): boolean {
-  return pem !== null && (pem.includes("PUBLIC KEY") || pem.includes("BEGIN CERTIFICATE"));
-}
-
-/**
- * Refuse a JWT configuration that invites algorithm confusion.
- *
- * With an HS* algorithm configured alongside an asymmetric algorithm, a JWKS
- * URL, or an asymmetric public key, a token can be forged by using the public
- * key bytes as the HMAC secret. The deployment looks fine and accepts forged
- * tokens, so the combination is refused loudly at startup.
- *
- * @throws {CloudflareConfigError} On such a combination.
- */
-function rejectJwtAlgorithmConfusion(
-  algorithms: readonly string[],
-  publicKeyPem: string | null,
-  jwksUrl: string | null,
-): void {
-  if (!algorithms.some((algorithm) => HMAC_ALGORITHMS.has(algorithm))) {
-    return;
-  }
-  const hasAsymmetricAlgorithm = algorithms.some((algorithm) => !HMAC_ALGORITHMS.has(algorithm));
-  const hasAsymmetricKey = (jwksUrl !== null && jwksUrl !== "") || looksLikeAsymmetricKey(publicKeyPem);
-  if (hasAsymmetricAlgorithm || hasAsymmetricKey) {
+function rejectUnverifiableJwtSettings(jwt: JwtConfig): void {
+  if (jwt.algorithms.some((algorithm) => algorithm !== JWT_ALGORITHM)) {
     throw new CloudflareConfigError(
-      "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms " +
-        "or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
+      `JWT_ALGORITHMS must be ${JWT_ALGORITHM}, the only algorithm the worker verifies ` +
+        `(got: ${jwt.algorithms.join(",")})`,
+    );
+  }
+  if (jwt.public_key_pem !== null && jwt.jwks_url === null) {
+    throw new CloudflareConfigError(
+      "JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone",
     );
   }
 }
@@ -207,15 +205,18 @@ export function defaultConfig(): CloudflareConfig {
       mode: "jwt",
       issuer: null,
       audience: null,
-      algorithms: ["RS256"],
+      algorithms: [JWT_ALGORITHM],
       public_key_pem: null,
       jwks_url: null,
       clock_skew_seconds: 30,
       jwt_roles_claim: "roles",
       jwt_scopes_claim: "scope",
+      jwt_tenant_claim: "tenant_id",
+      jwt_admin_session_scope_claim: "admin_session_scope",
       jwt_default_role: "viewer",
       jwt_role_map: {},
       jwt_service_token_admin: false,
+      jwt_admin_emails: [],
     },
     limits: {
       max_ws_message_bytes: 1_048_576,
@@ -228,6 +229,7 @@ export function defaultConfig(): CloudflareConfig {
     },
     upstream: { base_ws_url: "", connect_timeout_ms: 3_000, heartbeat_s: 25, max_backoff_s: 5 },
     worker_bearer_token: null,
+    session_retention_s: 86400,
     tunnel_token_ttl_s: 3600,
     tunnel_token_transport: "cookie",
     tunnel_ip_binding: false,
@@ -238,10 +240,12 @@ export function defaultConfig(): CloudflareConfig {
     security_x_content_type_options: null,
     security_referrer_policy: null,
     security_permissions_policy: null,
+    security_ushell_block_private_addresses: false,
     // Imported rather than repeated: the reference restates it only because
     // its Cloudflare package cannot import from the core one.
     deckmux_auto_transfer_idle_s: DEFAULT_AUTO_TRANSFER_IDLE_S,
     deckmux_keystroke_queue: "display",
+    deckmux_keystroke_replay_confirm: true,
     resume_ttl_s: 300,
     hijack_lease_s: 60,
     resume_enabled: true,
@@ -269,6 +273,14 @@ function readInt(raw: string | null, fallback: string, floor: number, name: stri
   return Math.max(floor, parsed);
 }
 
+/** Refuse a bad deletion interval instead of silently shortening it. */
+function retentionSeconds(raw: string): number {
+  if (!/^[0-9]{1,10}$/.test(raw) || Number(raw) < 1 || Number(raw) > 2147483647) {
+    throw new CloudflareConfigError("SESSION_RETENTION_S must be a whole number between 1 and 2147483647");
+  }
+  return Number(raw);
+}
+
 /** Read a fractional number, clamped to a floor. */
 function readFloat(raw: string | null, fallback: string, floor: number, name: string): number {
   const parsed = pyFloat(raw ?? fallback);
@@ -278,9 +290,31 @@ function readFloat(raw: string | null, fallback: string, floor: number, name: st
   return Math.max(floor, parsed);
 }
 
-/** Read a flag, defaulting per-variable rather than globally. */
-function readBoolean(raw: string | null, fallback: boolean): boolean {
-  return TRUTHY.has((raw ?? (fallback ? "1" : "0")).trim().toLowerCase());
+/** Read a switch. A word that is neither yes nor no would leave a guard off, or a feature on, so it is refused. */
+function readSwitch(raw: string | null, fallback: boolean, name: string): boolean {
+  const word = (raw ?? String(fallback)).trim().toLowerCase();
+  if (!TRUTHY.has(word) && !FALSY.has(word)) {
+    throw new CloudflareConfigError(`${name} must be true or false`);
+  }
+  return TRUTHY.has(word);
+}
+
+/** One whole address in lower case, and nothing that could stand for others. */
+const ADDRESS = /^[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+
+/** Whether a text is ASCII. Not every letter that another script has in lower case is the same address. */
+export const isAscii = (text: string): boolean => Buffer.byteLength(text) === text.length;
+
+/** Read e-mail addresses. One that is none is refused by where it stands, for the log is no place for addresses. */
+function readAddresses(raw: string, name: string): string[] {
+  const entries = raw.split(",").map(pyStrip);
+  const wrong = entries.findIndex((entry) => entry !== "" && !(isAscii(entry) && ADDRESS.test(entry.toLowerCase())));
+  if (wrong !== -1) {
+    throw new CloudflareConfigError(
+      `${name} must be e-mail addresses with commas between them: number ${wrong + 1} is none`,
+    );
+  }
+  return entries.filter((entry) => entry !== "").map((entry) => entry.toLowerCase());
 }
 
 /** A mapping from IdP group to role, or nothing usable. */
@@ -309,8 +343,8 @@ function readRoleMap(raw: string | null): Record<string, string> {
  * Read a configuration from a Worker environment.
  *
  * @throws {CloudflareConfigError} On any configuration that must not be
- *   started with — a weak bearer token, an open auth mode, a JWT setup that
- *   invites algorithm confusion, or a numeric setting that is not a number.
+ *   started with — a weak token, an open auth mode, token settings the Worker
+ *   cannot verify, or a numeric setting that is not a number.
  */
 export function configFromEnv(env: unknown): CloudflareConfig {
   const defaults = defaultConfig();
@@ -321,6 +355,9 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     return value === null || value === "" ? fallback : value;
   };
 
+  const queue = orElse("DECKMUX_KEYSTROKE_QUEUE", defaults.deckmux_keystroke_queue);
+  if (queue !== "display" && queue !== "replay")
+    throw new CloudflareConfigError("DECKMUX_KEYSTROKE_QUEUE must be 'display' or 'replay'");
   const mode = (get("AUTH_MODE") ?? "jwt").trim().toLowerCase() || "jwt";
   if (mode !== "jwt") {
     // dev and none are gone rather than gated: on a Worker they would be an
@@ -330,11 +367,13 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     );
   }
 
-  const algorithms = (get("JWT_ALGORITHMS") ?? "RS256")
+  const algorithms = (get("JWT_ALGORITHMS") ?? "")
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part !== "");
-  const publicKeyPem = get("JWT_PUBLIC_KEY_PEM") || null;
+  // Whitespace is no key.
+  const pinned = get("JWT_PUBLIC_KEY_PEM") ?? "";
+  const publicKeyPem = pyStrip(pinned) === "" ? null : pinned;
   const jwksUrl = get("JWT_JWKS_URL") || null;
   const jwt: JwtConfig = {
     mode,
@@ -348,17 +387,20 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     clock_skew_seconds: readInt(get("JWT_CLOCK_SKEW_SECONDS"), "30", 0, "JWT_CLOCK_SKEW_SECONDS"),
     jwt_roles_claim: orElse("JWT_ROLES_CLAIM", defaults.jwt.jwt_roles_claim),
     jwt_scopes_claim: orElse("JWT_SCOPES_CLAIM", defaults.jwt.jwt_scopes_claim),
+    jwt_tenant_claim: orElse("JWT_TENANT_CLAIM", defaults.jwt.jwt_tenant_claim),
+    jwt_admin_session_scope_claim: orElse("JWT_ADMIN_SESSION_SCOPE_CLAIM", defaults.jwt.jwt_admin_session_scope_claim),
     jwt_default_role: orElse("JWT_DEFAULT_ROLE", defaults.jwt.jwt_default_role),
     jwt_role_map: readRoleMap(get("JWT_ROLE_MAP")),
-    jwt_service_token_admin: readBoolean(get("JWT_SERVICE_TOKEN_ADMIN"), false),
+    jwt_service_token_admin: readSwitch(get("JWT_SERVICE_TOKEN_ADMIN"), false, "JWT_SERVICE_TOKEN_ADMIN"),
+    jwt_admin_emails: readAddresses(get("JWT_ADMIN_EMAILS") ?? "", "JWT_ADMIN_EMAILS"),
   };
-  rejectJwtAlgorithmConfusion(jwt.algorithms, jwt.public_key_pem, jwt.jwks_url);
+  rejectUnverifiableJwtSettings(jwt);
 
   const workerBearerToken = get("WORKER_BEARER_TOKEN") || null;
   if (workerBearerToken === null) {
     throw new CloudflareConfigError("WORKER_BEARER_TOKEN is required when AUTH_MODE='jwt'");
   }
-  rejectWeakBearerToken(workerBearerToken);
+  rejectWeakWorkerToken(workerBearerToken);
 
   const securityModeRaw = (get("SECURITY_MODE") ?? "strict").trim().toLowerCase() || "strict";
   // Unrecognised falls back to the safe end, so a typo cannot quietly loosen
@@ -396,9 +438,10 @@ export function configFromEnv(env: unknown): CloudflareConfig {
       max_backoff_s: readInt(get("UPSTREAM_MAX_BACKOFF_S"), "5", 1, "UPSTREAM_MAX_BACKOFF_S"),
     },
     worker_bearer_token: workerBearerToken,
+    session_retention_s: retentionSeconds(get("SESSION_RETENTION_S") ?? "86400"),
     tunnel_token_ttl_s: readInt(get("TUNNEL_TOKEN_TTL_S"), "3600", 60, "TUNNEL_TOKEN_TTL_S"),
     tunnel_token_transport: orElse("TUNNEL_TOKEN_TRANSPORT", defaults.tunnel_token_transport),
-    tunnel_ip_binding: readBoolean(get("TUNNEL_IP_BINDING"), false),
+    tunnel_ip_binding: readSwitch(get("TUNNEL_IP_BINDING"), false, "TUNNEL_IP_BINDING"),
     security_mode: securityMode,
     // Present-but-empty is kept: an operator writing an empty header is
     // switching it off deliberately, and defaulting it back would override
@@ -409,17 +452,27 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     security_x_content_type_options: get("SECURITY_X_CONTENT_TYPE_OPTIONS"),
     security_referrer_policy: get("SECURITY_REFERRER_POLICY"),
     security_permissions_policy: get("SECURITY_PERMISSIONS_POLICY"),
+    security_ushell_block_private_addresses: readSwitch(
+      get("SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES"),
+      false,
+      "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES",
+    ),
     deckmux_auto_transfer_idle_s: readInt(
       get("DECKMUX_AUTO_TRANSFER_IDLE_S"),
       String(DEFAULT_AUTO_TRANSFER_IDLE_S),
-      1,
+      0,
       "DECKMUX_AUTO_TRANSFER_IDLE_S",
     ),
-    deckmux_keystroke_queue: orElse("DECKMUX_KEYSTROKE_QUEUE", defaults.deckmux_keystroke_queue),
+    deckmux_keystroke_queue: queue,
+    deckmux_keystroke_replay_confirm: readSwitch(
+      get("DECKMUX_KEYSTROKE_REPLAY_CONFIRM"),
+      true,
+      "DECKMUX_KEYSTROKE_REPLAY_CONFIRM",
+    ),
     resume_ttl_s: readInt(get("RESUME_TTL_S"), "300", 30, "RESUME_TTL_S"),
     // Clamped from both ends: a zero-second lease disables hijacking, and an
     // hour-plus one holds a session hostage past any plausible use.
     hijack_lease_s: Math.min(3600, readInt(get("HIJACK_LEASE_S"), "60", 1, "HIJACK_LEASE_S")),
-    resume_enabled: readBoolean(get("RESUME_ENABLED"), true),
+    resume_enabled: readSwitch(get("RESUME_ENABLED"), true, "RESUME_ENABLED"),
   };
 }

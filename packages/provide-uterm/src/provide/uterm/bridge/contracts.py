@@ -21,6 +21,18 @@ SessionLifecycle = Literal["stopped", "starting", "running", "error"]
 InputMode = Literal["hijack", "open"]
 Visibility = Literal["public", "operator", "private"]
 
+#: How the server closes a worker's connection once a later one of the same id
+#: stands. The worker is not to come back: the two would displace each other
+#: for ever.
+WORKER_REPLACED_CLOSE_CODE = 4409
+WORKER_REPLACED_REASON = "another connection of this worker took over"
+
+#: What the id of a question for the screen begins with that a server asks a worker for
+#: those who have just joined. The answer, which has the same id, is for them alone.
+SCREEN_QUESTION_PREFIX = "join:"
+#: After so many seconds such a question counts as lost, and the next who joins asks again.
+SCREEN_QUESTION_LOST_S = 5.0
+
 # Protocol version range carried in the hello-frame handshake.
 #
 # Peers advertise ``{"min": MIN, "max": MAX, "preferred": PREFERRED}`` in
@@ -137,6 +149,7 @@ class SessionStatusResponse(TypedDict, total=False):
     recording_enabled: bool
     recording_available: bool
     owner: str | None
+    tenant_id: str | None
     visibility: str
     last_error: str | None
     # Backend-specific extras (clients must tolerate them)

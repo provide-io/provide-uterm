@@ -21,7 +21,10 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { buildConnector } from "../connectors/index.ts";
 import type { Logger } from "../telemetry/index.ts";
+import { loadSpec } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 
 /** The base a `Request` is built against. Never reaches the wire. */
@@ -34,7 +37,7 @@ const CALLER = "10.0.0.1";
 function acquire(token: string): Request {
   return new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: "{}",
   });
 }
@@ -144,5 +147,29 @@ describe("the hooks a hosted server exposes", () => {
     await Promise.resolve();
 
     expect(records.map((record) => record.msg)).toEqual(["on_hijack_changed callback raised"]);
+  });
+});
+
+describe("a session that trusts whatever answers", () => {
+  it("gives a host logger guidance without connection details", () => {
+    const { logger, records } = recording();
+    hosted({ logger });
+    buildConnector("one", "One", "ssh", { host: "host.example", insecure_no_host_check: true });
+    const contract = loadSpec<Record<string, { guidance: string }>>("connector_diagnostics.json");
+    const msg = "ssh_connector_no_known_hosts";
+    expect(records.filter((r) => r.msg === msg)).toEqual([{ fields: contract[msg], msg }]);
+  });
+
+  it("is said to the server's own log when nobody brings one", () => {
+    const records = sdkLogs();
+    bootstrapServer({});
+    buildConnector("one", "One", "ssh", { host: "host.example", insecure_no_host_check: true });
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        level: "WARN",
+        name: "provide.uterm.server.connectors",
+        message: "ssh_connector_no_known_hosts",
+      }),
+    );
   });
 });

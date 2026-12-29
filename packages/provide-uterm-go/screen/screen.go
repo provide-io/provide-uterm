@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // The escape grammar StripANSI removes, in named parts (screen.py _ESC,
@@ -185,8 +187,8 @@ func stripBareSGR(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(rs); {
-		if i == 0 || isPySpace(rs[i-1]) {
-			if m, ok := parseBareSGRBody(rs, i); ok && (m+1 >= len(rs) || rs[m+1] == 0x1b || isPySpace(rs[m+1])) {
+		if i == 0 || pynumber.IsSpace(rs[i-1]) {
+			if m, ok := parseBareSGRBody(rs, i); ok && (m+1 >= len(rs) || rs[m+1] == 0x1b || pynumber.IsSpace(rs[m+1])) {
 				i = m + 1 // drop the fragment; the lookahead rune is not consumed
 				continue
 			}
@@ -213,7 +215,7 @@ func ExtractActionTags(text string, maxTags int) []string {
 	}
 	seen := make(map[string]struct{})
 	for _, m := range actionTagRE.FindAllStringSubmatch(text, -1) {
-		tag := pyStrip(m[1])
+		tag := PyStrip(m[1])
 		if tag == "" {
 			continue
 		}
@@ -238,7 +240,7 @@ func ExtractActionTags(text string, maxTags int) []string {
 func CleanScreenForDisplay(screen string, maxLines int) []string {
 	lines := []string{}
 	for _, line := range strings.Split(screen, "\n") {
-		if pyStrip(line) != "" || !strings.HasPrefix(line, screenPadding) {
+		if PyStrip(line) != "" || !strings.HasPrefix(line, screenPadding) {
 			lines = append(lines, line)
 			if len(lines) >= maxLines {
 				break

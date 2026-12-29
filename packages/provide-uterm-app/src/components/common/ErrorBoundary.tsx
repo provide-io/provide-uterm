@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { getLogger } from "@provide-io/telemetry";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { PageShell } from "../layout/PageShell";
 
@@ -28,9 +29,8 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
-  public override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // In a production app, we'd log this to an error reporting service
-    console.error("Uncaught error:", error, errorInfo);
+  public override componentDidCatch(_error: Error, _errorInfo: ErrorInfo) {
+    getLogger("provide.uterm.app").error({ event: "ui_render_failed" });
   }
 
   private handleReload = () => {

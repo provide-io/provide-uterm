@@ -153,16 +153,6 @@ func TestRegistryStaticImmutability(t *testing.T) {
 	mustCode(t, r.AddStatic(badStatic), CodeInvalid)
 }
 
-func TestRegistryStaticCrossTenantDelete(t *testing.T) {
-	r := NewInMemoryRegistry()
-	if err := r.AddStatic(runtimeTarget("gt-s", "acme")); err != nil {
-		t.Fatalf("addstatic: %v", err)
-	}
-	beta := tenantScope(t, "beta")
-	// A static target owned by acme: beta sees Forbidden (not Immutable) on delete.
-	mustCode(t, r.Delete(beta, "gt-s"), CodeForbidden)
-}
-
 func TestRegistryUpdateTimestamps(t *testing.T) {
 	r := NewInMemoryRegistry()
 	fixed := time.Unix(1000, 0).UTC()

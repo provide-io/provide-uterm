@@ -16,6 +16,8 @@
  * happened is the difference between "log in" and "ask someone".
  */
 
+import { isOwnerIn } from "../auth/tenancy.ts";
+
 /** A capability is a named thing a principal may do. */
 export type Capability = string;
 
@@ -59,6 +61,8 @@ export const ROLE_CAPABILITIES: Readonly<Record<string, readonly Capability[]>> 
 /** As much of a principal as an authorization decision reads. */
 export interface AuthorizablePrincipal {
   subject_id: string;
+  /** The tenant they are of, if they are of one. */
+  tenant_id?: string | null | undefined;
   roles: ReadonlySet<string>;
   scopes: ReadonlySet<string>;
   /**
@@ -69,13 +73,23 @@ export interface AuthorizablePrincipal {
    * check, or the grant would reach every other session on the server.
    */
   admin_session_scope?: string | null | undefined;
+  /** Whether this is who a tunnel's share link stands for, which ends with the tunnel's tokens. */
+  tunnel_share?: boolean | undefined;
+  /**
+   * Who the tunnel link stands for that the caller holds besides, for the
+   * session the request is about. Only `Authorization` honours it.
+   */
+  link?: AuthorizablePrincipal | undefined;
 }
 
 /** As much of a session as an authorization decision reads. */
 export interface AuthorizableSession {
   session_id: string;
   owner: string | null;
+  /** The tenant it is of, if it is of one. */
+  tenant_id?: string | null | undefined;
   visibility: string;
+  connector_type: string;
 }
 
 /**
@@ -117,9 +131,9 @@ export function isAdminForSession(principal: AuthorizablePrincipal, session: Aut
   return scope === null || scope === session.session_id;
 }
 
-/** Whether a principal owns a session. A session with no owner is owned by nobody. */
+/** Whether a principal owns a session: the same name in the same tenant. One without an owner is owned by nobody. */
 export function isOwner(principal: AuthorizablePrincipal, session: AuthorizableSession): boolean {
-  return session.owner !== null && session.owner === principal.subject_id;
+  return isOwnerIn(principal, session);
 }
 
 /**
@@ -176,4 +190,28 @@ export function canMutateSession(
     return true;
   }
   return isOwner(principal, session);
+}
+
+/** Whether a principal may bring a session into being. */
+export function canCreateSession(principal: AuthorizablePrincipal): boolean {
+  return hasCapability(principal, "session.control.create");
+}
+
+/** The highest role a principal has anywhere. */
+export function highestRole({ roles }: Pick<AuthorizablePrincipal, "roles">): "viewer" | "operator" | "admin" {
+  return (["admin", "operator"] as const).find((role) => roles.has(role)) ?? "viewer";
+}
+
+/** What a browser is in a session: an admin if its caller may take it over, and a viewer if they may not even read it. */
+export function browserRoleFor(
+  principal: AuthorizablePrincipal,
+  session: AuthorizableSession,
+): "viewer" | "operator" | "admin" {
+  if (!canReadSession(principal, session)) {
+    return "viewer";
+  }
+  if (canMutateSession(principal, session, "session.control.hijack")) {
+    return "admin";
+  }
+  return principal.roles.has("operator") || isOwner(principal, session) ? "operator" : "viewer";
 }

@@ -13,6 +13,8 @@ suites (``bridge/test_rest_gui.py``, ``server/test_gui_session.py``).
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 from fastapi.testclient import TestClient
 
 from provide.uterm.server import create_server_app, default_server_config
@@ -38,7 +40,7 @@ def _client() -> TestClient:
 
 def _register_session(client: TestClient, *, owner: str = "u1") -> None:
     client.app.state.uterm_registry._sessions[WID] = SessionDefinition(
-        session_id=WID, connector_type="shell", visibility="public", owner=owner
+        session_id=WID, connector_type="shell", visibility="public", owner=owner, tenant_id="acme"
     )
 
 
@@ -70,6 +72,17 @@ class TestAttachIntegration:
         _register_session(client)
         resp = client.post(f"/worker/{WID}/gui/attach", json={}, headers=ADMIN)
         assert resp.status_code == 422
+
+    def test_a_deleted_session_leaves_no_console_for_the_next_one_under_its_id(self) -> None:
+        """A browser keeps the state of the terminal, and the console stayed attached to it."""
+        with _client() as client:
+            _register_session(client)
+            assert client.post(f"/worker/{WID}/gui/attach", json={"target_id": "gt-mem"}, headers=ADMIN).is_success
+            state = client.app.state.uterm_hub.registry.get(WID)
+            console = state.graphical_session = MagicMock()
+            assert client.delete(f"/api/sessions/{WID}", headers=ADMIN).is_success
+            console.close.assert_called_once_with()
+            assert state.graphical_session is None
 
 
 class TestGatingIntegration:

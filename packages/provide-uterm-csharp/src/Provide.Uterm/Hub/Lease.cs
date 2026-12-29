@@ -117,10 +117,11 @@ public sealed partial class HijackLeaseManager
         int leaseS,
         string hijackId,
         double now,
+        string? acquiredBy = null,
         CancellationToken ct = default)
     {
         var result = await TryAcquireRestCoreAsync(
-            workerId, owner, leaseS, hijackId, now, ct).ConfigureAwait(false);
+            workerId, owner, leaseS, hijackId, now, acquiredBy, ct).ConfigureAwait(false);
         if (result.Publication is not null)
         {
             _hub.NotifyHijackChanged(result.Publication);
@@ -135,6 +136,7 @@ public sealed partial class HijackLeaseManager
         int leaseS,
         string hijackId,
         double now,
+        string? acquiredBy,
         CancellationToken ct)
     {
         var reservation = "rest-pause-" + Guid.NewGuid().ToString("N");
@@ -206,6 +208,7 @@ public sealed partial class HijackLeaseManager
                         AcquiredAt = now,
                         LeaseExpiresAt = now + leaseS,
                         LastHeartbeat = now,
+                        AcquiredBy = acquiredBy,
                     };
                     st.HijackOwnershipVersion++;
                     publication = OwnershipPublicationToken.RestHeld(
@@ -268,6 +271,7 @@ public sealed partial class HijackLeaseManager
                 return new(false, "no_worker");
             }
 
+            if (st.InputMode == InputModes.Open) return new(false, "open_mode");
             if (!st.Browsers.ContainsKey(ws)
                 || ws is IAbortableBrowserWs { IsActive: false })
             {
@@ -333,6 +337,9 @@ public sealed partial class HijackLeaseManager
             {
                 var st = _registry.Get(workerId);
                 if (st?.WorkerWs is null) return new(false, "no_worker");
+
+                // Nobody has the session alone in open mode, by a lease neither.
+                if (st.InputMode == InputModes.Open) return new(false, "open_mode");
                 if (!st.Browsers.ContainsKey(ws)
                     || ws is IAbortableBrowserWs { IsActive: false })
                 {
@@ -603,8 +610,10 @@ public sealed partial class HijackLeaseManager
                 // Identity-gated reconciliation remains authoritative.
             }
         }
-        var (reconciled, _) = await _hub.ReconcileWorkerDisconnectAsync(workerId, worker)
+        var (reconciled, wasHijacked) = await _hub.ReconcileWorkerDisconnectAsync(workerId, worker)
             .ConfigureAwait(false);
+        // The lease had ended already, and its end is not told yet.
+        if (reconciled && !wasHijacked) await _hub.BroadcastHijackStateAsync(workerId).ConfigureAwait(false);
         return reconciled;
     }
 

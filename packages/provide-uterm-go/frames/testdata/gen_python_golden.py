@@ -28,7 +28,6 @@ import json
 import pathlib
 
 from provide.uterm.control_channel_builders import (
-    make_identity,
     make_link_patterns,
     make_presence_update,
     make_resume,
@@ -70,13 +69,6 @@ def build() -> dict[str, object]:
         ),
         "hijack_state_on": make_hijack_state_frame(
             hijacked=True, owner="alice", lease_expires_at=99.5, input_mode="cooked"
-        ),
-        "identity_defaults": make_identity("user:bob"),
-        "identity_full": make_identity(
-            "user:alice",
-            claims={"role": "admin", "n": 3},
-            fingerprint="SHA256:fp",
-            transport="ws",
         ),
         "link_patterns": make_link_patterns(
             [

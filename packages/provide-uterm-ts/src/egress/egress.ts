@@ -39,6 +39,7 @@ import {
   networkContains,
   sixToFour,
 } from "../pycompat/index.ts";
+import { displayUrl } from "./display-url.ts";
 
 /** Raised when a target resolves to a forbidden address. */
 export class EgressBlockedError extends Error {
@@ -77,6 +78,21 @@ const NAT64_NETWORK = ipNetwork(NAT64_PREFIX) as ReturnType<typeof ipNetwork> & 
  * Process-wide, as in the reference: the point is to survive across requests.
  */
 const resolveCache = new Map<string, [number, string[]]>();
+
+/**
+ * How one outbound webhook request may leave: the addresses that passed the guard.
+ *
+ * They are tried in order. The host name is never resolved again to connect,
+ * because a second DNS answer is one nobody checked.
+ */
+export interface EgressRoute {
+  readonly addresses: readonly string[];
+  /**
+   * The proxy the request goes through instead, as configured, credentials and
+   * all. The addresses are then the proxy's own; none means it cannot be reached.
+   */
+  readonly proxy?: string;
+}
 
 /** Forget every cached resolution. */
 export function clearEgressCache(): void {
@@ -123,6 +139,57 @@ export function decodeEmbeddedIPv4(address: IpAddress): IpAddress | undefined {
     return { version: 4, packed: low };
   }
   return undefined;
+}
+
+/**
+ * The name that is never allowed, whatever it resolves to.
+ *
+ * On GCE it answers `169.254.169.254`, so the address check would normally
+ * catch it — but a resolver that answered otherwise, or a `/etc/hosts` entry,
+ * would not, and the name is only ever used to reach the metadata service.
+ */
+export const METADATA_NAME = "metadata.google.internal";
+
+/** What `localhost` and every name under it reach, without asking a resolver. */
+export const LOCALHOST_ADDRESSES: readonly string[] = ["127.0.0.1", "::1"];
+
+/** A name no resolver could take for anything but a name: ASCII, and nothing to decode. */
+const HOST_NAME = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/;
+
+/** A last label that makes a resolver read the whole as an IPv4 address. */
+const NUMERIC_END = /(?:^|\.)(?:\d+|0x[0-9a-f]*)$/;
+
+/**
+ * The addresses `host` means without asking DNS; none for any other name.
+ *
+ * For a request whose name somebody else will resolve, so it must be handed the
+ * host as it is written: a WHATWG parser would turn the numeric spellings into
+ * the address they hide, and hide that they were there.
+ *
+ * @throws {EgressBlockedError} For the metadata host name, and for a host that
+ *   others could read as an address this does not see: the numeric spellings of
+ *   IPv4 (`127.1`, `0x7f.1`), and non-ASCII or percent-encoded digits and dots.
+ */
+export function addressesInHost(host: string): readonly string[] {
+  const name = host.replace(/\.$/, "").toLowerCase();
+  // `*.localhost` is reserved for loopback (RFC 6761).
+  if (name === "localhost" || name.endsWith(".localhost")) {
+    return LOCALHOST_ADDRESSES;
+  }
+  const literal = ipAddress(name);
+  if (literal !== undefined) {
+    return [ipToString(literal)];
+  }
+  if (name === METADATA_NAME || !HOST_NAME.test(name) || NUMERIC_END.test(name)) {
+    throw new EgressBlockedError("host is not allowed");
+  }
+  return [];
+}
+
+/** Whether connecting to `address` reaches this machine, which the unspecified address does. */
+function isThisMachine(address: IpAddress): boolean {
+  const subject = decodeEmbeddedIPv4(address) ?? address;
+  return isLoopback(subject) || isUnspecified(subject);
 }
 
 /** Whether two addresses are the same. */
@@ -248,6 +315,9 @@ export function assertIpAllowed(text: string, options: { blockPrivate: boolean }
 /**
  * Validate a connector target, literal or name.
  *
+ * Returns the addresses that were checked. A caller that dials one of them
+ * rather than `host` cannot be sent anywhere else by a second DNS answer.
+ *
  * Every address a name resolves to is checked: one good answer does not make
  * the name safe, because a rebinding reply puts the metadata address in the
  * same response.
@@ -257,8 +327,8 @@ export function assertIpAllowed(text: string, options: { blockPrivate: boolean }
  */
 export async function assertConnectorTargetAllowed(
   host: string,
-  options: { blockPrivate: boolean; resolve?: Resolver },
-): Promise<void> {
+  options: { blockPrivate: boolean; resolve?: Resolver | undefined },
+): Promise<readonly string[]> {
   const clean = cleanEgressHost(host);
   const literal = ipAddress(clean);
   let addresses: string[];
@@ -268,7 +338,7 @@ export async function assertConnectorTargetAllowed(
   } else {
     const resolve = options.resolve ?? resolveThroughPlatform;
     try {
-      addresses = await resolve(clean);
+      addresses = await withDeadline(resolve(clean), EGRESS_RESOLVE_TIMEOUT_S);
     } catch {
       // Distinct from an empty answer only in where it came from; both are
       // "no usable address", and both must fail closed.
@@ -289,54 +359,107 @@ export async function assertConnectorTargetAllowed(
       onPrivate: `connector target '${host}' resolves to a blocked internal address`,
     });
   }
+  return addresses;
+}
+
+/** The host of a URL's authority, brackets and all, as it is written. */
+const WRITTEN_HOST = /^\w+:\/\/(?:[^/?#\\]*@)?(\[[^\]/?#\\]*\]|[^@:/?#\\]+)/;
+
+/**
+ * The host a URL writes, before any parser has made something else of it.
+ *
+ * Empty where it writes none: a WHATWG parser makes one of the path then.
+ */
+export function writtenHost(url: string): string {
+  return WRITTEN_HOST.exec(url)?.[1] ?? "";
+}
+
+/** What an outbound webhook guard may be told, beyond the URL. */
+export interface WebhookTargetOptions {
+  resolve?: Resolver | undefined;
+  now?: (() => number) | undefined;
+  /** `security.egress_proxy_url`: the proxy every request but a loopback one goes through. */
+  egressProxyUrl?: string | undefined;
 }
 
 /**
- * Validate a webhook URL's host.
+ * The route to an operator's webhook, for the caller to dial and nothing else.
  *
  * Metadata is never a legitimate webhook target; internal hosts *are*
  * allowed, because a policy engine may be internal and HTTPS with
  * certificate validation covers the rest.
  *
- * @throws {EgressBlockedError} If the host is metadata, or cannot be resolved.
+ * Through a proxy, an address written in the URL is checked as it is without
+ * one, but any other name is not resolved here: the proxy does that, and is
+ * responsible for refusing internal addresses. Loopback means this machine and
+ * not the proxy's, so it is dialled directly.
+ *
+ * @throws {EgressBlockedError} If the URL names no host, or the host is
+ *   metadata or cannot be resolved.
  */
 export async function assertWebhookTargetAllowed(
   url: string,
-  options: { resolve?: Resolver; now?: () => number } = {},
-): Promise<void> {
-  let host: string;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    return;
+  options: WebhookTargetOptions = {},
+): Promise<EgressRoute> {
+  const written = writtenHost(url);
+  const host = written === "" ? undefined : URL.parse(url)?.hostname;
+  if (!host) {
+    throw new EgressBlockedError(`webhook target '${displayUrl(url)}' has no host`);
   }
-  if (host === "") {
-    return;
+  const proxy = options.egressProxyUrl;
+  const addresses =
+    proxy === undefined
+      ? await webhookAddresses(url, cleanEgressHost(host), options)
+      : addressesInHost(cleanEgressHost(written));
+  const targets = addresses.map((text) => ipAddress(text) as IpAddress);
+  if (targets.some((address) => classifyEgressAddress(address) === "metadata")) {
+    throw new EgressBlockedError(`webhook target '${displayUrl(url)}' resolves to a blocked metadata address`);
   }
-  const clean = cleanEgressHost(host);
-  const literal = ipAddress(clean);
-  let addresses: string[];
+  if (proxy === undefined || targets.some(isThisMachine)) {
+    return { addresses };
+  }
+  return routeThroughProxy(proxy, options);
+}
+
+/** The addresses of a webhook host this server resolves itself. */
+async function webhookAddresses(url: string, host: string, options: WebhookTargetOptions): Promise<readonly string[]> {
+  const literal = ipAddress(host);
   if (literal !== undefined) {
-    addresses = [ipToString(literal)];
-  } else {
-    try {
-      addresses = await resolveCached(clean, options);
-    } catch {
-      throw new EgressBlockedError(`webhook target '${url}' could not be resolved`);
-    }
-    if (addresses.length === 0) {
-      throw new EgressBlockedError(`webhook target '${url}' could not be resolved`);
-    }
+    return [ipToString(literal)];
   }
-  for (const text of addresses) {
-    if (classifyEgressAddress(ipAddress(text) as IpAddress) === "metadata") {
-      throw new EgressBlockedError(`webhook target '${url}' resolves to a blocked metadata address`);
-    }
+  let addresses: string[] = [];
+  try {
+    addresses = await resolveCached(host, options);
+  } catch {
+    // As good as no answer.
   }
+  if (addresses.length === 0) {
+    throw new EgressBlockedError(`webhook target '${displayUrl(url)}' could not be resolved`);
+  }
+  return addresses;
+}
+
+/**
+ * The route by way of the operator's proxy.
+ *
+ * Its address is the operator's choice, so it may be private or loopback, but
+ * never the metadata service. A proxy without a usable address is an
+ * unreachable one and not a refused target: the connection is left to fail.
+ */
+export async function routeThroughProxy(proxy: string, options: WebhookTargetOptions): Promise<EgressRoute> {
+  const host = cleanEgressHost(new URL(proxy).hostname);
+  let addresses: readonly string[] = [];
+  try {
+    addresses = await webhookAddresses(proxy, host, options);
+  } catch {
+    // Nothing to dial.
+  }
+  const metadata = addresses.some((text) => classifyEgressAddress(ipAddress(text) as IpAddress) === "metadata");
+  return { addresses: metadata ? [] : addresses, proxy };
 }
 
 /** Resolve, reusing a recent answer. A failure is not cached. */
-async function resolveCached(host: string, options: { resolve?: Resolver; now?: () => number }): Promise<string[]> {
+async function resolveCached(host: string, options: WebhookTargetOptions): Promise<string[]> {
   const now = options.now ?? (() => Date.now() / 1000);
   const at = now();
   const cached = resolveCache.get(host);
@@ -344,9 +467,28 @@ async function resolveCached(host: string, options: { resolve?: Resolver; now?: 
     return cached[1];
   }
   const resolve = options.resolve ?? resolveThroughPlatform;
-  const addresses = await resolve(host);
+  const addresses = await withDeadline(resolve(host), EGRESS_RESOLVE_TIMEOUT_S);
   resolveCache.set(host, [at, addresses]);
   return addresses;
+}
+
+/**
+ * Await a resolution, or give up on it: a hostile resolver need never answer.
+ *
+ * Rejects with nothing to read, since a resolution that failed and one that
+ * did not come are the same refusal. The timer is always cleared, so one that
+ * beat the deadline does not hold the event loop open behind it.
+ */
+export async function withDeadline(work: Promise<string[]>, timeoutS: number): Promise<string[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_settle, reject) => {
+    timer = setTimeout(reject, timeoutS * 1000);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

@@ -6,6 +6,8 @@
 package mcp
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,23 +15,6 @@ import (
 
 func ptrStr(s string) *string { return &s }
 func ptrInt(i int) *int       { return &i }
-
-func TestPyStrRepr(t *testing.T) {
-	cases := map[string]string{
-		"":          "''",
-		"../etc":    "'../etc'",
-		"a/b":       "'a/b'",
-		"a'b":       `"a'b"`, // contains ' but no " -> double-quoted
-		"a'\"b":     `'a\'"b'`,
-		"tab\there": `'tab\there'`,
-		"nl\n":      `'nl\n'`,
-	}
-	for in, want := range cases {
-		if got := pyStrRepr(in); got != want {
-			t.Errorf("pyStrRepr(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
 
 func TestCheckSafeIDMessages(t *testing.T) {
 	if err := checkSafeID("good.id-1", "worker_id"); err != nil {
@@ -47,6 +32,29 @@ func TestCheckSafeIDMessages(t *testing.T) {
 		err := checkSafeID(in, "worker_id")
 		if err == nil || err.Error() != want {
 			t.Errorf("checkSafeID(%q) = %v, want %q", in, err, want)
+		}
+	}
+}
+
+// TestIDsCorpus replays hijackclient_golden.json: an identifier is one segment of a
+// request's path or it is refused.
+func TestIDsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/hijackclient_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		IDs []struct {
+			Name, ID, Error string
+			OK              bool
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.IDs) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.IDs), err)
+	}
+	for _, row := range corpus.IDs {
+		if err := checkSafeID(row.ID, "worker_id"); (err == nil) != row.OK || err != nil && err.Error() != row.Error {
+			t.Errorf("%s: %v, want %q", row.Name, err, row.Error)
 		}
 	}
 }
@@ -76,7 +84,7 @@ func TestCompileUserPattern(t *testing.T) {
 		t.Fatalf("valid pattern rejected: %v", err)
 	}
 	long := strings.Repeat("a", MaxUserPatternLen+1)
-	if _, err := compileUserPattern(long); err == nil || err.Error() != "pattern too long (max 512 chars)" {
+	if _, err := compileUserPattern(long); err == nil || err.Error() != "pattern too long (max 200 chars)" {
 		t.Fatalf("length guard wrong: %v", err)
 	}
 	_, err := compileUserPattern("(a+)+")

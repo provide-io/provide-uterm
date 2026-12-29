@@ -20,7 +20,7 @@ func TestTryAcquireRestEncodeError(t *testing.T) {
 	f.clock.SetWall(math.Inf(1))
 	st := makeState()
 	f.registry.Put("w1", st)
-	ok, _, err := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, _, err := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "encode failure -> not ok")
 	mustTrue(t, err != nil, "encode error returned")
 	mustTrue(t, st.HijackPending == nil, "reservation rolled back")
@@ -31,7 +31,7 @@ func TestTryAcquireRestSuccess(t *testing.T) {
 	f := makeManager(t, 45)
 	st := makeState()
 	f.registry.Put("w1", st)
-	ok, reason, err := f.mgr.TryAcquireRest(context.Background(), "w1", "alice", 77, "H-9", 1234.5)
+	ok, reason, err := f.mgr.TryAcquireRest(context.Background(), "w1", "alice", 77, "H-9", 1234.5, nil)
 	mustTrue(t, ok && err == nil, "acquired")
 	mustEqual(t, reason, "", "no reason")
 	hs := st.HijackSession
@@ -48,7 +48,7 @@ func TestTryAcquireRestPauseFrame(t *testing.T) {
 	f := makeManager(t, 45)
 	st := makeState()
 	f.registry.Put("w1", st)
-	_, _, _ = f.mgr.TryAcquireRest(context.Background(), "w1", "bob", 90, "HID-42", 10.0)
+	_, _, _ = f.mgr.TryAcquireRest(context.Background(), "w1", "bob", 90, "HID-42", 10.0, nil)
 	ws := st.WorkerWS.(*recordingWorkerWS)
 	mustEqual(t, ws.sentCount(), 1, "one send")
 	frame := decodeControlPayload(t, ws.lastPayload())
@@ -61,7 +61,7 @@ func TestTryAcquireRestPauseFrame(t *testing.T) {
 
 func TestTryAcquireRestNoWorker(t *testing.T) {
 	f := makeManager(t, 45)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "ghost", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "ghost", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "no_worker", "reason")
 	mustTrue(t, f.registry.Get("ghost") == nil, "nothing registered")
@@ -72,7 +72,7 @@ func TestTryAcquireRestNoWorkerWs(t *testing.T) {
 	st := makeState()
 	st.WorkerWS = nil
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "no_worker", "reason")
 	mustTrue(t, st.HijackSession == nil, "no session")
@@ -83,7 +83,7 @@ func TestTryAcquireRestOpenMode(t *testing.T) {
 	st := makeState()
 	st.InputMode = InputModeOpen
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "open_mode", "reason")
 	mustTrue(t, st.HijackSession == nil, "no session")
@@ -96,7 +96,7 @@ func TestTryAcquireRestAlreadyHijackedDashboard(t *testing.T) {
 	st.HijackOwner = newBrowser("o")
 	st.HijackOwnerExpiresAt = f64p(f.now() + 30)
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "already_hijacked", "reason")
 	mustTrue(t, st.HijackSession == nil, "no session")
@@ -107,7 +107,7 @@ func TestTryAcquireRestAlreadyHijackedRest(t *testing.T) {
 	st := makeState()
 	st.HijackSession = restSession("existing", "other", f.now()+30)
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "already_hijacked", "reason")
 	mustEqual(t, st.HijackSession.HijackID, "existing", "existing untouched")
@@ -119,7 +119,7 @@ func TestTryAcquireRestExpiredDashboardProceeds(t *testing.T) {
 	st.HijackOwner = newBrowser("o")
 	st.HijackOwnerExpiresAt = f64p(f.now() - 1)
 	f.registry.Put("w1", st)
-	ok, _, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 5.0)
+	ok, _, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 5.0, nil)
 	mustTrue(t, ok, "acquired over stale dashboard")
 	mustEqual(t, st.HijackSession.HijackID, "h", "session")
 }
@@ -129,7 +129,7 @@ func TestTryAcquireRestExpiredRestProceeds(t *testing.T) {
 	st := makeState()
 	st.HijackSession = restSession("stale", "old", f.now()-1)
 	f.registry.Put("w1", st)
-	ok, _, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "new", 90, "fresh", 9.0)
+	ok, _, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "new", 90, "fresh", 9.0, nil)
 	mustTrue(t, ok, "acquired over stale rest")
 	mustEqual(t, st.HijackSession.HijackID, "fresh", "overwritten")
 	mustEqual(t, st.HijackSession.Owner, "new", "new owner")
@@ -140,7 +140,7 @@ func TestTryAcquireRestSendFailure(t *testing.T) {
 	st := makeState()
 	st.WorkerWS = &recordingWorkerWS{err: errors.New("socket dead")}
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "no_worker", "reason")
 	mustTrue(t, st.WorkerWS == nil, "worker_ws cleared")
@@ -158,7 +158,7 @@ func TestTryAcquireRestSendFailurePreservesNewWs(t *testing.T) {
 	}}
 	st.WorkerWS = orig
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "no_worker", "reason")
 	mustTrue(t, st.WorkerWS == newWS, "fresh socket preserved")
@@ -174,7 +174,7 @@ func TestTryAcquireRestSendFailureAfterWorkerRemoved(t *testing.T) {
 		return errors.New("dead")
 	}}
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "ok")
 	mustEqual(t, reason, "no_worker", "reason")
 	mustTrue(t, f.registry.Get("w1") == nil, "worker gone")
@@ -189,7 +189,7 @@ func TestTryAcquireRestWorkerRemovedDuringSend(t *testing.T) {
 		return nil
 	}}
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "phase-3 st is nil")
 	mustEqual(t, reason, "no_worker", "reason")
 	mustTrue(t, st.HijackSession == nil, "no session")
@@ -203,7 +203,7 @@ func TestTryAcquireRestPendingSupersededDuringSend(t *testing.T) {
 		return nil
 	}}
 	f.registry.Put("w1", st)
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "op", 90, "h", 1.0, nil)
 	mustFalse(t, ok, "phase-3 pending mismatch")
 	mustEqual(t, reason, "no_worker", "reason")
 	mustTrue(t, st.HijackSession == nil, "no session")
@@ -224,7 +224,7 @@ func TestTryAcquireRestLockNotHeldDuringPause(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_, _, _ = f.mgr.TryAcquireRest(context.Background(), "w1", "op", 60, "h", 1.0)
+		_, _, _ = f.mgr.TryAcquireRest(context.Background(), "w1", "op", 60, "h", 1.0, nil)
 		close(done)
 	}()
 	<-started
@@ -251,11 +251,11 @@ func TestTryAcquireRestReservationBlocksConcurrent(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_, _, _ = f.mgr.TryAcquireRest(context.Background(), "w1", "a", 60, "h1", 1.0)
+		_, _, _ = f.mgr.TryAcquireRest(context.Background(), "w1", "a", 60, "h1", 1.0, nil)
 		close(done)
 	}()
 	<-started
-	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "b", 60, "h2", 2.0)
+	ok, reason, _ := f.mgr.TryAcquireRest(context.Background(), "w1", "b", 60, "h2", 2.0, nil)
 	mustFalse(t, ok, "second blocked")
 	mustEqual(t, reason, "already_hijacked", "reason")
 	close(release)
@@ -277,7 +277,7 @@ func TestTryAcquireRestCancellationRollback(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		_, _, _ = f.mgr.TryAcquireRest(ctx, "w1", "op", 60, "h", 1.0)
+		_, _, _ = f.mgr.TryAcquireRest(ctx, "w1", "op", 60, "h", 1.0, nil)
 		close(done)
 	}()
 	<-started
@@ -307,7 +307,7 @@ func TestTryAcquireRestPauseDeliveredFinalizeFailureRollsBackResume(t *testing.T
 	st.WorkerWS = worker
 	f.registry.Put("w1", st)
 
-	ok, reason, err := f.mgr.TryAcquireRest(ctx, "w1", "owner", 60, "h1", f.now())
+	ok, reason, err := f.mgr.TryAcquireRest(ctx, "w1", "owner", 60, "h1", f.now(), nil)
 	if !errors.Is(err, context.Canceled) || ok || reason != "" {
 		t.Fatalf("acquire = ok:%t reason:%q err:%v", ok, reason, err)
 	}
@@ -413,6 +413,6 @@ func TestTryAcquireRestDefaultTimeoutUnusedField(t *testing.T) {
 	f.registry.Put("w1", makeState())
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	ok, _, err := f.mgr.TryAcquireRest(ctx, "w1", "op", 30, "h", 1.0)
+	ok, _, err := f.mgr.TryAcquireRest(ctx, "w1", "op", 30, "h", 1.0, nil)
 	mustTrue(t, ok && err == nil, "acquired")
 }

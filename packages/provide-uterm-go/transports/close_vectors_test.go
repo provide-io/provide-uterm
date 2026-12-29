@@ -174,7 +174,7 @@ var telnetVectorPrefixes = map[string]string{
 	"broken_pipe/receive":   "connection lost",
 	"reset/send":            "send failed",
 	"broken_pipe/send":      "send failed",
-	"rx_buffer_cap/receive": "telnet receive buffer exceeded 262144 bytes (likely IAC SB without IAC SE)",
+	"rx_buffer_cap/receive": "telnet receive buffer exceeded 262144 bytes (likely IAC SB without IAC SE) — closing connection",
 }
 
 func TestCloseVectorsTelnet(t *testing.T) {

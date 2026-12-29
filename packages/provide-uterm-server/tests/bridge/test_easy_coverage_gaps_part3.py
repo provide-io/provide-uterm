@@ -141,7 +141,7 @@ def test_validate_webhook_url_rejects_invalid_scheme_and_metadata_host() -> None
 def test_validate_webhook_pattern_rejects_non_string_input() -> None:
     from provide.uterm.server.webhooks import validate_webhook_pattern
 
-    with pytest.raises(ValueError, match="pattern must be a string"):
+    with pytest.raises(ValueError, match="invalid pattern: not a string"):
         validate_webhook_pattern(123)  # type: ignore[arg-type]
 
 
@@ -192,25 +192,25 @@ def test_webhook_signature_helpers_verify_expected_and_reject_bad_values() -> No
 # ---------------------------------------------------------------------------
 
 
-async def test_delivery_url_allowed_rejects_unparseable_and_disallowed() -> None:
-    from provide.uterm.server.webhooks import _delivery_url_allowed
+async def test_delivery_addresses_rejects_unparseable_and_disallowed() -> None:
+    from provide.uterm.server.webhooks import _delivery_addresses
 
     async def _no_resolve(_host: str) -> tuple[str, ...]:
         return ()
 
     # urlparse only raises on rare malformed brackets; force the rejection
     # path with a value the validator considers invalid (no host).
-    assert await _delivery_url_allowed("http:///nohost", _no_resolve) is False
+    assert await _delivery_addresses("http:///nohost", _no_resolve, allow_loopback_destinations=False) == ()
     # Non-http(s) scheme
-    assert await _delivery_url_allowed("ftp://example/", _no_resolve) is False
+    assert await _delivery_addresses("ftp://example/", _no_resolve, allow_loopback_destinations=False) == ()
 
-    # Resolver raises -> False
+    # Resolver raises -> none
     async def _boom(_host: str) -> tuple[str, ...]:
         raise OSError("dns down")
 
-    assert await _delivery_url_allowed("http://example/", _boom) is False
-    # Resolver returns no addresses -> False
-    assert await _delivery_url_allowed("http://example/", _no_resolve) is False
+    assert await _delivery_addresses("http://example/", _boom, allow_loopback_destinations=False) == ()
+    # Resolver returns no addresses -> none
+    assert await _delivery_addresses("http://example/", _no_resolve, allow_loopback_destinations=False) == ()
 
 
 async def test_resolve_host_returns_addresses() -> None:
@@ -239,26 +239,6 @@ async def test_event_bus_filters_non_string_screen_via_coercion() -> None:
     # screen is a list (non-str); the filter must coerce via str(...) and match.
     bus._deliver(sub, "w1", {"type": "snapshot", "data": {"screen": ["123 found"]}, "seq": 1})
     assert queue.qsize() == 1
-
-
-def test_event_bus_pattern_safety_char_class_and_counted_quantifier() -> None:
-    """event_bus.py:274-275, 300, 310-317 — pattern safety walks [...] and {N,M}."""
-    from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
-
-    # Character class — exercises in_class branch (274-275)
-    assert _compile_pattern("[abc]+def") is not None
-    # Counted quantifier `{2}` — exercises 300 + _looks_like_counted_quantifier (310-317)
-    assert _compile_pattern("a{2}") is not None
-    # Counted quantifier `{2,5}` — comma branch
-    assert _compile_pattern("a{2,5}") is not None
-    # Counted quantifier with empty upper `{2,}` — comma branch with empty right
-    assert _compile_pattern("a{2,}") is not None
-    # `{not_a_number}` — body is not all digits; treated as literal, returns False
-    assert _compile_pattern("a{abc}") is not None
-    # `{` with no matching `}` — returns False, treated as literal
-    assert _compile_pattern("a{") is not None
-    # `{}` empty body — returns False
-    assert _compile_pattern("a{}") is not None
 
 
 # ---------------------------------------------------------------------------
@@ -404,58 +384,3 @@ async def test_classify_run_error_cancelled() -> None:
     from provide.uterm.server.runtime import _classify_run_error
 
     assert _classify_run_error(_asyncio.CancelledError()) == "cancelled"
-
-
-# ---------------------------------------------------------------------------
-# gateway/_ssh_handler.py:169-182 — _openssh_blob_for_key handles None,
-# missing methods, raising methods, and str/bytes return types.
-# ---------------------------------------------------------------------------
-
-
-def test_openssh_blob_for_key_handles_all_branches() -> None:
-    from provide.uterm.gateway._ssh_handler import _openssh_blob_for_key
-
-    # None -> empty bytes (line 170)
-    assert _openssh_blob_for_key(None) == b""
-
-    # No matching attribute -> empty bytes
-    assert _openssh_blob_for_key(object()) == b""
-
-    # Attribute exists but not callable -> skipped
-    class _NonCallable:
-        export_public_key = "not-callable"
-
-    assert _openssh_blob_for_key(_NonCallable()) == b""
-
-    # Method raises -> continue to next attr (line 176-177)
-    class _Raises:
-        def export_public_key(self) -> bytes:
-            raise RuntimeError("nope")
-
-        def public_data(self) -> bytes:
-            return b"valid-blob"
-
-    assert _openssh_blob_for_key(_Raises()) == b"valid-blob"
-
-    # str return type -> ASCII-encoded (line 180-181)
-    class _StrReturn:
-        def export_public_key(self) -> str:
-            return "ascii-blob"
-
-    assert _openssh_blob_for_key(_StrReturn()) == b"ascii-blob"
-
-    # Method exists but returns neither str nor bytes -> falls through to next attr
-    class _BadReturnThenValid:
-        def export_public_key(self) -> object:
-            return 12345  # not str/bytes — skip
-
-        def public_data(self) -> bytes:
-            return b"fallback-blob"
-
-    assert _openssh_blob_for_key(_BadReturnThenValid()) == b"fallback-blob"
-
-
-# ---------------------------------------------------------------------------
-# gateway/_ssh_handler.py:187-196 — _fingerprint_for_key handles None,
-# missing get_fingerprint, and exceptions.
-# ---------------------------------------------------------------------------

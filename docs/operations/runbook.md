@@ -24,7 +24,9 @@ This runbook is for incident triage of the Python FastAPI server. See [service o
    - `GET /api/durability/capabilities` (authenticated)
    - If `ha_safe` is `false`, verify the deployment has only one active FastAPI control-plane instance.
    - The [capability report](../../packages/provide-uterm-server/src/provide/uterm/server/app/control_plane.py)
-     lists resume tokens as durable with SQLite. Tunnel tokens, webhook registrations,
+     lists resume tokens as durable with SQLite, along with registered SSH keys
+     when an [SSH gateway](../decisions/ard-ssh-gateway-login.md) is configured.
+     In memory mode, registered keys are process-local. Tunnel tokens, webhook registrations,
      fan-out groups, approvals, leases, arbitration and registry runtime state remain
      process-local. [PAM capture persistence](recording-data-handling.md#session-persistence) is separate.
 3. Pull request counters:
@@ -38,6 +40,44 @@ This runbook is for incident triage of the Python FastAPI server. See [service o
 4. Correlate failing calls with request IDs:
    - use `x-request-id` response header from failed requests
    - filter logs with `request_id=<id>`
+
+## Logging a program in: API keys
+
+A monitor, a script or a CI job logs in with an API key. Set
+`auth.api_keys_enabled = true`; it works beside a person's login in the modes
+`dev_token`, `jwt` and `header`. In `webhook` mode a key logs nobody in: the
+identity webhook is told the `X-API-Key` header and decides.
+
+An admin whose own login has a tenant (the `tenant_id` claim, or the
+`x-uterm-tenant` header in `header` mode) makes one. The key belongs to that
+tenant; an admin without one is refused with 403. For a monitor, which only
+reads, the scope is `viewer`:
+
+```bash
+curl -X POST "$UTERM_URL/api/keys" \
+  -H "Authorization: Bearer $ADMIN_JWT" -H "Content-Type: application/json" \
+  -d '{"name": "prometheus", "scopes": ["viewer"], "expires_in_s": 7776000}'
+```
+
+- `scopes`: at least one of `viewer`, `operator`, `admin`. The key has the
+  highest of them as its role.
+- `expires_in_s`: 60 or more. Without it the key never expires.
+- `key` in the answer is shown this one time. Keep it as a secret; `key_id`
+  names it from then on.
+
+The program sends the key as `X-API-Key`, not as `Authorization: Bearer`, which
+is for tokens:
+
+```bash
+curl -H "X-API-Key: $UTERM_API_KEY" "$UTERM_URL/api/metrics"
+curl -H "X-API-Key: $UTERM_API_KEY" "$UTERM_URL/api/metrics/prometheus"
+```
+
+`GET /api/keys` lists the keys with their expiry and last use, and
+`DELETE /api/keys/<key_id>` revokes one at once. Keys are kept in the server's
+memory: after a restart every one of them has to be made again. That is also why
+the mode `api_key`, in which nothing but a key logs in, is only for a server that
+is embedded in a program which fills the key store itself.
 
 ## Common incidents
 
@@ -66,7 +106,7 @@ This runbook is for incident triage of the Python FastAPI server. See [service o
 1. Check `GET /api/durability/capabilities`.
 2. If the lost state appears in `process_local_state`, this is expected for the FastAPI backend after restart or failover.
 3. Keep the FastAPI deployment single-active. Do not add active-active replicas behind a load balancer to recover this state.
-4. Both reference backends report `ha_safe=false`. Recreate required state through the application's normal workflows. Check the [Cloudflare differences](../cloudflare-divergence-matrix.md) before considering another backend.
+4. Both memory and SQLite report `ha_safe=false`. Recreate required state through the application's normal workflows. Check the [Cloudflare differences](../cloudflare-divergence-matrix.md) before considering another backend.
 
 ### Audit integrity alarm
 

@@ -3,12 +3,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "ssh2";
-import { afterAll, describe, expect, it } from "vitest";
+import ssh2, { Client } from "ssh2";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { SERVER_HOST, SSH_PORT } from "../defaults/index.ts";
 import {
   DEFAULT_MAX_CONNECTIONS_PER_IP,
@@ -18,6 +19,7 @@ import {
   type RunningSshServer,
   resolveSshServerOptions,
   type SshConnectionHandler,
+  type SshTerminal,
   startSshServer,
 } from "./index.ts";
 
@@ -31,6 +33,9 @@ afterAll(async () => {
 
 /** Port zero: the system picks, so tests never collide or hardcode one. */
 const EPHEMERAL = 0;
+
+/** A client that offers its key and tries nothing else. */
+const KEYED = { username: "u", authHandler: ["publickey"] };
 
 /** Start a server bound to loopback, cleaned up at the end. */
 async function serve(
@@ -106,6 +111,38 @@ function converse(
   });
 }
 
+/** A shell for `client`, which reads what it is shown, and when that has ended. */
+function shellOf(
+  client: Client,
+  terminal: ssh2.PseudoTtyOptions = {},
+  env = {},
+): Promise<{ stream: ssh2.ClientChannel; closed: Promise<unknown> }> {
+  return new Promise((resolve, reject) => {
+    client.shell(terminal, { env }, (error, stream) => {
+      if (error) {
+        reject(error);
+      } else {
+        resolve({ closed: once(stream, "close"), stream: stream.resume() });
+      }
+    });
+  });
+}
+
+/** A client that has been let in, for as long as the test runs. */
+async function connected(server: RunningSshServer): Promise<Client> {
+  const client = new Client();
+  client.connect({
+    host: server.host,
+    port: server.port,
+    username: "u",
+    password: "p", // pragma: allowlist secret
+    hostVerifier: () => true,
+  });
+  onTestFinished(() => void client.destroy());
+  await once(client, "ready");
+  return client;
+}
+
 describe("a live SSH server", () => {
   it("carries bytes both ways", async () => {
     // The reference marks its process factory no-cover as a live-connection
@@ -170,6 +207,50 @@ describe("a live SSH server", () => {
     );
     expect(await converse(server, "x", { username: "u", privateKey: clientKey })).toBe("keyed in");
     expect(offered).toContain("u");
+  });
+
+  it("refuses a client that has only the public half of a key", async () => {
+    // It can offer the key and be told to go on, and has nothing to sign with.
+    const victim = ssh2.utils.parseKey(generateHostKey("victim")) as ssh2.ParsedKey;
+    const own = ssh2.utils.parseKey(generateHostKey("own")) as ssh2.ParsedKey;
+    class Pretender extends ssh2.BaseAgent {
+      getIdentities(callback: (error: undefined, keys: ssh2.ParsedKey[]) => void): void {
+        callback(undefined, [victim]);
+      }
+      sign(_key: unknown, data: Buffer, options: unknown, callback?: unknown): void {
+        const done = (callback ?? options) as (error: undefined, signature: Buffer) => void;
+        done(undefined, own.sign(data) as Buffer);
+      }
+    }
+    const offered: string[] = [];
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      publicKeyValidator: (user) => offered.push(user) > 0,
+    });
+    const credentials = { username: "u", agent: new Pretender(), authHandler: ["agent"] };
+    await expect(converse(server, "x", credentials)).rejects.toThrow();
+    expect(offered).toEqual(["u", "u"]);
+  });
+
+  it.each([
+    ["nothing", {}, true],
+    ["passwords", { credentialsValidator: () => true }, false],
+    ["keys", { publicKeyValidator: () => true }, false],
+  ])("lets a client in by other means only where nothing is checked: %s is", async (_checked, options, isIn) => {
+    const server = await serve(async (_reader, writer) => writer.close(), options);
+    const shown = converse(server, "x", { username: "u", authHandler: ["keyboard-interactive"], tryKeyboard: true });
+    await (isIn ? expect(shown).resolves.toBe("") : expect(shown).rejects.toThrow());
+  });
+
+  it("refuses a key its validator fails on", async () => {
+    const events: string[] = [];
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      publicKeyValidator: () => {
+        throw new Error("directory is down");
+      },
+      onEvent: (event) => events.push(event),
+    });
+    await expect(converse(server, "x", { ...KEYED, privateKey: generateHostKey("client") })).rejects.toThrow();
+    expect(events).toContain("authentication_failed");
   });
 
   it("refuses a key the validator rejects", async () => {
@@ -290,6 +371,190 @@ describe("a live SSH server", () => {
     expect(events).toContain("client_error");
     // The server is still answering.
     expect(await converse(server, "x")).toBe("");
+  });
+
+  it("lets a client show its key that first asks what there is", async () => {
+    const shown: unknown[] = [];
+    const key = generateHostKey("client");
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      publicKeyValidator: (user, offered) => shown.push([user, (offered as { data: Buffer }).data]) > 0,
+    });
+    await converse(server, "x", { username: "u", privateKey: key });
+    const own = ["u", (ssh2.utils.parseKey(key) as ssh2.ParsedKey).getPublicSSH()];
+    // Once to be asked for its signature, and once with it.
+    expect(shown).toEqual([own, own]);
+  });
+
+  it("tells the session what terminal it is", async () => {
+    let seen: SshTerminal | undefined;
+    const server = await serve(async (_reader, writer, terminal) => {
+      seen = terminal;
+      writer.close();
+    });
+    const client = await connected(server);
+    const env = { COLORTERM: "truecolor", LANG: "C", TERM: "x".repeat(300) };
+    await (await shellOf(client, { term: "xterm-256color" }, env)).closed;
+    // Of the environment only what the colours depend on, and only at a sane length.
+    expect(seen).toEqual({ term: "xterm-256color", env: { COLORTERM: "truecolor" } });
+
+    await (await shellOf(client, { term: "x".repeat(300) })).closed;
+    expect(seen).toEqual({ term: "", env: {} });
+  });
+
+  it("has a client wait whose session does not read, and a session whose client does not", async () => {
+    let read = (): void => {};
+    const reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    const size = 8_000_000;
+    let taken = 0;
+    const server = await serve(async (reader, writer) => {
+      await reading;
+      while (taken < size) {
+        taken += (await reader.read()).length;
+      }
+      writer.write(Buffer.alloc(size));
+      await writer.drain();
+      writer.close();
+    });
+    const client = await connected(server);
+    const stream = await new Promise<ssh2.ClientChannel>((resolve, reject) => {
+      client.shell((error, opened) => (error ? reject(error) : resolve(opened)));
+    });
+    let written = false;
+    stream.write(Buffer.alloc(size), () => {
+      written = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(written).toBe(false);
+    read();
+    await vi.waitFor(() => expect(taken).toBe(size), 10_000);
+    let received = 0;
+    stream.on("data", (chunk: Buffer) => {
+      received += chunk.length;
+    });
+    await once(stream, "close");
+    expect(received).toBe(size);
+  }, 20_000);
+
+  it("gives one connection only so many sessions, and each only one shell", async () => {
+    let sessions = 0;
+    const server = await serve(async (reader) => {
+      sessions += 1;
+      await reader.read();
+    });
+    const client = await connected(server);
+    const shell = () => shellOf(client);
+    const open = await Promise.all(Array.from({ length: 8 }, shell));
+    await expect(shell()).rejects.toThrow();
+    expect(sessions).toBe(8);
+    // Asked for a second time on a channel that has its shell.
+    const [{ stream: first, closed }] = open as [Awaited<ReturnType<typeof shell>>];
+    const { _client: own, outgoing } = first as unknown as {
+      _client: { _protocol: { shell(id: number, reply: boolean): void } };
+      outgoing: { id: number };
+    };
+    own._protocol.shell(outgoing.id, false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sessions).toBe(8);
+    first.close();
+    await closed;
+    await vi.waitFor(shell);
+  });
+
+  it("outlives a session that still talks to a client who has left it", async () => {
+    let told = false;
+    const server = await serve(async (_reader, writer) => {
+      // It does not even listen, and does not know.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      writer.write(Buffer.from("are you there?"));
+      await writer.drain();
+      writer.close();
+      told = true;
+    });
+    const { stream, closed } = await shellOf(await connected(server));
+    stream.close();
+    await closed;
+    await vi.waitFor(() => expect(told).toBe(true));
+    expect(await converse(server, "")).toBe("are you there?");
+  });
+
+  it("drops a client that has no session", async () => {
+    const events: string[] = [];
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      sessionTimeoutMs: 300,
+      onEvent: (event) => events.push(event),
+    });
+    // One that says nothing at all, and one that has had its session.
+    const silent = connect(server.port, server.host).resume();
+    await once(silent, "close");
+    expect(events).toContain("connection_without_session");
+    const client = await connected(server);
+    const over = once(client, "close");
+    await (await shellOf(client)).closed;
+    await over;
+    expect(events.filter((event) => event === "connection_without_session")).toHaveLength(2);
+  });
+
+  it("hangs up on a client that guesses and guesses", async () => {
+    const guesses: string[] = [];
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      credentialsValidator: (_user, password) => guesses.push(password) < 0,
+    });
+    const client = new Client();
+    client.on("error", () => undefined);
+    const over = once(client, "close");
+    let guess = 0;
+    client.connect({
+      host: server.host,
+      port: server.port,
+      username: "u",
+      hostVerifier: () => true,
+      authHandler: () => {
+        guess += 1;
+        return { type: "password", username: "u", password: String(guess) }; // pragma: allowlist secret
+      },
+    } as ssh2.ConnectConfig);
+    await over;
+    expect(guesses).toHaveLength(7);
+  });
+
+  it("has a new key every run when it is given none, and the one it is given", async () => {
+    const seen: string[] = [];
+    const hostVerifier = (key: Buffer) => seen.push(key.toString("base64")) > 0;
+    const own = generateHostKey("own");
+    for (const options of [{}, {}, { hostKey: own }]) {
+      const server = await startSshServer(async (_reader, writer) => writer.close(), {
+        host: SERVER_HOST,
+        port: EPHEMERAL,
+        ...options,
+      });
+      running.push(server);
+      await converse(server, "x", { username: "u", password: "p", hostVerifier }); // pragma: allowlist secret
+    }
+    expect(new Set(seen).size).toBe(3);
+    expect(seen[2]).toBe((ssh2.utils.parseKey(own) as ssh2.ParsedKey).getPublicSSH().toString("base64"));
+  });
+
+  it("ends the sessions that are open when it is closed", async () => {
+    let ended = false;
+    const server = await serve(async (reader) => {
+      await reader.read();
+      ended = true;
+    });
+    const client = await connected(server);
+    client.on("error", () => undefined);
+    const over = once(client, "close");
+    await shellOf(client);
+    await server.close();
+    expect(ended).toBe(true);
+    await over;
+  });
+
+  it("says so when it cannot listen, or has no key it can use", async () => {
+    const server = await serve(async (_reader, writer) => writer.close());
+    await expect(serve(async () => undefined, { port: server.port })).rejects.toThrow("EADDRINUSE");
+    await expect(serve(async () => undefined, { hostKey: "no key" })).rejects.toThrow("Cannot parse privateKey");
   });
 
   it("reports the port it started on", async () => {

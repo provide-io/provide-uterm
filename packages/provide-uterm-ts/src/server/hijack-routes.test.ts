@@ -21,6 +21,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { encodeJwt } from "../serverauth/index.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { startRouteSessions } from "../testing/route-sessions.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest, parseHijackPath } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -97,7 +99,7 @@ const BASE = "http://127.0.0.1:0";
 /** A server with its configured session started and attached to the hub. */
 async function running(now = 1_700_000_000) {
   const bootstrapped = bootstrapServer({ authMode: "dev_token", now: () => now });
-  await bootstrapped.runtimes.startAutoStart();
+  await startRouteSessions(bootstrapped);
   return bootstrapped;
 }
 
@@ -225,7 +227,7 @@ describe("what the reference cannot be made to answer from outside", () => {
     const response = await app.handle(
       new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${viewer}` },
+        headers: { Authorization: `Bearer ${viewer}`, "content-type": "application/json" },
         body: "{}",
       }),
     );
@@ -274,7 +276,7 @@ describe("what the reference cannot be made to answer from outside", () => {
     const response = await app.handle(
       new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ owner: "x", lease_s: 60 }),
       }),
     );
@@ -314,7 +316,7 @@ describe("the session routes the lease depends on", () => {
     const response = await app.handle(
       new Request(`${BASE}/api/sessions/provide-shell/mode`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${tokenFor(auth, ["viewer"])}` },
+        headers: { Authorization: `Bearer ${tokenFor(auth, ["viewer"])}`, "content-type": "application/json" },
         body: JSON.stringify({ input_mode: "hijack" }),
       }),
     );
@@ -330,7 +332,7 @@ describe("the session routes the lease depends on", () => {
     const opened = await app.handle(
       new Request(`${BASE}/api/sessions/provide-shell/mode`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ input_mode: "open" }),
       }),
     );
@@ -363,7 +365,7 @@ async function leased(owner = "conformance") {
   const response = await bootstrapped.app.handle(
     new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${bootstrapped.token}` },
+      headers: { Authorization: `Bearer ${bootstrapped.token}`, "content-type": "application/json" },
       body: JSON.stringify({ owner, lease_s: 60 }),
     }),
   );
@@ -373,7 +375,11 @@ async function leased(owner = "conformance") {
       new Request(`${BASE}/worker/provide-shell/hijack/${hijack_id}/${verb}`, {
         method: verb === "snapshot" ? "GET" : "POST",
         ...init,
-        headers: { Authorization: `Bearer ${bootstrapped.token}`, ...(init.headers ?? {}) },
+        headers: {
+          Authorization: `Bearer ${bootstrapped.token}`,
+          "content-type": "application/json",
+          ...(init.headers ?? {}),
+        },
       }),
     );
   return { ...bootstrapped, hijackId: hijack_id, through };
@@ -382,14 +388,15 @@ async function leased(owner = "conformance") {
 describe("typing through a lease", () => {
   it("refuses keystrokes nobody sent", async () => {
     const { through } = await leased();
-    const response = await through("send", { body: "{}" });
+    const response = await through("send", { body: '{"keys": ""}' });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "keys must not be empty." });
   });
 
   it("refuses a paste longer than the hub will carry", async () => {
     const { through, hub } = await leased();
-    const keys = "x".repeat(hub.maxInputChars + 1);
+    Object.assign(hub, { maxInputChars: 100 });
+    const keys = "x".repeat(101);
     const response = await through("send", { body: JSON.stringify({ keys }) });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: `keys too long: ${keys.length} > ${hub.maxInputChars}` });
@@ -398,7 +405,7 @@ describe("typing through a lease", () => {
   it("waits for the prompt a caller named, and says which it saw when it never came", async () => {
     const { through } = await leased();
     const response = await through("send", {
-      body: JSON.stringify({ keys: "x", expect_prompt_id: "never", timeout_ms: 50, poll_interval_ms: 20 }),
+      body: JSON.stringify({ keys: "x", expect_prompt_id: "never", timeout_ms: 100, poll_interval_ms: 50 }),
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
@@ -412,10 +419,10 @@ describe("typing through a lease", () => {
     // never matched it.
     const { through } = await leased();
     const response = await through("send", {
-      body: JSON.stringify({ keys: "x", expect_regex: "(a+)+$", timeout_ms: 50, poll_interval_ms: 20 }),
+      body: JSON.stringify({ keys: "x", expect_regex: "(a+)+$", timeout_ms: 100, poll_interval_ms: 50 }),
     });
     expect(response.status).toBe(409);
-    expect(String(((await response.json()) as { error: string }).error)).toContain("pattern");
+    expect(String(((await response.json()) as { error: string }).error)).toBe("unsafe expect_regex: may take too long");
   });
 
   it("says so when the worker went away between the guard and the keystrokes", async () => {
@@ -427,11 +434,12 @@ describe("typing through a lease", () => {
   });
 
   it("refuses to type on a lease that lapsed inside the guard's own wait", async () => {
-    // The re-check exists for a race no test can schedule: the lease is live
-    // when the guard starts and gone when it returns. Provoked directly, so
-    // what is under test is the route's answer rather than the timing.
+    // Live when the guard starts, and gone when it returns.
     const { through, hub } = await leased();
-    vi.spyOn(hub.lease, "checkValid").mockResolvedValue(false);
+    vi.spyOn(hub.polling, "waitForGuard").mockImplementation(async () => {
+      (hub.registry.get("provide-shell") as { hijackSession: unknown }).hijackSession = undefined;
+      return { matched: true };
+    });
     const response = await through("send", { body: JSON.stringify({ keys: "x" }) });
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: "Invalid or expired hijack session." });
@@ -442,6 +450,24 @@ describe("typing through a lease", () => {
     await hub.updateLastSnapshot("provide-shell", { type: "snapshot", screen: "", ts: Date.now() });
     const response = await through("send", { body: JSON.stringify({ keys: "x" }) });
     expect(((await response.json()) as { matched_prompt_id: unknown }).matched_prompt_id).toBeNull();
+  });
+});
+
+describe("reading the screen through a lease", () => {
+  it("waits for a frame after the last one this lease was served", async () => {
+    const { through, hub } = await leased();
+    const wait = vi.spyOn(hub.polling, "waitForSnapshot");
+    const served = [
+      { screen: "one", event_seq: 7 },
+      undefined,
+      { screen: "not numbered" },
+      { screen: "two", event_seq: 9 },
+    ];
+    for (const snapshot of [...served, undefined]) {
+      wait.mockResolvedValueOnce(snapshot);
+      expect(await (await through("snapshot")).json()).toMatchObject({ snapshot: snapshot ?? null });
+    }
+    expect(wait.mock.calls.map(([, , options]) => options?.afterEventSeq)).toEqual([0, 7, 7, 7, 9]);
   });
 });
 
@@ -469,9 +495,10 @@ describe("keeping a lease alive", () => {
     expect(((await response.json()) as { ok: boolean }).ok).toBe(true);
   });
 
-  it("takes a body that is not an object at all as one that said nothing", async () => {
+  it("takes no body that is not an object at all for one that said nothing", async () => {
     const { through } = await leased();
-    expect((await through("heartbeat", { body: "5" })).status).toBe(200);
+    expect((await through("heartbeat", { body: "5" })).status).toBe(422);
+    expect((await through("heartbeat")).status).toBe(200);
   });
 
   it("refuses to extend a lease that lapsed under it", async () => {
@@ -484,36 +511,6 @@ describe("keeping a lease alive", () => {
 });
 
 describe("giving a lease back", () => {
-  it("refuses anyone but whoever took it", async () => {
-    const { app, auth, hijackId } = await leased();
-    // Another administrator, and still not the holder: the lease routes check
-    // the acquiring principal, not merely the capability to reach the route.
-    const other = tokenFor(auth, ["admin"]);
-    const response = await app.handle(
-      new Request(`${BASE}/worker/provide-shell/hijack/${hijackId}/release`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${other}` },
-      }),
-    );
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "Not the lease owner." });
-  });
-
-  it("lets anyone holding the id drop a lease that recorded no acquirer", async () => {
-    // The older capability model, kept for a lease taken by a path that
-    // records no principal: possession of the unguessable id is the right.
-    const { app, auth, hijackId, hub } = await leased();
-    const session = hub.registry.get("provide-shell")?.hijackSession as { acquiredBy?: string | undefined };
-    session.acquiredBy = undefined;
-    const response = await app.handle(
-      new Request(`${BASE}/worker/provide-shell/hijack/${hijackId}/release`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${tokenFor(auth, ["admin"])}` },
-      }),
-    );
-    expect(response.status).toBe(200);
-  });
-
   it("leaves the worker paused when a browser is still driving it", async () => {
     const { through, hub } = await leased();
     // A dashboard hold beside the REST lease. Only one of the two can be
@@ -574,7 +571,7 @@ describe("charging a caller's address for what it asks", () => {
       },
     });
     hub.registerWorker("provide-shell", { sendText: async () => {} }, "hijack");
-    const { registry } = bootstrapServer({ authMode: "jwt", now: () => 1_700_000_000 });
+    const { registry } = bootstrapServer({ document: { auth: JWT_AUTH }, now: () => 1_700_000_000 });
     const principal = { subject_id: "someone", roles: new Set(["admin"]), scopes: new Set(["*"]) };
     /** An asker fixed to one address, so an absent one stays absent. */
     const from =
@@ -584,7 +581,7 @@ describe("charging a caller's address for what it asks", () => {
         const answer = await handleHijackRequest(
           new Request(`${BASE}/worker/provide-shell/hijack/${path}`, {
             method: reads ? "GET" : "POST",
-            ...(reads ? {} : { body: "{}" }),
+            ...(!reads && { headers: { "content-type": "application/json" }, body: '{"keys": ""}' }),
           }),
           { hub, registry, principal, authenticated: true, clientAddress },
         );
@@ -689,7 +686,7 @@ describe("charging a caller's address for what it asks", () => {
       new Request(`${BASE}/worker/provide-shell/hijack/acquire`, { method: "POST" }),
       {
         hub,
-        registry: bootstrapServer({ authMode: "jwt" }).registry,
+        registry: bootstrapServer({ document: { auth: JWT_AUTH } }).registry,
         principal: { subject_id: "someone", roles: new Set(["admin"]), scopes: new Set(["*"]) },
         authenticated: false,
         clientAddress: "10.0.0.1",

@@ -102,6 +102,9 @@ SNAPSHOTS: list[tuple[str, dict[str, Any], str, Any]] = [
     ("no tail at all", {"screen": SCREEN}, "text", None),
     ("a screen that is only escapes", {"screen": "\x1b[2J\x1b[H"}, "text", None),
     ("a screen with a trailing newline", {"screen": "one\ntwo\n"}, "text", 1),
+    # str.splitlines ends a line at more than CR and LF.
+    ("every other line break", {"screen": "a\x0bb\x0cc\x1cd\x1de\x1ef\x85g\u2028h\u2029i"}, "raw", 4),
+    ("a trailing vertical tab", {"screen": "one\ntwo\x0b"}, "raw", 1),
 ]
 
 

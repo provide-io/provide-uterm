@@ -1,0 +1,2958 @@
+{
+  "cast": [
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast {base}/x",
+      "name": "a recording that is missing",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: HTTP Error 404: Not Found\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast {base}/x",
+      "name": "a recording with a status of its own",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: HTTP Error 599\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAuMCwgIm8iLCAiaGVsbG8iXQpbMC41LCAibyIsICJ3b3JsZCJdCg==",
+          "location": null,
+          "status": 599
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 15.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "hello",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "world"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast {base}/x",
+      "name": "the default speed",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAuMCwgIm8iLCAiaGVsbG8iXQpbMC41LCAibyIsICJ3b3JsZCJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 2.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "hello",
+          "world"
+        ],
+        "loop": true
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --loop --fps 2 {base}/x",
+      "name": "a loop",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAuMCwgIm8iLCAiaGVsbG8iXQpbMC41LCAibyIsICJ3b3JsZCJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 1000.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a",
+          "",
+          "b"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 1000 {base}/x",
+      "name": "the greatest speed",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgImEiXQpbMC4wMDIsICJvIiwgImIiXQo=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 0.5,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a",
+          "",
+          "b"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps .5 {base}/x",
+      "name": "a speed below one",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgImEiXQpbNCwgIm8iLCAiYiJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "nothing",
+      "output": "\u001b[31merror:\u001b[0m empty cast file\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "blank lines only",
+      "output": "\u001b[31merror:\u001b[0m empty cast file\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "CiAK",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "another version",
+      "output": "\u001b[31merror:\u001b[0m unsupported asciicast version: 3\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogM30K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "no version",
+      "output": "\u001b[31merror:\u001b[0m unsupported asciicast version: None\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "e30K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "a header that is no object",
+      "output": "\u001b[31merror:\u001b[0m invalid cast header: header is not an object\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "WzJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "no events",
+      "output": "\u001b[31merror:\u001b[0m no output events in cast file\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "input only",
+      "output": "\u001b[31merror:\u001b[0m no output events in cast file\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJpIiwgInR5cGVkIl0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "output of nothing",
+      "output": "\u001b[31merror:\u001b[0m cast file has no displayable output\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgIiJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "lines that are no events",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KQlJPS0VOCnsiYSI6IDF9ClswLCAibyJdClswLCAibyIsICJhIl0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a",
+          "",
+          "b"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "a silence at the start",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzEsICJvIiwgImEiXQpbMS4yNSwgIm8iLCAiYiJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a",
+          "b"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "an event before the start",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWy01LCAibyIsICJhIl0KWzAuMTI1LCAibyIsICJiIl0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a",
+          "lateb"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "an event after the last",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzksICJvIiwgImxhdGUiXQpbMCwgIm8iLCAiYSJdClswLjEyNSwgIm8iLCAiYiJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "an event at NaN",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KW05hTiwgIm8iLCAibmV2ZXIiXQpbMCwgIm8iLCAiYSJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "an event at infinity",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgImEiXQpbSW5maW5pdHksICJvIiwgIm5ldmVyIl0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "an event at a time beyond a float",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgImEiXQpbMTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAsICJvIiwgIm5ldmVyIl0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "an event at a time that is text",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWyIwLjEyNSIsICJvIiwgImEiXQpbIngiLCAibyIsICJuZXZlciJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[2J\u001b[H",
+          "a b cd"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "other line separators in an event",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgImHigKhi4oCpY8KFZCJdCg==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "too long",
+      "output": "\u001b[31merror:\u001b[0m cast file is too long (more than 1000000 frames)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgImEiXQpbMTAwMDAwLCAibyIsICJiIl0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast --fps 10 {base}/x",
+      "name": "far too long",
+      "output": "\u001b[31merror:\u001b[0m cast file is too long (more than 1000000 frames)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eyJ2ZXJzaW9uIjogMiwgIndpZHRoIjogODAsICJoZWlnaHQiOiAyNH0KWzAsICJvIiwgImEiXQpbMWUrMzAwLCAibyIsICJiIl0K",
+          "location": null,
+          "status": 200
+        }
+      }
+    }
+  ],
+  "fetch": [
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch",
+      "name": "no url",
+      "output": "\u001b[31merror:\u001b[0m usage: fetch [-X METHOD] <url> [body]\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch -X POST",
+      "name": "a method and no url",
+      "output": "\u001b[31merror:\u001b[0m usage: fetch [-X METHOD] <url> [body]\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "a page",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\ntwo\r\nlines\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "dHdvCmxpbmVz",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "some  text",
+          "method": "PUT",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch -X put {base}/x some  text",
+      "name": "a body",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\ntaken\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "dGFrZW4=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/missing"
+        }
+      ],
+      "line": "fetch {base}/missing",
+      "name": "an error page",
+      "output": "\u001b[33mHTTP 404\u001b[0m\r\nnothing here\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "a fault of the server",
+      "output": "\u001b[31mHTTP 500\u001b[0m\r\nsorry\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "c29ycnk=",
+          "location": null,
+          "status": 500
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "as long as is shown",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "longer than is shown",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx …\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch -X a/b {base}/x",
+      "name": "a method that is none",
+      "output": "\u001b[31merror:\u001b[0m invalid method: A/B\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "a redirect to nowhere",
+      "output": "\u001b[32mHTTP 302\u001b[0m\r\nlost\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bG9zdA==",
+          "location": null,
+          "status": 302
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "redirects without end",
+      "output": "\u001b[31merror:\u001b[0m too many redirects\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/x",
+          "status": 302
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "a redirect by a whole url",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\ny\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "{base}/y",
+          "status": 301
+        },
+        "/y": {
+          "body_base64": "eQ==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/a/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/a/y"
+        }
+      ],
+      "line": "fetch {base}/a/x",
+      "name": "a relative redirect",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\ny\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/a/x": {
+          "body_base64": "",
+          "location": "y",
+          "status": 302
+        },
+        "/a/y": {
+          "body_base64": "eQ==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X GET {base}/x",
+      "name": "a GET with a redirect 301",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 301
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "POST",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X POST {base}/x text",
+      "name": "a POST with a redirect 301",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 301
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "PUT",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X PUT {base}/x text",
+      "name": "a PUT with a redirect 301",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 301
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X GET {base}/x",
+      "name": "a GET with a redirect 302",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 302
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "POST",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X POST {base}/x text",
+      "name": "a POST with a redirect 302",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 302
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "PUT",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X PUT {base}/x text",
+      "name": "a PUT with a redirect 302",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 302
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X GET {base}/x",
+      "name": "a GET with a redirect 303",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 303
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "POST",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X POST {base}/x text",
+      "name": "a POST with a redirect 303",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 303
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "PUT",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X PUT {base}/x text",
+      "name": "a PUT with a redirect 303",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 303
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X GET {base}/x",
+      "name": "a GET with a redirect 307",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 307
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "POST",
+          "path": "/x"
+        },
+        {
+          "body": "text",
+          "method": "POST",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X POST {base}/x text",
+      "name": "a POST with a redirect 307",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 307
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "PUT",
+          "path": "/x"
+        },
+        {
+          "body": "text",
+          "method": "PUT",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X PUT {base}/x text",
+      "name": "a PUT with a redirect 307",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 307
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        },
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X GET {base}/x",
+      "name": "a GET with a redirect 308",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 308
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "POST",
+          "path": "/x"
+        },
+        {
+          "body": "text",
+          "method": "POST",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X POST {base}/x text",
+      "name": "a POST with a redirect 308",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 308
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "text",
+          "method": "PUT",
+          "path": "/x"
+        },
+        {
+          "body": "text",
+          "method": "PUT",
+          "path": "/y"
+        }
+      ],
+      "line": "fetch -X PUT {base}/x text",
+      "name": "a PUT with a redirect 308",
+      "output": "\u001b[32mHTTP 200\u001b[0m\r\nthere\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "/y",
+          "status": 308
+        },
+        "/y": {
+          "body_base64": "dGhlcmU=",
+          "location": null,
+          "status": 200
+        }
+      }
+    }
+  ],
+  "flags": [
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols x {base}/x",
+      "name": "render --cols x",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: x\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols 0 {base}/x",
+      "name": "render --cols 0",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: 0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols -1 {base}/x",
+      "name": "render --cols -1",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: -1\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols +5 {base}/x",
+      "name": "render --cols +5",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: +5\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols 1.5 {base}/x",
+      "name": "render --cols 1.5",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: 1.5\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols 1_0 {base}/x",
+      "name": "render --cols 1_0",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: 1_0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols 1e2 {base}/x",
+      "name": "render --cols 1e2",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: 1e2\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols 99999999999999999999 {base}/x",
+      "name": "render --cols 99999999999999999999",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: 99999999999999999999\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols 1001 {base}/x",
+      "name": "render --cols 1001",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: 1001\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows x {base}/x",
+      "name": "render --rows x",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: x\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows 0 {base}/x",
+      "name": "render --rows 0",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: 0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows -1 {base}/x",
+      "name": "render --rows -1",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: -1\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows +5 {base}/x",
+      "name": "render --rows +5",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: +5\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows 1.5 {base}/x",
+      "name": "render --rows 1.5",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: 1.5\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows 1_0 {base}/x",
+      "name": "render --rows 1_0",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: 1_0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows 1e2 {base}/x",
+      "name": "render --rows 1e2",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: 1e2\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows 99999999999999999999 {base}/x",
+      "name": "render --rows 99999999999999999999",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: 99999999999999999999\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --rows 501 {base}/x",
+      "name": "render --rows 501",
+      "output": "\u001b[31merror:\u001b[0m invalid --rows value: 501\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps x {base}/x",
+      "name": "render --fps x",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: x\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps 0 {base}/x",
+      "name": "render --fps 0",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps 0.0 {base}/x",
+      "name": "render --fps 0.0",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 0.0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps -1 {base}/x",
+      "name": "render --fps -1",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: -1\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps +5 {base}/x",
+      "name": "render --fps +5",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: +5\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps nan {base}/x",
+      "name": "render --fps nan",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: nan\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps inf {base}/x",
+      "name": "render --fps inf",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: inf\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps 1e2 {base}/x",
+      "name": "render --fps 1e2",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 1e2\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps 0x1p3 {base}/x",
+      "name": "render --fps 0x1p3",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 0x1p3\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps 1_0 {base}/x",
+      "name": "render --fps 1_0",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 1_0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps . {base}/x",
+      "name": "render --fps .",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: .\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fps 1000.1 {base}/x",
+      "name": "render --fps 1000.1",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 1000.1\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps x {base}/x",
+      "name": "cast --fps x",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: x\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps 0 {base}/x",
+      "name": "cast --fps 0",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps 0.0 {base}/x",
+      "name": "cast --fps 0.0",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 0.0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps -1 {base}/x",
+      "name": "cast --fps -1",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: -1\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps +5 {base}/x",
+      "name": "cast --fps +5",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: +5\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps nan {base}/x",
+      "name": "cast --fps nan",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: nan\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps inf {base}/x",
+      "name": "cast --fps inf",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: inf\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps 1e2 {base}/x",
+      "name": "cast --fps 1e2",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 1e2\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps 0x1p3 {base}/x",
+      "name": "cast --fps 0x1p3",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 0x1p3\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps 1_0 {base}/x",
+      "name": "cast --fps 1_0",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 1_0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps . {base}/x",
+      "name": "cast --fps .",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: .\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast --fps 1000.1 {base}/x",
+      "name": "cast --fps 1000.1",
+      "output": "\u001b[31merror:\u001b[0m invalid --fps value: 1000.1\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast {base}/x --fps",
+      "name": "a flag without its number",
+      "output": "\u001b[31merror:\u001b[0m unknown flag: --fps\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --fast {base}/x",
+      "name": "a flag that is none",
+      "output": "\u001b[31merror:\u001b[0m unknown flag: --fast\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render --cols 0 --rows 0 {base}/x",
+      "name": "the first number that is wrong is named",
+      "output": "\u001b[31merror:\u001b[0m invalid --cols value: 0\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "bmV2ZXIgYXNrZWQ=",
+          "location": null,
+          "status": 200
+        }
+      }
+    }
+  ],
+  "limits": {
+    "animation_frames": 2000,
+    "animation_output_chars": 67108864,
+    "animation_pixels": 268435456,
+    "cols": 1000,
+    "download_bytes": 33554432,
+    "fetch_timeout_s": 10.0,
+    "fps": 1000.0,
+    "media_timeout_s": 30.0,
+    "recording_frames": 1000000,
+    "redirects": 10,
+    "rows": 500
+  },
+  "render": [
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render {base}/x",
+      "name": "a picture that is missing",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: HTTP Error 404: Not Found\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "a picture",
+      "output": "\u001b[H\u001b[38;2;255;0;0;48;2;255;0;0m▄▄\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP8z4AATEhsPBwAM9EBBzDn4UwAAAAASUVORK5CYII=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 --fps 5 {base}/x",
+      "name": "a picture with a speed",
+      "output": "\u001b[H\u001b[38;2;255;0;0;48;2;255;0;0m▄▄\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP8z4AATEhsPBwAM9EBBzDn4UwAAAAASUVORK5CYII=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;255;0;0;48;2;255;0;0m▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;255;48;2;0;0;255m▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "an animation",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH5BAAKAAAALAAAAAAEAAQAAAgJAAEIHEiwIICAACH5BAEKAAEALAAAAAAEAAQAgQAA/wAAAAAAAAAAAAgJAAEIHEiwIICAADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 0.5,
+        "frames": [
+          "\u001b[H\u001b[38;2;255;0;0;48;2;255;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;255;48;2;0;0;255m▄\u001b[0m\r\n"
+        ],
+        "loop": true
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 1 --rows 1 --fps 0.5 --loop {base}/x",
+      "name": "an animation with a speed and a loop",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH5BAAKAAAALAAAAAAEAAQAAAgJAAEIHEiwIICAACH5BAEKAAEALAAAAAAEAAQAgQAA/wAAAAAAAAAAAAgJAAEIHEiwIICAADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "a picture larger than its screen",
+      "output": "\u001b[31merror:\u001b[0m cannot decode image: image is too large\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAFAAQAAAIMBAgQIECAAAECBAgUADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "a picture beside its screen",
+      "output": "\u001b[31merror:\u001b[0m cannot decode image: image is too large\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAQAAAABAAEAAAICRAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "the second picture is outside",
+      "output": "\u001b[31merror:\u001b[0m cannot decode image: image is too large\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwAAAAAYOoBAAACAkQBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part stays",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part that is to stay",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQECgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to nothing",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAEKAAEALAAAAAAEAAQAAAIKDAgwIMCAAAMCBQAh+QQJCgADACwBAAEAAgACAAACA9QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;200;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;200;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to the screen's colour",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQICgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;90;90;90m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way on a screen that is full",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQJCgADACwBAAEAAgACAAACA9QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to what was there",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQMCgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;90;90;90m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to what was there, twice",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQMCgAAACwBAAEAAgACAAACA5QoFQAh+QQMCgAAACwBAAEAAgACAAACA9y4FQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture gives way to nothing",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAkKAAEALAAAAAAEAAQAAAIKDAgwIMCAAAMCBQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture gives way to what was there",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BA0KAAEALAAAAAAEAAQAAAIKDAgwIMCAAAMCBQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture is full and was all there was",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAwKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;200;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;200;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture gives way to the screen's colour",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAgKAAAALAEAAQACAAIAAAIDlCgVACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;0;0;250m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a disposal holds until another is said",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQMCgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlQBACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;0;250m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;0;250m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "pixels that are not drawn",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQBCgABACwBAAEAAgACAAACA1QYFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;200;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;200;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "colours of its own",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwBAAEAAgACAIEAAPpaWlr6AAAAyAACA0SoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture is a part",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAEAAQACAAIAAAIDlCgVACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;250;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;250m▄▄\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;250m▄▄\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture is a part, with nothing around",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAEKAAEALAEAAQACAAIAAAIDVCgVACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "one picture that is a part",
+      "output": "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAEAAQACAAIAAAIDlCgVADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "one picture that is a part, with nothing around",
+      "output": "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;250;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;250m▄▄\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAEKAAEALAEAAQACAAIAAAIDVCgVADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    }
+  ],
+  "unknown": [
+    {
+      "animation": null,
+      "asked": [],
+      "line": "py 1 + 1",
+      "name": "code",
+      "output": "\u001b[31merror:\u001b[0m unknown command: 'py' — type \u001b[1mhelp\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "help py",
+      "name": "asking about code",
+      "output": "\u001b[31merror:\u001b[0m no help for 'py'\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    }
+  ],
+  "urls": [
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch file:///etc/hosts",
+      "name": "fetch: a file that exists",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch file:///no/such/file",
+      "name": "fetch: a file that does not exist",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch FILE:///etc/passwd",
+      "name": "fetch: a file, in capitals",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch ftp://127.0.0.1/x",
+      "name": "fetch: ftp",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch data:text/plain,x",
+      "name": "fetch: a data URL",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch 127.0.0.1/x",
+      "name": "fetch: no scheme",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "fetch /etc/passwd",
+      "name": "fetch: a path",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "fetch: a redirect to a file",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "file:///",
+          "status": 302
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "fetch {base}/x",
+      "name": "fetch: a redirect to ftp",
+      "output": "\u001b[31merror:\u001b[0m unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "ftp://127.0.0.1/x",
+          "status": 302
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render file:///etc/hosts",
+      "name": "render: a file that exists",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render file:///no/such/file",
+      "name": "render: a file that does not exist",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render FILE:///etc/passwd",
+      "name": "render: a file, in capitals",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render ftp://127.0.0.1/x",
+      "name": "render: ftp",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render data:text/plain,x",
+      "name": "render: a data URL",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render 127.0.0.1/x",
+      "name": "render: no scheme",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "render /etc/passwd",
+      "name": "render: a path",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render {base}/x",
+      "name": "render: a redirect to a file",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "file:///",
+          "status": 302
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render {base}/x",
+      "name": "render: a redirect to ftp",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "ftp://127.0.0.1/x",
+          "status": 302
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast file:///etc/hosts",
+      "name": "cast: a file that exists",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast file:///no/such/file",
+      "name": "cast: a file that does not exist",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast FILE:///etc/passwd",
+      "name": "cast: a file, in capitals",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast ftp://127.0.0.1/x",
+      "name": "cast: ftp",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast data:text/plain,x",
+      "name": "cast: a data URL",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast 127.0.0.1/x",
+      "name": "cast: no scheme",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "cast /etc/passwd",
+      "name": "cast: a path",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast {base}/x",
+      "name": "cast: a redirect to a file",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "file:///",
+          "status": 302
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "cast {base}/x",
+      "name": "cast: a redirect to ftp",
+      "output": "\u001b[31merror:\u001b[0m cannot fetch: unsupported URL scheme (use http:// or https://)\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "",
+          "location": "ftp://127.0.0.1/x",
+          "status": 302
+        }
+      }
+    }
+  ]
+}

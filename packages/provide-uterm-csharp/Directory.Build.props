@@ -60,7 +60,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
     To develop against a local telemetry checkout, temporarily swap this for a
     ProjectReference to ../provide-telemetry/csharp/src/Provide.Telemetry/ and
-    do not commit it, mirroring the [tool.uv.sources] note in CLAUDE.md.
+    do not commit it, mirroring the [tool.uv.sources] note in AGENTS.md.
 
     (No double hyphens anywhere in this comment: XML forbids them inside a
     comment, and MSBuild reports that as MSB4024 "could not be loaded" against
@@ -71,6 +71,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Provide.Telemetry" Version="0.11.0" />
+    <PackageReference Include="Provide.Telemetry" Version="0.12.0" />
   </ItemGroup>
 </Project>

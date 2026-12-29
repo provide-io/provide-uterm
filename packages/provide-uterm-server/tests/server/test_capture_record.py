@@ -187,6 +187,7 @@ def test_no_directory_reads_as_no_records(tmp_path: Path, caplog: pytest.LogCapt
         (b"\xc3\x28", "not an object"),
         (b"[" * 20_000, "not an object"),
     ],
+    ids=["not JSON", "an unknown format", "not UTF-8", "nested too deep"],
 )
 def test_a_malformed_file_is_skipped_with_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, content: bytes, error: str
@@ -206,7 +207,9 @@ def test_unknown_keys_are_noted_once_at_load_and_not_warned(tmp_path: Path, capl
     assert record.session_id == SID
     [noted] = [r for r in caplog.records if "capture_state_keys_ignored" in r.getMessage()]
     assert noted.levelno == logging.INFO
-    assert "keys=another,surprise " in noted.getMessage()
+    assert "capture_state_keys_ignored count=2" in noted.getMessage()
+    assert "surprise" not in noted.getMessage()
+    assert str(tmp_path) not in noted.getMessage()
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 

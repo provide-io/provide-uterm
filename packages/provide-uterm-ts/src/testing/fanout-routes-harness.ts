@@ -22,6 +22,7 @@ import {
   type FanOutResult,
   type FanoutRoutesController,
   type FanoutRoutesOptions,
+  type RouteResponse,
 } from "../fanout/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { loadGolden } from "./golden.ts";
@@ -47,12 +48,13 @@ export interface RoutesGolden {
   send: { status: number; body: Record<string, unknown> };
   send_defaults_call: [string, string, string, string, number | null, number | null];
   grant: { status: number; body: null };
-  grant_default_call: [string, string, string, string];
+  grant_call: [string, string, string, string];
   delete: { status: number; body: null };
   delete_removed_it: boolean;
   audit: Array<{ event: string; principal: string; detail: Record<string, unknown> }>;
   audit_command_length: number;
-  malformed_body: Record<string, string | null>;
+  audit_commands: Array<{ data: string; command: string }>;
+  malformed_body: Record<string, RouteResponse>;
 }
 
 /** The corpus, loaded once for every file that drives these routes. */
@@ -60,6 +62,9 @@ export const golden = loadGolden<RoutesGolden>("fanout_routes_golden.json");
 
 /** The caller these fixtures speak for. */
 export const PRINCIPAL = "operator@example.org";
+
+/** They among the people of every tenant, as a group has its maker. */
+export const PERSON = `acme/${PRINCIPAL}`;
 
 /** Somebody else, who created none of it. */
 export const OTHER = "intruder@example.org";
@@ -168,6 +173,8 @@ export function harness(
       getDefinition: async (workerId: string) => (known.has(workerId) ? { workerId } : undefined),
     },
     authz: {
+      // Whose tenant a session is of is told by the corpus of the tenants.
+      canKnowOf: async () => true,
       isAdmin: async (principal) => principal.roles.has("admin") && (principal.admin_session_scope ?? null) === null,
       canReadSession: async (_principal, definition) => {
         readChecks.push(definition);
@@ -187,7 +194,7 @@ export function harness(
 /** A request from `principal`, carrying `body`. */
 export function request(principal: string, body?: unknown) {
   return {
-    principal: { subject_id: principal, roles: new Set(["admin"]), scopes: new Set<string>() },
+    principal: { subject_id: principal, tenant_id: "acme", roles: new Set(["admin"]), scopes: new Set<string>() },
     ...(body === undefined ? {} : { body }),
   };
 }

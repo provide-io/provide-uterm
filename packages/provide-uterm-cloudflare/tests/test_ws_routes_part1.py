@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+import pytest
 from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.contracts import frame_json
@@ -43,24 +44,33 @@ class _Runtime:
         self._pushed: list[str] = []
         self._acks: list[tuple[str, int]] = []
         self._broadcast: list[dict] = []
-        self._snapshots_saved: list[dict] = []
+        self._screens: list[dict] = []
         self._input_modes_saved: list[str] = []
         self._runtime_incarnation = "test-incarnation"
         self._runtime_activation_seq = 7
         self._socket_roles: dict[str, str] = {}  # ws_key → role
         self.config = SimpleNamespace(limits=SimpleNamespace(max_ws_message_bytes=1_048_576, max_input_chars=10_000))
         self.store = SimpleNamespace(
-            save_snapshot=lambda wid, snap: self._snapshots_saved.append(snap),
             save_input_mode=lambda wid, mode: self._input_modes_saved.append(mode),
         )
         self.ctx = SimpleNamespace(getWebSockets=list)
         self.worker_ws = None
+
+    async def take_screen(self, frame: dict) -> bool:
+        self._screens.append(frame)
+        return "req_id" not in frame
 
     async def send_ws(self, ws: object, frame: dict) -> None:
         self._sent.append(frame)
 
     def input_delivery_guard(self):
         return nullcontext()
+
+    async def _ensure_entry(self) -> None:
+        """What there is to know is in ``meta``."""
+
+    def _meets_people(self, _ws: object) -> bool:
+        return bool(self.meta.get("presence"))
 
     async def push_worker_input(self, data: str) -> bool:
         self._pushed.append(data)
@@ -131,22 +141,13 @@ async def test_message_too_large_sends_error() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_worker_snapshot_frame_saves_snapshot() -> None:
-    """snapshot frame from worker: saves to store and sets last_snapshot."""
+async def test_worker_snapshot_goes_on_when_it_is_for_everybody() -> None:
+    """snapshot frame from worker: the runtime takes it, and says whether everybody is to have it."""
     runtime = _Runtime()
-    ws = _Ws()
-    await handle_socket_message(runtime, ws, _raw("snapshot", screen="hello"), is_worker=True)
-    assert runtime.last_snapshot is not None
-    assert runtime.last_snapshot["screen"] == "hello"
-    assert runtime._snapshots_saved
-
-
-async def test_worker_snapshot_broadcasts() -> None:
-    """snapshot frame from worker: broadcast_worker_frame called."""
-    runtime = _Runtime()
-    ws = _Ws()
-    await handle_socket_message(runtime, ws, _raw("snapshot", screen="x"), is_worker=True)
-    assert runtime._broadcast
+    message = _raw("snapshot", screen="one", req_id="join:1") + _raw("snapshot", screen="two")
+    await handle_socket_message(runtime, _Ws(), message, is_worker=True)
+    assert [frame["screen"] for frame in runtime._screens] == ["one", "two"]
+    assert [frame["screen"] for frame in runtime._broadcast] == ["two"]
 
 
 async def test_worker_hello_hijack_mode_sets_input_mode() -> None:
@@ -449,6 +450,18 @@ async def test_presence_update_relayed_to_other_browsers() -> None:
     runtime._socket_roles[runtime.ws_key(other)] = "browser"
     await handle_socket_message(runtime, sender, _raw("presence_update"), is_worker=False)
     assert len(runtime._sent) == 1
+
+
+@pytest.mark.parametrize("fields", ['"scroll_line": 1e400', '"pin": {"a": [-1e400]}'])
+async def test_presence_with_a_number_that_is_not_finite_is_not_relayed(fields: str) -> None:
+    """1e400 would go back out as a bare Infinity: the decoder refuses the frame."""
+    runtime = _Runtime()
+    runtime.meta["presence"] = True
+    sender, other = _Ws(), _Ws()
+    runtime.ctx = SimpleNamespace(getWebSockets=lambda: [sender, other])
+    raw = f'{{"type": "presence_update", {fields}}}'
+    await handle_socket_message(runtime, sender, f"\x10\x02{len(raw):08x}:{raw}", is_worker=False)
+    assert runtime._sent == [{"type": "error", "message": "invalid control json"}]
 
 
 # ---------------------------------------------------------------------------

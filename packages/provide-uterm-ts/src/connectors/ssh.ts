@@ -19,12 +19,14 @@
  * attack host keys exist to stop.
  */
 
+import { createPrivateKey } from "node:crypto";
+import ssh2 from "ssh2";
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../bridge/index.ts";
 import { SSH_REMOTE_PORT, TELNET_HOST } from "../defaults/index.ts";
 import { assertIpAllowed } from "../egress/index.ts";
 import { pyInt } from "../pycompat/index.ts";
-import { decodeCp437 } from "../screen/index.ts";
-import type { SessionConnector, WorkerMessage } from "./base.ts";
+import { decodeCp437, encodeCp437 } from "../screen/index.ts";
+import { lastOutput, type SessionConnector, type WorkerMessage } from "./base.ts";
 import {
   boundedBuffer,
   controlBanner,
@@ -48,11 +50,14 @@ const READ_SIZE = 4096;
 /** The user a session connects as when it names nobody. */
 const DEFAULT_USERNAME = "guest";
 
+const { utils } = ssh2;
+
 /** The settings this connector will take. */
 export const SSH_CONNECTOR_KEYS: ReadonlySet<string> = new Set([
   "host",
   "port",
   "username",
+  "encoding",
   "password",
   "client_keys",
   "client_key_path",
@@ -90,7 +95,13 @@ export interface SshConnectorSession {
   peerIp(): string | undefined;
 }
 
-/** How the connection is opened, once the settings have been checked. */
+/**
+ * How the connection is opened, once the settings have been checked.
+ *
+ * The password and keys here are everything the far end may be offered: not the
+ * server's own key files, its SSH agent, nor its Kerberos ticket, any of which
+ * would sign a session in as the server.
+ */
 export interface SshConnectOptions {
   host: string;
   port: number;
@@ -98,7 +109,7 @@ export interface SshConnectOptions {
   password: string | undefined;
   /** A path to a known-hosts file, or nothing when the check is turned off. */
   knownHosts: string | undefined;
-  /** Whatever key material the settings named, in the order they named it. */
+  /** The private keys the settings carried, as text and in the order they gave them. */
   clientKeys: readonly string[];
   cols: number;
   rows: number;
@@ -111,14 +122,16 @@ export interface SshConnectorOptions {
   now?: () => number;
   /** Told when a session is built with host-key checking turned off. */
   onInsecureHostCheck?: (sessionId: string, host: string) => void;
+  /** Told what broke a shell off that was open. */
+  onLost?: (sessionId: string, error: unknown) => void;
 }
 
 /**
  * Connect a hosted session to a remote SSH shell.
  *
  * @throws {Error} On construction, when the settings carry a name this
- *   connector does not have, name a key file it cannot load, or leave the host
- *   key unchecked without saying so.
+ *   connector does not have, name a key file rather than carry the key, or leave
+ *   the host key unchecked without saying so.
  */
 export class SshSessionConnector implements SessionConnector {
   readonly #sessionId: string;
@@ -126,6 +139,7 @@ export class SshSessionConnector implements SessionConnector {
   readonly #host: string;
   readonly #port: number;
   readonly #username: string;
+  readonly #decoder: TextDecoder | undefined;
   readonly #password: string | undefined;
   readonly #knownHosts: string | undefined;
   readonly #clientKeys: readonly string[];
@@ -133,7 +147,10 @@ export class SshSessionConnector implements SessionConnector {
   readonly #now: () => number;
   readonly #hubOverlay: boolean;
   readonly #blockPrivate: boolean;
+  readonly #onLost: SshConnectorOptions["onLost"];
   #session: SshConnectorSession | undefined;
+  /** Whether the shell is over, or its connection is lost. */
+  #ended = false;
   #inputMode: string;
   #paused = false;
   #receivedBytes = 0;
@@ -147,6 +164,11 @@ export class SshSessionConnector implements SessionConnector {
     options: SshConnectorOptions,
   ) {
     rejectUnknownConnectorKeys("ssh", config, SSH_CONNECTOR_KEYS);
+    const { encoding = "utf-8" } = config;
+    if (encoding !== "utf-8" && encoding !== "cp437") {
+      throw new Error("ssh connector_config.encoding must be 'utf-8' or 'cp437'");
+    }
+    if (encoding === "utf-8") this.#decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     this.#clientKeys = collectClientKeys(config);
     this.#sessionId = sessionId;
     this.#displayName = displayName;
@@ -161,10 +183,9 @@ export class SshSessionConnector implements SessionConnector {
     this.#knownHosts =
       config.known_hosts === undefined || config.known_hosts === null ? undefined : String(config.known_hosts);
     if (this.#knownHosts === undefined) {
-      // Read Python's way on purpose: an empty list is false there and true
-      // here, and reading this flag with `Boolean()` would turn
-      // `insecure_no_host_check = []` into a switched-off host-key check.
-      if (!pyTruthy(config.insecure_no_host_check)) {
+      // The boolean and nothing else: the string `"false"` is truthy, and it
+      // does not ask for the check to be skipped.
+      if (config.insecure_no_host_check !== true) {
         throw new Error(
           `ssh_connector requires known_hosts for session '${sessionId}' connecting to ${this.#host}; ` +
             "set connector_config.known_hosts to a known_hosts file path, " +
@@ -176,6 +197,7 @@ export class SshSessionConnector implements SessionConnector {
       options.onInsecureHostCheck?.(sessionId, this.#host);
     }
     this.#connect = options.connect;
+    this.#onLost = options.onLost;
     this.#now = options.now ?? (() => Date.now() / 1000);
     this.#inputMode = String(config.input_mode ?? "open");
     this.#hubOverlay = config.hub_overlay === undefined ? true : pyTruthy(config.hub_overlay);
@@ -183,7 +205,7 @@ export class SshSessionConnector implements SessionConnector {
     this.#banner = `Connected to ssh://${this.#username}@${this.#host}:${this.#port}`;
   }
 
-  /** The key material the settings named, for a caller to make sense of. */
+  /** The private keys the settings carried. */
   get clientKeys(): readonly string[] {
     return this.#clientKeys;
   }
@@ -242,7 +264,10 @@ export class SshSessionConnector implements SessionConnector {
         throw error;
       }
     }
+    // Bytes left over from a previous connection cannot complete this one.
+    this.#decoder?.decode();
     this.#session = session;
+    this.#ended = false;
   }
 
   /**
@@ -264,19 +289,21 @@ export class SshSessionConnector implements SessionConnector {
     await session.closeConnection().catch(() => undefined);
   }
 
+  /** Whether there is a shell. One that ended is still there to be let go of. */
   isConnected(): boolean {
-    return this.#session !== undefined;
+    return this.#session !== undefined && !this.#ended;
   }
 
   /**
    * Whatever the shell has written, as terminal output and a new snapshot.
    *
    * Nothing to read is not a disconnection — it is what a shell waiting at a
-   * prompt looks like — so a read that times out says nothing at all.
+   * prompt looks like — so a read that times out says nothing at all. A read
+   * that has nothing without waiting, or that fails, is the end of the shell.
    */
   async pollMessages(): Promise<WorkerMessage[]> {
     const session = this.#session;
-    if (session === undefined) {
+    if (session === undefined || this.#ended) {
       return [];
     }
     let chunk: SshChunk;
@@ -286,29 +313,35 @@ export class SshSessionConnector implements SessionConnector {
       if (error instanceof SshReadTimeout) {
         return [];
       }
-      throw error;
+      this.#onLost?.(this.#sessionId, error);
+      chunk = { binary: true, data: new Uint8Array() };
     }
-    // Text is put back into bytes before it is read as CP437, which is what
-    // the reference does — so a character latin-1 cannot hold becomes `?`
-    // rather than passing through.
-    const payload = chunk.binary ? chunk.data : latin1Bytes(chunk.data);
-    if (payload.length === 0) {
-      return [];
-    }
+    const payload = chunk.binary ? chunk.data : this.#encode(chunk.data);
+    this.#ended = payload.length === 0;
     this.#receivedBytes += payload.length;
-    const text = decodeCp437(payload);
+    const text = this.#decoder?.decode(payload, { stream: !this.#ended }) ?? decodeCp437(payload);
+    // A partial UTF-8 character is held until its remaining bytes arrive.
+    if (!text) return [];
     this.#screenBuffer = boundedBuffer(this.#screenBuffer, text);
     this.#banner = `Received ${this.#receivedBytes} bytes from SSH upstream.`;
     return [{ type: "term", data: text, ts: this.#now() }, this.#snapshot()];
   }
 
+  #encode(data: string): Uint8Array {
+    return this.#decoder === undefined ? encodeCp437(data) : new TextEncoder().encode(data);
+  }
+
   async handleInput(data: string): Promise<WorkerMessage[]> {
     const session = this.#session;
-    if (session !== undefined) {
-      // Sent as UTF-8, unlike telnet's CP437: a modern shell reads UTF-8, and
-      // this connector's own overlay is the only thing that speaks CP437.
-      await session.write(new TextEncoder().encode(data));
-      this.#banner = `Sent ${data.length} characters upstream.`;
+    if (session !== undefined && !this.#ended) {
+      try {
+        await session.write(this.#encode(data));
+      } catch {
+        const said = await lastOutput(this);
+        this.#ended = true;
+        return [...said, this.#snapshot()];
+      }
+      this.#banner = `Sent ${[...data].length} characters upstream.`;
     }
     return [this.#snapshot()];
   }
@@ -367,46 +400,47 @@ export class SshSessionConnector implements SessionConnector {
   }
 }
 
-/**
- * The key material a session named, in the order it named it.
- *
- * `client_key_path` is refused rather than ignored: a session naming a key
- * file and silently connecting without it would look like it worked until the
- * far end asked for the key.
- *
- * @throws {Error} When the settings name a key path.
- */
-function collectClientKeys(config: Readonly<Record<string, unknown>>): string[] {
-  const keys: string[] = [];
-  const named = config.client_keys;
-  if (named !== undefined && named !== null) {
-    if (Array.isArray(named)) {
-      // A hole in the list is skipped rather than passed on as nothing.
-      keys.push(...named.filter((key) => key !== null && key !== undefined).map((key) => String(key)));
-    } else {
-      keys.push(String(named));
-    }
+/** Whether text is a private key itself, in a form an SSH client reads. */
+function isPrivateKey(text: string): boolean {
+  const parsed = utils.parseKey(text);
+  if (!(parsed instanceof Error)) {
+    return parsed.isPrivateKey();
   }
-  if (config.client_key_path !== undefined && config.client_key_path !== null) {
-    throw new Error("ssh connector_config.client_key_path is not supported");
+  try {
+    // PKCS#8, which `ssh2` does not read.
+    createPrivateKey(text);
+    return true;
+  } catch {
+    return false;
   }
-  if (config.client_key !== undefined && config.client_key !== null) {
-    keys.push(String(config.client_key));
-  }
-  if (config.client_key_data !== undefined && config.client_key_data !== null) {
-    keys.push(String(config.client_key_data));
-  }
-  return keys;
 }
 
-/** Text back into bytes the way `str.encode("latin-1", errors="replace")` does. */
-function latin1Bytes(text: string): Uint8Array {
-  return Uint8Array.from(
-    [...text].map((character) => {
-      const code = character.codePointAt(0) as number;
-      // A character latin-1 cannot hold becomes `?`, as the reference's
-      // `errors="replace"` makes it.
-      return code > 0xff ? 0x3f : code;
-    }),
-  );
+/**
+ * The private keys a session carries, in the order it named them.
+ *
+ * Material only, never a path: a path would be opened with the server's own
+ * permissions on behalf of whoever wrote the session's settings.
+ *
+ * @throws {Error} When the settings name a key path, or anything else that is
+ *   not a private key.
+ */
+function collectClientKeys(config: Readonly<Record<string, unknown>>): string[] {
+  if ((config.client_key_path ?? null) !== null) {
+    throw new Error("ssh connector_config.client_key_path is not supported");
+  }
+  const { client_keys: named, client_key: key, client_key_data: data } = config;
+  const values: [string, unknown][] = [
+    ...(Array.isArray(named) ? named : [named]).map((value): [string, unknown] => ["client_keys", value]),
+    ["client_key", key],
+    ["client_key_data", data],
+  ];
+  // A hole in the list is skipped rather than passed on as nothing.
+  return values
+    .filter(([, value]) => (value ?? null) !== null)
+    .map(([name, value]) => {
+      if (typeof value !== "string" || !isPrivateKey(value)) {
+        throw new Error(`ssh connector_config.${name} must be private key material`);
+      }
+      return value;
+    });
 }

@@ -4,9 +4,28 @@ import contextlib
 import json
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+from provide.uterm.json_nesting import loads
 
 from . import _row_utils
+from ._kept_output import kept_of
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+# How many events are read together by who may stop at any of them.
+_EVENTS_AT_ONCE = 50
+
+
+def _stored(raw: object, unreadable: Any = None) -> Any:
+    """The value of a column with JSON, ``None`` for an empty one, and *unreadable* for one that cannot be read."""
+    if not raw:
+        return None
+    try:
+        return loads(str(raw))
+    except ValueError:
+        return unreadable
 
 
 class SqlExecutor(Protocol):
@@ -28,8 +47,11 @@ class SqliteStateStore:
     def __init__(self, exec_sql: SqlExecutor, max_events_per_worker: int = 2000):
         self._exec = exec_sql
         self._max_events = max(1, max_events_per_worker)
+        self._erased = False
 
     def _run(self, sql: str, *params: object) -> Any:
+        if self._erased and not sql.lstrip().startswith("SELECT"):
+            return []
         if not params:
             return self._exec(sql)
         try:
@@ -68,8 +90,8 @@ class SqliteStateStore:
             """CREATE TABLE IF NOT EXISTS session_meta (
                 worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
                 connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
-                tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'public',
-                owner TEXT)""",
+                tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'private',
+                owner TEXT, tenant_id TEXT)""",
             """CREATE TABLE IF NOT EXISTS tunnel_invite_state (
                 worker_id TEXT PRIMARY KEY, entry_json TEXT NOT NULL, updated_at REAL NOT NULL)""",
         ):
@@ -82,6 +104,8 @@ class SqliteStateStore:
             self._run("ALTER TABLE session_state ADD COLUMN acquired_by TEXT")
         with contextlib.suppress(Exception):
             self._run("ALTER TABLE session_state ADD COLUMN worker_generation TEXT")
+        with contextlib.suppress(Exception):
+            self._run("ALTER TABLE session_meta ADD COLUMN tenant_id TEXT")
 
     # ------------------------------------------------------------------
     # Session metadata (display_name, connector_type, created_at, etc.)
@@ -90,24 +114,27 @@ class SqliteStateStore:
     def save_session_meta(self, worker_id: str, meta: dict[str, Any]) -> None:
         """Persist session metadata to SQLite (UPSERT)."""
         self._run(
-            "INSERT INTO session_meta(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner) "
-            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name,"
+            "INSERT INTO session_meta"
+            "(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id) "
+            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name,"
             "connector_type=excluded.connector_type,created_at=excluded.created_at,"
-            "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner",
+            "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner,"
+            "tenant_id=excluded.tenant_id",
             worker_id,
             str(meta.get("display_name") or worker_id),
             str(meta.get("connector_type") or "unknown"),
             float(meta.get("created_at") or time.time()),
             json.dumps(meta.get("tags") or [], ensure_ascii=True),
-            str(meta.get("visibility") or "public"),
+            str(meta.get("visibility") or "private"),
             meta.get("owner"),
+            meta.get("tenant_id"),
         )
 
     def load_session_meta(self, worker_id: str) -> dict[str, Any] | None:
         """Load persisted session metadata, or ``None`` if never saved."""
         rows = self._rows(
             self._run(
-                "SELECT display_name,connector_type,created_at,tags_json,visibility,owner "
+                "SELECT display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id "
                 "FROM session_meta WHERE worker_id=?",
                 worker_id,
             )
@@ -119,9 +146,10 @@ class SqliteStateStore:
             "display_name": str(rv(r, "display_name", 0) or worker_id),
             "connector_type": str(rv(r, "connector_type", 1) or "unknown"),
             "created_at": float(rv(r, "created_at", 2) or 0),
-            "tags": json.loads(str(rv(r, "tags_json", 3) or "[]")),
-            "visibility": str(rv(r, "visibility", 4) or "public"),
+            "tags": _stored(rv(r, "tags_json", 3)) or [],
+            "visibility": str(rv(r, "visibility", 4) or "private"),
             "owner": rv(r, "owner", 5),
+            "tenant_id": rv(r, "tenant_id", 6),
         }
 
     # ------------------------------------------------------------------
@@ -133,11 +161,7 @@ class SqliteStateStore:
         rows = self._rows(self._run("SELECT entry_json FROM tunnel_invite_state WHERE worker_id=?", worker_id))
         if not rows:
             return None
-        raw = self._row_value(rows[0], "entry_json", 0)
-        try:
-            value = json.loads(str(raw))
-        except (TypeError, json.JSONDecodeError):
-            return None
+        value = _stored(self._row_value(rows[0], "entry_json", 0))
         return value if isinstance(value, dict) else None
 
     def save_tunnel_invite_state(self, worker_id: str, entry: dict[str, Any]) -> None:
@@ -167,13 +191,12 @@ class SqliteStateStore:
         if not rows:
             return None
         row = rows[0]
-        snapshot_raw = self._row_value(row, "last_snapshot_json", 4)
         return {
             "worker_id": self._row_value(row, "worker_id", 0),
             "hijack_id": self._row_value(row, "hijack_id", 1),
             "owner": self._row_value(row, "owner", 2),
             "lease_expires_at": self._row_value(row, "lease_expires_at", 3),
-            "last_snapshot": json.loads(snapshot_raw) if snapshot_raw else None,
+            "last_snapshot": _stored(self._row_value(row, "last_snapshot_json", 4)),
             "event_seq": int(self._row_value(row, "event_seq", 5) or 0),
             "input_mode": str(self._row_value(row, "input_mode", 6) or "hijack"),
             "deleted_at": self._row_value(row, "deleted_at", 7),
@@ -213,27 +236,36 @@ class SqliteStateStore:
             worker_id,
         )
 
-    def mark_deleted(self, worker_id: str) -> None:
-        """Persist a tombstone for a deleted session."""
-        now = time.time()
+    def erase(self, worker_id: str, deleted_at: float) -> None:
+        """Forget the session, but for when it was deleted, and write nothing any more.
+
+        The object lives on for good, and so does what stays in here. That
+        goes for the events too, which are the recording: the hosted server
+        keeps its events in memory only, and a recording that is a file it
+        moves aside, for the operator. There is no such place here.
+        """
+        self.forget()
         self._run(
-            """
-            INSERT INTO session_state(worker_id, deleted_at, updated_at)
-            VALUES(?, ?, ?)
-            ON CONFLICT(worker_id) DO UPDATE SET
-                hijack_id = NULL,
-                owner = NULL,
-                lease_expires_at = NULL,
-                acquired_by = NULL,
-                last_snapshot_json = NULL,
-                worker_generation = NULL,
-                deleted_at = excluded.deleted_at,
-                updated_at = excluded.updated_at
-            """,
+            "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
             worker_id,
-            now,
-            now,
+            deleted_at,
+            deleted_at,
         )
+        # What was under way when the session was deleted must not put it back.
+        self._erased = True
+
+    def forget(self) -> None:
+        """Empty every table, for a session that begins."""
+        self._erased = False
+        for table in (
+            "DELETE FROM session_state",
+            "DELETE FROM session_events",
+            "DELETE FROM session_meta",
+            "DELETE FROM resume_tokens",
+            "DELETE FROM webhooks",
+            "DELETE FROM tunnel_invite_state",
+        ):
+            self._run(table)
 
     def save_worker_generation(self, worker_id: str, generation: str | None) -> None:
         """Persist the only worker generation allowed to publish or disconnect."""
@@ -266,6 +298,11 @@ class SqliteStateStore:
         if witness is None:  # pragma: no cover - a successful upsert must be readable
             raise RuntimeError("runtime activation witness was not persisted")
         return witness
+
+    def stored_worker_id(self) -> str | None:
+        """Whose session this database is, once somebody was let in."""
+        rows = self._rows(self._run("SELECT worker_id FROM runtime_activations LIMIT 1"))
+        return str(self._row_value(rows[0], "worker_id", 0)) if rows else None
 
     def load_runtime_activation(self, worker_id: str) -> dict[str, Any] | None:
         rows = self._rows(
@@ -304,8 +341,8 @@ class SqliteStateStore:
             return 0
         return int(self._row_value(rows[0], "seq", 0) or 0)
 
-    def save_snapshot(self, worker_id: str, snapshot: dict[str, Any]) -> None:
-        payload = json.dumps(snapshot, ensure_ascii=True)
+    def save_snapshot(self, worker_id: str, snapshot: dict[str, Any] | None) -> None:
+        payload = None if snapshot is None else json.dumps(snapshot, ensure_ascii=True)
         now = time.time()
         self._run(
             """
@@ -321,6 +358,8 @@ class SqliteStateStore:
         )
 
     def append_event(self, worker_id: str, event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Keep what happened. @returns it as it is kept, without secrets."""
+        payload = kept_of(event_type, payload)
         # CF DO SQLite auto-coalesces writes atomically (no SAVEPOINT/ROLLBACK).
         current_seq = self.current_event_seq(worker_id)
         seq = current_seq + 1
@@ -369,29 +408,47 @@ class SqliteStateStore:
             return 0
         return int(self._row_value(rows[0], "seq", 0) or 0)
 
+    def newest_events(self, worker_id: str) -> Iterator[dict[str, Any]]:
+        """All events, the newest first, read as far as somebody asks for them."""
+        before = self.current_event_seq(worker_id) + 1
+        while page := self._events(
+            """
+            SELECT seq, ts, event_type, payload_json
+            FROM session_events
+            WHERE worker_id = ? AND seq < ?
+            ORDER BY seq DESC
+            LIMIT ?
+            """,
+            worker_id,
+            before,
+            _EVENTS_AT_ONCE,
+        ):
+            yield from page
+            before = page[-1]["seq"]
+
     def list_events_since(self, worker_id: str, seq: int, limit: int = 100) -> list[dict[str, Any]]:
-        rows = self._rows(
-            self._run(
-                """
-                SELECT seq, ts, event_type, payload_json
-                FROM session_events
-                WHERE worker_id = ? AND seq > ?
-                ORDER BY seq ASC
-                LIMIT ?
-                """,
-                worker_id,
-                int(seq),
-                int(limit),
-            )
+        return self._events(
+            """
+            SELECT seq, ts, event_type, payload_json
+            FROM session_events
+            WHERE worker_id = ? AND seq > ?
+            ORDER BY seq ASC
+            LIMIT ?
+            """,
+            worker_id,
+            int(seq),
+            int(limit),
         )
+
+    def _events(self, query: str, *params: object) -> list[dict[str, Any]]:
         return [
             {
                 "seq": int(self._row_value(row, "seq", 0) or 0),
                 "ts": float(self._row_value(row, "ts", 1) or 0.0),
                 "type": str(self._row_value(row, "event_type", 2) or ""),
-                "data": json.loads(str(self._row_value(row, "payload_json", 3) or "{}")),
+                "data": _stored(self._row_value(row, "payload_json", 3)) or {},
             }
-            for row in rows
+            for row in self._rows(self._run(query, *params))
         ]
 
     # ------------------------------------------------------------------
@@ -444,7 +501,7 @@ class SqliteStateStore:
             {
                 "ts": float(self._row_value(row, "ts", 0) or 0.0),
                 "event": str(self._row_value(row, "event_type", 1) or ""),
-                "data": json.loads(str(self._row_value(row, "payload_json", 2) or "{}")),
+                "data": _stored(self._row_value(row, "payload_json", 2)) or {},
             }
             for row in rows
         ]
@@ -498,7 +555,8 @@ class SqliteStateStore:
                 "webhook_id": str(self._row_value(row, "webhook_id", 0) or ""),
                 "session_id": str(self._row_value(row, "session_id", 1) or ""),
                 "url": str(self._row_value(row, "url", 2) or ""),
-                "event_types": json.loads(str(self._row_value(row, "event_types_json", 3) or "null")),
+                # None are all, so one whose types cannot be read is for no event.
+                "event_types": _stored(self._row_value(row, "event_types_json", 3), unreadable=[]),
                 "pattern": self._row_value(row, "pattern", 4),
                 "secret": self._row_value(row, "secret", 5),
             }
@@ -517,6 +575,8 @@ class SqliteStateStore:
     # ------------------------------------------------------------------
 
     def create_resume_token(self, token: str, worker_id: str, role: str, ttl_s: float) -> None:
+        """Keep a new token, and none that ran out: nobody asks for those any more."""
+        self.cleanup_expired_tokens()
         now = time.time()
         self._run(
             """
@@ -564,8 +624,7 @@ class SqliteStateStore:
         self._run("DELETE FROM resume_tokens WHERE token = ?", token)
 
     def cleanup_expired_tokens(self) -> int:
-        now = time.time()
-        self._run("DELETE FROM resume_tokens WHERE expires_at <= ?", now)
+        self._run("DELETE FROM resume_tokens WHERE expires_at <= ?", time.time())
         return 0  # row count not available through all executors
 
     # Row-shape adapters live in ``_row_utils`` so this module stays focused

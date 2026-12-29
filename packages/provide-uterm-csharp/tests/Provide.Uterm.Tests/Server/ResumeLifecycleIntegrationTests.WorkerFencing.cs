@@ -9,6 +9,7 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.Shell;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tunnel;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -143,7 +144,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         var fixture = await BootAsync();
         await using var server = fixture.Server;
         Assert.True((await fixture.Hub.Lease.TryAcquireRestAsync(
-            "resume-worker", "rest-owner", 30, "released-rest", 10)).Ok);
+            "resume-worker", "rest-owner", 30, "abcd-efff", 10)).Ok);
         var successor = new RecordingBrowser();
         fixture.Hub.Conn.RegisterBrowser("resume-worker", successor, "admin");
         fixture.Worker.DelayNextResume();
@@ -151,7 +152,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + fixture.Token);
 
         var release = http.PostAsync(
-            "/worker/resume-worker/hijack/released-rest/release", new StringContent(""));
+            "/worker/resume-worker/hijack/abcd-efff/release", new StringContent(""));
         await fixture.Worker.ResumeAttempted.WaitAsync(TimeSpan.FromSeconds(5));
         var raced = fixture.Hub.Lease.TryAcquireWsAsync("resume-worker", successor);
         try
@@ -200,7 +201,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
     }
 
     [Fact]
-    public async Task WorkerReplacementFencesOldTransportAndClearsInheritedLease()
+    public async Task AWorkerIsToldOfALiveLeaseBeforeItStands()
     {
         var clock = new ManualClock(100);
         clock.SetMonotonic(10);
@@ -210,32 +211,85 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.True(hub.Conn.RegisterWorker("replace", oldWorker));
         Assert.True((await hub.Lease.TryAcquireRestAsync(
             "replace", "old-owner", 30, "old-lease", 10)).Ok);
-        oldWorker.DelayNextResume();
+        var pause = replacement.DelayNextPause();
 
-        var replacing = Task.Run(() => hub.Conn.RegisterWorker("replace", replacement));
-        await oldWorker.ResumeAttempted.WaitAsync(TimeSpan.FromSeconds(5));
+        var replacing = hub.Conn.RegisterWorkerAsync("replace", replacement);
+        await pause.Attempted.WaitAsync(TimeSpan.FromSeconds(5));
         var state = hub.Registry.Get("replace")!;
-        Assert.Same(replacement, state.WorkerWs);
-        Assert.Null(state.HijackSession);
+        Assert.Same(oldWorker, state.WorkerWs);
         Assert.NotNull(state.HijackPending);
-        Assert.False((await hub.Lease.TryAcquireRestAsync(
-            "replace", "new-owner", 30, "new-lease", 11)).Ok);
-        oldWorker.ReleaseResume();
+        // Who types or lets go meanwhile waits for the worker that is about to stand.
+        var input = hub.Conn.SendRestInputAsync("replace", "old-lease", "x");
+        var release = hub.Lease.ReleaseRestAsync("replace", "old-lease");
+        Assert.False(input.IsCompleted);
+        Assert.False(release.IsCompleted);
+        pause.Release();
 
-        Assert.True(await replacing);
+        Assert.True(await replacing.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Same(replacement, state.WorkerWs);
         Assert.False(oldWorker.IsActive);
+        Assert.True((await release.WaitAsync(TimeSpan.FromSeconds(5))).Released);
+        await input.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Null(state.HijackPending);
-        var identityAwareSnapshot = typeof(ConnectionManager).GetMethod(
-            "UpdateLastSnapshot",
-            [typeof(string), typeof(IWorkerWs), typeof(Dictionary<string, object?>)]);
-        Assert.NotNull(identityAwareSnapshot);
-        var accepted = (bool)identityAwareSnapshot!.Invoke(
-            hub.Conn,
-            ["replace", oldWorker, new Dictionary<string, object?> { ["screen"] = "stale" }])!;
-        Assert.False(accepted);
+        Assert.Null(hub.Conn.CommitSnapshot(
+            "replace", oldWorker, new Dictionary<string, object?> { ["screen"] = "stale" }));
         Assert.Null(state.LastSnapshot);
-        Assert.Equal(["pause", "resume"], oldWorker.Actions);
-        Assert.Empty(replacement.Actions);
+        Assert.Empty(oldWorker.Inputs);
+        Assert.Equal(["pause"], oldWorker.Actions);
+        Assert.Equal(["pause", "resume"], replacement.Actions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWorkerGoesOnIfTheLeaseRunsOutWhileItIsTold(bool hasLeft)
+    {
+        var clock = new ManualClock(100);
+        clock.SetMonotonic(0);
+        var hub = new TermHub(new TermHubConfig { Clock = clock });
+        var oldWorker = new RecordingWorker();
+        var replacement = new RecordingWorker();
+        Assert.True(hub.Conn.RegisterWorker("replace", oldWorker));
+        Assert.True((await hub.Lease.TryAcquireRestAsync("replace", "owner", 30, "lease", 0)).Ok);
+        var pause = replacement.DelayNextPause();
+        using var left = new CancellationTokenSource();
+
+        var replacing = hub.Conn.RegisterWorkerAsync("replace", replacement, left.Token);
+        await pause.Attempted.WaitAsync(TimeSpan.FromSeconds(5));
+        clock.SetMonotonic(31);
+        if (hasLeft) await left.CancelAsync();
+        pause.Release();
+
+        var state = hub.Registry.Get("replace")!;
+        if (hasLeft)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => replacing);
+            Assert.Same(oldWorker, state.WorkerWs);
+        }
+        else
+        {
+            Assert.True(await replacing.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Same(replacement, state.WorkerWs);
+            Assert.Null(state.HijackSession);
+            Assert.Equal(["pause", "resume"], replacement.Actions);
+        }
+
+        Assert.Null(state.HijackPending);
+    }
+
+    [Fact]
+    public async Task AWorkerThatCannotBeToldStandsAllTheSame()
+    {
+        var hub = new TermHub();
+        var replacement = new RecordingWorker();
+        Assert.True(hub.Conn.RegisterWorker("replace", new RecordingWorker()));
+        Assert.True((await hub.Lease.TryAcquireRestAsync("replace", "owner", 30, "lease", 0)).Ok);
+        replacement.FailNextPause();
+
+        Assert.True(await hub.Conn.RegisterWorkerAsync("replace", replacement));
+
+        Assert.Same(replacement, hub.Registry.Get("replace")!.WorkerWs);
+        Assert.NotNull(hub.Registry.Get("replace")!.HijackSession);
     }
 
     [Fact]
@@ -244,11 +298,8 @@ public sealed partial class ResumeLifecycleIntegrationTests
         var hub = new TermHub();
         var browser = new RecordingBrowser();
         hub.Conn.RegisterBrowser("stale-local", browser, "viewer");
-        var connector = new UshellConnector("stale-local", new UshellConnectorConfig
-        {
-            PollSleep = _ => { },
-        });
-        connector.Start();
+        var connector = new UshellConnector("stale-local");
+        await connector.OpenAsync(default);
         var oldWorker = new LocalWorkerLink(hub, "stale-local", connector);
         Assert.True(await oldWorker.AttachAsync(InputModes.Open));
         var state = hub.Registry.Get("stale-local")!;
@@ -263,7 +314,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.Equal(originalSnapshot, state.LastSnapshot!["screen"]?.ToString());
         Assert.Equal(originalEventSeq, state.EventSeq);
         Assert.Empty(browser.Payloads);
-        connector.Stop();
+        await connector.EndAsync();
     }
 
     [Fact]
@@ -285,7 +336,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
             {
                 ["type"] = "open",
                 ["input_mode"] = InputModes.Open,
-            })));
+            })), new TunnelText());
         await server.ProcessTunnelFrameAsync(
             "stale-tunnel",
             oldWorker,
@@ -293,13 +344,13 @@ public sealed partial class ResumeLifecycleIntegrationTests
             {
                 ["type"] = "snapshot",
                 ["screen"] = "stale-tunnel-screen",
-            })));
+            })), new TunnelText());
         await server.ProcessTunnelFrameAsync(
             "stale-tunnel",
             oldWorker,
             TunnelCodec.DecodeFrame(TunnelCodec.EncodeFrame(
                 TunnelProtocol.ChannelData,
-                Encoding.UTF8.GetBytes("stale-tunnel-output"))));
+                Encoding.UTF8.GetBytes("stale-tunnel-output"))), new TunnelText());
 
         Assert.Equal(InputModes.Hijack, state.InputMode);
         Assert.Null(state.LastSnapshot);
@@ -456,9 +507,10 @@ public sealed partial class ResumeLifecycleIntegrationTests
 
         Assert.True(transitionFenceRegistered);
         Assert.False(secondCompletedBeforeFirst);
-        Assert.False(secondResult.Ok);
+        // A lease outlives its worker's connection: what waited goes to the one that stands.
+        Assert.Equal(transitionKind == "replacement", secondResult.Ok);
         Assert.Equal(["input-a"], oldWorker.Inputs);
-        Assert.Empty(replacement.Inputs);
+        Assert.Equal(transitionKind == "replacement" ? ["input-b"] : [], replacement.Inputs);
 
         async Task RunTransitionAsync()
         {

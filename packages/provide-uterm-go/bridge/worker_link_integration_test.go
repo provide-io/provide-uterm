@@ -258,6 +258,27 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// A worker that reconnects announces the mode its session was put in since.
+func TestAReconnectAnnouncesTheModeOfNow(t *testing.T) {
+	hub := newFakeHub(t)
+	b := New(Config{Worker: &mockWorker{}, WorkerID: "bot1", ManagerURL: hub.baseURL(), InputMode: "hijack"})
+	b.Start(context.Background())
+	defer b.Stop()
+	conn := hub.awaitConn(t)
+	if hello := hub.awaitControl(t, "worker_hello"); hello["input_mode"] != "hijack" {
+		t.Fatalf("first hello %v", hello)
+	}
+	b.SetInputMode("open")
+	hub.mu.Lock()
+	hub.ctrl = nil
+	hub.mu.Unlock()
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	hub.awaitConn(t)
+	if hello := hub.awaitControl(t, "worker_hello"); hello["input_mode"] != "open" {
+		t.Fatalf("second hello %v", hello)
+	}
+}
+
 func TestTermBridgeEndToEnd(t *testing.T) {
 	hub := newFakeHub(t)
 	session := &mockSession{snapshot: map[string]any{"screen": "HELLO", "cols": float64(80), "rows": float64(25)}}
@@ -389,6 +410,25 @@ func TestRunReconnects(t *testing.T) {
 	b.reconnectBackoff = []time.Duration{time.Millisecond}
 	b.Start(context.Background())
 	waitFor(t, "worker reconnects", func() bool { return atomic.LoadInt32(&conns) >= 2 })
+	b.Stop()
+}
+
+// The wait that is asked for counts, and also after a connection that came about.
+func TestRunWaitsAsItIsTold(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := websocket.Accept(w, r, nil); err == nil {
+			_ = c.CloseNow()
+		}
+	}))
+	defer srv.Close()
+	asked := make(chan struct{}, 8)
+	b := New(Config{Worker: &mockWorker{}, WorkerID: "w", ManagerURL: srv.URL, NextWait: func() time.Duration {
+		asked <- struct{}{}
+		return time.Duration(len(asked)/3) * time.Hour
+	}})
+	b.reconnectBackoff = []time.Duration{time.Hour}
+	b.Start(context.Background())
+	waitFor(t, "three connections", func() bool { return len(asked) == 3 })
 	b.Stop()
 }
 

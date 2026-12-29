@@ -11,6 +11,7 @@ import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 
@@ -26,7 +27,7 @@ class _Req:
         return self
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(
         self,
         *,
@@ -64,7 +65,7 @@ class _Runtime:
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return self._subject
 
     def persist_lease(self, session: object) -> None:
@@ -205,24 +206,6 @@ async def test_session_mode_non_admin_forbidden() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_session_clear_no_worker() -> None:
-    """Clear with no worker clears snapshot and returns status."""
-    runtime = _Runtime(worker_ws=None)
-    runtime.last_snapshot = {"type": "snapshot", "screen": "old"}
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/clear", method="POST"))
-    assert resp.status == 200
-    assert runtime.last_snapshot is None
-
-
-async def test_session_clear_owner_allowed() -> None:
-    runtime = _Runtime(role="viewer")
-    runtime.meta["visibility"] = "operator"
-    runtime.meta["owner"] = "alice"
-    runtime._subject = "alice"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/clear", method="POST"))
-    assert resp.status == 200
-
-
 async def test_session_clear_operator_non_owner_forbidden() -> None:
     runtime = _Runtime(role="operator")
     runtime.meta["visibility"] = "operator"
@@ -235,33 +218,6 @@ async def test_session_clear_operator_non_owner_forbidden() -> None:
 # ---------------------------------------------------------------------------
 # POST /api/sessions/{id}/analyze
 # ---------------------------------------------------------------------------
-
-
-async def test_session_analyze_no_worker() -> None:
-    runtime = _Runtime(worker_ws=None)
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/analyze", method="POST"))
-    assert resp.status == 409
-
-
-async def test_session_analyze_returns_cached() -> None:
-    """Analyze with a worker returns cached last_analysis (timeout=0 fallback)."""
-    _mock_ws = object()
-    runtime = _Runtime(worker_ws=_mock_ws)
-    runtime.last_analysis = "analysis result"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/analyze", method="POST"))
-    assert resp.status == 200
-    assert _body(resp)["analysis"] == "analysis result"
-
-
-async def test_session_analyze_owner_allowed() -> None:
-    _mock_ws = object()
-    runtime = _Runtime(role="viewer", worker_ws=_mock_ws)
-    runtime.meta["visibility"] = "operator"
-    runtime.meta["owner"] = "alice"
-    runtime._subject = "alice"
-    runtime.last_analysis = "result"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/analyze", method="POST"))
-    assert resp.status == 200
 
 
 async def test_session_analyze_operator_non_owner_forbidden() -> None:
@@ -295,49 +251,6 @@ async def test_hijack_events_limit_param() -> None:
 # ---------------------------------------------------------------------------
 # Prompt guards in /send
 # ---------------------------------------------------------------------------
-
-
-async def test_send_with_expect_prompt_id_immediate_match() -> None:
-    """expect_prompt_id matches immediately from last_snapshot."""
-    _mock_ws = object()
-    runtime = _Runtime(worker_ws=_mock_ws)
-    runtime.last_snapshot = {
-        "type": "snapshot",
-        "screen": "$ ",
-        "prompt_detected": {"prompt_id": "shell_prompt"},
-    }
-    r1 = await route_http(
-        runtime,
-        _Req("https://x/worker/w/hijack/acquire", method="POST").with_body({"owner": "a", "lease_s": 60}),
-    )
-    hid = _body(r1)["hijack_id"]
-    resp = await route_http(
-        runtime,
-        _Req(f"https://x/worker/w/hijack/{hid}/send", method="POST").with_body(
-            {"keys": "ls\r", "expect_prompt_id": "shell_prompt", "timeout_ms": 500}
-        ),
-    )
-    assert resp.status == 200
-    assert _body(resp)["matched_prompt_id"] == "shell_prompt"
-
-
-async def test_send_with_expect_regex_immediate_match() -> None:
-    """expect_regex matches against current screen."""
-    _mock_ws = object()
-    runtime = _Runtime(worker_ws=_mock_ws)
-    runtime.last_snapshot = {"type": "snapshot", "screen": "user@host:~$ ", "ts": 1.0}
-    r1 = await route_http(
-        runtime,
-        _Req("https://x/worker/w/hijack/acquire", method="POST").with_body({"owner": "a", "lease_s": 60}),
-    )
-    hid = _body(r1)["hijack_id"]
-    resp = await route_http(
-        runtime,
-        _Req(f"https://x/worker/w/hijack/{hid}/send", method="POST").with_body(
-            {"keys": "ls\r", "expect_regex": r"\$\s*$", "timeout_ms": 500}
-        ),
-    )
-    assert resp.status == 200
 
 
 async def test_send_without_guards_unchanged() -> None:

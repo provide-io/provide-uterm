@@ -82,6 +82,7 @@ func TestRejectApprovalResolvesEvenWhenTheNoticeFails(t *testing.T) {
 func fanoutSendDirect(ts *testServer, groupID string, p *serverauth.Principal) *httptest.ResponseRecorder {
 	req := principalRequest(context.Background(), "POST", "/api/fanout/groups/"+groupID+"/send", `{"data":"ls"}`, p)
 	req.SetPathValue("group_id", groupID)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	ts.srv.handleFanoutSend(rec, req)
 	return rec
@@ -92,7 +93,7 @@ func TestFanoutSendHandlerRechecksGlobalAdmin(t *testing.T) {
 	// its own, which is what a grantee reaching the handler directly meets.
 	ts := newTestServer(t, nil)
 	ts.reg.add("w1", "admin1", "public")
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}, Grants: []string{"op1"}}, "admin1"); err != nil {
+	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}, Grants: []string{"/op1"}}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	rec := fanoutSendDirect(ts, "g1", &serverauth.Principal{SubjectID: "op1", Roles: serverauth.NewSet("operator")})
@@ -104,7 +105,7 @@ func TestFanoutSendHandlerRechecksGlobalAdmin(t *testing.T) {
 func TestFanoutSendHandlerWithoutAuthorizerIsUnavailable(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.srv.fanout = fanout.NewController(ts.hub, fanout.Config{})
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "admin1"); err != nil {
+	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	rec := fanoutSendDirect(ts, "g1", adminPrincipal())
@@ -121,10 +122,13 @@ func TestGraphicalTargetConfigMustBeAnObject(t *testing.T) {
 	}
 }
 
-func TestToGraphicalDefinitionRejectsLitevirtWithoutPort(t *testing.T) {
-	def, err := toGraphicalDefinition(serverconfig.GraphicalTargetConfig{TargetID: "t", Protocol: "litevirt", TargetAddress: "vm.local"})
-	if err == nil || def != nil {
-		t.Fatalf("toGraphicalDefinition = %+v, %v; want endpoint error", def, err)
+func TestSeedGraphicalTargetsRejectsLitevirtWithoutPort(t *testing.T) {
+	cfg := serverconfig.DefaultServerConfig()
+	cfg.GraphicalTargets = []serverconfig.GraphicalTargetConfig{
+		{TargetID: "t", Protocol: "litevirt", TargetAddress: "vm.local", Enabled: true},
+	}
+	if registry, err := SeedGraphicalTargets(cfg); err == nil || registry != nil {
+		t.Fatalf("seeded %v, %v; want endpoint error", registry, err)
 	}
 }
 
@@ -276,11 +280,18 @@ func sseServer(t *testing.T) *testServer {
 	return ts
 }
 
-func TestEventStreamRejectsInvalidPattern(t *testing.T) {
-	ts := sseServer(t)
-	rec := ts.do("GET", "/api/sessions/s1/events/stream?pattern=(", "", adminHeaders())
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("bad pattern = %d %s; want 500", rec.Code, rec.Body.String())
+// A usable pattern the bus is configured not to take.
+func TestEventStreamReportsWatchRefusal(t *testing.T) {
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+			Clock: deps.Clock, Logger: deps.Logger, OnMetric: deps.Metrics.Inc,
+			EventBus: hub.NewEventBus(hub.EventBusOptions{MaxPatternLength: 1}),
+		})
+	})
+	ts.reg.add("s1", "admin1", "public")
+	rec := ts.do("GET", "/api/sessions/s1/events/stream?pattern=ab", "", adminHeaders())
+	if rec.Code != http.StatusInternalServerError || decode(t, rec.Body.Bytes())["detail"] != eventsFailed {
+		t.Fatalf("refused pattern = %d %s; want 500", rec.Code, rec.Body.String())
 	}
 }
 
@@ -328,4 +339,13 @@ func TestEventStreamEndsWhenEventWriteFails(t *testing.T) {
 	<-w.started
 	ts.hub.EventBus().Enqueue("s1", map[string]any{"type": "output"})
 	<-done // the failed write ends the stream without any cancellation
+}
+
+// A key without a tenant would log in nowhere, so an admin without one makes none.
+func TestAnAdminWithoutATenantMakesNoAPIKey(t *testing.T) {
+	ts := newTestServer(t, nil)
+	rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer"]}`, adminHeaders())
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "this login has no tenant") {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
 }

@@ -24,6 +24,7 @@ class _FakeHub(DeckMuxMixin):
 class _FakePrincipal:
     subject_id: str
     display_name: str = ""
+    tenant_id: str = "acme"
 
 
 class _FakeWS:
@@ -253,25 +254,6 @@ async def test_connect_sync_config_keystroke_queue_is_display() -> None:
 
 
 @pytest.mark.asyncio
-async def test_connect_prunes_at_30_not_31_seconds() -> None:
-    import time
-
-    hub = _FakeHub()
-    ws_stale = _FakeWS()
-    await hub.deckmux_on_browser_connect("w1", ws_stale, "viewer")
-    store = hub._get_presence_store("w1")
-    stale_id = ws_stale._deckmux_anon_id
-    store._users[stale_id].last_activity_at = time.time() - 30.5
-
-    ws_new = _FakeWS()
-    result = await hub.deckmux_on_browser_connect("w1", ws_new, "operator")
-
-    assert result is not None
-    user_ids = [u["user_id"] for u in result["users"]]
-    assert stale_id not in user_ids
-
-
-@pytest.mark.asyncio
 async def test_principal_truthy_without_subject_id_uses_generated_name() -> None:
     class _TruthyNoSubject:
         pass
@@ -359,12 +341,12 @@ async def test_authenticated_disconnect_uses_subject_id() -> None:
     await hub.deckmux_on_browser_connect("w1", ws, "operator", principal=principal)
     hub.broadcast.reset_mock()
 
-    await hub.deckmux_on_browser_disconnect("w1", ws, principal=principal)
+    await hub.deckmux_on_browser_disconnect("w1", ws)
 
     hub.broadcast.assert_called_once()
     msg = hub.broadcast.call_args[0][1]
     assert msg["type"] == "presence_leave"
-    assert msg["user_id"] == "alice"
+    assert msg["user_id"] == "acme/alice"
 
 
 @pytest.mark.asyncio

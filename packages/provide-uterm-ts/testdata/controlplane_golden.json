@@ -32,6 +32,158 @@
     "second_is_closed": true,
     "winner": "alice"
   },
+  "database_url": [
+    {
+      "error": null,
+      "path": ":memory:",
+      "url": ":memory:"
+    },
+    {
+      "error": null,
+      "path": ":memory:",
+      "url": "file::memory:"
+    },
+    {
+      "error": null,
+      "path": ":memory:",
+      "url": "sqlite://"
+    },
+    {
+      "error": null,
+      "path": ":memory:",
+      "url": "sqlite://:memory:"
+    },
+    {
+      "error": null,
+      "path": ":memory:",
+      "url": "sqlite:///:memory:"
+    },
+    {
+      "error": null,
+      "path": "/srv/cp.db",
+      "url": "sqlite:///srv/cp.db"
+    },
+    {
+      "error": null,
+      "path": "/srv/cp.db",
+      "url": "sqlite+aiosqlite:///srv/cp.db"
+    },
+    {
+      "error": null,
+      "path": "/srv/cp.db",
+      "url": "SQLITE:///srv/cp.db"
+    },
+    {
+      "error": null,
+      "path": "/srv/with space.db",
+      "url": "sqlite:///srv/with%20space.db"
+    },
+    {
+      "error": null,
+      "path": "/srv/cp.db",
+      "url": "sqlite:///srv/cp.db?mode=ro#x"
+    },
+    {
+      "error": null,
+      "path": "C:/db/cp.db",
+      "url": "sqlite:///C:/db/cp.db"
+    },
+    {
+      "error": null,
+      "path": "C:/db/cp.db",
+      "url": "sqlite://C:/db/cp.db"
+    },
+    {
+      "error": null,
+      "path": "/srv/cp.db",
+      "url": "/srv/cp.db"
+    },
+    {
+      "error": null,
+      "path": "cp.db",
+      "url": "cp.db"
+    },
+    {
+      "error": null,
+      "path": "a:b.db",
+      "url": "a:b.db"
+    },
+    {
+      "error": null,
+      "path": "C://db/cp.db",
+      "url": "C://db/cp.db"
+    },
+    {
+      "error": null,
+      "path": "C:\\db\\cp.db",
+      "url": "C:\\db\\cp.db"
+    },
+    {
+      "error": null,
+      "path": "/srv/a://b.db",
+      "url": "/srv/a://b.db"
+    },
+    {
+      "error": null,
+      "path": "dir/a://b.db",
+      "url": "dir/a://b.db"
+    },
+    {
+      "error": null,
+      "path": "dir\\a://b.db",
+      "url": "dir\\a://b.db"
+    },
+    {
+      "error": "sqlite URL has an unsupported host component (use the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "sqlite://hunter2/cp.db"
+    },
+    {
+      "error": "sqlite URL has an unsupported host component (use the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "sqlite://user:hunter2@host/cp.db"
+    },
+    {
+      "error": "sqlite URL has an unsupported host component (use the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "sqlite://[hunter2/cp.db"
+    },
+    {
+      "error": "the database URL is of no kind the sqlite backend opens (use a path or the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "postgres://user:hunter2@host/db"
+    },
+    {
+      "error": "the database URL is of no kind the sqlite backend opens (use a path or the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "postgresql+asyncpg://user:hunter2@host/db"
+    },
+    {
+      "error": "the database URL is of no kind the sqlite backend opens (use a path or the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "MYSQL://hunter2"
+    },
+    {
+      "error": "the database URL is of no kind the sqlite backend opens (use a path or the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "file:///hunter2.db"
+    },
+    {
+      "error": "the database URL is of no kind the sqlite backend opens (use a path or the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "sqlite3:///hunter2.db"
+    },
+    {
+      "error": "the database URL is of no kind the sqlite backend opens (use a path or the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": " sqlite:///hunter2.db"
+    },
+    {
+      "error": "the database URL is of no kind the sqlite backend opens (use a path or the 3-slash form, e.g. sqlite:///path/to/db)",
+      "path": null,
+      "url": "://hunter2"
+    }
+  ],
   "default_config": {
     "backend": "memory",
     "database_url": ":memory:"

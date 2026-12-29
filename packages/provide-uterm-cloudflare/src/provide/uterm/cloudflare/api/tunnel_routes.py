@@ -11,20 +11,26 @@ multiplexing, hijack, and recording infrastructure.
 from __future__ import annotations
 
 import json
-import logging
-import time
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
+from provide.uterm.cloudflare.api._tunnel_text import end_of_channel, show, text_of
+
+from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
+from provide.uterm.json_nesting import MAX_FRAME_NESTING, loads
+
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.cf_types import CFWebSocket
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _CHANNEL_CONTROL = 0x00
 _CHANNEL_DATA = 0x01
 _CHANNEL_HTTP = 0x03
 _FLAG_EOF = 0x01
 _MIN_FRAME = 2
+_HTTP_COMMANDS = frozenset({"http_action", "http_intercept_toggle", "http_inspect_toggle"})
 
 
 def is_tunnel_message(message: Any) -> bool:
@@ -39,20 +45,24 @@ def decode_tunnel_frame(data: bytes) -> tuple[int, int, bytes]:
     return (data[0], data[1], data[_MIN_FRAME:])
 
 
-def encode_tunnel_input(data: str, channel: int = _CHANNEL_DATA) -> bytes:
-    """Encode browser input as a tunnel frame to send to the agent."""
-    return bytes([channel, 0x00]) + data.encode("utf-8")
+def encode_for_agent(message: dict[str, Any]) -> bytes | None:
+    """What a session tells its worker, as a frame for the agent of a tunnel.
 
-
-def encode_tunnel_control(msg: dict[str, Any]) -> bytes:
-    """Encode a control message as a tunnel frame for the agent."""
-    payload = json.dumps(msg, separators=(",", ":")).encode()
-    return bytes([_CHANNEL_CONTROL, 0x00]) + payload
+    As on the hosted server: what is typed on the terminal's channel, a command
+    of the HTTP inspection on that one, and ``None`` for all that an agent has
+    no use for.
+    """
+    kind = message.get("type")
+    if kind == "input":
+        return bytes([_CHANNEL_DATA, 0]) + str(message.get("data", "")).encode("utf-8")
+    if kind in _HTTP_COMMANDS:
+        return bytes([_CHANNEL_HTTP, 0]) + json.dumps(message, separators=(",", ":")).encode("utf-8")
+    return None
 
 
 async def handle_tunnel_message(
     runtime: RuntimeProtocol,
-    ws: object,
+    ws: CFWebSocket,
     message: bytes,
 ) -> None:
     """Process a binary tunnel frame from the tunnel agent."""
@@ -64,53 +74,70 @@ async def handle_tunnel_message(
 
     if flags & _FLAG_EOF:
         logger.info("tunnel EOF on channel %d for worker_id=%s", channel, runtime.worker_id)
+        await show(runtime, end_of_channel(runtime, ws, channel))
         return
 
     if channel == _CHANNEL_HTTP and payload:
-        try:
-            http_msg = json.loads(payload)
-            http_msg["_channel"] = "http"
-            await runtime.broadcast_worker_frame(http_msg)
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        http_msg = _http_message(payload)
+        if http_msg is None:
             logger.warning("tunnel_bad_http_frame worker_id=%s", runtime.worker_id)
+            return
+        await runtime.broadcast_worker_frame(http_msg)
         return
 
     if channel >= _CHANNEL_DATA and payload:
-        text = payload.decode("utf-8", errors="replace")
-        frame = {"type": "term", "data": text, "ts": time.time()}
-        await runtime.broadcast_worker_frame(frame)
-        if runtime.last_snapshot is None:
-            runtime.last_snapshot = {"type": "snapshot", "screen": text, "ts": time.time()}
-        else:
-            screen = str(runtime.last_snapshot.get("screen", "")) + text
-            if len(screen) > 32768:
-                screen = screen[-32768:]
-            runtime.last_snapshot = {"type": "snapshot", "screen": screen, "ts": time.time()}
+        await show(runtime, text_of(runtime, ws, channel, payload))
+
+
+def _http_message(payload: bytes) -> dict[str, Any] | None:
+    """The message of an HTTP frame, as it goes to the browsers, or ``None``.
+
+    None but those of HTTP inspection, whose type begins with ``http``: a
+    browser takes any other for the session's own word, ``hijack_state`` for
+    one. And none that a browser could not read, for that would end its
+    connection, and sending one the tunnel's.
+    """
+    message = _object(payload)
+    kind = message.get("type", "http") if message is not None else None
+    if message is None or not isinstance(kind, str) or not kind.startswith("http"):
+        return None
+    message["_channel"] = "http"
+    try:
+        ControlFrameDecoder().feed(encode_control_frame(message))
+    except (ValueError, RecursionError):
+        return None
+    return message
+
+
+def _object(payload: bytes) -> dict[str, Any] | None:
+    """What a tunnel agent says in JSON, or ``None`` if that is not an object."""
+    try:
+        value = loads(payload, MAX_FRAME_NESTING)
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 async def _handle_control(runtime: RuntimeProtocol, _ws: object, payload: bytes) -> None:
     """Handle a control channel message from the tunnel agent."""
-    try:
-        msg = json.loads(payload)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    msg = _object(payload)
+    if msg is None:
         logger.warning("invalid tunnel control payload from worker_id=%s", runtime.worker_id)
         return
 
     msg_type = msg.get("type")
     if msg_type == "open":
         runtime.lifecycle_state = "running"
-        logger.info(
-            "tunnel open: type=%s channel=%s term_size=%s worker_id=%s",
-            msg.get("tunnel_type"),
-            msg.get("channel", 1),
-            msg.get("term_size"),
-            runtime.worker_id,
-        )
+        logger.info("tunnel_open")
     elif msg_type == "resize":
-        logger.debug("tunnel resize: %dx%d worker_id=%s", msg.get("cols", 80), msg.get("rows", 24), runtime.worker_id)
+        cols, rows = msg.get("cols", 80), msg.get("rows", 24)
+        if type(cols) is int and type(rows) is int and 0 < cols <= 65535 and 0 < rows <= 65535:
+            logger.debug("tunnel_resize", cols=cols, rows=rows)
+        else:
+            logger.debug("tunnel_resize_invalid")
     elif msg_type == "close":
-        logger.info("tunnel close channel %d for worker_id=%s", msg.get("channel", 1), runtime.worker_id)
+        logger.info("tunnel_close")
     elif msg_type == "error":
-        logger.warning("tunnel error from agent: %s worker_id=%s", msg.get("message", "unknown"), runtime.worker_id)
+        logger.warning("tunnel_agent_error")
     else:
-        logger.debug("unknown tunnel control type=%s worker_id=%s", msg_type, runtime.worker_id)
+        logger.debug("tunnel_unknown_control")

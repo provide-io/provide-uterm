@@ -4,6 +4,8 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { type ControlChunk, ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
+import { pyJsonLoads } from "../pycompat/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { DeckMuxPresence, type DeckMuxPresenceOptions } from "./index.ts";
 
@@ -36,7 +38,23 @@ interface ServiceGolden {
     broadcast_on_selection: Broadcast[];
   };
   colors: { colors: string[]; all_distinct: boolean };
-  prune: { ghost_id: string; users_after_join: string[]; ghost_survived: boolean };
+  idle: { joiner_sync: Record<string, unknown> };
+  tabs: {
+    second_sync: Record<string, unknown>;
+    broadcast_after_second: Broadcast[];
+    closed: Record<"never_joined" | "first" | "first_again" | "second", { broadcast: Broadcast[]; users: string[] }>;
+  };
+  namesakes: {
+    last_sync: Record<string, unknown>;
+    steps: Record<string, Broadcast[]>;
+    broadcast_on_leave: Broadcast[];
+  };
+  last_one_out: {
+    broadcast_on_leave: Broadcast[];
+    kept: string[];
+    sync_again: Record<string, unknown>;
+    broadcast_on_grant: Broadcast[];
+  };
   updates: {
     broadcast_on_update: Broadcast[];
     broadcast_on_oversized_pin: Broadcast[];
@@ -45,10 +63,14 @@ interface ServiceGolden {
     broadcast_from_a_stranger: Broadcast[];
     broadcast_on_unknown_type: Broadcast[];
   };
+  update_wire: Array<{ raw: string; broadcast: Broadcast[]; warning_reset: boolean }>;
+  update_numbers: Array<{ raw: string; sent: string[]; warning_reset: boolean }>;
   queue: {
     broadcast_on_queue: Broadcast[];
     broadcast_on_arrow: Broadcast[];
     broadcast_on_no_keys: Broadcast[];
+    broadcast_on_no_text: { keys: unknown; broadcast: Broadcast[] }[];
+    broadcast_after_no_text: Broadcast[];
     broadcast_from_a_stranger: Broadcast[];
   };
   control: {
@@ -68,7 +90,6 @@ interface ServiceGolden {
     configured_idle_s: number;
     configured_queue_mode: string;
     config_ignored_on_second_call: number;
-    cleanup_replaces_the_store: boolean;
   };
 }
 
@@ -163,14 +184,55 @@ describe("naming a participant", () => {
     const { service } = build();
     expect(await service.onBrowserConnect("w1", socket(), "viewer")).toStrictEqual(golden.identity.anonymous);
     expect(
-      await service.onBrowserConnect("w2", socket(), "viewer", { subjectId: "sre:alice", displayName: "Alice" }),
+      await service.onBrowserConnect("w2", socket(), "viewer", {
+        tenantId: "acme",
+        subjectId: "sre:alice",
+        displayName: "Alice",
+      }),
     ).toStrictEqual(golden.identity.named);
-    expect(await service.onBrowserConnect("w3", socket(), "viewer", { subjectId: "sre:bob" })).toStrictEqual(
-      golden.identity.unnamed_principal,
-    );
     expect(
-      await service.onBrowserConnect("w4", socket(), "viewer", { subjectId: "sre:carol", displayName: "" }),
+      await service.onBrowserConnect("w3", socket(), "viewer", { tenantId: "acme", subjectId: "sre:bob" }),
+    ).toStrictEqual(golden.identity.unnamed_principal);
+    expect(
+      await service.onBrowserConnect("w4", socket(), "viewer", {
+        tenantId: "acme",
+        subjectId: "sre:carol",
+        displayName: "",
+      }),
     ).toStrictEqual(golden.identity.blank_display_name);
+  });
+
+  it("tells people of one name apart by the tenant they are of", async () => {
+    const { hub, service } = build();
+    const people = [
+      { tenantId: "acme", subjectId: "alice" },
+      { tenantId: "globex", subjectId: "alice" },
+      { tenantId: null, subjectId: "alice" },
+      { subjectId: "acme/alice" },
+    ] as const;
+    const tabs = people.map((who) => ({ who, tab: socket() }));
+    let sync: Record<string, unknown> = {};
+    for (const { who, tab } of tabs) {
+      sync = await service.onBrowserConnect("w1", tab, "viewer", who);
+    }
+    expect(sync).toStrictEqual(golden.namesakes.last_sync);
+    hub.drain();
+    const steps: Record<string, Broadcast[]> = {};
+    for (const [name, index, message] of [
+      ["asks", 0, { type: "control_request" }],
+      ["a_namesake_asks", 1, { type: "control_request" }],
+      ["one_without_a_tenant_asks", 2, { type: "control_request" }],
+      ["a_namesake_moves", 1, { type: "presence_update", scroll_line: 7 }],
+      ["types", 2, { type: "queued_input", keys: "ls" }],
+      ["gives_it_back", 0, { type: "control_request" }],
+    ] as const) {
+      const { who, tab } = must(tabs[index], name);
+      await service.handleMessage("w1", tab, message, who);
+      steps[name] = hub.drain();
+    }
+    expect(steps).toStrictEqual(golden.namesakes.steps);
+    await service.onBrowserDisconnect("w1", must(tabs[2], "a tab").tab);
+    expect(hub.drain()).toStrictEqual(golden.namesakes.broadcast_on_leave);
   });
 
   it("generates a name for an anonymous browser", () => {
@@ -182,14 +244,14 @@ describe("naming a participant", () => {
   it("keys an authenticated browser on its subject", () => {
     // So the same person across two tabs is one participant, not two.
     const user = (golden.identity.named.users as Array<Record<string, unknown>>)[0];
-    expect(user?.user_id).toBe("sre:alice");
+    expect(user?.user_id).toBe("acme/sre:alice");
     expect(user?.name).toBe("Alice");
   });
 
   it("falls back to the subject when there is no display name", () => {
     for (const key of ["unnamed_principal", "blank_display_name"] as const) {
       const users = golden.identity[key].users as Array<Record<string, unknown>>;
-      expect(users[0]?.name).toBe(users[0]?.user_id);
+      expect(`acme/${users[0]?.name}`).toBe(users[0]?.user_id);
     }
   });
 
@@ -258,6 +320,75 @@ describe("a presence update", () => {
     await service.handleMessage("w1", ws, { type: "nonsense" });
     expect(hub.drain()).toStrictEqual(golden.updates.broadcast_on_unknown_type);
   });
+
+  async function warnedOwner() {
+    const { hub, service } = build();
+    const ws = socket();
+    const who = { tenantId: "acme", subjectId: "u1", displayName: "Alice" };
+    const sync = await service.onBrowserConnect("w1", ws, "operator", who);
+    hub.drain();
+    const id = sync.your_id;
+    if (id !== "acme/u1") throw new Error("Unexpected operator identity");
+    const store = service.getPresenceStore("w1");
+    store.setOwner(id);
+    expect(store.getOwner()?.userId).toBe(id);
+    const manager = service.getTransferManager("w1");
+    expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(true);
+    return { hub, service, ws, who, manager };
+  }
+
+  it.each(golden.update_wire)("handles $raw as the reference does", async (record) => {
+    const { hub, service, ws, who, manager } = await warnedOwner();
+
+    await service.handleMessage("w1", ws, JSON.parse(record.raw) as Record<string, unknown>, who);
+    expect(hub.drain()).toStrictEqual(record.broadcast);
+    expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(record.warning_reset);
+  });
+
+  it.each(golden.update_numbers)("keeps the numbers of $raw as the reference does", async (record) => {
+    const { hub, service, ws, who, manager } = await warnedOwner();
+
+    const length = Buffer.byteLength(record.raw).toString(16).padStart(8, "0");
+    const frame = `\x10\x02${length}:${record.raw}`;
+    if (record.raw.includes("1e400")) {
+      // It gets no further than the decoder, and no further than the service
+      // from a caller that does not use one.
+      expect(() => new ControlFrameDecoder().feed(frame)).toThrow("invalid control json");
+      await service.handleMessage("w1", ws, pyJsonLoads(record.raw) as Record<string, unknown>, who);
+    } else {
+      const [chunk] = new ControlFrameDecoder().feed(frame);
+      await service.handleMessage("w1", ws, (chunk as ControlChunk).control, who);
+    }
+    expect(hub.drain().map(({ msg }) => encodeControlFrame(msg))).toStrictEqual(record.sent);
+    expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(record.warning_reset);
+  });
+
+  it("drops the whole of an update whose range is not a list", async () => {
+    const { hub, service, ws } = await seated();
+    for (const range of [null, 5, 1.5, true]) {
+      await service.handleMessage("w1", ws, { type: "presence_update", scroll_line: 9, scroll_range: range });
+    }
+    expect(hub.drain()).toStrictEqual([]);
+    expect(service.getPresenceStore("w1").getAll()[0]?.scrollLine).toBe(0);
+  });
+
+  it.each(["scroll_line", "scroll_range", "total_lines", "typing", "cols", "rows"])(
+    "holds %s to the selection and pin size cap",
+    async (field) => {
+      // Re-broadcast to every viewer as sent, so uncapped it amplifies memory.
+      // len(json.dumps(value)) is 2048 and 2049 here.
+      const { hub, service, ws } = await seated();
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "x".repeat(2047) });
+      expect(hub.drain()).toStrictEqual([]);
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "x".repeat(2046) });
+      expect(hub.drain()).toHaveLength(1);
+      // Measured with ASCII escapes, as json.dumps writes them: 6 * 341 + 2.
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "\u00e9".repeat(342) });
+      expect(hub.drain()).toStrictEqual([]);
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "\u00e9".repeat(341) });
+      expect(hub.drain()).toHaveLength(1);
+    },
+  );
 
   it("carries the sender's whole record, not just what changed", () => {
     // A joiner that missed earlier updates would otherwise render a
@@ -352,6 +483,15 @@ describe("keystrokes from somebody who cannot type yet", () => {
 
     await service.handleMessage("w1", socket(), { type: "queued_input", keys: "rm" });
     expect(hub.drain()).toStrictEqual(golden.queue.broadcast_from_a_stranger);
+
+    // What is no text is dropped, and leaves the queue as it was.
+    expect(golden.queue.broadcast_on_no_text).toHaveLength(8);
+    for (const { keys, broadcast } of golden.queue.broadcast_on_no_text) {
+      await service.handleMessage("w1", ws, { type: "queued_input", keys });
+      expect(hub.drain()).toStrictEqual(broadcast);
+    }
+    await service.handleMessage("w1", ws, { type: "queued_input", keys: "!" });
+    expect(hub.drain()).toStrictEqual(golden.queue.broadcast_after_no_text);
   });
 
   it("shows the others what is being typed at them", () => {
@@ -510,34 +650,76 @@ describe("telling participants apart", () => {
   });
 });
 
-describe("a browser that dropped without saying so", () => {
-  it("is cleared out by the next joiner", async () => {
-    // Otherwise it holds a colour and a slot in everybody's participant list
-    // forever, as a cursor that never moves.
-    const { service } = build();
-    await service.onBrowserConnect("w1", socket(), "viewer");
-    const ghost = service.getPresenceStore("w1").getAll()[0] as { userId: string; lastActivityAt: number };
-    ghost.lastActivityAt = Date.now() / 1000 - 100;
+describe("how long somebody is present", () => {
+  const ALICE = { tenantId: "acme", subjectId: "sre:alice", displayName: "Alice" };
+  const idsIn = (service: DeckMuxPresence) =>
+    service
+      .getPresenceStore("w1")
+      .getAll()
+      .map(({ userId }) => userId);
 
-    const sync = await service.onBrowserConnect("w1", socket(), "viewer");
-    const ids = (sync.users as Array<Record<string, unknown>>).map((user) => user.user_id);
-    expect(ids).toStrictEqual(golden.prune.users_after_join);
-    expect(ids).not.toContain(ghost.userId);
-    expect(golden.prune.ghost_survived).toBe(false);
+  it("is however long they only watch", async () => {
+    let now = 1000;
+    const { service } = build({ now: () => now });
+    await service.onBrowserConnect("w1", socket(), "viewer");
+    now += 3600;
+    expect(await service.onBrowserConnect("w1", socket(), "viewer")).toStrictEqual(golden.idle.joiner_sync);
   });
 
-  it("does not prune the joiner along with them", async () => {
-    // Somebody added a moment ago is never idle by their own clock, so the
-    // sweep's position either side of the add reaches the same room. It is
-    // written the reference's way round because pruning first is what the
-    // sweep is for — clearing the slot the joiner is about to take.
-    const { service } = build({ now: () => 1_000 });
-    const sync = await service.onBrowserConnect("w1", socket(), "viewer");
-    expect((sync.users as unknown[]).length).toBe(1);
+  it("is until the last of their tabs is closed, and a new one takes nothing from the others", async () => {
+    const { hub, service } = build();
+    const [other, first, second] = [socket(), socket(), socket()];
+    await service.onBrowserConnect("w1", other, "viewer");
+    await service.onBrowserConnect("w1", first, "viewer", ALICE);
+    await service.handleMessage("w1", first, { type: "control_request" }, ALICE);
+    await service.handleMessage("w1", first, { type: "presence_update", scroll_line: 7 }, ALICE);
+    hub.drain();
+    expect(await service.onBrowserConnect("w1", second, "operator", ALICE)).toStrictEqual(golden.tabs.second_sync);
+    expect(hub.drain()).toStrictEqual(golden.tabs.broadcast_after_second);
+    const { never_joined, first: closed, first_again, second: last } = golden.tabs.closed;
+    for (const [tab, { broadcast, users }] of [
+      [socket(), never_joined],
+      [first, closed],
+      [first, first_again],
+      [second, last],
+    ] as const) {
+      await service.onBrowserDisconnect("w1", tab);
+      expect(hub.drain()).toStrictEqual(broadcast);
+      expect(idsIn(service)).toStrictEqual(users);
+    }
+  });
+
+  it("leaves nothing of a session once nobody is in it, nor what they had typed", async () => {
+    const { hub, service } = build();
+    const [first, again] = [socket(), socket()];
+    await service.onBrowserConnect("w1", first, "viewer", ALICE);
+    await service.handleMessage("w1", first, { type: "queued_input", keys: "ls" }, ALICE);
+    const before = [service.getPresenceStore("w1"), service.getTransferManager("w1")];
+    hub.drain();
+    await service.onBrowserDisconnect("w1", first);
+    expect(hub.drain()).toStrictEqual(golden.last_one_out.broadcast_on_leave);
+    expect(golden.last_one_out.kept).toStrictEqual([]);
+    expect(service.getPresenceStore("w1")).not.toBe(before[0]);
+    expect(service.getTransferManager("w1")).not.toBe(before[1]);
+    expect(await service.onBrowserConnect("w1", again, "viewer", ALICE)).toStrictEqual(golden.last_one_out.sync_again);
+    await service.handleMessage("w1", again, { type: "control_request" }, ALICE);
+    expect(hub.drain()).toStrictEqual(golden.last_one_out.broadcast_on_grant);
+  });
+
+  it("takes nobody away by leaving a session they never joined", async () => {
+    const { hub, service } = build();
+    await service.onBrowserDisconnect("nobody", socket());
+    expect(hub.drain()).toStrictEqual([]);
   });
 });
 
 describe("per-session containers", () => {
+  it("is timed by the clock that the service was given", async () => {
+    const { service } = build({ now: () => 1234 });
+    await service.onBrowserConnect("w1", socket(), "viewer", { tenantId: "acme", subjectId: "alice" });
+    expect(service.getPresenceStore("w1").get("acme/alice")?.lastActivityAt).toBe(1234);
+  });
+
   it("keeps one session's participants out of another's", async () => {
     const { service } = build();
     const storeA = service.getPresenceStore("w1");
@@ -580,22 +762,5 @@ describe("per-session containers", () => {
     const first = service.getTransferManager("w1", { auto_transfer_idle_s: 5, keystroke_queue: "replay" });
     expect(service.getTransferManager("w1", { auto_transfer_idle_s: 999 })).toBe(first);
     expect(golden.containers.config_ignored_on_second_call).toBe(golden.containers.configured_idle_s);
-  });
-
-  it("forgets a session on cleanup", async () => {
-    // Otherwise every session that ever ran stays in memory with its
-    // participants.
-    const { service } = build();
-    const store = service.getPresenceStore("w1");
-    const manager = service.getTransferManager("w1");
-    service.cleanup("w1");
-    expect(service.getPresenceStore("w1")).not.toBe(store);
-    expect(service.getTransferManager("w1")).not.toBe(manager);
-    expect(golden.containers.cleanup_replaces_the_store).toBe(true);
-  });
-
-  it("copes with cleaning up a session it does not have", () => {
-    const { service } = build();
-    expect(() => service.cleanup("nobody")).not.toThrow();
   });
 });

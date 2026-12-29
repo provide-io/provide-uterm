@@ -26,6 +26,10 @@ public sealed class ApprovalRequest
     public required string Id { get; set; }
     public required string WorkerId { get; set; }
     public required string SubmitterId { get; set; }
+
+    /// <summary>The tenant of whoever typed it: the same name in another is somebody else.</summary>
+    public string? SubmitterTenantId { get; set; }
+
     public required string Command { get; set; }
     public ApprovalStatus Status { get; set; } = ApprovalStatus.Pending;
     public double CreatedAt { get; set; }
@@ -51,6 +55,26 @@ public sealed class ApprovalRequest
 
     /// <inheritdoc cref="OriginBrowser"/>
     public long OriginGeneration { get; set; }
+
+    /// <summary>The REST lease whose input was held, for input no browser typed.</summary>
+    public string? RestHijackId { get; set; }
+
+    /// <summary>Sends the held command, where that is not typing it into one worker: a fan-out.</summary>
+    public Func<CancellationToken, Task<ApprovalDelivery>>? Release { get; set; }
+
+    /// <summary>The sessions a held fan-out would type in, where it is announced.</summary>
+    public IReadOnlyList<string> WorkerIds { get; set; } = [];
+}
+
+/// <summary>Whether an approved command reached a worker, and what went wrong if anything did.</summary>
+/// <param name="FailedSessions">
+/// The sessions of a fan-out it did not reach. They are not the business of whoever reads
+/// the events of one of the others; the admin who decided is told which.
+/// </param>
+public readonly record struct ApprovalDelivery(bool Delivered, string? Detail = null, IReadOnlyList<string>? FailedSessions = null)
+{
+    /// <summary>The detail as the admin who decided is told it.</summary>
+    public string? Answer => FailedSessions is { Count: > 0 } failed ? $"{Detail}:{string.Join(',', failed)}" : Detail;
 }
 
 /// <summary>In-memory approval request store.</summary>
@@ -101,6 +125,7 @@ public sealed class InMemoryApprovalStore
             Id = req.Id,
             WorkerId = req.WorkerId,
             SubmitterId = req.SubmitterId,
+            SubmitterTenantId = req.SubmitterTenantId,
             Command = req.Command,
             Status = req.Status,
             CreatedAt = req.CreatedAt,
@@ -110,6 +135,9 @@ public sealed class InMemoryApprovalStore
             Revision = req.Revision,
             OriginBrowser = req.OriginBrowser,
             OriginGeneration = req.OriginGeneration,
+            RestHijackId = req.RestHijackId,
+            Release = req.Release,
+            WorkerIds = req.WorkerIds,
         };
 
     /// <summary>

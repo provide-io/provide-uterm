@@ -12,8 +12,7 @@ from typing import Any
 
 try:
     import websockets
-    from websockets.asyncio.client import ClientConnection
-    from websockets.exceptions import ConnectionClosed, InvalidStatus, SecurityError
+    from websockets.exceptions import ConnectionClosed
     from websockets.protocol import State
 except ImportError as _e:
     raise ImportError(
@@ -21,6 +20,7 @@ except ImportError as _e:
     ) from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.shown_url import shown_url
 from provide.uterm.transport_close import (
     CloseInitiator,
     TransportClose,
@@ -30,6 +30,7 @@ from provide.uterm.transport_close import (
 )
 
 from provide.uterm.transports.base import ConnectionTransport
+from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
 
 logger = get_logger(__name__)
 
@@ -42,18 +43,6 @@ def _close_from_websockets(exc: ConnectionClosed) -> TransportClose:
     if sent is not None:
         return TransportClose(CloseInitiator.LOCAL, code=sent.code, reason=sent.reason, detail=str(exc))
     return TransportClose(CloseInitiator.UNKNOWN, detail=str(exc))
-
-
-class _NoRedirectConnection(ClientConnection):
-    """Stop redirects at the handshake, before the opener can follow them."""
-
-    async def handshake(self, *args: Any, **kwargs: Any) -> None:
-        try:
-            await super().handshake(*args, **kwargs)
-        except InvalidStatus as exc:
-            if 300 <= exc.response.status_code < 400:
-                raise SecurityError("WebSocket upgrade redirect refused") from exc
-            raise
 
 
 class WebSocketTransport(ConnectionTransport):
@@ -81,7 +70,7 @@ class WebSocketTransport(ConnectionTransport):
         # real websockets.connect error (no unreachable "no URL" branch).
         self._url = kwargs.get("url") or f"wss://{host}:{port}"
 
-        forwarded: dict[str, Any] = {}
+        forwarded: dict[str, Any] = {"create_connection": NoRedirectConnection}
         # origin/additional_headers let a bot present an allowed Origin (and UA)
         # so a worker that gates cross-origin upgrades (the 4403 path) accepts it.
         for key in ("max_size", "ping_interval", "ping_timeout", "close_timeout", "origin", "additional_headers"):
@@ -93,16 +82,15 @@ class WebSocketTransport(ConnectionTransport):
         # websockets' existing default. Keep this separate from nullable headers.
         if "open_timeout" in kwargs:
             forwarded["open_timeout"] = kwargs["open_timeout"]
-        if not kwargs.get("follow_redirects", True):
-            forwarded["create_connection"] = _NoRedirectConnection
 
         try:
-            self._ws = await websockets.connect(self._url, **forwarded)
+            async with unquoted(self._url):
+                self._ws = await websockets.connect(self._url, **forwarded)
             self._connected = True
-            logger.debug("WebSocketTransport connected to %s", self._url)
+            logger.debug("WebSocketTransport connected to %s", shown_url(self._url))
         except Exception as exc:
             self._connected = False
-            raise ConnectionError(f"Failed to connect to {self._url}") from exc
+            raise ConnectionError(f"Failed to connect to {shown_url(self._url)}") from exc
 
     async def disconnect(self) -> None:
         """Close the connection."""

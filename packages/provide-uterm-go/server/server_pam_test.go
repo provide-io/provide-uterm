@@ -39,7 +39,7 @@ func quietLogger() *slog.Logger {
 func strptr(s string) *string { return &s }
 
 func newPamIntegration(cfg serverconfig.PamConfig, reg *fakeRegistry) *PamIntegration {
-	return NewPamIntegration(cfg, reg, nil, quietLogger())
+	return NewPamIntegration(cfg, reg, nil, nil, quietLogger())
 }
 
 // recordingLogger captures the message of every log line, for the tests that
@@ -54,8 +54,9 @@ func (l *recordingLogger) record(msg string) {
 	l.msgs = append(l.msgs, msg)
 	l.mu.Unlock()
 }
-func (l *recordingLogger) Info(msg string, _ ...any) { l.record(msg) }
-func (l *recordingLogger) Warn(msg string, _ ...any) { l.record(msg) }
+func (l *recordingLogger) Debug(msg string, _ ...any) { l.record(msg) }
+func (l *recordingLogger) Info(msg string, _ ...any)  { l.record(msg) }
+func (l *recordingLogger) Warn(msg string, _ ...any)  { l.record(msg) }
 
 func (l *recordingLogger) has(msg string) bool {
 	l.mu.Lock()
@@ -105,7 +106,7 @@ func TestPamSessionIDAndSlug(t *testing.T) {
 func TestPamOnOpenNotifyCreatesSession(t *testing.T) {
 	reg := newFakeRegistry()
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "notify", AutoSession: true, AutoSessionCommand: "/bin/zsh"}, reg)
-	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "alice", TTY: "/dev/pts/1", Mode: "notify"})
+	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "alice", TTY: "/dev/pts/1", Mode: "notify"}, false)
 
 	if len(reg.created) != 1 {
 		t.Fatalf("want 1 create, got %d", len(reg.created))
@@ -126,7 +127,7 @@ func TestPamOnOpenNotifyCreatesSession(t *testing.T) {
 func TestPamOnOpenNotifyDisabled(t *testing.T) {
 	reg := newFakeRegistry()
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "notify", AutoSession: false}, reg)
-	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "alice", Mode: "notify"})
+	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "alice", Mode: "notify"}, false)
 	if len(reg.created) != 0 {
 		t.Fatalf("auto_session off: want 0 creates, got %d", len(reg.created))
 	}
@@ -139,7 +140,7 @@ func TestPamOnOpenCaptureConfined(t *testing.T) {
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture", CaptureSocketDir: &dir}, reg)
 	pi.onOpen(context.Background(), pty.PamEvent{
 		Event: "open", Username: "carol", TTY: "/dev/pts/9", Mode: "capture", CaptureSocket: sock,
-	})
+	}, false)
 	if len(reg.created) != 1 {
 		t.Fatalf("want 1 create, got %d", len(reg.created))
 	}
@@ -167,7 +168,7 @@ func TestPamCaptureSocketOutsideDirRefused(t *testing.T) {
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture", CaptureSocketDir: &dir}, reg)
 	pi.onOpen(context.Background(), pty.PamEvent{
 		Event: "open", Username: "mallory", Mode: "capture", CaptureSocket: "/etc/evil.sock",
-	})
+	}, false)
 	if len(reg.created) != 0 {
 		t.Fatalf("out-of-tree capture socket must NOT create a session, got %d", len(reg.created))
 	}
@@ -179,7 +180,7 @@ func TestPamCaptureNoConfinementWhenNoBase(t *testing.T) {
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture"}, reg)
 	pi.onOpen(context.Background(), pty.PamEvent{
 		Event: "open", Username: "u", Mode: "capture", CaptureSocket: "/anywhere/x.sock",
-	})
+	}, false)
 	if len(reg.created) != 1 {
 		t.Fatalf("want 1 create with no confinement, got %d", len(reg.created))
 	}
@@ -213,7 +214,7 @@ func TestPamCaptureOpenCloseSameID(t *testing.T) {
 	pi.onOpen(context.Background(), pty.PamEvent{
 		Event: "open", Username: "carol", TTY: "/dev/pts/4", PID: 7,
 		Mode: "capture", CaptureSocket: "/run/uterm-cap-7.sock",
-	})
+	}, false)
 	if len(reg.created) != 1 {
 		t.Fatalf("want 1 create, got %d", len(reg.created))
 	}
@@ -317,7 +318,7 @@ func TestPamSafeCreateError(t *testing.T) {
 	reg.createErr = errFixed("nope")
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "notify", AutoSession: true}, reg)
 	// Should not panic; the error is logged and swallowed.
-	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "a", TTY: "/dev/pts/1"})
+	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "a", TTY: "/dev/pts/1"}, false)
 }
 
 func TestPamCreateNotifyDefaultCommand(t *testing.T) {
@@ -347,7 +348,7 @@ func TestPamOnOpenAndCloseWithRelay(t *testing.T) {
 	pi := newPamIntegration(serverconfig.PamConfig{
 		Mode: "notify", AutoSession: true, RelayURL: strptr(srv.URL), RelayToken: strptr("t"),
 	}, reg)
-	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "a", TTY: "/dev/pts/1"})
+	pi.onOpen(context.Background(), pty.PamEvent{Event: "open", Username: "a", TTY: "/dev/pts/1"}, false)
 	pi.onClose(context.Background(), pty.PamEvent{Event: "close", Username: "a", TTY: "/dev/pts/1"})
 	// open + close each POST /api/pam-events; open also POSTs /api/tunnels. The
 	// fakeRegistry exposes no connector, so no bridge is started (the tunnel
@@ -373,9 +374,10 @@ func TestPamRunInvalidSocketError(t *testing.T) {
 // bind.
 func TestPamRunListenerStartError(t *testing.T) {
 	reg := newFakeRegistry()
-	pi := newPamIntegration(serverconfig.PamConfig{
-		NotifySocket: strptr("/nonexistent-uterm-dir-xyzzy/pam.sock"),
-	}, reg)
+	logger := &recordingLogger{}
+	pi := NewPamIntegration(serverconfig.PamConfig{
+		NotifySocket: strptr("/nonexistent-uterm-dir-xyzzy/pam.sock"), CaptureOwner: "hook",
+	}, reg, nil, nil, logger)
 	if err := pi.Run(context.Background()); err == nil {
 		t.Fatal("want bind error for a socket in a nonexistent directory")
 	}
@@ -390,7 +392,7 @@ func TestPamOnCloseUnknownSession(t *testing.T) {
 	reg := newFakeRegistry()
 	reg.deleteErr = errFixed("no such session")
 	log := &recordingLogger{}
-	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, log)
+	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, nil, log)
 	pi.onClose(context.Background(), pty.PamEvent{Event: "close", Username: "ghost", TTY: "/dev/pts/9"})
 	// DeleteSession still recorded the attempt; the error was logged, not raised.
 	if len(reg.deleted) != 1 {
@@ -409,20 +411,10 @@ func TestPamOnCloseLogsTheDelete(t *testing.T) {
 	reg := newFakeRegistry()
 	reg.add("pam-frank-1", "frank", "operator")
 	log := &recordingLogger{}
-	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, log)
+	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, nil, log)
 	pi.onClose(context.Background(), pty.PamEvent{Event: "close", Username: "frank", TTY: "/dev/pts/1"})
 	if !log.has("pam_session_deleted") {
 		t.Fatalf("a successful delete must be logged, got %v", log.msgs)
-	}
-}
-
-// TestPamCaptureEmptySocket covers the empty-capture-socket early return.
-func TestPamCaptureEmptySocket(t *testing.T) {
-	reg := newFakeRegistry()
-	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture"}, reg)
-	pi.createCaptureSession(context.Background(), pty.PamEvent{Username: "a", Mode: "capture"}, "pam-a-capture-0-1")
-	if len(reg.created) != 0 {
-		t.Fatalf("empty capture socket must not create, got %d", len(reg.created))
 	}
 }
 
@@ -435,7 +427,7 @@ func TestPamCaptureConfinedByNotifyParent(t *testing.T) {
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture", NotifySocket: &notify}, reg)
 	pi.createCaptureSession(context.Background(), pty.PamEvent{
 		Username: "a", TTY: "/dev/pts/1", Mode: "capture", CaptureSocket: dir + "/cap.sock",
-	}, "pam-a-capture-0-1")
+	}, "pam-a-capture-0-1", false)
 	if len(reg.created) != 1 {
 		t.Fatalf("socket under notify parent should be allowed, got %d", len(reg.created))
 	}
@@ -466,20 +458,12 @@ func TestPamRunEndToEnd(t *testing.T) {
 	runErr := make(chan error, 1)
 	go func() { runErr <- pi.Run(ctx) }()
 
-	// Wait for the socket to appear.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("notify socket never bound")
-		}
+	// The socket is there a moment before anybody listens to it.
+	deadline := time.Now().Add(10 * time.Second)
+	conn, err := net.Dial("unix", sock)
+	for ; err != nil && time.Now().Before(deadline); conn, err = net.Dial("unix", sock) {
 		time.Sleep(5 * time.Millisecond)
 	}
-
-	conn, err := net.Dial("unix", sock)
 	if err != nil {
 		cancel()
 		t.Fatalf("dial: %v", err)
@@ -505,5 +489,18 @@ func TestPamRunEndToEnd(t *testing.T) {
 	cancel()
 	if err := <-runErr; err != nil {
 		t.Fatalf("Run returned error: %v", err)
+	}
+}
+
+// Who logged in owns the capture of the login, so they see it; not when the
+// operator set another way to decide.
+func TestACaptureSessionBelongsToWhoLoggedIn(t *testing.T) {
+	for owner, want := range map[string]any{"pam_user": "suokki", "none": nil} {
+		reg := newFakeRegistry()
+		pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture", CaptureOwner: owner}, reg)
+		pi.onOpen(context.Background(), captureEvent("open", 4242), false)
+		if len(reg.created) != 1 || reg.created[0]["owner"] != want {
+			t.Errorf("%s: created %v", owner, reg.created)
+		}
 	}
 }

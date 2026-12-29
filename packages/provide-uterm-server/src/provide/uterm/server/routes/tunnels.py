@@ -2,19 +2,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Mutation-enforced at killed==100 ([tool.mutmut]), minus 20 documented-equivalent
-# mutants in mutation_equivalents.toml (17 typing.cast type-arg mutations, which are
-# runtime no-ops, plus 3 unreachable defaults). Bound suites:
+# Mutation-enforced at killed==100 ([tool.mutmut]). Bound suites:
 #   tests/server/test_routes_mutation_killing.py               decorated-era surface
-#   tests/server/test_routes_tunnels_connect_mutation_killing.py  scrub + quick_connect
+#   tests/server/test_routes_tunnels_connect_mutation_killing.py  quick_connect
 #   tests/server/test_routes_tunnels_create_mutation_killing.py   create_tunnel
 #   tests/server/test_routes_tunnels_tokens_mutation_killing.py   revoke + rotate
 # The three tunnels suites were written after this module measured 4.98% (659
 # survivors): 9bc4dd0c moved these handlers out of @router.* decorators into the
 # undecorated factory below, and mutmut skips decorated functions, so every literal
 # here became mutable at once behind tests that already had 100% line coverage.
-# Most of what they pin is security-relevant — credential scrubbing before the
-# session record and the audit trail, digest-only token storage, the TTL clamp, and
+# Most of what they pin is security-relevant — an audit trail with no credential
+# in it, digest-only token storage, the TTL clamp, and
 # the ownership rules — so keep the bar when editing.
 """Quick-connect and tunnel routes for the hosted server app.
 
@@ -29,7 +27,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
@@ -44,36 +42,29 @@ from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
     principal,
+    refuse_programs,
+    refuse_tenant,
     registry,
+    session_definition,
     set_span_attrs,
     source_ip,
+    whole_number,
 )
 from provide.uterm.server.routes.route_defs import bind_api_routes
 from provide.uterm.server.tunnel_invites import discard_tunnel_invites_for_session, issue_tunnel_invites
 from provide.uterm.tunnel.token_hash import hash_token
 
-# Finding #12: keys masked before connector_config is persisted on the session
-# record / written to audit logs.  These match the connector schemas that
-# carry secrets (telnet/ssh password, ssh passphrase, generic ``token`` and
-# ``secret`` fields).  The connector still receives the plaintext via a
-# transient variable; only the persisted record is scrubbed.
-_SENSITIVE_CONFIG_KEYS = frozenset({"password", "passphrase", "secret", "token"})
-_SCRUB_SENTINEL = "***"  # sentinel placeholder, not a credential
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from provide.uterm.server.auth import Principal
+    from provide.uterm.server.authorization import AuthorizationService
+    from provide.uterm.server.config_schema_session import SessionDefinition
 
-def _scrub_sensitive(config: dict[str, Any]) -> dict[str, Any]:
-    """Return a shallow copy of *config* with sensitive values masked.
 
-    Used before passing connector config into ``registry.create_session`` and
-    before any audit-log emission so plaintext credentials never end up in the
-    persisted session record or the audit trail.  The masking is a sentinel
-    (``"***"``) rather than removal so downstream consumers can still see that
-    a credential WAS supplied (useful for shape-checking in the UI).
-    """
-    return {k: (_SCRUB_SENTINEL if k in _SENSITIVE_CONFIG_KEYS else v) for k, v in config.items()}
+async def _manages(az: AuthorizationService, p: Principal, session: SessionDefinition) -> bool:
+    """Whether the links to the session are for *p* to replace and to take back."""
+    return await az.belongs(p, session) and (await az.is_admin(p) or await az.is_owner(p, session))
 
 
 def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
@@ -82,12 +73,13 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
     async def quick_connect(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         p = principal(request)
         az = authz(request)
-        if not await az.can_create_session(p):
+        connector_type = str(payload.get("connector_type", "ssh"))
+        if not await az.can_create_session(p) or not await az.can_use_connector(p, connector_type):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        connector_type = str(payload.get("connector_type", "ssh")).strip()
+        await refuse_programs(request, connector_type)
+        refuse_tenant(payload)
         display_name = str(payload.get("display_name") or connector_type).strip() or connector_type
-        input_mode = str(payload.get("input_mode", "open")).strip()
-        tags_raw = payload.get("tags", [])
+        tags_raw = payload.get("tags")
         tags = [str(t).strip() for t in tags_raw if str(t).strip()] if isinstance(tags_raw, list) else []
         session_id = f"connect-{uuid.uuid4().hex[:12]}"
         # Exclude session-level fields so they are not passed into connector_config,
@@ -104,24 +96,18 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             "ephemeral",
         }
         connector_config = {k: v for k, v in payload.items() if k not in _top_level}
-        # Finding #12: scrub password/passphrase/secret/token BEFORE the config
-        # is persisted onto the session record or any audit log.  Previously
-        # the plaintext password flowed through ``registry.create_session``
-        # into the session definition, then leaked back out via the response
-        # body (``model_dump(session)``) and the in-process session listing
-        # endpoint.  See ``_scrub_sensitive`` at module top.
-        scrubbed_config = _scrub_sensitive(connector_config)
         session_payload: dict[str, Any] = {
             "session_id": session_id,
             "display_name": display_name,
             "connector_type": connector_type,
-            "connector_config": scrubbed_config,
-            "input_mode": input_mode,
+            "connector_config": connector_config,
+            "input_mode": payload.get("input_mode", "open"),
             "tags": tags,
             "auto_start": True,
             "ephemeral": True,
             "visibility": "private",
             "owner": p.subject_id,
+            "tenant_id": p.tenant_id,
         }
         if payload.get("recording_enabled"):
             session_payload["recording_enabled"] = True
@@ -155,7 +141,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "session.create",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=session_id,
+            session_tenant_id=p.tenant_id,
             source_ip=source_ip(request),
             # Connector_type only — never include the raw payload here, even
             # masked.  Audit downstreams may persist this verbatim.
@@ -177,10 +165,11 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         az = authz(request)
         if not await az.can_create_session(p):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        refuse_tenant(payload)
         cfg = request.app.state.uterm_config
         tunnel_cfg = cfg.tunnel
 
-        tunnel_type = str(payload.get("tunnel_type", "terminal")).strip()
+        tunnel_type = str(payload.get("tunnel_type", "terminal"))
         display_name = str(payload.get("display_name") or "tunnel").strip()
         tunnel_id = f"tunnel-{uuid.uuid4().hex[:12]}"
         worker_token = secrets.token_urlsafe(32)
@@ -188,7 +177,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         control_token = secrets.token_urlsafe(32)
 
         # TTL: per-tunnel override clamped to [60, server default * 24]
-        requested_ttl = int(payload.get("ttl_s", tunnel_cfg.token_ttl_s))
+        requested_ttl = whole_number(payload, "ttl_s")
+        if requested_ttl is None:
+            requested_ttl = tunnel_cfg.token_ttl_s
         max_ttl = tunnel_cfg.token_ttl_s * 24
         ttl_s = max(60, min(requested_ttl, max_ttl))
         now = time.time()
@@ -199,8 +190,8 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         reg = registry(request)
         base = cfg.server.public_base_url or str(request.base_url).rstrip("/")
         ws_base = base.replace("http://", "ws://").replace("https://", "wss://")
-        tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
-        tunnel_invites = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_invites)
+        tunnel_tokens: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_tokens
+        tunnel_invites: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_invites
 
         with get_tracer(__name__).start_as_current_span("uterm.tunnel.create") as span:
             set_span_attrs(
@@ -227,6 +218,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
                         # principals cannot list/read/mutate it without that
                         # cookie.
                         "owner": p.subject_id,
+                        "tenant_id": p.tenant_id,
                         "visibility": "private",
                         "recording_enabled": True,
                     },
@@ -274,7 +266,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "tunnel.create",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=tunnel_id,
+            session_tenant_id=p.tenant_id,
             source_ip=src_ip,
             detail={"tunnel_type": tunnel_type, "ttl_s": ttl_s},
         )
@@ -294,16 +288,20 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
 
         Idempotent: if the tunnel session no longer exists, return 200 (the
         tokens are effectively already revoked).  If the session exists but
-        the caller is not the owner/admin, return 403.
+        the caller is not the owner/admin, return 403.  One of another tenant
+        is answered as one that is gone, and keeps its tokens.
         """
         p = principal(request)
         az = authz(request)
         session = await registry(request).get_definition(tunnel_id)
-        if session is not None and not (await az.is_admin(p) or await az.is_owner(p, session)):
+        if session is not None and not await az.can_know_of(p, session):
+            return {"ok": True, "session_id": tunnel_id}
+        if session is not None and not await _manages(az, p, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
+        tunnel_tokens: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_tokens
         removed = tunnel_tokens.pop(tunnel_id, None)
-        tunnel_invites = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_invites)
+        request.app.state.uterm_visits.session_changed(tunnel_id)
+        tunnel_invites: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_invites
         discard_tunnel_invites_for_session(tunnel_invites, tunnel_id)
         from provide.telemetry import get_logger
 
@@ -311,7 +309,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "tunnel.tokens.revoke",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=tunnel_id,
+            session_tenant_id=None if session is None else session.tenant_id,
             source_ip=source_ip(request),
         )
         return {"ok": True, "session_id": tunnel_id}
@@ -322,14 +322,12 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
 
         p = principal(request)
         az = authz(request)
-        session = await registry(request).get_definition(tunnel_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {tunnel_id}")
-        if not (await az.is_admin(p) or await az.is_owner(p, session)):
+        session = await session_definition(request, tunnel_id)
+        if not await _manages(az, p, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 
-        tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
-        tunnel_invites = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_invites)
+        tunnel_tokens: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_tokens
+        tunnel_invites: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_invites
         old = tunnel_tokens.get(tunnel_id)
         if old is None:
             raise HTTPException(status_code=404, detail=f"no tunnel tokens for {tunnel_id}")
@@ -354,6 +352,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             "tunnel_type": tunnel_type_r,
             "share_page": share_page_r,
         }
+        request.app.state.uterm_visits.session_changed(tunnel_id)
         discard_tunnel_invites_for_session(tunnel_invites, tunnel_id)
         share_invite, control_invite = issue_tunnel_invites(
             tunnel_invites,
@@ -373,7 +372,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         audit_event(
             "tunnel.tokens.rotate",
             principal=p.subject_id,
+            tenant_id=p.tenant_id,
             session_id=tunnel_id,
+            session_tenant_id=session.tenant_id,
             source_ip=src_ip,
         )
 

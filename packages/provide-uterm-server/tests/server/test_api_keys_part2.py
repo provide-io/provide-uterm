@@ -30,7 +30,7 @@ class TestApiKeyRoutes:
         config.auth.worker_bearer_token = "test-bearer-token-32-chars-long-x"
         config.auth.api_keys_enabled = True
         app = create_server_app(config)
-        return TestClient(app)
+        return TestClient(app, headers={"x-uterm-tenant": "acme"})
 
     @pytest.fixture()
     def disabled_client(self) -> TestClient:
@@ -130,8 +130,8 @@ class TestApiKeyRoutes:
         resp = admin_client.delete(f"/api/keys/{key_id}")
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
-        # Verify it shows as revoked in the list
-        keys = admin_client.get("/api/keys").json()
+        # Verify it shows as revoked in the list of an admin of all tenants
+        keys = admin_client.get("/api/keys", headers=self._NO_TENANT).json()
         revoked = [k for k in keys if k["key_id"] == key_id]
         assert len(revoked) == 1
         assert revoked[0]["revoked"] is True
@@ -163,6 +163,7 @@ class TestApiKeyRoutes:
 
     _ACME = {"x-uterm-role": "admin", "x-uterm-tenant": "acme"}
     _BETA = {"x-uterm-role": "admin", "x-uterm-tenant": "beta"}
+    _NO_TENANT = {"x-uterm-role": "admin", "x-uterm-tenant": ""}
 
     def test_create_key_tenant_scoped(self, admin_client: TestClient) -> None:
         resp = admin_client.post("/api/keys", json={"name": "acme-key", "scopes": ["viewer"]}, headers=self._ACME)
@@ -199,8 +200,7 @@ class TestApiKeyRoutes:
     def test_system_admin_sees_all_tenants_keys(self, admin_client: TestClient) -> None:
         admin_client.post("/api/keys", json={"name": "acme-k", "scopes": ["viewer"]}, headers=self._ACME)
         admin_client.post("/api/keys", json={"name": "beta-k", "scopes": ["viewer"]}, headers=self._BETA)
-        # No tenant header -> system admin -> sees every key.
-        names = {k["name"] for k in admin_client.get("/api/keys").json()}
+        names = {k["name"] for k in admin_client.get("/api/keys", headers=self._NO_TENANT).json()}
         assert names == {"acme-k", "beta-k"}
 
     # Auth: viewer role cannot manage keys
@@ -248,13 +248,13 @@ class TestApiKeyRoutes:
         unrecognised scope.  Now: only ``admin``/``operator``/``viewer``
         scopes authenticate, and they grant ``*`` scope (unrestricted).
         """
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "scoped", scopes=frozenset({"operator"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         assert principal is not None
         assert principal.roles == frozenset({"operator"})
         assert principal.scopes == frozenset({"*"})

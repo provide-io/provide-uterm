@@ -158,6 +158,37 @@ describe("DeckMux avatar lookup", () => {
     expect(Object.values(events).every((listener) => listener.mock.calls.length === 1)).toBe(true);
   });
 
+  it("shows the keys that wait under the bar, and nothing when none do", () => {
+    const bar = parent.querySelector(".dm-bar-host") as HTMLElement;
+    vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({ left: 200, bottom: 166 } as DOMRect);
+    dm.handleMessage({ type: "dm_join", user_id: "guest", name: "Guest", color: "#0f0" });
+    const shown = () => Array.from(terminalContainer.querySelectorAll<HTMLElement>(".dm-keystroke-queue"));
+
+    dm.handleMessage({ type: "dm_presence", user_id: "guest", queued_keys: "" });
+    expect(shown()).toEqual([]);
+    dm.handleMessage({ type: "dm_presence", user_id: "guest", queued_keys: "ls" });
+    // Placed in the terminal, which begins where the bar ends.
+    expect(shown().map((keys) => [keys.textContent, keys.style.left, keys.style.top])).toEqual([["ls", "8px", "4px"]]);
+    dm.handleMessage({ type: "dm_presence", user_id: "guest", queued_keys: "" });
+    expect(shown()).toEqual([]);
+  });
+
+  it("is heard outside of the shadow root its terminal is in", () => {
+    const host = document.createElement("div");
+    host.attachShadow({ mode: "open" }).append(terminalContainer);
+    parent.append(host);
+    const heard = vi.fn();
+    host.addEventListener("deckmux:control_response", heard);
+
+    dm.handleMessage({ type: "dm_hello", user_id: "me" });
+    dm.handleMessage({ type: "dm_join", user_id: "me", name: "Me", color: "#f00", is_owner: true });
+    dm.handleMessage({ type: "dm_control_request", from_user_id: "guest", from_name: "Guest", from_color: "#0f0" });
+    terminalContainer.querySelector<HTMLButtonElement>(".dm-toast-btn--deny")?.click();
+    expect(heard.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([
+      { toUserId: "guest", response: "deny" },
+    ]);
+  });
+
   it("supports disabling, idempotent enabling, and ghost visibility toggles", () => {
     dm.enable(CONFIG);
     expect(parent.querySelectorAll(".dm-bar-host")).toHaveLength(1);
@@ -295,5 +326,26 @@ describe("DeckMux avatar lookup", () => {
       ],
     });
     await expectProjectedOwner("bob");
+  });
+});
+
+// `<uterm-session>` renders its terminal straight into its shadow root, where the
+// terminal has a parent node (the root) but no parent element.
+describe("DeckMux for a terminal at the top of a shadow root", () => {
+  it("puts the presence bar in front of the terminal", () => {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    const terminal = document.createElement("div");
+    root.appendChild(terminal);
+    document.body.appendChild(host);
+    const shadowed = new DeckMux(terminal, null);
+
+    shadowed.enable(CONFIG);
+
+    expect(root.firstElementChild?.className).toBe("dm-bar-host");
+    expect(root.firstElementChild?.querySelector("uterm-presence-bar")).not.toBeNull();
+    expect(root.lastElementChild).toBe(terminal);
+    shadowed.destroy();
+    host.remove();
   });
 });

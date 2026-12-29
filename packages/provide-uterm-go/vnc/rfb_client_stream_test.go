@@ -5,6 +5,7 @@ package vnc
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net"
 	"strings"
@@ -138,27 +139,40 @@ func TestServerInitTruncatedDesktopNameIsReported(t *testing.T) {
 	}
 }
 
-// With no dialer injected, DialRFB dials a real TCP socket: a listener that
-// accepts and hangs up proves the connection was made (the failure is the
-// handshake's, not the dial's).
-func TestDialRFBDefaultDialerUsesTCP(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+// A console that says nothing is given up when the time is over, and one that has
+// answered stays when it is.
+func TestAnRFBClientEndsWithItsContext(t *testing.T) {
+	ours, theirs := net.Pipe()
+	defer func() { _ = theirs.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := NewRFBClient(ctx, ours); err == nil {
+		t.Error("a silent console was attached")
+	}
+
+	conn := newScriptedConn(t, handshakeBytes(4, 2))
+	if _, err := NewRFBClient(ctx, conn); err == nil {
+		t.Error("a console was attached after the time was over")
+	}
+
+	// The answer and the end of the time may come together.
+	if _, err := NewRFBClient(ctx, slowToClose{newScriptedConn(t, handshakeBytes(4, 2))}); err == nil {
+		t.Error("a console was attached although the time was over when it answered")
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	client, err := NewRFBClient(ctx, newScriptedConn(t, handshakeBytes(4, 2)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = ln.Close() }()
-	accepted := make(chan struct{})
-	go func() {
-		conn, aErr := ln.Accept()
-		if aErr == nil {
-			_ = conn.Close()
-		}
-		close(accepted)
-	}()
-	addr := ln.Addr().(*net.TCPAddr)
-	_, err = DialRFB("127.0.0.1", addr.Port, 2*time.Second, nil)
-	<-accepted
-	if err == nil || !strings.HasPrefix(err.Error(), "rfb protocol version: ") {
-		t.Fatalf("err = %v, want a handshake failure after a real dial", err)
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	if err := client.Close(); err != nil {
+		t.Errorf("it was closed before: %v", err)
 	}
 }
+
+// slowToClose is a connection that goes on for a while after it was closed.
+type slowToClose struct{ net.Conn }
+
+func (slowToClose) Close() error { return nil }

@@ -15,16 +15,18 @@ call so behaviour is preserved) and adds behavioural symlink/non-regular tests.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
-from provide.uterm import file_io
+from provide.uterm import file_io, recording
 from provide.uterm.recording import (
     InMemoryRecordingStore,
     LocalFileRecordingStore,
@@ -34,7 +36,7 @@ from provide.uterm.recording import (
 
 # O_NOFOLLOW has no Windows equivalent; secure_create() omits it there (see
 # file_io.py), so the exact-flags pin below only holds on platforms that have it.
-_OPEN_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+_OPEN_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 
 # == _ensure_owner_only_dir ==================================================
@@ -154,3 +156,37 @@ async def test_in_memory_store_get_entries_basic() -> None:
     await store.start_session("s", {})
     await store.append_events("s", [{"ts": 1.0, "event": "e", "data": {}}])
     assert len(await store.get_entries("s")) >= 1
+
+
+async def test_in_memory_store_retires_what_it_has_and_what_it_has_not() -> None:
+    store = InMemoryRecordingStore()
+    await store.start_session("s", {})
+    for _ in range(2):
+        await store.retire_session("s")
+        assert (await store.recording_meta("s"))["exists"] is False
+
+
+# == _instance_on_file =======================================================
+
+
+@pytest.mark.parametrize("missing", [(), ("O_NOFOLLOW",), ("O_NONBLOCK",), ("O_NOFOLLOW", "O_NONBLOCK")])
+def test_the_instance_is_read_with_the_flags_the_platform_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: tuple[str, ...]
+) -> None:
+    """Here, so that it comes before the test with a FIFO, whose open would not end without them."""
+    path = tmp_path / "s.jsonl"
+    path.write_text(json.dumps({"ts": 0, "event": "log_start", "data": {"instance": "i1"}}) + "\n")
+    flags: list[int] = []
+    real_open = os.open
+
+    def spy(p: Any, f: int, *args: Any) -> int:
+        flags.append(f)
+        return real_open(p, f, *args)
+
+    reader_os = SimpleNamespace(**vars(os))
+    for name in missing:
+        monkeypatch.delattr(reader_os, name, raising=False)
+    reader_os.open = spy
+    monkeypatch.setattr(recording, "os", reader_os)
+    assert recording._instance_on_file(path) == "i1"
+    assert flags == [os.O_RDONLY | getattr(reader_os, "O_NOFOLLOW", 0) | getattr(reader_os, "O_NONBLOCK", 0)]

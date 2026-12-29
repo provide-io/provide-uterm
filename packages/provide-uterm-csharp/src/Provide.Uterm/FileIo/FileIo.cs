@@ -54,11 +54,48 @@ public static class FileIo
         TrySetUnixFileMode(directory, mode);
     }
 
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    private static readonly Provide.Telemetry.Logger Log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.file_io");
+
+    /// <summary>
+    /// Make <paramref name="content"/> the content of the file, which nobody but its owner
+    /// may read. Others are kept out before the first byte is written, of a file that was
+    /// there already as well; one that cannot be closed to them is not written.
+    /// </summary>
+    internal static void WritePrivate(string path, ReadOnlySpan<byte> content, bool toDisk = false)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = OwnerOnly;
+        using var file = new FileStream(path, options);
+        TrySetUnixFileMode(path, OwnerOnly);
+        file.SetLength(0);
+        file.Write(content);
+        file.Flush(toDisk);
+    }
+
+    /// <summary>
+    /// Take the file at <paramref name="path"/>, if there is one, from everybody but its
+    /// owner. One of another user stays as it is, and the log says so.
+    /// </summary>
+    internal static void KeepToOwner(string path)
+    {
+        if (!OsPlatform.HasUnixFileModes || !File.Exists(path) || (File.GetUnixFileMode(path) & ~(OwnerOnly | UnixFileMode.UserExecute)) == 0) return;
+        try
+        {
+            TrySetUnixFileMode(path, OwnerOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn("others_may_use_private_file", new Dictionary<string, object?> { ["error"] = ex.GetType().Name });
+        }
+    }
+
     /// <summary>
     /// Create/open path for append with owner-only permissions when the platform supports it.
     /// </summary>
     public static FileStream SecureOpenAppend(string path) =>
-        SecureOpenAppendMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        SecureOpenAppendMode(path, OwnerOnly,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
     public static FileStream SecureOpenAppendMode(string path, UnixFileMode mode, UnixFileMode dirMode)
@@ -81,9 +118,27 @@ public static class FileIo
             }
         }
 
-        var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+        var fs = OpenSeekable(path, FileMode.OpenOrCreate, FileShare.Read);
+        fs.Seek(0, SeekOrigin.End);
         TrySetUnixFileMode(path, mode);
         return fs;
+    }
+
+    /// <summary>
+    /// Open <paramref name="path"/> for reading and writing, refusing a fifo. A
+    /// one-way open of a fifo waits for its other end, so a fifo planted at a
+    /// recording path would hang the caller; opening both ends never waits.
+    /// </summary>
+    internal static FileStream OpenSeekable(string path, FileMode mode, FileShare share)
+    {
+        var fs = new FileStream(path, mode, FileAccess.ReadWrite, share);
+        if (fs.CanSeek)
+        {
+            return fs;
+        }
+
+        fs.Dispose();
+        throw new IOException($"refusing to open non-regular recording sink: {path}");
     }
 
     /// <summary>Load a .ans file as latin-1 text.</summary>
@@ -99,8 +154,25 @@ public static class FileIo
         return new string(chars);
     }
 
-    /// <summary>Load a plain UTF-8 text file.</summary>
-    public static string LoadTxt(string path) => File.ReadAllText(path, Encoding.UTF8);
+    // Python's utf-8 codec: a bad byte raises, and a BOM is a character.
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// Load a plain UTF-8 text file with universal newlines (CRLF and CR become
+    /// LF), as Python's Path.read_text does. Invalid UTF-8 throws
+    /// <see cref="DecoderFallbackException"/>.
+    /// </summary>
+    public static string LoadTxt(string path) =>
+        StrictUtf8.GetString(File.ReadAllBytes(path)).Replace("\r\n", "\n").Replace('\r', '\n');
+
+    // Booleans count as 1 and 0, because Python's bool is an int. TryGetInt32
+    // refuses a number spelled as a float (1.0, 1e0), as Python does.
+    private static bool TryPaletteEntry(JsonElement el, out int value)
+    {
+        value = el.ValueKind == JsonValueKind.True ? 1 : 0;
+        return el.ValueKind is JsonValueKind.True or JsonValueKind.False
+            || (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out value) && value is >= 0 and <= 255);
+    }
 
     /// <summary>Load a JSON 256-color palette (list of 16 ints 0-255).</summary>
     public static int[] LoadPalette(string path)
@@ -110,7 +182,7 @@ public static class FileIo
             return (int[])AnsiConstants.DefaultPalette.Clone();
         }
 
-        var raw = File.ReadAllText(path);
+        var raw = StrictUtf8.GetString(File.ReadAllBytes(path));
         using var doc = JsonDocument.Parse(raw);
         if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() != 16)
         {
@@ -121,7 +193,7 @@ public static class FileIo
         var i = 0;
         foreach (var el in doc.RootElement.EnumerateArray())
         {
-            if (el.ValueKind != JsonValueKind.Number || !el.TryGetInt32(out var v) || v is < 0 or > 255)
+            if (!TryPaletteEntry(el, out var v))
             {
                 throw new FormatException("palette map values must be integers in 0..255");
             }

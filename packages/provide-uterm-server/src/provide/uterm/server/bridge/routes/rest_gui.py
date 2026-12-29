@@ -31,6 +31,7 @@ principal's tenant scope against the graphical-target registry.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 from typing import TYPE_CHECKING, Any, cast
@@ -42,19 +43,36 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.identity import identity_of
+from provide.uterm.server.bridge.hub.registry import close_console
 from provide.uterm.server.bridge.models import WorkerTermState
-from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
+from provide.uterm.server.bridge.routes.lease_end import carry_over
+from provide.uterm.server.graphical_targets import (
+    PROTOCOL_LITEVIRT,
+    PROTOCOL_MEMORY,
+    PROTOCOL_RFB,
+    GraphicalTargetError,
+    scope_for_tenant,
+)
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png
-from provide.uterm.server.vnc_upstream import dial_config_from_target
+from provide.uterm.server.json_bodies import json_object
+from provide.uterm.server.vnc_upstream import ConsoleUnsupportedError, checked_addresses, dial_config_from_target
 
 if TYPE_CHECKING:
+    from starlette.requests import HTTPConnection
+
     from provide.uterm.server.authorization import AuthorizationService
     from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.bridge.models import HijackSession
     from provide.uterm.server.graphical_targets import InMemoryGraphicalTargetRegistry
 
 logger = get_logger(__name__)
 
 CAP_ATTACH = "graphical.session.attach"
+# The capability for the session that the server's authz dependency asks for on
+# the way to these routes (``app/hub_authz.py``).
+CAP_DRIVE = "session.control.hijack"
 
 # What a refused or failed attach tells the caller. Fixed text on purpose: the
 # caller named a target id, not a host, so the egress guard's reason (which host,
@@ -63,6 +81,13 @@ CAP_ATTACH = "graphical.session.attach"
 # request. Both are logged server-side with the target id instead.
 ATTACH_EGRESS_REFUSED = "invalid endpoint: the target's host is not an allowed destination"
 ATTACH_RFB_FAILED = "rfb connect failed: the console did not accept a session"
+ATTACH_LITEVIRT_FAILED = "litevirt connect failed: the console did not accept a session"
+ATTACH_HANDSHAKE_FAILED = "gui handshake failed: the console did not complete the handshake"
+
+# The answer to a console that is not reached, and to one that does not go on. Go,
+# which litevirt is from, tells them apart; for rfb they are one.
+_UNREACHED = {PROTOCOL_RFB: (502, ATTACH_RFB_FAILED), PROTOCOL_LITEVIRT: (500, ATTACH_LITEVIRT_FAILED)}
+_NOT_READY = {PROTOCOL_RFB: (502, ATTACH_RFB_FAILED), PROTOCOL_LITEVIRT: (502, ATTACH_HANDSHAKE_FAILED)}
 
 # key_name → X11 keysym (matches the C#/Go canonical switch).
 _KEY_SYMS: dict[str, int] = {
@@ -83,15 +108,6 @@ _BUTTON_MASKS: dict[str, int] = {"left": 1, "middle": 2, "right": 4}
 def _mono_to_wall(mono_ts: float) -> float:
     """Convert a monotonic timestamp to wall-clock for external API responses."""
     return time.time() + (mono_ts - time.monotonic())
-
-
-async def _read_json_object(request: Request) -> dict[str, Any]:
-    """Read a JSON object body; an invalid/absent/non-object body yields ``{}``."""
-    try:
-        raw = await request.json()
-    except Exception:
-        return {}
-    return raw if isinstance(raw, dict) else {}
 
 
 def _int_field(body: dict[str, Any], key: str, default: int = 0) -> int:
@@ -127,6 +143,12 @@ def _block_private(request: Request) -> bool:
     return bool(getattr(security, "block_private_connector_targets", False))
 
 
+async def has_attach_capability(connection: HTTPConnection, principal: Any) -> bool:
+    """Whether *principal* may have the screen of a console at all, whichever session it is for."""
+    authz: AuthorizationService = connection.app.state.uterm_authz
+    return await authz.has_capability(principal, CAP_ATTACH)
+
+
 def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
     """Attach the ``/gui/`` REST routes to *router*.
 
@@ -141,11 +163,10 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
     ) -> Any:
         principal = request.state.uterm_principal
-        authz = cast("AuthorizationService", request.app.state.uterm_authz)
-        if not await authz.has_capability(principal, CAP_ATTACH):
+        if not await has_attach_capability(request, principal):
             return JSONResponse({"error": "insufficient privileges"}, status_code=403)
 
-        body = await _read_json_object(request)
+        body = await json_object(request)
         target_id = _str_field(body, "target_id").strip()
         if not target_id:
             return JSONResponse({"error": "target_id is required for gui attach"}, status_code=422)
@@ -163,63 +184,75 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         session: GraphicalSession
         if protocol == PROTOCOL_MEMORY:
             session = MemoryGraphicalSession(max(1, target.width), max(1, target.height))
-        # dial_config_from_target returns None for every non-rfb protocol, so the
-        # walrus is the rfb test — and it narrows ``dial`` for the ``.host`` read
-        # below. Asking ``protocol == PROTOCOL_RFB`` first and then re-checking
-        # ``dial is None`` asks the same question twice and leaves the second
-        # answer unreachable.
-        elif (dial := dial_config_from_target(target)) is not None:
-            from provide.uterm.server.egress import assert_connector_target_allowed
-            from provide.uterm.server.rfb_session import RfbGraphicalSession
+        else:
+            try:
+                dial = dial_config_from_target(target)
+            except GraphicalTargetError:
+                return JSONResponse({"error": ATTACH_EGRESS_REFUSED}, status_code=403)
+            if dial is None:
+                return JSONResponse({"error": f"graphical protocol not supported: {protocol}"}, status_code=501)
 
+            from provide.uterm.server.rfb_session import HandshakeError, RfbGraphicalSession
+
+            deadline = time.monotonic() + TerminalDefaults.CONSOLE_HANDSHAKE_S
             try:
                 # Connector-grade egress, matching the C# canonical
                 # (UtermServer.Gui.cs): cloud-metadata is always blocked, and
                 # private/loopback follows block_private_connector_targets so an
                 # internal console stays reachable when the flag is off. Without
                 # this a tenant who can name a target can name 169.254.169.254.
-                await assert_connector_target_allowed(dial.host, block_private=_block_private(request))
+                addresses = await checked_addresses(dial, block_private=_block_private(request))
             except Exception as exc:
-                logger.info("gui_attach_egress_blocked target=%s host=%s reason=%s", target.target_id, dial.host, exc)
+                logger.info("gui_attach_egress_blocked target=%s reason=%s", target.target_id, type(exc).__name__)
                 return JSONResponse({"error": ATTACH_EGRESS_REFUSED}, status_code=403)
 
+            ended = asyncio.Event()
             try:
-                session = RfbGraphicalSession.connect(target)
+                # To the addresses just checked, and off the loop: the console
+                # decides how long the handshake takes, up to the deadline.
+                with hub.registry.until_session_ends(worker_id, ended.set):
+                    console = await asyncio.to_thread(RfbGraphicalSession.connect, dial, addresses, deadline)
+            except ConsoleUnsupportedError:
+                logger.warning(
+                    "gui_attach_unsupported target=%s error=%s", target.target_id, ConsoleUnsupportedError.guidance
+                )
+                return JSONResponse(
+                    {"error": f"graphical protocol not supported: {ConsoleUnsupportedError.guidance}"}, status_code=501
+                )
             except (ConnectionError, OSError) as exc:
+                if time.monotonic() >= deadline:
+                    logger.info("gui_attach_timed_out target=%s", target.target_id)
+                    return JSONResponse({"error": ATTACH_HANDSHAKE_FAILED}, status_code=502)
                 # The registry entry is valid and the console is unreachable, so
                 # this is a bad gateway rather than a bad request.
-                logger.info("gui_attach_rfb_failed target=%s error=%s", target.target_id, exc)
-                return JSONResponse({"error": ATTACH_RFB_FAILED}, status_code=502)
-        else:
-            return JSONResponse({"error": f"graphical protocol not supported: {protocol}"}, status_code=501)
+                logger.info("gui_attach_%s_failed target=%s error=%s", protocol, target.target_id, type(exc).__name__)
+                status, said = (_NOT_READY if isinstance(exc, HandshakeError) else _UNREACHED)[protocol]
+                return JSONResponse({"error": said}, status_code=status)
+            if ended.is_set():
+                console.close()
+                return JSONResponse({"error": "session not found"}, status_code=404)
+            session = console
 
         st = hub.registry.get(worker_id)
         if st is None:
             st = WorkerTermState()
             hub.registry.put(worker_id, st)
         # Replacing a live session must not leak its socket and reader thread.
-        previous = getattr(st, "graphical_session", None)
-        closer = getattr(previous, "close", None)
-        if callable(closer) and previous is not session:
-            try:
-                closer()
-            except Exception:
-                logger.debug("gui_attach_previous_close_failed", exc_info=True)
+        close_console(st)
         st.graphical_session = session
         logger.info("gui_attach_ok worker_id=%s target_id=%s protocol=%s", worker_id, target_id, protocol)
         return {"ok": True, "target_id": target_id}
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/gui/screenshot")
     async def gui_screenshot(
+        request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
     ) -> Any:
-        hs = await hub.get_rest_session(worker_id, hijack_id)
-        if hs is None:
-            return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
-        gui = _graphical_session(hub, worker_id)
-        if gui is None:
-            return JSONResponse({"error": "No graphical session attached."}, status_code=404)
+        leased = await _leased_graphical_session(hub, request, worker_id, hijack_id)
+        if isinstance(leased, JSONResponse):
+            return leased
+        hs, gui = leased
         img = gui.screenshot()
         png = encode_rgba_png(img.width, img.height, img.pixels)
         return {
@@ -239,7 +272,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         button = _str_field(body, "button", "left")
         if button not in _BUTTON_MASKS:
             return JSONResponse({"error": "invalid button: must be left, middle, or right"}, status_code=422)
@@ -248,7 +281,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         mask = _BUTTON_MASKS[button]
         gui.inject_pointer(x, y, mask)
         gui.inject_pointer(x, y, 0)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/gui/type")
     async def gui_type(
@@ -259,11 +292,11 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         for ch in _str_field(body, "text"):
             gui.inject_key(ord(ch), True)
             gui.inject_key(ord(ch), False)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/gui/key")
     async def gui_key(
@@ -274,11 +307,11 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         sym = _KEY_SYMS.get(_str_field(body, "key_name"), 0)
         gui.inject_key(sym, True)
         gui.inject_key(sym, False)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/gui/drag")
     async def gui_drag(
@@ -289,7 +322,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         start_x = _int_field(body, "start_x")
         start_y = _int_field(body, "start_y")
         end_x = _int_field(body, "end_x")
@@ -297,7 +330,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui.inject_pointer(start_x, start_y, 1)
         gui.inject_pointer(end_x, end_y, 1)
         gui.inject_pointer(end_x, end_y, 0)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
 
 def _graphical_session(hub: TermHub, worker_id: str) -> GraphicalSession | None:
@@ -309,21 +342,32 @@ def _graphical_session(hub: TermHub, worker_id: str) -> GraphicalSession | None:
 async def _require_graphical_session(
     hub: TermHub, request: Request, worker_id: str, hijack_id: str
 ) -> GraphicalSession | JSONResponse:
-    """Resolve the graphical session behind an active hijack, else an error response.
+    """The graphical session behind the caller's own lease, else an error response."""
+    leased = await _leased_graphical_session(hub, request, worker_id, hijack_id)
+    return leased if isinstance(leased, JSONResponse) else leased[1]
 
-    Inject is principal-bound: the caller must match ``acquired_by`` on the
+
+def _used(request: Request, worker_id: str, hijack_id: str) -> dict[str, bool]:
+    """The answer to whoever drove the console, whose lease lasts as long as the sign-in they came with."""
+    carry_over(request, worker_id, hijack_id)
+    return {"ok": True}
+
+
+async def _leased_graphical_session(
+    hub: TermHub, request: Request, worker_id: str, hijack_id: str
+) -> tuple[HijackSession, GraphicalSession] | JSONResponse:
+    """The lease and the graphical session it covers, else an error response.
+
+    Reading the console and driving it are both principal-bound: the caller must match ``acquired_by`` on the
     lease (not merely possess the hijack_id). Missing lease/session → 404;
     ownership mismatch → 403.
     """
-    from provide.uterm.server.bridge.routes.rest import _principal_subject
-
     hs = await hub.get_rest_session(worker_id, hijack_id)
     if hs is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
-    requester = _principal_subject(request)
-    if hs.acquired_by is not None and requester != hs.acquired_by:
+    if hs.acquired_by is not None and identity_of(request.state.uterm_principal) != hs.acquired_by:
         return JSONResponse({"error": "hijack lease not owned by caller"}, status_code=403)
     gui = _graphical_session(hub, worker_id)
     if gui is None:
         return JSONResponse({"error": "No graphical session attached."}, status_code=404)
-    return gui
+    return hs, gui

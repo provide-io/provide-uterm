@@ -19,15 +19,11 @@
 //
 //   - extra="forbid" (the default): unknown fields are rejected.
 //   - extra="ignore" (HelloFrame): unknown fields are dropped.
-//   - extra="allow" (IdentityFrame, StatusFrame, PresenceUpdateFrame,
+//   - extra="allow" (StatusFrame, PresenceUpdateFrame,
 //     PresenceSyncFrame): unknown fields round-trip via the Extra map.
 //
-// Deviation from Python: the server builders make_snapshot_frame,
-// make_analysis_frame and make_hijack_state_frame dump with
-// exclude_none=False, emitting explicit nulls for unset optionals
-// (e.g. "prompt_detected": null, "raw": null, "owner": null). The Go
-// marshalers uniformly use exclude_none=True semantics and omit those keys;
-// consumers treat absent and null identically.
+// The frames that a server makes of a screen, of an analysis and of who has a session
+// say null where there is nothing to say, as the Python ones do.
 package frames
 
 // Wire "type" discriminator literals, one per frame struct.
@@ -50,28 +46,21 @@ const (
 	TypePong               = "pong"
 	TypeHello              = "hello"
 	TypeResume             = "resume"
-	TypeIdentity           = "identity"
-	TypeSessionToken       = "session_token"
-	TypeResumeOk           = "resume_ok"
-	TypeResumeFailed       = "resume_failed"
-	TypeLinkPatterns       = "link_patterns"
-	TypeAnalysis           = "analysis"
-	TypeError              = "error"
-	TypeStatus             = "status"
-	TypeInputModeChanged   = "input_mode_changed"
-	TypeApprovalPending    = "approval_pending"
-	TypeApprovalResolved   = "approval_resolved"
-	TypePresenceUpdate     = "presence_update"
-	TypePresenceSync       = "presence_sync"
-	TypePresenceLeave      = "presence_leave"
-	TypeControlTransfer    = "control_transfer"
-)
 
-// IdentityFrame defaults (mirroring the Pydantic field defaults).
-const (
-	IdentityDefaultVersion     = 1
-	IdentityDefaultFingerprint = ""
-	IdentityDefaultTransport   = "ssh"
+	TypeSessionToken     = "session_token"
+	TypeResumeOk         = "resume_ok"
+	TypeResumeFailed     = "resume_failed"
+	TypeLinkPatterns     = "link_patterns"
+	TypeAnalysis         = "analysis"
+	TypeError            = "error"
+	TypeStatus           = "status"
+	TypeInputModeChanged = "input_mode_changed"
+	TypeApprovalPending  = "approval_pending"
+	TypeApprovalResolved = "approval_resolved"
+	TypePresenceUpdate   = "presence_update"
+	TypePresenceSync     = "presence_sync"
+	TypePresenceLeave    = "presence_leave"
+	TypeControlTransfer  = "control_transfer"
 )
 
 // ---------------------------------------------------------------------------
@@ -108,11 +97,11 @@ type SnapshotFrame struct {
 	ScreenHash       *string        `json:"screen_hash,omitzero"`
 	CursorAtEnd      *bool          `json:"cursor_at_end,omitzero"`
 	HasTrailingSpace *bool          `json:"has_trailing_space,omitzero"`
-	PromptDetected   map[string]any `json:"prompt_detected,omitzero"`
+	PromptDetected   map[string]any `json:"prompt_detected"`
 	// RawTail is a bounded rolling tail of raw decoded output (ANSI/control
 	// intact) so consumers can recover content that scrolled off the 25-row
 	// viewport within a single turn. Optional/backward-compatible.
-	RawTail *string  `json:"raw_tail,omitzero"`
+	RawTail *string  `json:"raw_tail"`
 	TS      *float64 `json:"ts,omitzero"`
 	// ChunksRead/BytesRead are the reader-loop ingest counters from the worker's
 	// own session, counted before any emulator work. They let a consumer tell
@@ -128,8 +117,11 @@ type SnapshotFrame struct {
 	// not notice because its golden corpus predated the fields -- a port passing
 	// against a stale recording of the old behaviour, which is the exact failure
 	// .ci/check_goldens.sh exists to prevent. Re-recording surfaced it.
-	ChunksRead *int `json:"chunks_read,omitzero"`
-	BytesRead  *int `json:"bytes_read,omitzero"`
+	ChunksRead *int `json:"chunks_read"`
+	BytesRead  *int `json:"bytes_read"`
+	// ReqID is the id of the snapshot_req that a worker answers with this snapshot.
+	// From a worker only: no browser is sent it.
+	ReqID *string `json:"req_id,omitzero"`
 }
 
 // ---------------------------------------------------------------------------
@@ -149,8 +141,8 @@ type ControlFrame struct {
 type HijackStateFrame struct {
 	Type           string   `json:"type"`
 	Hijacked       bool     `json:"hijacked"`
-	Owner          *string  `json:"owner,omitzero"`
-	LeaseExpiresAt *float64 `json:"lease_expires_at,omitzero"`
+	Owner          *string  `json:"owner"`
+	LeaseExpiresAt *float64 `json:"lease_expires_at"`
 	InputMode      *string  `json:"input_mode,omitzero"`
 }
 
@@ -258,7 +250,10 @@ type HelloFrame struct {
 	// {"selected": N, "server_min": MIN, "server_max": MAX}; worker hello
 	// sets {"min": ..., "max": ..., "preferred": ...}.
 	Protocol map[string]int `json:"protocol,omitzero"`
-	TS       *float64       `json:"ts,omitzero"`
+	// PresenceEnabled says that the browser is shown who is there. The server adds it
+	// to what the Python model names.
+	PresenceEnabled *bool    `json:"presence_enabled,omitzero"`
+	TS              *float64 `json:"ts,omitzero"`
 }
 
 // ResumeFrame asks the server to resume a previous session.
@@ -266,22 +261,6 @@ type ResumeFrame struct {
 	Type     string `json:"type"`
 	Token    string `json:"token"`
 	PlayerID *int   `json:"player_id,omitzero"`
-}
-
-// IdentityFrame is the inline control-channel identity frame. The Python
-// model is extra="allow": unknown fields round-trip via Extra. Version,
-// Fingerprint and Transport have Pydantic defaults (1, "", "ssh") which
-// NewIdentityFrame applies and DecodeFrame restores when the keys are absent.
-type IdentityFrame struct {
-	Type        string         `json:"type"`
-	Version     int            `json:"version"`
-	Subject     string         `json:"subject"`
-	Fingerprint string         `json:"fingerprint"`
-	Transport   string         `json:"transport"`
-	Claims      map[string]any `json:"claims,omitzero"`
-	Signature   *string        `json:"signature,omitzero"`
-	// Extra holds unknown wire fields (extra="allow").
-	Extra map[string]any `json:"-"`
 }
 
 // SessionTokenFrame hands the browser a resumable session token.
@@ -336,7 +315,7 @@ type LinkPatternsFrame struct {
 type AnalysisFrame struct {
 	Type      string   `json:"type"`
 	Formatted string   `json:"formatted"`
-	Raw       any      `json:"raw,omitzero"`
+	Raw       any      `json:"raw"`
 	TS        *float64 `json:"ts,omitzero"`
 }
 

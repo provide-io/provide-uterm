@@ -42,7 +42,7 @@ func writeVanillaManifest(t *testing.T, dir string) {
 
 // extractBootstrap pulls the #app-bootstrap JSON payload out of a rendered page
 // and unmarshals it. The blob never contains a literal "</" (they are escaped to
-// "<\/"), so splitting on "</script>" isolates it cleanly.
+// "\u003c"), so splitting on "</script>" isolates it cleanly.
 func extractBootstrap(t *testing.T, htmlDoc string) map[string]any {
 	t.Helper()
 	const marker = "<script type='application/json' id='app-bootstrap'>"
@@ -309,26 +309,29 @@ func TestUIHTMLEscaping(t *testing.T) {
 	}
 }
 
-// TestBootstrapTagScriptEscaping directly asserts a payload value containing
-// "</script>" does not terminate the tag early, and the JSON still parses.
-func TestBootstrapTagScriptEscaping(t *testing.T) {
-	tag := bootstrapTag(map[string]any{"title": "pwn</script><img src=x>", "page_kind": "dashboard"})
-	// Exactly one real closing </script> (the tag's own).
-	if n := strings.Count(tag, "</script>"); n != 1 {
-		t.Fatalf("expected 1 closing </script>, got %d: %s", n, tag)
+// TestPageBootstrapCorpus: no "<" survives between the element's tags, so no
+// title can close it or open another, and the page still reads the title. The
+// two ports space and escape the rest of the JSON differently.
+func TestPageBootstrapCorpus(t *testing.T) {
+	var rows []struct{ Title, Element string }
+	decodeCorpus(t, "security_output", "page_bootstrap", &rows)
+	data := func(element string) string {
+		inner, opened := strings.CutPrefix(element, "<script type='application/json' id='app-bootstrap'>")
+		inner, closed := strings.CutSuffix(inner, "</script>")
+		if !opened || !closed || strings.Contains(inner, "<") {
+			t.Errorf("element is %s", element)
+		}
+		return inner
 	}
-	if !strings.Contains(tag, `<\/script>`) {
-		t.Fatalf("payload </ not escaped to <\\/: %s", tag)
-	}
-	// The blob still parses back to the original value.
-	const marker = "<script type='application/json' id='app-bootstrap'>"
-	blob := strings.TrimSuffix(strings.TrimPrefix(tag, marker), "</script>")
-	var out map[string]any
-	if err := json.Unmarshal([]byte(blob), &out); err != nil {
-		t.Fatalf("blob parse: %v", err)
-	}
-	if out["title"] != "pwn</script><img src=x>" {
-		t.Fatalf("round-trip title=%q", out["title"])
+	for _, row := range rows {
+		got, want := data(bootstrapTag(map[string]any{"title": row.Title})), data(row.Element)
+		if strings.Count(got, `\u003c`) != strings.Count(want, `\u003c`) {
+			t.Errorf("%q is carried as %s, want %s", row.Title, got, want)
+		}
+		var read map[string]any
+		if err := json.Unmarshal([]byte(got), &read); err != nil || len(read) != 1 || read["title"] != row.Title {
+			t.Errorf("%q is read back as %v, %v", row.Title, read, err)
+		}
 	}
 }
 
@@ -434,21 +437,16 @@ func TestShellScriptsAndCSS(t *testing.T) {
 	}
 }
 
-// TestPageRoutesPathFallbacks covers the empty AppPath / AssetsPath defaults in
-// registerPageRoutes.
-func TestPageRoutesPathFallbacks(t *testing.T) {
+// The frontend's files are under /_terminal where nothing says where.
+func TestAssetsPathFallback(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "x.js"), []byte("//x"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
-		cfg.UI.AppPath = ""
 		cfg.UI.AssetsPath = ""
 		deps.FrontendDir = dir
 	})
-	if rec := ts.do("GET", "/app/", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("default app path: %d", rec.Code)
-	}
 	if rec := ts.do("GET", "/_terminal/x.js", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("default assets path: %d", rec.Code)
 	}
@@ -464,5 +462,46 @@ func TestUINoCDN(t *testing.T) {
 	body := ts.do("GET", "/app/", "", adminHeaders()).Body.String()
 	if strings.Contains(body, "xterm.js") || strings.Contains(body, "addon-fit.js") || strings.Contains(body, "fonts.googleapis") {
 		t.Fatalf("CDN tags rendered despite empty config:\n%s", body)
+	}
+}
+
+// A packaged frontend has its React manifest under a name without a leading dot
+// (packaging drops .vite/), and that one goes first where both are there.
+func TestPackagedReactManifest(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, script string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{"src/main.tsx": {"file": "`+script+`"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, manifest := range []struct{ name, script string }{
+		{".vite/manifest.json", "dotted.js"},
+		{"vite-manifest.json", "packaged.js"},
+	} {
+		write(manifest.name, manifest.script)
+		if tags := newUIManifests(dir).viteEntryTags("/ui"); !strings.Contains(tags, "/ui/"+manifest.script) {
+			t.Errorf("with %s: tags = %q", manifest.name, tags)
+		}
+	}
+}
+
+// The frontend's files can be fetched, and its directories say nothing.
+func TestAssetsAreNotListed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), []byte("app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.FrontendDir = dir })
+	assets := ts.srv.cfg.UI.AssetsPath
+	if rec := ts.do("GET", assets+"/app.js", "", nil); rec.Code != http.StatusOK || rec.Body.String() != "app" {
+		t.Errorf("file: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := ts.do("GET", assets+"/", "", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("directory: %d %q", rec.Code, rec.Body.String())
 	}
 }

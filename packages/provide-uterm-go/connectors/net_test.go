@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,9 +68,6 @@ func TestTelnetConnectorLoopback(t *testing.T) {
 	if err := waitForScreen(ctx, c, "WELCOME telnet", 3*time.Second); err != nil {
 		t.Fatalf("telnet banner: %v\nscreen:\n%s", err, c.Snapshot().Screen)
 	}
-	if events := c.Events(); len(events) == 0 {
-		t.Fatal("expected buffered term events from telnet upstream")
-	}
 }
 
 // TestTelnetConnectorDefaults exercises the default host/port branch.
@@ -78,7 +76,7 @@ func TestTelnetConnectorDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newTelnet: %v", err)
 	}
-	if !strings.HasPrefix(c.upstream, "telnet://") {
+	if !slices.Equal(c.upstream, []string{"host: 127.0.0.1", "port: 23"}) {
 		t.Fatalf("unexpected upstream: %s", c.upstream)
 	}
 }

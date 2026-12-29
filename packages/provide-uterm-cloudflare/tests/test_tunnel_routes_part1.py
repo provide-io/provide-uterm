@@ -13,10 +13,10 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from cf_js_values import JsNull
+from cf_session_doubles import stream_of
 from provide.uterm.cloudflare.api.tunnel_routes import (
     decode_tunnel_frame,
-    encode_tunnel_control,
-    encode_tunnel_input,
     handle_tunnel_message,
     is_tunnel_message,
 )
@@ -30,6 +30,7 @@ class _MockRuntime:
         self.lifecycle_state = "stopped"
         self.last_snapshot: dict[str, Any] | None = None
         self.broadcast_worker_frame = AsyncMock()
+        self._attachment_data = lambda _ws: {}
 
 
 class TestIsTunnelMessage:
@@ -69,23 +70,6 @@ class TestDecodeTunnelFrame:
     def test_empty(self) -> None:
         ch, _, _ = decode_tunnel_frame(b"")
         assert ch == -1
-
-
-class TestEncodeTunnelInput:
-    def test_basic(self) -> None:
-        data = encode_tunnel_input("ls\n")
-        assert data[0] == 1 and data[1] == 0 and data[2:] == b"ls\n"
-
-    def test_custom_channel(self) -> None:
-        assert encode_tunnel_input("hello", channel=2)[0] == 2
-
-
-class TestEncodeTunnelControl:
-    def test_basic(self) -> None:
-        data = encode_tunnel_control({"type": "input", "data": "ls"})
-        assert data[0] == 0 and data[1] == 0
-        obj = json.loads(data[2:])
-        assert obj["type"] == "input" and obj["data"] == "ls"
 
 
 class TestHandleTunnelMessage:
@@ -166,7 +150,7 @@ class TestTunnelApi:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.json = AsyncMock(return_value={"tunnel_type": "terminal", "display_name": "operator@host"})
+        request.body = stream_of(json.dumps({"tunnel_type": "terminal", "display_name": "operator@host"}))
 
         resp = await handle_tunnels(request, env)
         body = json.loads(resp.body)
@@ -292,7 +276,7 @@ class TestTunnelRevokeTokens:
         from provide.uterm.cloudflare.api._tunnel_api import handle_tunnel_revoke_tokens
 
         kv = MagicMock()
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
         env = MagicMock()
         env.SESSION_REGISTRY = kv
         request = MagicMock()
@@ -369,7 +353,7 @@ class TestTunnelRotateTokens:
         from provide.uterm.cloudflare.api._tunnel_api import handle_tunnel_rotate_tokens
 
         kv = MagicMock()
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
         env = MagicMock()
         env.SESSION_REGISTRY = kv
         request = MagicMock()

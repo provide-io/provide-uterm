@@ -10,11 +10,19 @@ from typing import TYPE_CHECKING
 from provide.uterm.control.plane.sqlite.schema.v0001_initial import SQL as V0001_SQL
 from provide.uterm.control.plane.sqlite.schema.v0002_audit_head import SQL as V0002_SQL
 from provide.uterm.control.plane.sqlite.schema.v0003_graphical_targets import SQL as V0003_SQL
+from provide.uterm.control.plane.sqlite.schema.v0004_ssh_keys import SQL as V0004_SQL
+from provide.uterm.control.plane.sqlite.schema.v0005_resume_holder import SQL as V0005_SQL
 
 if TYPE_CHECKING:
     import aiosqlite
 
-MIGRATIONS: tuple[tuple[int, str], ...] = ((1, V0001_SQL), (2, V0002_SQL), (3, V0003_SQL))
+MIGRATIONS: tuple[tuple[int, str], ...] = (
+    (1, V0001_SQL),
+    (2, V0002_SQL),
+    (3, V0003_SQL),
+    (4, V0004_SQL),
+    (5, V0005_SQL),
+)
 
 
 class SqliteMigrationError(RuntimeError):

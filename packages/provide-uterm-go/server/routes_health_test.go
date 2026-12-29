@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // decode unmarshals a JSON response body into a map.
@@ -104,26 +105,19 @@ func TestSecurityPosture(t *testing.T) {
 	if rec := ts.do("GET", "/api/security-posture", "", nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anon posture: %d", rec.Code)
 	}
-	// Admin → full posture (mode present).
+	// Admin → full posture.
 	rec := ts.do("GET", "/api/security-posture", "", adminHeaders())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin posture: %d", rec.Code)
 	}
-	if _, ok := decode(t, rec.Body.Bytes())["mode"]; !ok {
-		t.Fatalf("admin posture missing mode: %s", rec.Body.String())
-	}
-	// Viewer → coarse (no mode).
+	sharedcorpus.Same(t, "for an admin", decode(t, rec.Body.Bytes()), postureOf(ts.srv.cfg))
+	// Viewer → coarse.
 	rec = ts.do("GET", "/api/security-posture", "", viewerHeaders())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("viewer posture: %d", rec.Code)
 	}
 	body := decode(t, rec.Body.Bytes())
-	if _, ok := body["mode"]; ok {
-		t.Fatalf("viewer posture leaked mode: %v", body)
-	}
-	if body["environment"] == nil || body["secure"] == nil {
-		t.Fatalf("viewer posture missing coarse fields: %v", body)
-	}
+	sharedcorpus.Same(t, "for a viewer", body, map[string]any{"environment": "production", "secure": true})
 }
 
 // "capture.socket_mode" is listed when the capture sockets let the socket
@@ -143,6 +137,24 @@ func TestHealthListsTheCaptureSocketModeOnlyWhenItIsOwnerAndGroup(t *testing.T) 
 		ts.srv.MarkReady()
 		if got := decode(t, ts.do("GET", "/api/health", "", nil).Body.Bytes())["features"]; !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("mode %o: features %v", tc.mode, got)
+		}
+	}
+}
+
+// A client that reads one of these leaves the matter to the server, so only
+// what the server does is listed.
+func TestHealthListsWhatACaptureServerDoes(t *testing.T) {
+	for owner, want := range map[string][]any{
+		"pam_user": {"viewers.revoke.subject", "sessions.capture.owner.pam_user", "capture.input", "sessions.capture.adopt"},
+		"hook":     {"viewers.revoke.subject", "sessions.capture.owner.hook", "capture.input", "sessions.capture.adopt"},
+		"none":     {"viewers.revoke.subject", "capture.input", "sessions.capture.adopt"},
+	} {
+		ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
+			cfg.Pam.Mode, cfg.Pam.CaptureOwner = "capture", owner
+		})
+		ts.srv.MarkReady()
+		if got := decode(t, ts.do("GET", "/api/health", "", nil).Body.Bytes())["features"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: features %v", owner, got)
 		}
 	}
 }

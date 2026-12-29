@@ -14,7 +14,7 @@ import (
 func TestBrowserPrincipalTypedNil(t *testing.T) {
 	ws := newBrowserWS("x")
 	ws.principal = (*Principal)(nil) // typed nil inside the interface
-	mustEqual(t, browserPrincipalSubjectID(ws), (*string)(nil), "typed-nil principal exempt")
+	mustEqual(t, browserPrincipal(ws), (*Principal)(nil), "typed-nil principal exempt")
 }
 
 func TestRollbackNoPrincipal(t *testing.T) {
@@ -33,8 +33,7 @@ func TestRollbackNoPrincipal(t *testing.T) {
 
 func TestRegisterBrowserRedactsInitialSnapshot(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
-		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		c.Redactor = upperRedactor
+		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "secret"}}}
 	})
 	st := registerWorkerState(h, "w1", &fakeWorkerWS{})
 	st.LastSnapshot = map[string]any{"screen": "secret", "type": "snapshot"}
@@ -106,7 +105,6 @@ func (errIdentityProvider) ResolvePrincipal(context.Context, BrowserConn) (any, 
 func TestPayloadsByRolePrepareError(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		c.Redactor = upperRedactor
 		c.IdentityProvider = errIdentityProvider{}
 	})
 	a := newBrowserWS("a")
@@ -177,7 +175,6 @@ func TestSendWorkerCancellationPropagates(t *testing.T) {
 func TestRedactSnapshotPrepareError(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		c.Redactor = upperRedactor
 		c.IdentityProvider = errIdentityProvider{}
 	})
 	_, err := h.Router.RedactSnapshotForRecipient(bg(), "w1", map[string]any{"screen": "s"}, newBrowserWS("r"))

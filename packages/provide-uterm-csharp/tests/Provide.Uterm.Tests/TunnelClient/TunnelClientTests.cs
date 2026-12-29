@@ -4,12 +4,35 @@
 //
 
 using System.Text;
+using Provide.Uterm.Tests.Cli;
 using Provide.Uterm.TunnelClient;
 
 namespace Provide.Uterm.Tests.TunnelClient;
 
 public class TunnelClientTests
 {
+    [Fact]
+    public async Task Receive_counts_the_whole_message_including_the_header()
+    {
+        foreach (var row in SecurityCorpus.Rows("tunnelclient_golden.json", "receive_limits", 2))
+        {
+            await using var desk = await TunnelDesk.OpenAsync();
+            await using var client = new Uterm.TunnelClient.Client(desk.Url.Replace("http", "ws", StringComparison.Ordinal) + "/tunnel/t-1", "worker-token");
+            await client.ConnectAsync();
+            var peer = await desk.Opened;
+            var count = row.GetProperty("bytes").GetInt32();
+            var receive = client.RecvAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await peer.SendAsync(new byte[count]);
+            if (row.GetProperty("accepted").GetBoolean())
+                Assert.Equal(count - 2, (await receive).Payload.Length);
+            else
+            {
+                await Assert.ThrowsAsync<IOException>(() => receive);
+                Assert.False(client.Connected);
+            }
+        }
+    }
+
     [Fact]
     public void Codec_RoundTrip_AllChannels()
     {
@@ -54,78 +77,5 @@ public class TunnelClientTests
     public void DecodeFrame_TooShort_Throws()
     {
         Assert.Throws<ArgumentException>(() => TunnelCodec.DecodeFrame(new byte[] { 0x01 }));
-    }
-
-    [Fact]
-    public async Task HttpInspectProxy_ForwardsAndRecords()
-    {
-        using var upstream = new System.Net.HttpListener();
-        var upstreamPort = FreePort();
-        upstream.Prefixes.Add($"http://127.0.0.1:{upstreamPort}/");
-        upstream.Start();
-        var upTask = Task.Run(async () =>
-        {
-            var ctx = await upstream.GetContextAsync();
-            var body = Encoding.UTF8.GetBytes("upstream-body");
-            ctx.Response.StatusCode = 200;
-            ctx.Response.ContentLength64 = body.Length;
-            await ctx.Response.OutputStream.WriteAsync(body);
-            ctx.Response.Close();
-        });
-
-        var proxy = new HttpInspectProxy($"http://127.0.0.1:{upstreamPort}");
-        await proxy.StartAsync("127.0.0.1", 0);
-        try
-        {
-            using var http = new HttpClient();
-            var resp = await http.GetStringAsync($"http://127.0.0.1:{proxy.Port}/path");
-            Assert.Equal("upstream-body", resp);
-            Assert.Contains(proxy.Transactions, t => t.Path.Contains("path", StringComparison.Ordinal) && t.Status == 200);
-        }
-        finally
-        {
-            await proxy.StopAsync();
-            upstream.Stop();
-        }
-    }
-
-    [Fact]
-    public async Task PtyShare_StartsAndStops()
-    {
-        var cmd = OperatingSystem.IsWindows() ? "cmd /c exit 0" : "true";
-        await using var share = new PtyShareSession(cmd);
-        await share.StartAsync();
-        // Process may exit quickly; Start must not throw.
-        await share.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task PtyShare_AbsoluteAndMultiToken_Launch()
-    {
-        // Absolute path branch (Unix) / multi-token (Windows cmd).
-        if (OperatingSystem.IsWindows())
-        {
-            await using var s = new PtyShareSession("cmd /c echo hi");
-            await s.StartAsync();
-            await s.DisposeAsync();
-        }
-        else
-        {
-            await using var s = new PtyShareSession("/bin/echo");
-            await s.StartAsync();
-            await s.DisposeAsync();
-            await using var multi = new PtyShareSession("echo hello-share");
-            await multi.StartAsync();
-            await multi.DisposeAsync();
-        }
-    }
-
-    private static int FreePort()
-    {
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
     }
 }

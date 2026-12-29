@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 from provide.uterm.shell.commands import CommandDispatcher
 
@@ -36,118 +36,9 @@ async def test_cmd_fetch_no_url():
     assert "usage: fetch" in first_data(frames)
 
 
-async def test_cmd_fetch_urllib_success():
-    mock_response = MagicMock()
-    mock_response.status = 200
-    mock_response.read.return_value = b"Hello world"
-    mock_response.__enter__ = lambda s: s
-    mock_response.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_response):
-        d = make_dispatcher()
-        frames = await d.dispatch("fetch http://example.com")
-    data = first_data(frames)
-    assert "HTTP 200" in data
-    assert "Hello world" in data
-
-
-async def test_cmd_fetch_urllib_4xx():
-    mock_response = MagicMock()
-    mock_response.status = 404
-    mock_response.read.return_value = b"Not Found"
-    mock_response.__enter__ = lambda s: s
-    mock_response.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_response):
-        d = make_dispatcher()
-        frames = await d.dispatch("fetch http://example.com/missing")
-    data = first_data(frames)
-    assert "HTTP 404" in data
-
-
-async def test_cmd_fetch_urllib_5xx():
-    mock_response = MagicMock()
-    mock_response.status = 500
-    mock_response.read.return_value = b"Server Error"
-    mock_response.__enter__ = lambda s: s
-    mock_response.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_response):
-        d = make_dispatcher()
-        frames = await d.dispatch("fetch http://example.com/error")
-    data = first_data(frames)
-    assert "HTTP 500" in data
-
-
-async def test_cmd_fetch_body_truncated():
-    mock_response = MagicMock()
-    mock_response.status = 200
-    mock_response.read.return_value = b"X" * 900
-    mock_response.__enter__ = lambda s: s
-    mock_response.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_response):
-        d = make_dispatcher()
-        frames = await d.dispatch("fetch http://example.com/big")
-    data = first_data(frames)
-    assert "…" in data
-
-
-async def test_cmd_fetch_exception():
-    with patch("urllib.request.urlopen", side_effect=Exception("connection refused")):
-        d = make_dispatcher()
-        frames = await d.dispatch("fetch http://badhost")
-    assert "connection refused" in first_data(frames)
-
-
-async def test_cmd_fetch_js_fetch_path():
-    """Cover the js.fetch branch by injecting a fake 'js' module."""
-    import sys
-    import types
-
-    fake_resp = MagicMock()
-    fake_resp.status = 200
-
-    # Make .text() an async callable
-    async def fake_text():
-        return "js-body"
-
-    fake_resp.text = fake_text
-
-    async def fake_fetch(url, opts=None):
-        return fake_resp
-
-    fake_js = types.ModuleType("js")
-    fake_js.fetch = fake_fetch
-    sys.modules["js"] = fake_js
-    try:
-        d = make_dispatcher()
-        frames = await d.dispatch("fetch http://example.com")
-        data = first_data(frames)
-        assert "HTTP 200" in data
-        assert "js-body" in data
-    finally:
-        del sys.modules["js"]
-
-
 # ---------------------------------------------------------------------------
 # fetch -X POST tests
 # ---------------------------------------------------------------------------
-
-
-async def test_cmd_fetch_post_urllib():
-    mock_response = MagicMock()
-    mock_response.status = 201
-    mock_response.read.return_value = b"Created"
-    mock_response.__enter__ = lambda s: s
-    mock_response.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_response):
-        d = make_dispatcher()
-        frames = await d.dispatch('fetch -X POST http://example.com {"key": "val"}')
-    data = first_data(frames)
-    assert "HTTP 201" in data
-    assert "Created" in data
 
 
 async def test_cmd_fetch_minus_x_no_method():
@@ -160,35 +51,6 @@ async def test_cmd_fetch_minus_x_no_url():
     d = make_dispatcher()
     frames = await d.dispatch("fetch -X POST")
     assert "usage: fetch" in first_data(frames)
-
-
-async def test_cmd_fetch_js_fetch_post():
-    """Cover the js.fetch branch with -X POST."""
-    import sys
-    import types
-
-    fake_resp = MagicMock()
-    fake_resp.status = 200
-
-    async def fake_text():
-        return "js-post-body"
-
-    fake_resp.text = fake_text
-
-    async def fake_fetch(url, opts=None):
-        return fake_resp
-
-    fake_js = types.ModuleType("js")
-    fake_js.fetch = fake_fetch
-    sys.modules["js"] = fake_js
-    try:
-        d = make_dispatcher()
-        frames = await d.dispatch("fetch -X POST http://example.com hello")
-        data = first_data(frames)
-        assert "HTTP 200" in data
-        assert "js-post-body" in data
-    finally:
-        del sys.modules["js"]
 
 
 # ---------------------------------------------------------------------------

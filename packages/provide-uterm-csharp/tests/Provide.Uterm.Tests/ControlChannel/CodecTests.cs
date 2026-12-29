@@ -4,6 +4,7 @@
 //
 
 using System.Text;
+using System.Text.Json;
 using Provide.Uterm.ControlChannel;
 using Xunit;
 
@@ -114,5 +115,35 @@ public class CodecTests
 
         Assert.Single(partial);
         Assert.Equal("ping", Assert.IsType<ControlChunk>(partial[0]).Control["type"]);
+    }
+
+    // Replays reject of testdata/control_channel_golden.json, recorded from Python.
+    [Fact]
+    public void Decoder_refuses_what_the_reference_refuses()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("control_channel_golden.json")));
+        var rows = golden.RootElement.GetProperty("reject").EnumerateArray().ToList();
+        Assert.Equal(19, rows.Count);
+        foreach (var row in rows)
+        {
+            var name = row.GetProperty("name").GetString();
+            var reported = new List<string>();
+            var decoder = new ControlFrameDecoder(new DecoderOptions { OnError = reported.Add });
+            var error = Record.Exception(() =>
+            {
+                foreach (var chunk in row.GetProperty("chunks").EnumerateArray())
+                {
+                    decoder.Feed(chunk.GetString()!);
+                }
+
+                if (row.GetProperty("finish").GetBoolean())
+                {
+                    decoder.Finish();
+                }
+            });
+            var refusal = Assert.IsType<ProtocolException>(error);
+            Assert.Equal((name, row.GetProperty("error").GetString()), (name, refusal.Message));
+            Assert.Equal(row.GetProperty("on_error").EnumerateArray().Select(e => e.GetString()), reported);
+        }
     }
 }

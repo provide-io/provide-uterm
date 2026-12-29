@@ -25,6 +25,8 @@ interface RequestsGolden {
     answer: unknown;
     status: number;
     no_json: boolean;
+    /** What the server said, where the client hands on something else. */
+    served?: unknown;
   }>;
 }
 
@@ -68,6 +70,8 @@ const INVOKE: Record<string, (client: HijackClient) => Promise<unknown>> = {
       timeoutMs: 50,
       pollIntervalMs: 5,
     }),
+  "keys that are held for approval": (c) => c.send("w1", "h1", { keys: "sudo id\n" }),
+  "keys that are kept until the line is complete": (c) => c.send("w1", "h1", { keys: "su" }),
   stepping: (c) => c.step("w1", "h1"),
   releasing: (c) => c.release("w1", "h1"),
   "a snapshot": (c) => c.snapshot("w1", "h1"),
@@ -97,6 +101,7 @@ const INVOKE: Record<string, (client: HijackClient) => Promise<unknown>> = {
     c.updatePreviousSession("sess-1", { owner: "blackbetty:7", visibility: "operator" }),
   "a refusal": (c) => c.step("w1", "h1"),
   "a server fault": (c) => c.step("w1", "h1"),
+  "a redirect": (c) => c.step("w1", "h1"),
   "an answer that is not json": (c) => c.step("w1", "h1"),
   "a created answer": (c) => c.acquire("w1"),
   "an answer with no content": (c) => c.release("w1", "h1"),
@@ -106,7 +111,7 @@ describe("what the client asks for", () => {
   it.each(golden.calls)("$name", async (record) => {
     // `null` is a body somebody might mean, so "there is none" is said with a
     // flag rather than smuggled through the value.
-    const { calls, transport } = recorder(record.status, record.no_json ? null : (record.answer as unknown));
+    const { calls, transport } = recorder(record.status, record.no_json ? null : (record.served ?? record.answer));
     const client = new HijackClient({ transport });
     const answer = (await (INVOKE[record.name] as (c: HijackClient) => Promise<unknown>)(client)) as {
       ok: boolean;
@@ -179,6 +184,21 @@ describe("what the client makes of an answer", () => {
     for (const status of [200, 201, 204, 299]) {
       const { transport } = recorder(status, { fine: true });
       expect((await new HijackClient({ transport }).step("w1", "h1")).ok).toBe(true);
+    }
+  });
+
+  it("tells keys that were typed from keys that were not", async () => {
+    for (const [body, typed] of [
+      [{ ok: true }, true],
+      [{ ok: false, status: "of a kind to come" }, false],
+      // Only the word of the server counts, not a value that is merely false.
+      [{ ok: 0 }, true],
+      [{ matched: false }, true],
+      ["queued", true],
+      [null, true],
+    ] as const) {
+      const transport: HijackTransport = { request: async () => ({ status: 202, json: () => body, text: "" }) };
+      expect(await new HijackClient({ transport }).send("w1", "h1", { keys: "ls\r" })).toEqual({ ok: typed, body });
     }
   });
 
@@ -270,6 +290,24 @@ describe("what the client writes down", () => {
       },
     }).step("w1", "h1");
     expect(called).toBe(0);
+  });
+
+  it("quotes no credentials of a URL the transport names", async () => {
+    // The runtime's own fetch refuses such a URL, and quotes the whole of it.
+    const said: unknown[] = [];
+    const client = new HijackClient({
+      transport: {
+        request: async (_method, path) => {
+          await fetch(`http://user:hunter2@h.example${path}?token=hunter2`); // pragma: allowlist secret
+          throw new Error("not reached");
+        },
+      },
+      logger: { requestFailed: (_method, _path, _status, body) => said.push(body) },
+    });
+    const answer = await client.health();
+    const error = "Request cannot be constructed from a URL that includes credentials: ";
+    expect(answer).toStrictEqual({ ok: false, body: { error: `${error}http://***@h.example/api/health?***` } });
+    expect(said).toStrictEqual(["TypeError"]);
   });
 
   it("reports a transport failure with no status at all", async () => {

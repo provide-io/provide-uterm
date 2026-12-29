@@ -505,7 +505,7 @@ truncation lines — which violated the "no pragma when the line hosts a killabl
 sibling" policy above (the `"utf-8"` decoder/encoder and `"replace"` handler each
 host killable `"XXutf-8XX"`/`"XXreplaceXX"`→LookupError and `errors=None`→
 UnicodeDecodeError siblings). The pragmas were removed; the killable siblings are
-now killed by a fork-free suite (`test_connector_mutation_mocked_part2.py`:
+now killed by a fork-free suite (`test_connector_kill_mocked.py`:
 invalid-UTF-8→U+FFFD; buffer cap at exactly 32769), and the 3 genuine residuals —
 two `utf-8`→`UTF-8` codec case-folds and the `> 32768`→`>=` clamp no-op — are
 documented in `mutation_equivalents.toml` with exact mutant IDs. Mutant set + IDs
@@ -614,7 +614,7 @@ from provide.uterm.server.bridge.hub.router_impl import MessageRouter
 __all__ = ["MessageRouter"]
 ```
 
-A re-export shim — the same shape this document and CLAUDE.md exclude
+A re-export shim — the same shape this document and AGENTS.md exclude
 elsewhere as a 0-mutant non-target (`manager/process.py`). The router was split
 for the 777-LOC limit and the documented rule for that ("the extracted sibling
 module is added to `source_paths` so its mutants stay enforced") was not
@@ -629,7 +629,7 @@ applied, so the router service's real code has never been mutation-tested:
 | `router_redaction.py` | 88 | no |
 
 `approvals.py` (192 lines) is the `approval_store` service and is not listed
-either. So two of the nine refactor-#16 hub services that CLAUDE.md describes
+either. So two of the nine refactor-#16 hub services that AGENTS.md describes
 as being on the perimeter are, in practice, unenforced.
 
 ### Measured cost
@@ -1014,3 +1014,18 @@ first — an unwired file falls back to the root selection, where its own tests
 may be absent from what mutmut binds. Split survivors per function and hand
 each to a separate agent writing its own test file; take one combined
 measurement at the end rather than per-agent.
+
+## Wave 12 — who a caller is (2026-12-25)
+
+`server/auth.py` (575 mutants), `server/app/auth.py` (286) and
+`server/public_key_text.py` (83) are on the perimeter at `killed==100`, with one
+equivalent among them (a codec name's case). The existing behaviour suites left
+some 390 survivors, among them real gaps: nothing noticed when a token's issuer
+was not checked, when `sub` and `exp` were not required, or when an operator's
+or viewer's API key came out with another role. `test_auth_identity_kill.py` and
+`test_auth_startup_kill.py` close the rest: whole principals, whole audit events,
+and each refusal's whole text.
+
+Defaults that no input could reach (`getattr` on a field the config always has,
+`or ""` before a parse that rejects both) were removed from the source rather
+than excused.

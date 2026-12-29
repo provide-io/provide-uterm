@@ -3,73 +3,41 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { parseWsUrl } from "../connectors/websocket.ts";
-import { assertConnectorTargetAllowed, EgressBlockedError } from "../egress/index.ts";
-import { coerceSection, validateSection } from "../serverconfig/index.ts";
-import { type SessionDefinition, sessionDefinitionFrom } from "./session-status.ts";
+import { auditEvent } from "./audit-event.ts";
+import { type AppServices, type RouteCall, refusal } from "./feature.ts";
+import { jsonObject } from "./request-body.ts";
+import { answered, changeableSession, programsRefused, tenantNamed } from "./session-access.ts";
 
-const MUTABLE = [
-  "display_name",
-  "input_mode",
-  "visibility",
-  "auto_start",
-  "tags",
-  "recording_enabled",
-  "connector_config",
-  "owner",
-];
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Check the effective target even when the patch changes only metadata. */
-async function checkTarget(
-  { connector_type: type, connector_config: config }: SessionDefinition,
-  blockPrivate: boolean,
-) {
-  let host: string;
-  if (type === "ssh" || type === "telnet") {
-    if (type === "ssh" && config.client_key_path != null) {
-      throw new EgressBlockedError("ssh connector_config.client_key_path is not supported");
-    }
-    if (config.host == null) return;
-    host = String(config.host);
-  } else if (type === "websocket") {
-    if (config.url == null) throw new EgressBlockedError("websocket connector requires connector_config.url");
-    const url = String(config.url);
-    const parsed = parseWsUrl(url);
-    if (parsed.scheme !== "ws" && parsed.scheme !== "wss") {
-      throw new EgressBlockedError("websocket connector_config.url scheme must be ws or wss");
-    }
-    if (!parsed.host) throw new EgressBlockedError("websocket connector_config.url must include a host");
-    if (!URL.canParse(url)) throw new EgressBlockedError("websocket connector_config.url is not a valid URL");
-    host = new URL(url).hostname;
-  } else {
-    return;
+/** PATCH changes the current definition through the same lifecycle as internal requests. */
+export async function sessionUpdate(app: AppServices, call: RouteCall): Promise<Response> {
+  const session = await changeableSession(app, call, "session.control.update");
+  if (session instanceof Response) {
+    return session;
   }
-  await assertConnectorTargetAllowed(host, { blockPrivate });
-}
-
-/** Return the entire validated replacement, the original on a no-op, or the first validation error. */
-export async function sessionUpdate(
-  current: SessionDefinition,
-  body: Record<string, unknown>,
-  blockPrivate: boolean,
-): Promise<SessionDefinition | string> {
-  // Filter before the configuration loader can fold unknown keys into connector_config.
-  const keys = MUTABLE.filter((key) => Object.hasOwn(body, key));
-  if (!keys.length) return current;
-  if ("connector_config" in body && !isObject(body.connector_config)) return "connector_config must be an object";
-  const merged = { ...current, ...Object.fromEntries(keys.map((key) => [key, body[key]])) };
-  try {
-    const error = validateSection("SessionDefinition", merged)[0];
-    if (error) return error.msg;
-    const next = sessionDefinitionFrom(coerceSection("SessionDefinition", merged), current.created_at);
-    await checkTarget(next, blockPrivate);
-    return next;
-  } catch (error) {
-    if (error instanceof EgressBlockedError || error instanceof TypeError) return error.message;
-    throw error;
+  const body = await jsonObject(call.request);
+  if (body instanceof Response) {
+    return body;
   }
+  const programs =
+    "connector_config" in body ? await programsRefused(app, call.principal, session.connector_type) : undefined;
+  const refused = programs ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
+  }
+  const allowOwnerChange = "owner" in body;
+  if (allowOwnerChange && !(await app.hub.authorization.isAdmin(call.principal))) {
+    return refusal(403, "admin privileges required to reassign owner");
+  }
+  const { session_id: sessionId, owner: from } = session;
+  return answered(async () => {
+    try {
+      return await app.sessions.update(sessionId, body, { allowOwnerChange });
+    } finally {
+      // Also when something after it failed: the owner is the new one.
+      const to = app.registry.definition(sessionId)?.owner;
+      if (allowOwnerChange && to !== undefined && to !== from) {
+        auditEvent(app, call, "session.owner_change", sessionId, { from, to });
+      }
+    }
+  });
 }

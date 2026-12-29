@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Collections.Concurrent;
-using System.Text.Json;
+using System.Runtime.CompilerServices;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.DeckMux;
 
@@ -14,7 +14,11 @@ public interface IDeckMuxBroadcaster
     Task BroadcastAsync(string workerId, Dictionary<string, object?> msg, CancellationToken ct = default);
 }
 
-/// <summary>Mutable session presence state (scroll/pin/owner). Distinct from identity SessionPresence.</summary>
+/// <summary>
+/// Mutable session presence state (scroll/pin/owner). Distinct from identity
+/// UserPresence. The object-typed members hold what the browser sent, whatever
+/// its JSON type, because Python stores and re-broadcasts these unconverted.
+/// </summary>
 public sealed class SessionPresence
 {
     public string UserId { get; set; } = "";
@@ -22,15 +26,15 @@ public sealed class SessionPresence
     public string Color { get; set; } = "#4a9eff";
     public string Role { get; set; } = "viewer";
     public string Initials { get; set; } = "??";
-    public int ScrollLine { get; set; }
+    public object? ScrollLine { get; set; } = 0;
     public object? ScrollRange { get; set; }
-    public int TotalLines { get; set; }
+    public object? TotalLines { get; set; } = 0;
     public Dictionary<string, object?>? Selection { get; set; }
     public Dictionary<string, object?>? Pin { get; set; }
-    public bool Typing { get; set; }
+    public object? Typing { get; set; } = false;
     public string QueuedKeys { get; set; } = "";
-    public int Cols { get; set; }
-    public int Rows { get; set; }
+    public object? Cols { get; set; } = 0;
+    public object? Rows { get; set; } = 0;
     public bool IsOwner { get; set; }
     public double LastActivityAt { get; set; }
 
@@ -64,6 +68,12 @@ public sealed class PresenceStore
     public int Count
     {
         get { lock (_lock) return _users.Count; }
+    }
+
+    /// <summary>The colours in use.</summary>
+    public HashSet<string> TakenColors()
+    {
+        lock (_lock) return _users.Values.Select(user => user.Color).ToHashSet();
     }
 
     public SessionPresence Add(string userId, string name, string color, string role, string initials)
@@ -127,6 +137,11 @@ public sealed class PresenceStore
         }
     }
 
+    /// <summary>
+    /// Apply fields to a user. Not ok when the user is absent or any value is
+    /// refused (see <see cref="PresenceValue"/>); the stored user is then
+    /// unchanged.
+    /// </summary>
     public (SessionPresence? User, bool Ok) Update(string userId, Dictionary<string, object?> fields)
     {
         lock (_lock)
@@ -136,33 +151,44 @@ public sealed class PresenceStore
                 return (null, false);
             }
 
+            var accepted = new Dictionary<string, object?>();
             foreach (var (k, v) in fields)
+            {
+                if (!PresenceValue.TryAccept(k, v, out var stored))
+                {
+                    return (null, false);
+                }
+
+                accepted[k] = stored;
+            }
+
+            foreach (var (k, v) in accepted)
             {
                 switch (k)
                 {
                     case "scroll_line":
-                        p.ScrollLine = CoerceInt(v);
+                        p.ScrollLine = v;
                         break;
                     case "scroll_range":
                         p.ScrollRange = v;
                         break;
                     case "total_lines":
-                        p.TotalLines = CoerceInt(v);
+                        p.TotalLines = v;
                         break;
                     case "selection":
-                        p.Selection = AsDict(v);
+                        p.Selection = (Dictionary<string, object?>?)v;
                         break;
                     case "pin":
-                        p.Pin = AsDict(v);
+                        p.Pin = (Dictionary<string, object?>?)v;
                         break;
                     case "typing":
-                        p.Typing = v is true;
+                        p.Typing = v;
                         break;
                     case "cols":
-                        p.Cols = CoerceInt(v);
+                        p.Cols = v;
                         break;
                     case "rows":
-                        p.Rows = CoerceInt(v);
+                        p.Rows = v;
                         break;
                     case "queued_keys":
                         p.QueuedKeys = v?.ToString() ?? "";
@@ -189,156 +215,147 @@ public sealed class PresenceStore
         }
     }
 
-    public Dictionary<string, object?> GetSyncPayload(Dictionary<string, object?>? config = null)
+    /// <summary>Everybody who is here, in the order in which they came.</summary>
+    public Dictionary<string, object?> GetSyncPayload()
     {
         lock (_lock)
         {
-            var users = new List<object>();
-            foreach (var id in _order)
-            {
-                if (_users.TryGetValue(id, out var u))
-                {
-                    users.Add(u.ToDict());
-                }
-            }
-
-            string? ownerId = _users.Values.FirstOrDefault(u => u.IsOwner)?.UserId;
             return new Dictionary<string, object?>
             {
                 ["type"] = "presence_sync",
-                ["users"] = users,
-                ["config"] = config ?? new Dictionary<string, object?>
+                ["users"] = _order.Select(id => (object)_users[id].ToDict()).ToList(),
+                ["config"] = new Dictionary<string, object?>
                 {
                     ["auto_transfer_idle_s"] = 30,
                     ["keystroke_queue"] = "display",
                 },
-                ["owner_id"] = ownerId,
+
+                // The reference leaves it out, and its page then takes the control mark off
+                // whoever has it each time somebody joins.
+                ["owner_id"] = _users.Values.FirstOrDefault(user => user.IsOwner)?.UserId,
             };
         }
-    }
-
-    private static int CoerceInt(object? v) =>
-        v switch
-        {
-            int i => i,
-            long l => (int)l,
-            double d => (int)d,
-            JsonElement je when je.ValueKind == JsonValueKind.Number => je.TryGetInt32(out var i) ? i : 0,
-            _ => 0,
-        };
-
-    private static Dictionary<string, object?>? AsDict(object? v)
-    {
-        if (v is null) return null;
-        if (v is Dictionary<string, object?> d) return d;
-        if (v is IDictionary<string, object?> id)
-        {
-            return id.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
-        }
-
-        if (v is JsonElement je && je.ValueKind == JsonValueKind.Object)
-        {
-            var outd = new Dictionary<string, object?>();
-            foreach (var prop in je.EnumerateObject())
-            {
-                outd[prop.Name] = prop.Value.ValueKind switch
-                {
-                    JsonValueKind.String => prop.Value.GetString(),
-                    JsonValueKind.Number => prop.Value.TryGetInt64(out var l) ? l : prop.Value.GetDouble(),
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    JsonValueKind.Null => null,
-                    _ => prop.Value.ToString(),
-                };
-            }
-
-            return outd;
-        }
-
-        return null;
     }
 }
 
 /// <summary>
 /// DeckMux presence + control-transfer service (Python DeckMuxPresence / Go deckmux.DeckMuxPresence).
+/// Somebody is present for as long as one of their connections is open, however still they
+/// sit and however many tabs they have. What a session keeps goes with the last connection.
 /// </summary>
 public sealed class DeckMuxPresence
 {
     private readonly IDeckMuxBroadcaster _hub;
-    private readonly ConcurrentDictionary<string, PresenceStore> _stores = new();
-    private readonly ConcurrentDictionary<object, string> _connUserIds = new();
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
+
+    /// <summary>What a connection without a login is called, for as long as it is one.</summary>
+    private readonly ConditionalWeakTable<object, string> _anonymous = [];
+    private readonly Func<string> _mint;
+
+    /// <summary>Who is in a session, and whose each open connection is.</summary>
+    private sealed class Session
+    {
+        public PresenceStore Store { get; } = new();
+
+        public Dictionary<object, string> Connections { get; } = new(ReferenceEqualityComparer.Instance);
+    }
 
     private static readonly string[] PresenceUpdateFields =
     {
         "scroll_line", "scroll_range", "total_lines", "selection", "pin", "typing", "cols", "rows",
     };
 
-    public DeckMuxPresence(IDeckMuxBroadcaster hub) => _hub = hub;
+    internal Func<string, Dictionary<string, object?>>? Options { get; init; }
 
-    public PresenceStore GetStore(string workerId) =>
-        _stores.GetOrAdd(workerId, _ => new PresenceStore());
-
-    public string ResolveOrBindUserId(object ws, string? preferredId = null)
+    public DeckMuxPresence(IDeckMuxBroadcaster hub)
+        : this(hub, () => Guid.NewGuid().ToString("N"))
     {
-        if (_connUserIds.TryGetValue(ws, out var existing))
-        {
-            return existing;
-        }
-
-        var id = string.IsNullOrEmpty(preferredId)
-            ? "u-" + Guid.NewGuid().ToString("N")[..12]
-            : preferredId!;
-        _connUserIds[ws] = id;
-        return id;
     }
 
+    internal DeckMuxPresence(IDeckMuxBroadcaster hub, Func<string> mint)
+    {
+        _hub = hub;
+        _mint = mint;
+    }
+
+    /// <summary>Who is in a session, or null when nobody is.</summary>
+    public PresenceStore? GetStore(string workerId)
+    {
+        lock (_gate) return _sessions.GetValueOrDefault(workerId)?.Store;
+    }
+
+    /// <param name="workerId">The session.</param>
+    /// <param name="ws">The connection.</param>
+    /// <param name="role">What it may do there.</param>
+    /// <param name="who">Who logged in, null for a connection that nobody is known behind.</param>
+    /// <param name="ct">Ends the wait for the others to be told.</param>
     public async Task<Dictionary<string, object?>> OnBrowserConnectAsync(
-        string workerId, object ws, string role, CancellationToken ct = default)
+        string workerId, object ws, string role, Principal? who = null, CancellationToken ct = default)
     {
-        var store = GetStore(workerId);
-        var userId = ResolveOrBindUserId(ws);
-        var name = userId;
-        var initials = userId.Length >= 2 ? userId[^2..].ToUpperInvariant() : "??";
-        var color = IdentityNames.GenerateColor(userId, new HashSet<string>());
-        store.Add(userId, name, color, role, initials);
-        var sync = store.GetSyncPayload();
-        sync["worker_id"] = workerId;
-        if (store.Count > 1)
+        Dictionary<string, object?> sync;
+        string userId;
+        bool company;
+        lock (_gate)
         {
-            await _hub.BroadcastAsync(workerId, sync, ct).ConfigureAwait(false);
+            if (!_sessions.TryGetValue(workerId, out var session)) _sessions[workerId] = session = new Session();
+            var store = session.Store;
+            userId = who?.Identity ?? _anonymous.GetValue(ws, _ => _mint());
+            session.Connections[ws] = userId;
+            if (store.TryGet(userId, out var present))
+            {
+                present!.Role = role; // another tab of theirs: what they hold and where they look stays
+            }
+            else
+            {
+                var name = who?.Name ?? IdentityNames.GenerateName(userId);
+                store.Add(userId, name, IdentityNames.GenerateColor(userId, store.TakenColors()), role, IdentityNames.GenerateInitials(name));
+            }
+
+            sync = store.GetSyncPayload();
+            if (Options != null) sync["config"] = Options(workerId);
+            company = store.Count > 1;
         }
 
-        return sync;
+        if (company) await _hub.BroadcastAsync(workerId, sync, ct).ConfigureAwait(false);
+
+        // Only this browser is told that it is this person. The list does not say so: whoever
+        // has another tab open already is not the last one of it.
+        return new(sync) { ["your_id"] = userId };
     }
 
+    /// <summary>A connection has ended. The others are told once it was somebody's last.</summary>
     public async Task OnBrowserDisconnectAsync(string workerId, object ws, CancellationToken ct = default)
     {
-        if (!_connUserIds.TryRemove(ws, out var userId))
+        string? userId;
+        lock (_gate)
         {
-            return;
+            if (!_sessions.TryGetValue(workerId, out var session)
+                || !session.Connections.Remove(ws, out userId)
+                || session.Connections.ContainsValue(userId))
+            {
+                return;
+            }
+
+            session.Store.Remove(userId);
+            if (session.Connections.Count == 0) _sessions.Remove(workerId);
         }
 
-        var store = GetStore(workerId);
-        var (_, removed) = store.Remove(userId);
-        if (removed)
-        {
-            await _hub.BroadcastAsync(
-                workerId,
-                new Dictionary<string, object?>
-                {
-                    ["type"] = "presence_leave",
-                    ["user_id"] = userId,
-                },
-                ct).ConfigureAwait(false);
-        }
+        var leave = new Dictionary<string, object?> { ["type"] = "presence_leave", ["user_id"] = userId };
+        await _hub.BroadcastAsync(workerId, leave, ct).ConfigureAwait(false);
     }
 
     public async Task HandleMessageAsync(
         string workerId, object ws, Dictionary<string, object?> msg, CancellationToken ct = default)
     {
         var msgType = msg.TryGetValue("type", out var t) ? t?.ToString() : null;
-        var store = GetStore(workerId);
-        var userId = ResolveOrBindUserId(ws);
+        PresenceStore store;
+        string? userId;
+        lock (_gate)
+        {
+            if (!_sessions.TryGetValue(workerId, out var session) || !session.Connections.TryGetValue(ws, out userId)) return;
+            store = session.Store;
+        }
 
         switch (msgType)
         {

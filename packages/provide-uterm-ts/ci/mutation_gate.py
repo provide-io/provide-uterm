@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tomllib
@@ -140,12 +141,54 @@ def describe(key: AllowKey) -> str:
     return f"{file} {mutator}{nth}: {original!r} -> {replacement!r} in {code!r}"
 
 
-def run_stryker() -> None:
-    subprocess.run(["npx", "stryker", "run"], cwd=MODULE_ROOT, check=False)
+def perimeter() -> list[str]:
+    """The files that stryker.config.mjs has mutated."""
+    script = "import config from './stryker.config.mjs'; console.log(JSON.stringify(config.mutate))"
+    listed = subprocess.run(
+        ["node", "--input-type=module", "--eval", script], cwd=MODULE_ROOT, check=True, capture_output=True, text=True
+    )
+    files: list[str] = json.loads(listed.stdout)
+    return files
 
 
-def collect_survivors() -> list[dict[str, object]]:
-    """Read Stryker's JSON report into a flat survivor list.
+def shard_of(files: list[str], sizes: dict[str, int], index: int, count: int) -> list[str]:
+    """The files of one shard, by dealing the largest first to whichever shard has least."""
+    loads = [0] * count
+    shard: list[str] = []
+    for file in sorted(files, key=lambda name: (-sizes[name], name)):
+        lightest = loads.index(min(loads))
+        loads[lightest] += sizes[file]
+        if lightest == index - 1:
+            shard.append(file)
+    return sorted(shard)
+
+
+def parse_shard(text: str) -> tuple[int, int]:
+    index, _, count = text.partition("/")
+    if not (index.isdecimal() and count.isdecimal() and 1 <= int(index) <= int(count)):
+        raise argparse.ArgumentTypeError(f"{text!r} is not INDEX/COUNT")
+    return int(index), int(count)
+
+
+def run_stryker(shard: tuple[int, int] | None) -> None:
+    # A run that fails before it reports would leave the last one's report to be scored.
+    REPORT_FILE.unlink(missing_ok=True)
+    # Stryker has each of its runners use one vitest worker, and this variable
+    # overrides that. With several, the test that kills a mutant ends the others
+    # before any result is in, and a mutant without results counts as a survivor.
+    env = {name: value for name, value in os.environ.items() if name != "VITEST_MAX_WORKERS"}
+    command = ["npx", "stryker", "run"]
+    if shard is not None:
+        files = perimeter()
+        sizes = {name: (MODULE_ROOT / name).stat().st_size for name in files}
+        chosen = shard_of(files, sizes, *shard)
+        print(f"shard {shard[0]} of {shard[1]}: {', '.join(chosen)}", flush=True)
+        command += ["--mutate", ",".join(chosen)]
+    subprocess.run(command, cwd=MODULE_ROOT, check=False, env=env)
+
+
+def collect_survivors() -> tuple[list[dict[str, object]], set[str]]:
+    """Read Stryker's JSON report into a flat survivor list, and the files it is about.
 
     The JSON reporter is used rather than the clear-text one on purpose: the
     clear-text output truncates per-mutant diffs on a run this size, which is
@@ -173,7 +216,7 @@ def collect_survivors() -> list[dict[str, object]]:
                         "key": keys_by_id[str(mutant["id"])],
                     }
                 )
-    return survivors
+    return survivors, set(report.get("files", {}))
 
 
 def main() -> int:
@@ -183,18 +226,25 @@ def main() -> int:
         action="store_true",
         help="Score an existing reports/mutation/mutation.json instead of re-running Stryker.",
     )
+    parser.add_argument(
+        "--shard",
+        type=parse_shard,
+        metavar="INDEX/COUNT",
+        help="Mutate only this part of the perimeter, which is split by files.",
+    )
     args = parser.parse_args()
 
     if not args.skip_run:
-        run_stryker()
+        run_stryker(args.shard)
 
     allowlist = load_allowlist()
-    survivors = collect_survivors()
+    survivors, mutated = collect_survivors()
 
     keyed = [(s, s["key"]) for s in survivors]
     unexcused = [s for s, k in keyed if k not in allowlist]
     excused = [s for s, k in keyed if k in allowlist]
-    stale = sorted(set(allowlist) - {k for _, k in keyed})
+    # An entry of a file that was not mutated says nothing.
+    stale = sorted({k for k in allowlist if k[0] in mutated} - {k for _, k in keyed})
 
     # Survivors are counted, not keys — but unlike the old coordinate key, one
     # entry can no longer quietly cover several survivors: `occurrence` makes the

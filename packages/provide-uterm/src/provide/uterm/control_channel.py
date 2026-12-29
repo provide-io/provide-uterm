@@ -12,11 +12,13 @@ shape while raw Unicode payloads interoperate with browser runtimes.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from string import hexdigits
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.json_nesting import MAX_FRAME_NESTING, nests_deeper
 
 try:
     import orjson  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
@@ -55,13 +57,6 @@ _HEX_DIGITS = frozenset(hexdigits)
 _HEX_BYTE_DIGITS = frozenset(_byte.encode("ascii")[0] for _byte in hexdigits)
 _DLE_STX = bytes((_DLE_BYTE, _STX_BYTE))
 _DLE_STX_VIEW = memoryview(_DLE_STX)
-# Maximum JSON nesting depth in a control frame. The 1 MB frame size limit
-# bounds the *size* of a hostile payload, but a deeply nested structure
-# like `[[[…]]]` of depth ~500 fits in well under 1 MB and would burn
-# stack/CPU on every consumer that walks the decoded object. 32 is well
-# above any legitimate control-frame shape (hello frames are flat dicts,
-# the deepest field — annotations — is two layers).
-_MAX_CONTROL_FRAME_DEPTH = 32
 
 
 class ControlFrameProtocolError(ValueError):
@@ -165,26 +160,22 @@ def is_control_frame(message: str) -> bool:
     return payload_end is not None and payload_end == len(message)
 
 
-def _check_json_depth(value: Any, *, max_depth: int) -> None:
-    """Raise ``ControlFrameProtocolError`` if ``value`` nests deeper than ``max_depth``.
+def _all_finite(payload: dict[str, Any]) -> bool:
+    """Whether every number of the payload is finite.
 
-    Walks the decoded JSON structure iteratively (no Python recursion) so a
-    pathological payload cannot crash this check itself. Strings and
-    primitive leaves count as depth-0; dicts and lists each add 1.
+    ``1e999`` is legal JSON but decodes to infinity, which encodes to a bare
+    ``Infinity`` that is not JSON: passed on, it would break every other
+    decoder on the session.
     """
-    stack: list[tuple[Any, int]] = [(value, 1)]
+    stack: list[Any] = [payload]
     while stack:
-        node, depth = stack.pop()
-        if depth > max_depth:
-            raise ControlFrameProtocolError(f"control payload nests deeper than {max_depth}")
-        if isinstance(node, dict):
-            for child in node.values():
-                if isinstance(child, (dict, list)):
-                    stack.append((child, depth + 1))
-        elif isinstance(node, list):
-            for child in node:
-                if isinstance(child, (dict, list)):
-                    stack.append((child, depth + 1))
+        node = stack.pop()
+        for child in node.values() if isinstance(node, dict) else node:
+            if isinstance(child, (dict, list)):
+                stack.append(child)
+            elif isinstance(child, float) and not math.isfinite(child):
+                return False
+    return True
 
 
 class ControlFrameDecoder:
@@ -195,7 +186,7 @@ class ControlFrameDecoder:
         *,
         max_control_payload_bytes: int = _MAX_CONTROL_PAYLOAD_BYTES,
         max_buffer_bytes: int = _DEFAULT_BUFFER_BYTES,
-        max_frame_depth: int = _MAX_CONTROL_FRAME_DEPTH,
+        max_frame_depth: int = MAX_FRAME_NESTING,
         on_error: Callable[[str], None] | None = None,
     ) -> None:
         self._max_control_payload_bytes = max(1, int(max_control_payload_bytes))
@@ -292,19 +283,16 @@ class ControlFrameDecoder:
 
     def _parse_frame_payload(self, payload_raw: str) -> dict[str, Any]:
         """Parse and validate a control frame JSON payload."""
+        if nests_deeper(payload_raw, self._max_frame_depth):
+            raise self._report_error(f"control payload nests deeper than {self._max_frame_depth}")
         try:
             payload = _json_loads(payload_raw)
         except Exception as exc:
             raise self._report_error("invalid control json") from exc
         if not isinstance(payload, dict):
             raise self._report_error("control payload must be an object")
-        try:
-            _check_json_depth(payload, max_depth=self._max_frame_depth)
-        except ControlFrameProtocolError as exc:
-            # ``_report_error`` already fires ``self._on_error(...)``; an inline
-            # notification here would double-fire the callback for one error
-            # (and only adds dead, behaviourally-inert mutable literals).
-            raise self._report_error(str(exc)) from exc
+        if not _all_finite(payload):
+            raise self._report_error("invalid control json")
         return payload
 
     def _payload_end_for_utf8_length(

@@ -172,6 +172,11 @@ func (g *IacNegotiator) Feed(data []byte) (reply, cleaned []byte) {
 	i, n := 0, len(data)
 	for i < n {
 		if g.sbOption >= 0 {
+			if data[i] == iacIAC && i+1 >= n {
+				// The next byte says whether this ends the subnegotiation.
+				g.pending = []byte{iacIAC}
+				break
+			}
 			if data[i] == iacIAC && i+1 < n && data[i+1] == iacSE {
 				g.finishSB()
 				i += 2
@@ -272,12 +277,22 @@ func (g *IacNegotiator) finishSB() {
 	}
 }
 
+// latin1Text decodes data as Latin-1, a code point for each byte, so whatever a
+// client sends is valid text.
+func latin1Text(data []byte) string {
+	runes := make([]rune, len(data))
+	for i, b := range data {
+		runes[i] = rune(b)
+	}
+	return string(runes)
+}
+
 // parseTTypeIS extracts the lowercased terminal name from a TTYPE IS payload.
 func parseTTypeIS(payload []byte) string {
 	if len(payload) == 0 || payload[0] != subIS {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(string(payload[1:])))
+	return strings.ToLower(strings.TrimSpace(latin1Text(payload[1:])))
 }
 
 // parseNewEnvironIS parses an RFC 1572 NEW-ENVIRON IS payload into a map.
@@ -316,9 +331,9 @@ func parseNewEnvironIS(payload []byte) map[string]string {
 				i++
 			}
 		}
-		nm := strings.TrimSpace(string(name))
+		nm := strings.TrimSpace(latin1Text(name))
 		if nm != "" {
-			out[nm] = string(value)
+			out[nm] = latin1Text(value)
 		}
 	}
 	return out

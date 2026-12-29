@@ -5,29 +5,34 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Provide.Uterm.Hub;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Server;
 
-/// <summary>Shared worker/tunnel bearer parsing and constant-time token validation.</summary>
+/// <summary>Who may connect as a worker, by the bearer token he presents.</summary>
 internal static class WorkerBearerAuthentication
 {
     private const string SchemePrefix = "Bearer ";
 
-    internal static bool IsAuthorized(string? authorization, string? expectedToken)
-    {
-        // Preserve the existing C# configuration contract: null or empty means
-        // the optional worker credential gate is disabled.
-        if (string.IsNullOrEmpty(expectedToken)) return true;
+    /// <summary>The token of an <c>Authorization</c> header, or no text.</summary>
+    internal static string Presented(string? authorization) =>
+        authorization is not null && authorization.StartsWith(SchemePrefix, StringComparison.Ordinal)
+            ? authorization[SchemePrefix.Length..].Trim()
+            : string.Empty;
 
-        var provided = authorization is not null
-            && authorization.StartsWith(SchemePrefix, StringComparison.Ordinal)
-                ? authorization[SchemePrefix.Length..].Trim()
-                : string.Empty;
+    /// <summary>Whether <paramref name="provided"/> is the hub's worker token; never when it has none.</summary>
+    internal static bool IsWorkerToken(this TermHub hub, string provided) =>
+        !StartupAuth.IsBlank(hub.WorkerToken)
+        && CryptographicOperations.FixedTimeEquals(DigestToken(provided), DigestToken(hub.WorkerToken!));
 
-        return CryptographicOperations.FixedTimeEquals(
-            DigestToken(provided),
-            DigestToken(expectedToken));
-    }
+    /// <summary>
+    /// Whether whoever presents <paramref name="provided"/> may register a worker. Without a
+    /// token anybody who reaches the hub could, and a worker answers for its session, so the
+    /// program that builds the hub has to ask for that.
+    /// </summary>
+    internal static bool AdmitsWorker(this TermHub hub, string provided) =>
+        StartupAuth.IsBlank(hub.WorkerToken) ? hub.AllowWorkersWithoutToken : hub.IsWorkerToken(provided);
 
     internal static byte[] DigestToken(string token) =>
         SHA256.HashData(Encoding.UTF8.GetBytes(token));

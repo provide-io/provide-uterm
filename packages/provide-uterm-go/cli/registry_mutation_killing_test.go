@@ -14,42 +14,6 @@ import (
 	"testing"
 )
 
-// sessionIDValid's charset switch is one line of eight comparisons, each of
-// which gremlins mutates in both directions (boundary and negation). Every
-// accepted class needs its two edge characters accepted, and the character
-// immediately outside each range rejected — a table that only tried "abc" and
-// "!" would leave every boundary mutant alive.
-func TestSessionIDValidCharsetBoundaries(t *testing.T) {
-	valid := []string{
-		"a", "z", // c >= 'a' && c <= 'z'
-		"A", "Z", // c >= 'A' && c <= 'Z'
-		"0", "9", // c >= '0' && c <= '9'
-		"_", "-", // c == '_', c == '-'
-		"aZ0_-", // all classes in one id
-	}
-	for _, id := range valid {
-		if !sessionIDValid(id) {
-			t.Errorf("sessionIDValid(%q) = false, want true", id)
-		}
-	}
-
-	// One character below/above each accepted range, so widening or narrowing
-	// any bound flips a result.
-	invalid := []string{
-		"`", "{", // 'a'-1, 'z'+1
-		"@", "[", // 'A'-1, 'Z'+1
-		"/", ":", // '0'-1, '9'+1
-		"^", ",", // '_'-1, '-'-1
-		"`a", "a{", // a bad character anywhere fails the whole id
-		"", // the empty guard, ahead of the loop
-	}
-	for _, id := range invalid {
-		if sessionIDValid(id) {
-			t.Errorf("sessionIDValid(%q) = true, want false", id)
-		}
-	}
-}
-
 // DeleteSession removes the id from r.order by scanning for it. Negating the
 // `oid == id` comparison would drop the first NON-matching entry instead, which
 // only a delete from the middle of a multi-session order can catch: with one

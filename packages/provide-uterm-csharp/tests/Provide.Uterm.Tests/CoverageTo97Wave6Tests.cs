@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Ansi;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Frames;
 using Provide.Uterm.Hub;
@@ -36,38 +37,6 @@ public class CoverageTo97Wave6Tests : IDisposable
     {
         Root.WaitForCancel = _prevRootWait;
         ManagerProgram.WaitForCancel = _prevMgrWait;
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
-
-    [Fact]
-    public void Cli_NonOnce_Paths_Via_WaitForCancel_Hook()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-
-        // listen without --once (hits WaitCancel then stop) — needs WS_URL
-        Assert.Equal(0, Root.Execute(
-            new[] { "listen", "ws://127.0.0.1:9/ws", "--host", "127.0.0.1", "--port", FreePort().ToString() },
-            o, e));
-
-        // share / inspect without --once
-        Assert.Equal(0, Root.Execute(new[] { "share", "--command", "true" }, o, e));
-        Assert.Equal(0, Root.Execute(
-            new[] { "inspect", "--upstream", "http://127.0.0.1:9", "--host", "127.0.0.1", "--port", "0" },
-            o, e));
-
-        // server without --once (start, WaitCancel no-op, stop)
-        Assert.Equal(0, Root.Execute(
-            new[] { "server", "--host", "127.0.0.1", "--port", FreePort().ToString() },
-            o, e));
     }
 
     [Fact]
@@ -153,6 +122,7 @@ public class CoverageTo97Wave6Tests : IDisposable
         Assert.False(store.Revoke("missing"));
         var (raw2, rec2) = store.Create("k2", tenantId: "tenantA");
         Assert.True(store.Revoke(rec2.KeyId));
+        Assert.True(store.Revoke(rec2.KeyId)); // it is revoked, as was asked
         Assert.Null(store.Validate(raw2));
         // wrong key
         Assert.Null(store.Validate("not-a-key"));
@@ -227,32 +197,6 @@ public class CoverageTo97Wave6Tests : IDisposable
             _seq = since + 1;
             return Task.FromResult(true);
         }
-    }
-
-    [Fact]
-    public void Root_DefaultWaitCancel_Is_Assignable()
-    {
-        // Ensure production default still callable (don't block — replace again)
-        var called = false;
-        Root.WaitForCancel = () => called = true;
-        Root.WaitForCancel();
-        Assert.True(called);
-    }
-
-    [Fact]
-    public void Cli_Proxy_Without_Once_Uses_WaitCancel()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        // WaitForCancel is no-op → cancels RunAsync immediately
-        Assert.Equal(0, Root.Execute(
-            new[]
-            {
-                "proxy", "127.0.0.1", "23",
-                "--port", FreePort().ToString(),
-                "--bind", "127.0.0.1",
-            },
-            o, e));
     }
 
     [Fact]

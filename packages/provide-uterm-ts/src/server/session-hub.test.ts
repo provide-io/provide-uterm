@@ -19,9 +19,15 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
-import type { WorkerSocket } from "../hub/index.ts";
-import { must } from "../testing/golden.ts";
-import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE, SessionHub } from "./session-hub.ts";
+import { WORKER_SEND_TIMEOUT_S, type WorkerSocket } from "../hub/index.ts";
+import type { Logger } from "../telemetry/index.ts";
+import { loadGolden, must } from "../testing/golden.ts";
+import {
+  SESSION_HUB_REST_ACQUIRE_RATE,
+  SESSION_HUB_REST_SEND_RATE,
+  SessionHub,
+  type SessionHubOptions,
+} from "./session-hub.ts";
 
 /** A worker socket that records every frame the hub sent it. */
 function worker(): WorkerSocket & { sent: Record<string, unknown>[] } {
@@ -40,11 +46,12 @@ function worker(): WorkerSocket & { sent: Record<string, unknown>[] } {
 }
 
 /** A hub with a clock that only moves when a test moves it. */
-function hubWithClock() {
+function hubWithClock(options: SessionHubOptions = {}) {
   const clock = { mono: 1000, wall: 1_700_000_000 };
   const hub = new SessionHub({
     now: () => clock.mono,
     wallNow: () => clock.wall,
+    ...options,
     sleep: async (seconds) => {
       clock.mono += seconds;
     },
@@ -53,12 +60,18 @@ function hubWithClock() {
 }
 
 /** A hub with a worker already attached, which is what a lease needs. */
-function attached(workerId = "w1") {
-  const { hub, clock } = hubWithClock();
+function attached(options: SessionHubOptions = {}) {
+  const workerId = "w1";
+  const { hub, clock } = hubWithClock(options);
   const socket = worker();
   hub.registerWorker(workerId, socket, "hijack");
   return { hub, clock, socket, workerId };
 }
+
+it("lets no worker in when nothing is said of workers", () => {
+  expect(new SessionHub().admitsWorker("")).toBe(false);
+  expect(new SessionHub().admitsWorker("anything")).toBe(false);
+});
 
 describe("sending to a worker", () => {
   it("says so when there is nobody to send to", async () => {
@@ -102,7 +115,53 @@ describe("the event log", () => {
 });
 
 describe("committing a snapshot event", () => {
-  it("owns the current snapshot and reduced ring event under one sequence", async () => {
+  const { published, cases } = loadGolden<{
+    event_readers: {
+      published: { type: string; data: Record<string, unknown> }[];
+      cases: {
+        policy: unknown;
+        pattern: unknown;
+        seen: { type: string; data: Record<string, unknown> }[];
+      }[];
+    };
+  }>("security_output_golden.json").event_readers;
+
+  it("stores the event the reference stores", async () => {
+    const screens = published.filter(({ type }) => type === "snapshot");
+    const unread = cases.find(({ policy, pattern }) => policy === null && pattern === null);
+    const recorded = unread?.seen.filter(({ type }) => type === "snapshot");
+    expect([screens.length, recorded?.length]).toEqual([1, 1]);
+    const { hub, workerId } = attached();
+    // The corpus published one event before its screen.
+    await hub.appendEvent(workerId, "term");
+    await hub.commitSnapshotEvent(workerId, { type: "snapshot", ...screens[0]?.data });
+    expect(hub.registry.get(workerId)?.events.at(-1)).toEqual({ seq: 2, ts: 1_700_000_000, ...recorded?.[0] });
+  });
+
+  it("stores no credential the default rules know, and leaves the live screen alone", async () => {
+    const { hub, workerId } = attached();
+    const secret = "password=hunter2"; // pragma: allowlist secret
+    const frame = {
+      type: "snapshot",
+      screen: `a ${secret}`,
+      raw_tail: `b ${secret}`,
+      prompt_detected: { prompt_id: "login", matched: secret },
+    };
+    const committed = await hub.commitSnapshotEvent(workerId, frame);
+    const state = hub.registry.get(workerId);
+    expect(must(state?.events.at(0), "the event").data).toEqual({
+      type: "snapshot",
+      screen: "a [PASSWORD_REDACTED]",
+      raw_tail: "b [PASSWORD_REDACTED]",
+      prompt_detected: { prompt_id: "login", matched: "[PASSWORD_REDACTED]" },
+      prompt_id: "login",
+      event_seq: 1,
+    });
+    expect(committed).toEqual({ ...frame, event_seq: 1 });
+    expect(state?.lastSnapshot).toEqual(committed);
+  });
+
+  it("owns the current snapshot and ring event under one sequence", async () => {
     const { hub, workerId } = attached();
     const source = {
       type: "snapshot",
@@ -122,7 +181,7 @@ describe("committing a snapshot event", () => {
       seq: 1,
       ts: 1_700_000_000,
       type: "snapshot",
-      data: { prompt_id: "command", screen_hash: "h1", screen: "one", event_seq: 1 },
+      data: { ...source, prompt_id: "command", event_seq: 1 },
     });
     expect(state?.lastSnapshot).not.toBe(committed);
     expect(event?.data).not.toBe(committed);
@@ -235,6 +294,23 @@ describe("forcing a lease off", () => {
     expect(socket.sent).toEqual([{ type: "control", action: "resume", owner: "held", lease_s: 0, ts: 1_700_000_000 }]);
     expect(hub.registry.get(workerId)?.hijackSession).toBeUndefined();
     expect(hub.registry.get(workerId)?.hijackOwner).toBeUndefined();
+  });
+
+  it("does not wait for a worker that takes nothing in", async () => {
+    vi.useFakeTimers();
+    const warn = vi.fn();
+    const { hub, workerId, socket, clock } = attached({ logger: { warn } as unknown as Logger });
+    await hub.lease.tryAcquireRest(workerId, { owner: "held", leaseSeconds: 60, hijackId: "h", now: clock.mono });
+    socket.sendText = () => new Promise(() => {});
+    const released = hub.forceReleaseHijack(workerId);
+    await vi.advanceTimersByTimeAsync(WORKER_SEND_TIMEOUT_S * 1000);
+    expect(await released).toBe(true);
+    expect(warn).toHaveBeenCalledWith({ worker_id: workerId }, "force_release_resume_unsent");
+    // Nor does one who wants the lease.
+    const wanted = hub.lease.tryAcquireRest(workerId, { owner: "o", leaseSeconds: 60, hijackId: "i", now: clock.mono });
+    await vi.advanceTimersByTimeAsync(WORKER_SEND_TIMEOUT_S * 1000);
+    expect(await wanted).toEqual({ ok: false, reason: "no_worker" });
+    vi.useRealTimers();
   });
 
   it("clears a dashboard hold that no REST lease accompanies", async () => {
@@ -471,5 +547,79 @@ describe("the REST rate ceilings the hub runs on", () => {
     expect(budget(() => hub.limiter.allowRestAcquire("a"))).toBe(1);
     clock.mono += 1;
     expect(budget(() => hub.limiter.allowRestAcquire("a"))).toBe(1);
+  });
+});
+
+describe("a browser that is being let in", () => {
+  interface StateRow {
+    name: string;
+    steps: string[];
+    released: Record<string, unknown>[];
+  }
+  const { startup_states: rows } = loadGolden<{ startup_states: StateRow[] }>("security_output_golden.json");
+
+  /** What `steps` do to the worker w1, whose driver is the browser `driver`. */
+  async function run(hub: SessionHub, driver: WorkerSocket, steps: readonly string[]): Promise<void> {
+    for (const step of steps) {
+      if (step === "hijack") {
+        await hub.lease.tryAcquireWs("w1", driver);
+        await hub.router.broadcastHijackState("w1");
+      } else if (step === "release") {
+        await hub.lease.tryReleaseWs("w1", driver);
+        await hub.router.broadcastHijackState("w1");
+      } else if (step === "open" || step === "hijack mode") {
+        await hub.setInputMode("w1", step === "open" ? "open" : "hijack");
+      } else {
+        await hub.router.broadcast("w1", { type: step });
+      }
+    }
+  }
+
+  it.each(rows)("is told at the end what happened meanwhile: $name", async ({ steps, released }) => {
+    const { hub } = hubWithClock();
+    const [driver, late] = [worker(), worker()];
+    await hub.connections.registerWorker("w1", worker());
+    await hub.connections.registerBrowser("w1", driver, "admin");
+    await hub.connections.registerBrowser("w1", late, "viewer", { deferBroadcast: true });
+    await run(hub, driver, steps);
+    expect(late.sent).toEqual([]);
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    const told = late.sent.map(({ ts: _ts, ...frame }) =>
+      typeof frame.lease_expires_at === "number" ? { ...frame, lease_expires_at: "a time" } : frame,
+    );
+    expect(told).toEqual(released);
+  });
+
+  it("is told that the session is its own, if it is", async () => {
+    const { hub } = hubWithClock();
+    const late = worker();
+    await hub.connections.registerWorker("w1", worker());
+    await hub.connections.registerBrowser("w1", late, "admin", { deferBroadcast: true });
+    await run(hub, late, ["hijack"]);
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    expect(late.sent).toMatchObject([{ type: "hijack_state", owner: "me" }]);
+  });
+
+  it("gets a screen of the worker in place of output that was too much to keep", async () => {
+    const { hub } = hubWithClock();
+    const [source, late] = [worker(), worker()];
+    await hub.connections.registerWorker("w1", source);
+    await hub.connections.registerBrowser("w1", late, "viewer", { deferBroadcast: true });
+    await hub.router.broadcast("w1", { type: "term", data: "a".repeat(2 ** 20 + 1) });
+    source.sent.length = 0;
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    expect(source.sent).toMatchObject([{ type: "snapshot_req" }]);
+  });
+
+  it("is told nothing of a worker that nobody knows any more", async () => {
+    const { hub } = hubWithClock();
+    const [driver, late] = [worker(), worker()];
+    await hub.connections.registerWorker("w1", worker());
+    await hub.connections.registerBrowser("w1", driver, "admin");
+    await hub.connections.registerBrowser("w1", late, "viewer", { deferBroadcast: true });
+    await run(hub, driver, ["hijack"]);
+    vi.spyOn(hub.registry, "get").mockReturnValue(undefined);
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    expect(late.sent).toEqual([]);
   });
 });

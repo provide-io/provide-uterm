@@ -12,6 +12,8 @@
 #   Python FastAPI:  http://localhost:27780  (service: server)
 #   Go server:       http://localhost:27781  (service: server-go)
 #   C# server:       http://localhost:27782  (service: server-csharp)
+#   Rust server:     http://localhost:27783  (service: server-rust)
+#   TS server:       http://localhost:27784  (service: server-typescript)
 #   CF worker dev:   http://localhost:27788  (service: cf)
 #
 # Default image config is fail-closed (JWT placeholders under /etc/uterm/server.toml).
@@ -27,6 +29,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.server
     image: provide-uterm-server-python:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
     ports:
       - "27780:27780"
     volumes:
@@ -37,6 +41,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.go
     image: provide-uterm-server-go:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
     ports:
       - "27781:27780"
     volumes:
@@ -47,8 +53,34 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.csharp
     image: provide-uterm-server-csharp:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
     ports:
       - "27782:27780"
+    volumes:
+      - ./etc-uterm:/etc/uterm:ro
+
+  server-rust:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.rust
+    image: provide-uterm-server-rust:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
+    ports:
+      - "27783:27780"
+    volumes:
+      - ./etc-uterm:/etc/uterm:ro
+
+  server-typescript:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.typescript
+    image: provide-uterm-server-typescript:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
+    ports:
+      - "27784:27780"
     volumes:
       - ./etc-uterm:/etc/uterm:ro
 
@@ -60,4 +92,8 @@ services:
     ports:
       - "27788:27788"
     environment:
-      AUTH_MODE: "dev"
+      # The worker accepts no mode but jwt, and answers nothing without a token for
+      # its workers; this is the smoke token of etc-uterm/server.toml. The JWT_*
+      # are in wrangler.toml.
+      AUTH_MODE: "jwt"
+      WORKER_BEARER_TOKEN: "docker-smoke-worker-token-min-32-chars"

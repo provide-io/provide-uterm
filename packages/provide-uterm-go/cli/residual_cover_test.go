@@ -30,7 +30,6 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
@@ -60,6 +59,28 @@ func TestLiveServerDevTokenWriteFailureStopsTheBuild(t *testing.T) {
 	srv, err := NewLiveServer(context.Background(), ln, LiveServerOptions{AuthMode: "dev_token"})
 	if err == nil || srv != nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Fatalf("NewLiveServer = %v, %v; want a dev-token write failure", srv, err)
+	}
+}
+
+// The configured policy webhook is the hub's gate, and server.New makes the same
+// one judge fan-out.
+func TestBuildServerAsksTheConfiguredPolicyWebhook(t *testing.T) {
+	for _, url := range []string{"", "https://policy.example.test/"} {
+		cfg := buildFailureConfig()
+		cfg.Governance.PolicyWebhookURL = &url
+		var got hub.PolicyGate
+		_, err := buildServerFromConfig(context.Background(), cfg, "", func(s *buildSeams) {
+			s.newServer = func(d server.Deps) (*server.Server, error) {
+				got = d.Hub.PolicyGate()
+				return nil, errResidual
+			}
+		})
+		if !errors.Is(err, errResidual) {
+			t.Fatalf("err = %v", err)
+		}
+		if _, asks := got.(*server.PolicyWebhook); asks != (url != "") {
+			t.Errorf("with %q the gate is %T", url, got)
+		}
 	}
 }
 
@@ -162,12 +183,13 @@ func (s *writeFailSource) Write(p []byte) (int, error) {
 	return 0, errResidual
 }
 
+func (s *writeFailSource) HangUp() bool { return true }
 func (s *writeFailSource) Close() error { return nil }
 
-// A PTY that refuses inbound bytes ends the bridge instead of spinning.
+// A PTY that refuses inbound bytes says itself when it is over.
 func TestBridgeShareEndsWhenThePTYRefusesInput(t *testing.T) {
 	f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
-		_ = c.Write(ctx, websocket.MessageBinary, []byte("typed"))
+		_ = c.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(tunnelclient.ChannelData, []byte("typed"), tunnelclient.FlagData))
 		for {
 			if _, _, err := c.Read(ctx); err != nil {
 				return
@@ -182,7 +204,9 @@ func TestBridgeShareEndsWhenThePTYRefusesInput(t *testing.T) {
 	}
 	defer func() { _ = client.Close() }()
 	src := newWriteFailSource()
-	bridgeShare(ctx, client, src)
+	if err := bridgeShare(ctx, client, src); err != nil {
+		t.Errorf("it ends with %v", err)
+	}
 	if ctx.Err() != nil {
 		t.Fatal("bridge only ended on the test timeout")
 	}
@@ -222,8 +246,8 @@ func TestInspectSendHTTPDropsUnencodableEvent(t *testing.T) {
 }
 
 func TestActionRIDFractionalNumber(t *testing.T) {
-	if got := actionRID(1.5); got != "1.5" {
-		t.Fatalf("actionRID(1.5) = %q", got)
+	if _, ok := decodeActionMessage(true, []byte(`{"type":"http_action","id":1.5,"action":"forward"}`)); ok {
+		t.Fatal("accepted fractional request id")
 	}
 }
 
@@ -266,79 +290,11 @@ func TestCreateTunnelRequestAndResponseErrors(t *testing.T) {
 	}
 }
 
-// readerConn is a net.Conn whose reads always have data and whose writes
-// are recorded: enough for handleTunnelConn's local side.
-type readerConn struct {
-	net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func (c *readerConn) Read(p []byte) (int, error) { return copy(p, "x"), nil }
-func (c *readerConn) Write(p []byte) (int, error) {
-	return len(p), nil
-}
-
-func (c *readerConn) Close() error {
-	c.once.Do(func() { close(c.closed) })
-	return nil
-}
-
-// With the tunnel gone, local bytes cannot be forwarded: the relay ends and
-// closes the local connection rather than reading on.
-func TestHandleTunnelConnEndsWhenForwardingFails(t *testing.T) {
-	conn := &readerConn{closed: make(chan struct{})}
-	handleTunnelConn(context.Background(), conn, tunnelclient.NewClient("ws://127.0.0.1:1/tunnel", ""))
-	select {
-	case <-conn.closed:
-	default:
-		t.Fatal("the local connection was left open")
-	}
-}
-
-func TestWatchHeaderCarriesBearerToken(t *testing.T) {
-	if got := watchHeader("tok", "").Get("Authorization"); got != "Bearer tok" {
-		t.Fatalf("Authorization = %q", got)
-	}
-	if got := watchHeader("", "").Get("Authorization"); got != "" {
-		t.Fatalf("no token must send no Authorization, got %q", got)
-	}
-}
-
 func TestDetailLinesIncludesRequestBody(t *testing.T) {
 	lines := detailLines(&exchange{method: "POST", url: "/x", reqBodyB64: "aGVsbG8="})
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "Request Body\nhello") {
 		t.Fatalf("detail = %q", joined)
-	}
-}
-
-// nanSnapshotConnector reports a snapshot JSON cannot encode.
-type nanSnapshotConnector struct{ *fakeConnector }
-
-func (nanSnapshotConnector) Snapshot() session.Snapshot {
-	return session.Snapshot{CapturedAt: math.NaN()}
-}
-
-func TestLastSnapshotReportsUnencodableSnapshot(t *testing.T) {
-	r := registryWithConn(t, nanSnapshotConnector{newFakeConnector()})
-	snap, err := r.LastSnapshot(context.Background(), "provide-shell")
-	if err == nil || snap != nil {
-		t.Fatalf("LastSnapshot = %v, %v; want an encode error", snap, err)
-	}
-}
-
-// A watch whose clock reads past the deadline reports a timeout without
-// waiting, even with the bus live.
-func TestWatchSessionEventsDeadlineAlreadyPassed(t *testing.T) {
-	r := registryWithConn(t, newFakeConnector())
-	r.SetEventBus(hub.NewEventBus(hub.EventBusOptions{}))
-	orig := watchUntil
-	watchUntil = func(time.Time) time.Duration { return 0 }
-	t.Cleanup(func() { watchUntil = orig })
-	res, err := r.WatchSessionEvents(context.Background(), "provide-shell", server.WatchParams{})
-	if err != nil || res["timed_out"] != true {
-		t.Fatalf("watch = %v, %v; want timed_out", res, err)
 	}
 }
 
@@ -383,13 +339,15 @@ func (s *sendFailTransport) Send(ctx context.Context, data []byte) error {
 	n := len(s.sent)
 	s.mu.Unlock()
 	if n >= s.failAfter {
+		s.inbound <- []byte("last words")
+		s.hangUp()
 		return errResidual
 	}
 	return s.fakeTransport.Send(ctx, data)
 }
 
-// Empty browser frames are skipped, and a remote that refuses input ends the
-// bridge (the browser sees the socket close).
+// Empty browser frames are skipped, and a remote that has gone when somebody types ends
+// the bridge once the browser has what it said last.
 func TestBridgeProxySkipsEmptyFramesAndStopsOnSendFailure(t *testing.T) {
 	tr := &sendFailTransport{fakeTransport: newFakeTransport(), failAfter: 1}
 	url := proxyBridgeServer(t, tr, nil)
@@ -404,6 +362,9 @@ func TestBridgeProxySkipsEmptyFramesAndStopsOnSendFailure(t *testing.T) {
 		if err := c.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, said, err := c.Read(ctx); err != nil || string(said) != "last words" {
+		t.Fatalf("browser read %q, %v", said, err)
 	}
 	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 		t.Fatalf("browser read = %v, want the bridge's normal close", err)
@@ -449,29 +410,6 @@ func TestBridgeProxyStopsWhenTheBrowserIsGone(t *testing.T) {
 	}
 }
 
-// An SSH proxy session dials with host-key verification off (the proxy has no
-// host-key surface) and reports an unreachable upstream to the browser.
-func TestProxyHandlerSSHUpstreamUnreachable(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	srv := httptest.NewServer(proxyHandler(proxyOptions{Host: "127.0.0.1", BBSPort: port, Path: "/ws", Transport: "ssh"}))
-	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.CloseNow() //nolint:errcheck // test cleanup
-	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusInternalError {
-		t.Fatalf("read = %v, want an internal-error close", err)
-	}
-}
-
 // The proxy command parses its arguments and serves until its context ends.
 func TestProxyCommandServesUntilCancelled(t *testing.T) {
 	cmd := newProxyCmd()
@@ -481,50 +419,6 @@ func TestProxyCommandServesUntilCancelled(t *testing.T) {
 	cmd.SetArgs([]string{"example.invalid", "23", "--port", "0", "--bind", "127.0.0.1"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("proxy = %v", err)
-	}
-}
-
-// writeFailConn refuses writes; its reads block until it is closed.
-type writeFailConn struct {
-	net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func (c *writeFailConn) Read([]byte) (int, error) {
-	<-c.closed
-	return 0, io.EOF
-}
-
-func (c *writeFailConn) Write([]byte) (int, error) { return 0, errResidual }
-
-func (c *writeFailConn) Close() error {
-	c.once.Do(func() { close(c.closed) })
-	return nil
-}
-
-// Tunnel bytes the local connection will not take end the relay.
-func TestHandleTunnelConnEndsWhenLocalWriteFails(t *testing.T) {
-	f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
-		_ = c.Write(ctx, websocket.MessageBinary,
-			tunnelclient.EncodeFrame(tunnelclient.ChannelTCP, []byte("reply"), tunnelclient.FlagData))
-		for {
-			if _, _, err := c.Read(ctx); err != nil {
-				return
-			}
-		}
-	})
-	client := tunnelclient.NewClient("ws"+strings.TrimPrefix(f.srv.URL, "http")+"/tunnel", "")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := client.Connect(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = client.Close() }()
-	conn := &writeFailConn{closed: make(chan struct{})}
-	handleTunnelConn(ctx, conn, client)
-	if ctx.Err() != nil {
-		t.Fatal("relay only ended on the test timeout")
 	}
 }
 
@@ -561,5 +455,24 @@ func TestOpenShareSourceAttachOnATerminal(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("Close did not restore the terminal state")
+	}
+}
+
+// What a command says about a URL it was given repeats none of its credentials.
+func TestCommandsRepeatNoCredentials(t *testing.T) {
+	const target = "ws://user:hunter2@h.example/ws?token=hunter2" // pragma: allowlist secret
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	opts := plainListen(freePort(t))
+	opts.WSURL = target
+	var out strings.Builder
+	if err := runListen(stopped, opts, &out); err != nil || !strings.Contains(out.String(), "ws://***@h.example/ws?***") ||
+		strings.Contains(out.String(), "hunter2") {
+		t.Errorf("%v: %s", err, &out)
+	}
+	for _, server := range []string{"http://user:hunter2@127.0.0.1:1", "http://127.0.0.1:hunter2"} { // pragma: allowlist secret
+		if _, err := createTunnel(context.Background(), server, nil, "", "ua"); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", server, err)
+		}
 	}
 }

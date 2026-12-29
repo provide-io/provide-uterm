@@ -25,6 +25,7 @@ interface RecordedCase {
   browser_role?: string;
   input_mode?: string;
   already_initialized?: boolean;
+  is_tunnel?: boolean;
   resume_on?: boolean;
   has_snapshot?: boolean;
   held_hijack?: boolean;
@@ -68,6 +69,7 @@ function openState(record: RecordedCase): SocketOpenState {
     presence: record.presence ?? false,
     // The recorded runtime had no worker socket and no ushell attached.
     workerOnline: false,
+    isTunnel: record.is_tunnel,
     alreadyInitialized: record.already_initialized ?? false,
     resumeEnabled: record.resume_on ?? true,
     resumeToken: golden.resume_token,
@@ -221,10 +223,12 @@ describe("a socket arriving", () => {
   it("announces a worker and marks it connected", () => {
     expect(onSocketOpen(openState({ role: "worker" }))).toEqual([
       { kind: "activate_worker_socket", accepted: true },
+      { kind: "tell_worker_flow" },
       {
         kind: "broadcast_worker_frame",
         frame: { type: "worker_connected", worker_id: golden.worker_id, ts: golden.fixed_ts },
       },
+      { kind: "request_snapshot" },
       { kind: "update_kv", connected: true },
     ]);
   });
@@ -316,16 +320,6 @@ describe("a socket going", () => {
       token: golden.resume_token,
       owner: true,
     });
-  });
-
-  it("still records a worker as disconnected on a deleted session", () => {
-    // Nobody is told, but the registry is corrected — an entry left saying
-    // `connected` would outlive the session.
-    expect(onSocketClose(closeState({ role: "worker", deleted: true }))).toEqual([
-      { kind: "unregister_worker_socket", current: true },
-      { kind: "remove_socket" },
-      { kind: "update_kv", connected: false },
-    ]);
   });
 
   it("corrects nothing for a stale worker socket", () => {

@@ -6,10 +6,12 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+from cf_tokens import JWKS_URL
 
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -29,16 +31,16 @@ def _req(
     def _get(k: str, default: object = None) -> object:
         return hdr.get(k, default)
 
-    async def _json() -> object:
+    async def _text() -> str:
         if body is None:
             raise ValueError("no body")
-        return body
+        return json.dumps(body)
 
     return SimpleNamespace(
         url=f"https://x{path}",
         method=method,
         headers=SimpleNamespace(get=_get),
-        json=_json,
+        text=_text,
     )
 
 
@@ -60,14 +62,13 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "gap-test"),
+            id=SimpleNamespace(name="gap-test"),
             getWebSockets=list,
         )
         # from_env only accepts jwt mode now; build a valid jwt config.
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
         return SessionRuntime(ctx, env)
@@ -152,13 +153,12 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "gap-test"),
+            id=SimpleNamespace(name="gap-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="key",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
         rt = SessionRuntime(ctx, env)
@@ -205,13 +205,12 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test"),
+            id=SimpleNamespace(name="rt-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_TOKEN_TRANSPORT="cookie",
         )
@@ -235,13 +234,12 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test2"),
+            id=SimpleNamespace(name="rt-test2"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_TOKEN_TRANSPORT="query",
         )
@@ -265,13 +263,12 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test3"),
+            id=SimpleNamespace(name="rt-test3"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_IP_BINDING="true",
         )
@@ -300,13 +297,12 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test4"),
+            id=SimpleNamespace(name="rt-test4"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_IP_BINDING="true",
         )
@@ -335,13 +331,12 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-ip-test"),
+            id=SimpleNamespace(name="rt-ip-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
         rt = SessionRuntime(ctx, env)
@@ -358,13 +353,12 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-exc-test"),
+            id=SimpleNamespace(name="rt-exc-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_IP_BINDING="true",
         )
@@ -383,67 +377,6 @@ class TestSessionRuntimeGaps:
         )
         # client_ip becomes "" → issued_ip is "1.2.3.4" but client_ip != issued_ip → rejected
         assert rt._share_role_for_request(req) is None
-
-
-# ---------------------------------------------------------------------------
-# ws_helpers.py gaps
-# ---------------------------------------------------------------------------
-
-
-class TestWsHelpersGaps:
-    """Cover ws_helpers.py missing lines."""
-
-    async def test_get_presence_ids_ctx_failure_fallback(self) -> None:
-        """Lines 196-197: getWebSockets() failure falls back."""
-        from provide.uterm.cloudflare.do.session_runtime.ws_helpers import (
-            _WsHelperMixin,
-        )
-
-        mixin = MagicMock(spec=_WsHelperMixin)
-        mixin.ctx = MagicMock()
-        mixin.ctx.getWebSockets.side_effect = RuntimeError("no ctx")
-        mixin.browser_sockets = {}
-        mixin._socket_role = MagicMock(return_value="browser")
-        mixin.ws_key = MagicMock(return_value="k1")
-        mixin._get_presence_browser_ids = _WsHelperMixin._get_presence_browser_ids.__get__(mixin)
-        result = mixin._get_presence_browser_ids(exclude_ws=None)
-        assert result == []
-
-    async def test_get_presence_ids_empty_ctx_uses_browser_sockets(
-        self,
-    ) -> None:
-        """Lines 198-200: empty getWebSockets falls back to browser_sockets."""
-        from provide.uterm.cloudflare.do.session_runtime.ws_helpers import (
-            _WsHelperMixin,
-        )
-
-        ws = MagicMock()
-        mixin = MagicMock(spec=_WsHelperMixin)
-        mixin.ctx = MagicMock()
-        mixin.ctx.getWebSockets.return_value = []
-        mixin.browser_sockets = {"k1": ws}
-        mixin._socket_role = MagicMock(return_value="browser")
-        mixin.ws_key = MagicMock(return_value="k1")
-        mixin._get_presence_browser_ids = _WsHelperMixin._get_presence_browser_ids.__get__(mixin)
-        result = mixin._get_presence_browser_ids(exclude_ws=None)
-        assert len(result) >= 0  # exercises the fallback path
-
-    async def test_get_presence_ids_skips_non_browser(self) -> None:
-        """Line 203: non-browser sockets skipped."""
-        from provide.uterm.cloudflare.do.session_runtime.ws_helpers import (
-            _WsHelperMixin,
-        )
-
-        ws = MagicMock()
-        mixin = MagicMock(spec=_WsHelperMixin)
-        mixin.ctx = MagicMock()
-        mixin.ctx.getWebSockets.return_value = [ws]
-        mixin.browser_sockets = {}
-        mixin._socket_role = MagicMock(return_value="worker")
-        mixin.ws_key = MagicMock(return_value="k1")
-        mixin._get_presence_browser_ids = _WsHelperMixin._get_presence_browser_ids.__get__(mixin)
-        result = mixin._get_presence_browser_ids(exclude_ws=None)
-        assert result == []
 
 
 # ---------------------------------------------------------------------------

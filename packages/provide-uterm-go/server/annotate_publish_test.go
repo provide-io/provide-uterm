@@ -8,8 +8,10 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -65,12 +67,32 @@ func TestAnnotationIsPublishedAsAHubEvent(t *testing.T) {
 	}
 }
 
-// A recording that cannot be written is a server error, not "no runtime".
+// The audit log is read by others than the session is: it gets the annotation
+// with its secrets taken out, as live observers do.
+func TestAnnotationIsAuditedRedacted(t *testing.T) {
+	var log strings.Builder
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	})
+	ts.reg.add("s1", "admin1", "public")
+	const secret = "AKIAABCDEFGHIJKLMNOP" // pragma: allowlist secret
+	rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"key","description":"found `+secret+`"}`, adminHeaders())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if text := log.String(); !strings.Contains(text, "session.annotate") || strings.Contains(text, secret) {
+		t.Errorf("logged %s", text)
+	}
+}
+
+// A recording that cannot be written is a server error, not "no runtime", and
+// what went wrong is the server's to know.
 func TestAnnotationRecordingFailureIs500(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
 	ts.reg.annotateErr = errors.New("disk full")
-	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x"}`, adminHeaders()); rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status %d, want 500", rec.Code)
+	rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x"}`, adminHeaders())
+	if rec.Code != http.StatusInternalServerError || decode(t, rec.Body.Bytes())["detail"] != annotationFailed {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }

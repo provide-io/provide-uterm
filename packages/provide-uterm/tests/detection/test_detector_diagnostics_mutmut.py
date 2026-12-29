@@ -60,17 +60,18 @@ class TestDiagnosticsLogging:
         assert "cursor_at_end=False" in msg
         assert "has_trailing_space=True" in msg
 
-    def test_match_found_logs_prompt_id(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_match_id_stays_in_the_result(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "shell.prompt", "regex": r"\$\s*$"}])
         with caplog.at_level(logging.INFO, logger="provide.uterm.detection.detector"):
             diag = d.detect_prompt_with_diagnostics(_snap("user$ "))
         assert diag.match is not None
         match_logs = [r for r in caplog.records if "prompt_detection_matched" in r.getMessage()]
         assert match_logs
-        assert "shell.prompt" in match_logs[0].getMessage()
+        assert diag.match.prompt_id == "shell.prompt"
+        assert "shell.prompt" not in match_logs[0].getMessage()
 
-    def test_failed_partial_log_lists_failures(self, caplog: pytest.LogCaptureFixture) -> None:
-        """When all patterns are partial-misses, an ERROR log lists them."""
+    def test_failed_partial_log_counts_failures(self, caplog: pytest.LogCaptureFixture) -> None:
+        """When all patterns are partial-misses, an ERROR log counts them."""
         # Negative-match rejects the only positive pattern; no overall match.
         patterns = [{"id": "p", "regex": r"\$\s*$", "negative_regex": r"banner"}]
         d = PromptDetector(patterns)

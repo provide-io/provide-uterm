@@ -15,11 +15,13 @@ from fastapi.testclient import TestClient
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes.api import create_api_router
 
+from .tenant_helpers import authz_in_tenant
+
 
 def _app_for(principal: object | None, registry: MagicMock, *, can_create_session: bool = True) -> FastAPI:
     app = FastAPI()
     app.state.uterm_registry = registry
-    app.state.uterm_authz = MagicMock()
+    app.state.uterm_authz = authz_in_tenant()
     app.state.uterm_authz.is_admin = AsyncMock(
         side_effect=lambda value: "admin" in getattr(value, "roles", frozenset())
     )
@@ -35,7 +37,7 @@ def _app_for(principal: object | None, registry: MagicMock, *, can_create_sessio
 
 
 def _principal(*roles: str, subject_id: str = "caller", scopes: frozenset[str] = frozenset()) -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=frozenset(roles), scopes=scopes)
+    return SimpleNamespace(subject_id=subject_id, tenant_id=None, roles=frozenset(roles), scopes=scopes)
 
 
 def _registry() -> MagicMock:
@@ -77,7 +79,7 @@ def test_pam_events_rejects_scoped_operator_without_session_create_capability() 
 
 def test_pam_events_rejects_denied_operator_before_parsing_malformed_json() -> None:
     response = TestClient(_app_for(_principal("operator"), _registry(), can_create_session=False)).post(
-        "/api/pam-events", content=b"{"
+        "/api/pam-events", content=b"{", headers={"content-type": "application/json"}
     )
 
     assert response.status_code == 403
@@ -98,7 +100,7 @@ def test_pam_events_allows_scoped_machine_credential_with_session_create_capabil
 def test_pam_events_returns_cloudflare_shaped_validation_errors() -> None:
     client = TestClient(_app_for(_principal("operator"), _registry()))
 
-    invalid_json = client.post("/api/pam-events", content=b"{")
+    invalid_json = client.post("/api/pam-events", content=b"{", headers={"content-type": "application/json"})
     invalid_json_value = client.post("/api/pam-events", json=[])
     unknown_event = client.post("/api/pam-events", json={"event": "reboot", "username": "alice"})
     missing_username = client.post("/api/pam-events", json={"event": "open", "username": ""})
@@ -136,6 +138,7 @@ def test_pam_events_operator_open_matches_cloudflare_contract_without_relay() ->
             "tags": ["pam", "notify", "alice"],
             "recording_enabled": False,
             "owner": "alice",
+            "tenant_id": None,
             "visibility": "operator",
         }
     )

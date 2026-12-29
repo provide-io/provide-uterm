@@ -20,6 +20,7 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -175,6 +176,7 @@ async def live_hub() -> AsyncGenerator[tuple[TermHub, str], None]:
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         browser_control_rate_limit_per_sec=1000,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())
@@ -213,20 +215,15 @@ def hijack_server() -> Generator[tuple[str, object], None, None]:
 
     * Default (no ``UTERM_TEST_BACKEND`` / ``python``): in-process FastAPI
       TermHub with ``/test-page`` + ``/ui`` (historic, fast CI).
-    * ``UTERM_TEST_BACKEND=go|csharp`` (or ``python`` with
+    * ``UTERM_TEST_BACKEND=go|csharp|rust`` (or ``python`` with
       ``UTERM_MULTI_BACKEND=1``): real language server subprocess under
       ``UTERM_TEST_MODE=1``. Test HTML/UI assets are page.route'd (see
       ``playwright/ui_routes.py``).
     """
-    import os
+    from .playwright.backend_server import WORKER_BEARER, spawn_backend_server, subprocess_backend
 
-    multi = os.environ.get("UTERM_MULTI_BACKEND", "").strip() in ("1", "true", "yes")
-    backend = os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-    if multi or backend in ("go", "csharp"):
-        os.environ["UTERM_TEST_BACKEND"] = backend if backend in ("python", "go", "csharp") else "python"
-        from .playwright.backend_server import WORKER_BEARER, spawn_backend_server
-
-        os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER
+    if subprocess_backend():
+        _os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER
         with spawn_backend_server() as srv:
             yield srv.base_url, None
         return
@@ -236,6 +233,7 @@ def hijack_server() -> Generator[tuple[str, object], None, None]:
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         browser_control_rate_limit_per_sec=1000,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())
@@ -328,3 +326,17 @@ def example_server() -> Generator[str, None, None]:
 
     server.should_exit = True
     thread.join(timeout=5)
+
+
+@pytest.fixture
+def capture_telemetry_events() -> Iterator[None]:
+    """Capture SDK event names and arguments before console formatting in caplog tests."""
+    import structlog
+    from provide.telemetry.testing import configure_caplog_for_structlog
+
+    previous = structlog.get_config()
+    configure_caplog_for_structlog(processors=[structlog.stdlib.render_to_log_kwargs])
+    try:
+        yield
+    finally:
+        structlog.configure(**previous)

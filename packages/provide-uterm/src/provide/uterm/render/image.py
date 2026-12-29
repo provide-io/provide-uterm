@@ -24,6 +24,15 @@ from provide.uterm.render.sgr import SGR_FUNCTIONS, ColorMode
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+#: The largest frame, in characters: more than any terminal shows.
+MAX_COLS = 1000
+MAX_ROWS = 500
+#: What one animation may take: frames, source pixels in all of them together,
+#: and characters written. A picture is one of a single frame.
+MAX_FRAMES = 2000
+MAX_PIXELS = 1 << 28
+MAX_OUTPUT_CHARS = 64 << 20
+
 
 def render_frame(
     pixels: Any,  # PIL PixelAccess object
@@ -95,7 +104,13 @@ def image_to_ansi_frames(
 
     Returns:
         (frames, fps) — list of ANSI strings and the source FPS (0.0 for static).
+
+    Raises:
+        ValueError: The size is outside 1x1 to :data:`MAX_COLS` x :data:`MAX_ROWS`,
+            or the image passes one of the limits above.
     """
+    if not (1 <= cols <= MAX_COLS and 1 <= rows <= MAX_ROWS):
+        raise ValueError(f"size {cols}x{rows} is outside 1x1 to {MAX_COLS}x{MAX_ROWS}")
     try:
         from PIL import Image
     except ImportError as exc:
@@ -107,18 +122,35 @@ def image_to_ansi_frames(
 
     img = Image.open(io.BytesIO(data))
     n_frames = getattr(img, "n_frames", 1)
-    duration_ms = img.info.get("duration", 0) or 0
-    fps = 1000.0 / duration_ms if duration_ms > 0 else 0.0
+    if n_frames > MAX_FRAMES or img.width * img.height * n_frames > MAX_PIXELS:
+        raise ValueError("image is too large")
+    # A GIF says how large its screen is. Pillow enlarges it for a picture that lies outside.
+    screen = (
+        (int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")) if img.format == "GIF" else None
+    )
+    fps = 0.0
 
     px_w = cols
     px_h = rows * 2
 
     frames: list[str] = []
+    written = seen = 0
 
     for frame_idx in range(n_frames):
         img.seek(frame_idx)
+        # Not before now is it known how large this one is, and it is not decoded yet.
+        seen += img.width * img.height
+        if seen > MAX_PIXELS or screen not in (None, img.size):
+            raise ValueError("image is too large")
         frame = img.convert("RGBA").resize((px_w, px_h), Image.LANCZOS)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+        if frame_idx == 0:
+            # Pillow knows how long a picture of a WebP is shown only once it is decoded.
+            duration_ms = img.info.get("duration", 0)
+            fps = 1000.0 / duration_ms if duration_ms > 0 else 0.0
         pixels = frame.load()
         frames.append(render_frame(pixels, px_w, px_h, sgr_fn))
+        written += len(frames[-1])
+        if written > MAX_OUTPUT_CHARS:
+            raise ValueError("image is too large")
 
     return frames, fps

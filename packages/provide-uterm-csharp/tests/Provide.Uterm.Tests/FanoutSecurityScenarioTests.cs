@@ -15,6 +15,8 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using Provide.Uterm.Tests.Hub;
+using Provide.Uterm.Tests.Server;
 
 namespace Provide.Uterm.Tests;
 
@@ -91,8 +93,9 @@ public sealed class FanoutSecurityScenarioTests
     private static async Task<Observation> ExecuteScenario(JsonObject scenario)
     {
         var input = scenario["input"]!.AsObject();
+        if (Text(input["policy"]!.AsObject(), "action") != "allow") return await ExecuteGoverned(scenario, input);
         var surface = Text(input, "surface");
-        if (surface is "rest" or "rest_release") return await ExecuteRoute(scenario, input);
+        if (surface == "rest") return await ExecuteRoute(scenario, input);
         if (surface == "store") return await ExecuteStore(scenario, input);
         if (surface != "controller") throw new InvalidOperationException($"unsupported surface {surface}");
         return await ExecuteController(scenario, input);
@@ -158,8 +161,6 @@ public sealed class FanoutSecurityScenarioTests
         var (controller, fanoutHub) = BuildRoute(input, preseedGroup: !isAdmin);
         var config = UtermServerConfig.Default();
         config.FanoutAllowUnknownMembers = Flag(groupInput, "allow_unknown_members");
-        if (Text(input["policy"]!.AsObject(), "action") != "allow")
-            config.Governance.PolicyWebhookUrl = "https://policy.example.test/fanout";
         // The routes resolve every member through their own registry and ask
         // their own authorizer for read access, so the fixture has to answer at
         // both — otherwise a member is only ever unknown, and a registered one
@@ -205,18 +206,94 @@ public sealed class FanoutSecurityScenarioTests
             scenario, (int)sent.StatusCode, Text(input, "command"), CanonicalRouteError(sent.StatusCode, sentBody));
         observation.DeliveredWorkers.AddRange(fanoutHub.Delivered);
         observation.ObserverNotifications.AddRange(fanoutHub.Observers);
+        return observation;
+    }
 
-        if (Text(input["policy"]!.AsObject(), "action") != "allow")
+    /// <summary>
+    /// A fan-out judged by the policy engine the server was configured with. The
+    /// server builds its own controller here, since what matters is that it asks;
+    /// a held command is then approved by somebody else, over the approvals route.
+    /// </summary>
+    private static async Task<Observation> ExecuteGoverned(JsonObject scenario, JsonObject input)
+    {
+        var action = Text(input["policy"]!.AsObject(), "action");
+        await using var policy = await PolicyServer.StartAsync(action == "hold_release" ? "hold" : action);
+        var config = UtermServerConfig.Default();
+        config.FanoutAllowUnknownMembers = true;
+        policy.Govern(config);
+        var hub = new TermHub();
+        var output = StringMap(input["workers"]!["immediate_output"]);
+        var members = Strings(input["group"]!["members"]);
+        var workers = members.ToDictionary(id => id, id => new AnsweringWorker(hub, id, output[id]));
+        var observers = members.ToDictionary(id => id, _ => new RecordingBrowser());
+        foreach (var id in members)
         {
-            var stored = controller.GetGroup(groupId, Text(actor, "subject"));
-            Assert.NotNull(stored);
-            Assert.Equal(Strings(groupInput["members"]), stored.WorkerIds);
-            Assert.All(stored.WorkerIds, member => Assert.Contains(member, fanoutHub.ConnectedMembers));
-            Assert.Empty(fanoutHub.SendAttempts);
-            Assert.Empty(fanoutHub.Observers);
+            hub.Conn.RegisterWorker(id, workers[id]);
+            hub.Conn.RegisterBrowser(id, observers[id], "viewer", principal: "watcher");
+            await hub.Conn.ActivateBrowserBroadcastsAsync(id, observers[id]);
         }
 
+        await using var server = new UtermServer(new ServerDeps
+        {
+            Hub = hub, Auth = new ScenarioAuthenticator(), Authz = new AuthorizationService(), Config = config,
+            Registry = new InMemorySessionRegistry(members.Select(id => new SessionDefinition { SessionId = id, AutoStart = false })),
+        });
+        server.Build(["http://127.0.0.1:0"]);
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        var actor = input["actor"]!.AsObject();
+        var command = Text(input, "command");
+        using var created = await Send(http, HttpMethod.Post, "/api/fanout/groups", JsonSerializer.Serialize(
+            new { name = "fixture-group", worker_ids = members, quiesce_ms = 1, max_response_ms = DefaultMaxResponseMs }), actor);
+        var groupId = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["group_id"]!.GetValue<string>();
+        using var sent = await Send(http, HttpMethod.Post, $"/api/fanout/groups/{groupId}/send",
+            JsonSerializer.Serialize(new { data = command }), actor);
+        var answer = JsonNode.Parse(await sent.Content.ReadAsStringAsync())!.AsObject();
+
+        // Without this, a server that refused by itself would pass.
+        Assert.Equal(command, Assert.Single(policy.Questions).GetProperty("command").GetString());
+        Assert.True(policy.AskedSigned);
+        Assert.All(workers.Values, worker => Assert.Empty(worker.Inputs));
+
+        var held = Flag(answer, "approval_required");
+        if (held)
+        {
+            var approver = new JsonObject
+            {
+                ["subject"] = "second-admin", ["authenticated"] = true, ["roles"] = new JsonArray("admin"),
+            };
+            using var approved = await Send(
+                http, HttpMethod.Post, $"/api/approvals/{Text(answer, "approval_id")}/approve", "{}", approver);
+            Assert.Equal("""{"status":"approved"}""", await approved.Content.ReadAsStringAsync());
+            Assert.Equal(2, policy.Questions.Count);
+        }
+
+        var observation = new Observation
+        {
+            Id = Id(scenario), Status = Status(scenario), StatusCode = (int)sent.StatusCode, Command = Text(answer, "command"),
+            Error = answer["error"]?.GetValue<string>() == "fixture_deny" ? "policy_denied" : answer["error"]?.GetValue<string>(),
+            ApprovalRequired = held, ApprovalId = answer["approval_id"] is null ? null : "approval",
+        };
+        foreach (var id in members.Where(id => workers[id].Inputs.Contains(command)))
+        {
+            observation.DeliveredWorkers.Add(id);
+            observation.Output[id] = output[id];
+        }
+
+        observation.ObserverNotifications.AddRange(
+            members.Where(id => observers[id].Frames().Any(frame => Equals(frame["type"], "fanout_input"))));
+        observation.FailedMembers.AddRange(Strings(answer["failed_sessions"]));
         return observation;
+    }
+
+    /// <summary>A worker that prints something for whatever is typed.</summary>
+    private sealed class AnsweringWorker(TermHub hub, string id, string output) : RecordingWorker
+    {
+        public override Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            hub.AppendEventData(id, "term", new Dictionary<string, object?> { ["data"] = output });
+            return base.SendTextAsync(payload, cancellationToken);
+        }
     }
 
     private static async Task<HttpResponseMessage> Send(
@@ -242,7 +319,6 @@ public sealed class FanoutSecurityScenarioTests
         if (body.Contains("unknown fan-out", StringComparison.OrdinalIgnoreCase)) return "unknown_member";
         if (body.Contains("no read access", StringComparison.OrdinalIgnoreCase)) return "member_read_forbidden";
         if (body.Contains("authorization", StringComparison.OrdinalIgnoreCase)) return "authorization_unavailable";
-        if (status == HttpStatusCode.NotImplemented) return "unsupported_fail_closed";
         return "request_failed";
     }
 
@@ -298,7 +374,7 @@ public sealed class FanoutSecurityScenarioTests
         if (!Flag(input, "omit_authorizers")) config.Authorizer = new ScenarioAuthorizer(readable);
         var controller = new Controller(hub, config);
         var group = Group(input);
-        controller.CreateGroup(group, group.CreatedBy);
+        controller.CreateGroup(group, Principal.IdentityIn(null, group.CreatedBy));
         return (controller, hub);
     }
 
@@ -317,7 +393,7 @@ public sealed class FanoutSecurityScenarioTests
         if (preseedGroup)
         {
             var group = Group(input);
-            controller.CreateGroup(group, group.CreatedBy);
+            controller.CreateGroup(group, Principal.IdentityIn(null, group.CreatedBy));
         }
         return (controller, hub);
     }
@@ -328,7 +404,7 @@ public sealed class FanoutSecurityScenarioTests
         return new Group
         {
             GroupId = Text(group, "id"), Name = "fixture-group", WorkerIds = Strings(group["members"]),
-            CreatedBy = Text(group, "creator"), Grants = Strings(group["grants"]), Mode = "parallel",
+            CreatedBy = Text(group, "creator"), Grants = [.. Strings(group["grants"]).Select(one => Principal.IdentityIn(null, one))], Mode = "parallel",
             QuiesceMs = 1,
             MaxResponseMs = Number(input, "max_response_ms") is > 0 and var value ? value : DefaultMaxResponseMs,
             DivergenceThreshold = 0.8,
@@ -422,6 +498,8 @@ public sealed class FanoutSecurityScenarioTests
     {
         private readonly LocalAuthorizationProvider _local = new();
 
+        public bool CanReadProfile(Principal p, ConnectionProfile profile) => _local.CanReadProfile(p, profile);
+        public bool CanMutateProfile(Principal p, ConnectionProfile profile) => _local.CanMutateProfile(p, profile);
         public StringSet CapabilitiesFor(Principal p) => _local.CapabilitiesFor(p);
         public bool HasCapability(Principal p, string capability) => _local.HasCapability(p, capability);
         public bool IsAdmin(Principal p) => _local.IsAdmin(p);

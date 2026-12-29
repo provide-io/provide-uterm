@@ -79,8 +79,9 @@ class TestE2ETunnelDataFlow:
         """Agent connects via /tunnel/{id} and sends binary frames."""
         resp = e2e_client.post("/api/tunnels", json={"tunnel_type": "terminal"})
         tid = resp.json()["tunnel_id"]
+        agent = {"Authorization": f"Bearer {resp.json()['worker_token']}"}
 
-        with e2e_client.websocket_connect(f"/tunnel/{tid}") as ws:
+        with e2e_client.websocket_connect(f"/tunnel/{tid}", headers=agent) as ws:
             ws.send_bytes(
                 encode_control(
                     {
@@ -109,8 +110,9 @@ class TestE2ETunnelDataFlow:
         """Control open message is processed without error."""
         resp = e2e_client.post("/api/tunnels", json={"tunnel_type": "terminal"})
         tid = resp.json()["tunnel_id"]
+        agent = {"Authorization": f"Bearer {resp.json()['worker_token']}"}
 
-        with e2e_client.websocket_connect(f"/tunnel/{tid}") as ws:
+        with e2e_client.websocket_connect(f"/tunnel/{tid}", headers=agent) as ws:
             ws.send_bytes(
                 encode_control(
                     {

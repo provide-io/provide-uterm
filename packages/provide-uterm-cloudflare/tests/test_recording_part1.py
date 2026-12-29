@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.api.http_routes._recording import route_recording
 from provide.uterm.cloudflare.state.store import SqliteStateStore
@@ -35,7 +36,7 @@ class _HijackStub:
     session: object = None
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(self, store: SqliteStateStore, worker_id: str = "w1") -> None:
         self.store = store
         self.worker_id = worker_id
@@ -261,8 +262,7 @@ async def test_route_recording_download() -> None:
     headers = getattr(resp, "headers", {}) or {}
     assert "ndjson" in headers.get("content-type", "")
     assert "w1.jsonl" in headers.get("content-disposition", "")
-    body = getattr(resp, "body", "")
-    lines = [line for line in body.strip().split("\n") if line]
+    lines = [line for line in resp.body.text().strip().split("\n") if line]
     assert len(lines) == 3
 
     for line in lines:

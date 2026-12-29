@@ -8,8 +8,10 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"math"
+	"net/http"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // newHijackID returns a UUIDv4-format id (matching the ^[0-9a-f\-]{1,64}$
@@ -23,9 +25,6 @@ func newHijackID() string {
 	s := hex.EncodeToString(b[:])
 	return s[0:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:32]
 }
-
-// hubClampLease clamps a lease to the hub's accepted range.
-func hubClampLease(leaseS int) int { return hub.ClampLease(leaseS) }
 
 // controlMsg builds a worker control frame ({"type":"control","action":...}).
 func controlMsg(action, owner string, leaseS int, ts float64, hijackID string) map[string]any {
@@ -56,32 +55,41 @@ func acquireErrorMessage(kind string) string {
 	}
 }
 
-// extractPromptID pulls prompt_detected.prompt_id from a snapshot dict.
-func extractPromptID(snapshot map[string]any) any {
-	if snapshot == nil {
-		return nil
+// readCoordinate reads a place on a console: a whole number, which may be spelled as
+// text, and 0 for anything else. Port of routes/rest_gui._int_field.
+func readCoordinate(body map[string]any, key string) int {
+	switch v := body[key].(type) {
+	case float64:
+		if v == math.Trunc(v) {
+			return int(v)
+		}
+	case string:
+		number, pointed, _ := serverconfig.ReadInt(v)
+		if !pointed {
+			return number
+		}
 	}
-	prompt, ok := snapshot["prompt_detected"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	if v, ok := prompt["prompt_id"].(string); ok && v != "" {
-		return v
-	}
-	return nil
+	return 0
 }
 
-// intField reads an int-ish JSON field with a default.
-func intField(m map[string]any, k string, def int) int {
-	if m == nil {
-		return def
+// outputPolicyUnavailable answers a read whose output policy could not be
+// asked. The unredacted screen is never the fallback.
+const outputPolicyUnavailable = "output policy unavailable"
+
+// redactedSnapshot returns snapshot as the output policy lets the caller of r
+// read it, or writes the refusal and returns ok=false. A nil snapshot stays nil.
+func (s *Server) redactedSnapshot(
+	w http.ResponseWriter, r *http.Request, workerID string, snapshot map[string]any,
+) (map[string]any, bool) {
+	if snapshot == nil {
+		return nil, true
 	}
-	switch v := m[k].(type) {
-	case float64:
-		return int(v)
-	case int:
-		return v
-	default:
-		return def
+	redacted, err := s.deps.Hub.Router.RedactSnapshotForRecipient(
+		r.Context(), workerID, snapshot, s.readerOf(r, workerID))
+	if err != nil {
+		s.logger.Warn("snapshot_output_policy_unavailable", "worker_id", workerID, "error", err.Error())
+		detailError(w, http.StatusServiceUnavailable, outputPolicyUnavailable)
+		return nil, false
 	}
+	return redacted, true
 }

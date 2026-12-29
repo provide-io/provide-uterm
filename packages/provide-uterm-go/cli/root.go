@@ -8,13 +8,15 @@
 // lives here so it stays unit-testable.
 //
 // The subcommand surface mirrors the Python `uterm` CLI (provide.uterm.cli)
-// one-for-one: proxy, listen, share, tunnel, inspect, watch, audit, server.
+// one-for-one: proxy, listen, share, tunnel, inspect, watch, audit,
+// gateway, ssh-key, server.
 // All subcommands are wired for real; share/tunnel/inspect drive the ported
 // tunnelclient package (tunnel WS client, PTY capture, HTTP proxy + intercept).
 package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -52,8 +54,31 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newInspectCmd())
 	root.AddCommand(newWatchCmd())
 	root.AddCommand(newAuditCmd())
+	root.AddCommand(newGatewayCmd())
+	root.AddCommand(newSSHKeyCmd())
 	root.AddCommand(newServerCmd())
 	return root
+}
+
+// usageError distinguishes validation in a command from a runtime failure.
+type usageError struct{ error }
+
+func usageErrorf(format string, args ...any) error {
+	return &usageError{fmt.Errorf(format, args...)}
+}
+
+// trackExecution marks the point after Cobra has accepted the command line,
+// including required flags and positional arguments.
+func trackExecution(cmd *cobra.Command, started *bool) {
+	if run := cmd.RunE; run != nil {
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			*started = true
+			return run(cmd, args)
+		}
+	}
+	for _, child := range cmd.Commands() {
+		trackExecution(child, started)
+	}
 }
 
 // Execute runs the root command against args, writing to out/errw, and returns
@@ -61,6 +86,8 @@ func NewRootCmd() *cobra.Command {
 // (minus argv0), os.Stdout and os.Stderr.
 func Execute(args []string, out, errw io.Writer) int {
 	root := NewRootCmd()
+	var started bool
+	trackExecution(root, &started)
 	root.SetArgs(args)
 	root.SetOut(out)
 	root.SetErr(errw)
@@ -75,6 +102,10 @@ func Execute(args []string, out, errw io.Writer) int {
 		// message ourselves so both usage errors and command failures report.
 		if _, werr := io.WriteString(errw, "error: "+err.Error()+"\n"); werr != nil {
 			return 1
+		}
+		var usage *usageError
+		if !started || errors.As(err, &usage) {
+			return 2
 		}
 		return 1
 	}

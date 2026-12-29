@@ -21,23 +21,21 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleAnnotateSession(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!SessionPathId(sessionId)) return DetailError(422, "invalid session_id");
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
         {
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var label = Str(body, "label").Trim();
         if (string.IsNullOrEmpty(label))
         {
-            return DetailError(400, "label is required");
+            return Missing("label");
         }
 
         var severity = Str(body, "severity", "info");
@@ -57,17 +55,19 @@ public sealed partial class UtermServer
             ["principal"] = p.SubjectId,
         };
 
-        var (ts, seq) = await RecordAnnotationAsync(sessionId, annotationData).ConfigureAwait(false);
+        var (ts, seq, stored) = await RecordAnnotationAsync(sessionId, annotationData).ConfigureAwait(false);
+        Audit(ctx, "session.annotate", p, sessionId, def.TenantId, stored);
         return Results.Json(new { ts, seq }, JsonOpts);
     }
 
     /// <summary>
     /// Write one operator annotation to a session: the hub's event ring (what a
-    /// watcher sees live) and the recording store. Only the annotate route comes
-    /// through here; the detector's annotations take
-    /// <see cref="RecordDetectedAnnotationAsync"/>.
+    /// watcher sees live) and, while the session is recorded, its recording. Only
+    /// the annotate route comes through here; what the rules find is recorded by
+    /// <see cref="SessionRecorder"/> and never enters the ring. Answers with what the
+    /// ring holds, which hides what a description gives away.
     /// </summary>
-    private async Task<(double Ts, int Seq)> RecordAnnotationAsync(
+    private async Task<(double Ts, int Seq, Dictionary<string, object?> Stored)> RecordAnnotationAsync(
         string sessionId, Dictionary<string, object?> annotationData)
     {
         var ts = _clock.Wall();
@@ -80,70 +80,51 @@ public sealed partial class UtermServer
             ts = td;
         }
 
-        await AppendSessionRecordingAsync(sessionId, new[]
+        if (IsRecorded(sessionId))
         {
-            new Event
-            {
-                ["ts"] = ts,
-                ["event"] = "annotation",
-                ["data"] = annotationData,
-                ["session_id"] = sessionId,
-            },
-        }).ConfigureAwait(false);
-        return (ts, seq);
+            await AppendSessionRecordingAsync(sessionId,
+            [
+                SessionRecorder.RecordingEntry(
+                    _clock, sessionId, "annotation", SessionRecorder.RecordingPayload(annotationData, RecordingRedactor)),
+            ]).ConfigureAwait(false);
+        }
+
+        return (ts, seq, (Dictionary<string, object?>)evt["data"]!);
     }
 
     /// <summary>
-    /// The redactor every automatic annotation passes before it is recorded:
-    /// the reference's <c>_build_recording_redactor(recording.redact_sensitive)</c>
-    /// (<c>server/runtime_helpers.py</c>) — the default rule set when
-    /// <c>redact_sensitive</c> is on (the default), none when it is off.
+    /// What everything recorded passes: the default rules, or nothing with
+    /// <c>recording.redact_sensitive</c> off.
     /// </summary>
-    private string RedactForRecording(string text) =>
+    private Redaction.Redactor? RecordingRedactor =>
         _deps.Config.Recording.RedactSensitive
-            ? (_recordingRedactor ??= new Redaction.StreamRedactor(Redaction.RedactionDefaults.DefaultRules()))
-                .Redact(text)
-            : text;
+            ? (_recordingRedactor ??= new Redaction.StreamRedactor(Redaction.RedactionDefaults.DefaultRules())).Redact
+            : null;
 
     /// <summary>Built on first use; it holds no state, so a racing second build is harmless.</summary>
     private Redaction.StreamRedactor? _recordingRedactor;
 
-    /// <summary>
-    /// Write one detector annotation (<see cref="SessionAnnotator"/>) to the
-    /// session's recording, and nowhere else.
-    ///
-    /// <para>The reference's runtime logs its automatic annotations only to the
-    /// recording logger (<c>_log_snapshot</c>, <c>_scan_output</c> and
-    /// <c>_log_send</c> each call <c>logger.log_event("annotation", ...)</c>):
-    /// they never enter the hub's live event ring. They used to come through
-    /// <see cref="RecordAnnotationAsync"/>, which put each one in the ring — where
-    /// every watcher reads it — and wrote it to the store unredacted. A rule
-    /// whose description embeds the match (up to 80 characters of it) could
-    /// carry a credential both places.</para>
-    ///
-    /// <para>Every string field passes the recording redactor first. That is
-    /// stricter than the reference as written: its <c>SessionLogger</c> redacts
-    /// keys, screens and wire text, but <c>log_event</c> writes its payload as
-    /// given.</para>
-    /// </summary>
-    private Task RecordDetectedAnnotationAsync(string sessionId, Dictionary<string, object?> annotationData)
-    {
-        var data = new Dictionary<string, object?>(annotationData.Count);
-        foreach (var (key, value) in annotationData)
-        {
-            data[key] = value is string text ? RedactForRecording(text) : value;
-        }
+    private bool IsRecorded(string sessionId) =>
+        _deps.Registry.TryGetStatus(sessionId, out var status) && status.RecordingEnabled;
 
-        return AppendSessionRecordingAsync(sessionId, new[]
+    /// <summary>
+    /// Write what a hosted session's recorder made. A store that fails costs the
+    /// recording those entries and not the session its terminal.
+    /// </summary>
+    private async Task RecordSessionAsync(string sessionId, IReadOnlyList<Event> entries)
+    {
+        try
         {
-            new Event
+            await AppendSessionRecordingAsync(sessionId, entries).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            RecordingLog.Error("session_recording_failed", new Dictionary<string, object?>
             {
-                ["ts"] = _clock.Wall(),
-                ["event"] = "annotation",
-                ["data"] = data,
-                ["session_id"] = sessionId,
-            },
-        });
+                ["entries"] = entries.Count,
+                ["error"] = error.GetType().Name,
+            });
+        }
     }
 
     private async Task<IResult> HandleRecordingMeta(HttpContext ctx, string sessionId)
@@ -152,48 +133,29 @@ public sealed partial class UtermServer
         if (gate is not null) return gate;
 
         var meta = await _recording.RecordingMetaAsync(sessionId).ConfigureAwait(false);
-        return Results.Json(new
+        return Results.Json(new Dictionary<string, object?>
         {
-            session_id = meta.SessionId,
-            exists = meta.Exists,
-            size_bytes = meta.SizeBytes,
-            path = string.IsNullOrEmpty(meta.Path) ? null : meta.Path,
+            ["session_id"] = meta.SessionId,
+            ["exists"] = meta.Exists,
+            ["size_bytes"] = meta.SizeBytes,
+            ["path"] = string.IsNullOrEmpty(meta.Path) ? null : meta.Path,
+            ["enabled"] = IsRecorded(sessionId),
         }, JsonOpts);
     }
 
     private async Task<IResult> HandleRecordingEntries(HttpContext ctx, string sessionId)
     {
+        var (limit, badLimit) = QueryWithin(ctx, "limit", 200, 1, 500);
+        var (offset, badOffset) = QueryWithin(ctx, "offset", 0, 0);
+        var (eventFilter, badEvent) = QueryText(ctx, "event", max: 100);
+        if ((badLimit ?? badOffset ?? badEvent) is { } refusal) return refusal;
         var gate = await RecordingGate(ctx, sessionId).ConfigureAwait(false);
         if (gate is not null) return gate;
 
-        var limit = 200;
-        if (int.TryParse(ctx.Request.Query["limit"], out var lim))
-        {
-            // Match Go queryInt clamp 1..500 (default 200); Python FastAPI rejects 0.
-            if (lim < 1 || lim > 500)
-            {
-                return DetailError(422, "limit must be between 1 and 500");
-            }
-
-            limit = lim;
-        }
-
-        int? offset = null;
-        if (ctx.Request.Query.ContainsKey("offset"))
-        {
-            if (!int.TryParse(ctx.Request.Query["offset"], out var off) || off < 0)
-            {
-                return DetailError(422, "offset must be a non-negative integer");
-            }
-
-            offset = off;
-        }
-
-        var eventFilter = ctx.Request.Query["event"].ToString();
         var entries = await _recording.GetEntriesAsync(sessionId, new Query
         {
             Limit = limit,
-            Offset = offset,
+            Offset = ctx.Request.Query.ContainsKey("offset") ? offset : null,
             Event = eventFilter ?? "",
         }).ConfigureAwait(false);
 
@@ -223,16 +185,13 @@ public sealed partial class UtermServer
     /// <summary>Returns null when authorized; otherwise an error <see cref="IResult"/>.</summary>
     private async Task<IResult?> RecordingGate(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!SessionPathId(sessionId))
         {
             return DetailError(422, "invalid session_id");
         }
 
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
         if (!_deps.Authz.CanReadRecording(p, def))
         {

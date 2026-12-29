@@ -293,6 +293,47 @@ func TestGraphicalTargetListScanFailureIsReturned(t *testing.T) {
 	}
 }
 
+// Whatever the database refuses of a store of SSH keys, its caller hears of.
+func TestSSHKeyStoreFailuresAreReturned(t *testing.T) {
+	t.Parallel()
+	e, f, ctx := migratedFaultEngine(t)
+	tx, err := e.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	keys, rec := e.SSHKeyStore(tx), cp.SSHKeyRecord{Fingerprint: "a", SubjectID: "ada"}
+	if added, err := keys.AddSSHKey(ctx, rec); !added || err != nil {
+		t.Fatal(added, err)
+	}
+	f.set(func(f *faults) { f.rowsAffectedErr = "cp_ssh_keys" })
+	if _, err := keys.UpdateSSHKey(ctx, rec); !errors.Is(err, errInjected) {
+		t.Error(err)
+	}
+	f.set(func(f *faults) { f.execErr = "cp_ssh_keys" })
+	if _, err := keys.DeleteSSHKey(ctx, "a"); !errors.Is(err, errInjected) {
+		t.Error(err)
+	}
+	f.set(func(f *faults) { f.rowsErr = "cp_ssh_keys" })
+	if _, err := keys.ListEverySSHKey(ctx); !errors.Is(err, errInjected) {
+		t.Error(err)
+	}
+	f.set(func(f *faults) { f.rowsErr, f.queryErr = "", "cp_ssh_keys" })
+	if _, err := keys.ListEverySSHKey(ctx); !errors.Is(err, errInjected) {
+		t.Error(err)
+	}
+	if _, err := keys.GetSSHKey(ctx, "a"); !errors.Is(err, errInjected) {
+		t.Error(err)
+	}
+	f.set(func(f *faults) { f.queryErr, f.execErr, f.rowsAffectedErr = "", "", "" })
+	if _, err := tx.(*Transaction).conn.ExecContext(ctx, "UPDATE cp_ssh_keys SET created_at = 'oops'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keys.ListEverySSHKey(ctx); err == nil {
+		t.Error("a time that is none was read")
+	}
+}
+
 func TestGraphicalTargetDeleteRowsAffectedFailureIsReturned(t *testing.T) {
 	t.Parallel()
 	e, f, ctx := migratedFaultEngine(t)
@@ -335,14 +376,5 @@ func TestConsumeResumeTokenUpdateFailuresAreReturned(t *testing.T) {
 				t.Fatalf("Consume = %v, %v; want nil and the injected failure", got, err)
 			}
 		})
-	}
-}
-
-func TestResolveDatabasePathKeepsUndecodablePath(t *testing.T) {
-	t.Parallel()
-	// url.Parse decodes %25 to a literal '%', leaving "/%zz" — which is not a
-	// valid escape, so the second unescape fails and the decoded path is used.
-	if got := ResolveDatabasePath("sqlite:///%25zz"); got != "/%zz" {
-		t.Fatalf("ResolveDatabasePath = %q, want /%%zz", got)
 	}
 }

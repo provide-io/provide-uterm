@@ -11,6 +11,8 @@
  * `fileio`.
  */
 
+import { isUtf8 } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -20,10 +22,17 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import { DEFAULT_PALETTE } from "../ansi/index.ts";
+import { pyJsonLoads } from "../pycompat/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
+import { getLogger, type Logger } from "../telemetry/index.ts";
 
 /** Permission options for the secure-open helpers. */
 export interface SecureCreateOptions {
@@ -54,7 +63,9 @@ function ensureOwnerOnlyDir(directory: string, mode: number): void {
  * `open`-then-`chmod` pair leaves, during which the file is briefly readable
  * by others. `O_NOFOLLOW` means a symlink planted at the target path fails
  * the open rather than redirecting the write, and the regular-file check
- * rejects a FIFO or device planted there instead.
+ * rejects a FIFO or device planted there instead. `O_NONBLOCK` keeps the open
+ * of a FIFO with no reader from waiting for one: it fails with `ENXIO`. It has
+ * no effect on a regular file.
  *
  * @returns An open file descriptor. The caller owns closing it.
  */
@@ -62,13 +73,10 @@ export function secureCreate(path: string, options: SecureCreateOptions = {}): n
   const mode = options.mode ?? 0o600;
   const dirMode = options.dirMode ?? 0o700;
   ensureOwnerOnlyDir(dirname(path), dirMode);
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, mode);
+  const flags =
+    constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const fd = openSync(path, flags, mode);
   try {
-    // Defensive, and carried over from the reference. The kernel already
-    // rejects a write-open of a directory with EISDIR, and a FIFO blocks
-    // rather than returning, so reaching this needs a device node the test
-    // suite cannot create unprivileged. It stays as the backstop it is.
-    /* v8 ignore next 3 */
     if (!fstatSync(fd).isFile()) {
       throw new Error(`Refusing to open non-regular recording sink: ${path}`);
     }
@@ -80,6 +88,41 @@ export function secureCreate(path: string, options: SecureCreateOptions = {}): n
     throw error;
   }
   return fd;
+}
+
+/**
+ * Have `path` hold `text`, for nobody but the user to read.
+ *
+ * Written beside it and moved there: nobody reads half of it, and what was at
+ * `path` before, a link say or a file others may read, is replaced and not
+ * written through.
+ */
+export function replacePrivateFile(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const fresh = `${path}.${randomUUID()}`;
+  try {
+    writeFileSync(fresh, text, { mode: 0o600, flag: "wx" });
+    renameSync(fresh, path);
+  } catch (error) {
+    rmSync(fresh, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Have nobody but its owner read the file at `path`, if there is one: it may be from before it was looked after.
+ *
+ * One of another user stays as it is, and the log says so.
+ */
+export function keepPrivate(path: string, logger: Logger = getLogger("provide.uterm.file_io")): void {
+  const mode = statSync(path, { throwIfNoEntry: false })?.mode;
+  if (mode !== undefined && (mode & 0o077) !== 0) {
+    try {
+      chmodSync(path, 0o600);
+    } catch (error) {
+      logger.warn({ error: diagnosticCode(error) }, "others_may_use_private_file");
+    }
+  }
 }
 
 /** An append-only text sink. */
@@ -113,9 +156,18 @@ export function loadAns(path: string, encoding: BufferEncoding = "latin1"): stri
   return readFileSync(path).toString(encoding);
 }
 
-/** Load a plain text file, UTF-8 by default. */
+/**
+ * Load a plain text file, UTF-8 by default, with universal newlines: `\r\n`
+ * and `\r` become `\n`, as CPython's `Path.read_text` does.
+ *
+ * @throws {Error} On invalid UTF-8, where Node would substitute U+FFFD.
+ */
 export function loadTxt(path: string, encoding: BufferEncoding = "utf-8"): string {
-  return readFileSync(path).toString(encoding);
+  const raw = readFileSync(path);
+  if ((encoding === "utf-8" || encoding === "utf8") && !isUtf8(raw)) {
+    throw new Error(`text file is not valid UTF-8: ${path}`);
+  }
+  return raw.toString(encoding).replace(/\r\n?/g, "\n");
 }
 
 /**
@@ -128,19 +180,21 @@ export function loadPalette(path: string | null): number[] {
   if (path === null) {
     return [...DEFAULT_PALETTE];
   }
-  const data: unknown = JSON.parse(readFileSync(path, "utf-8"));
+  const data: unknown = pyJsonLoads(loadTxt(path));
   if (!Array.isArray(data) || data.length !== 16) {
     throw new Error("palette map must be a JSON list of 16 integers");
   }
   const out: number[] = [];
   for (const value of data) {
-    // A boolean is an int in Python, but the reference's isinstance check
-    // admits it; refusing it here is the stricter and safer reading, and no
-    // real palette carries one.
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 255) {
+    // Python's bool is an int, so the reference takes one; stored as the
+    // number it equals, since these go into escape sequences.
+    const entry = typeof value === "boolean" ? Number(value) : value;
+    // `pyJsonLoads` leaves a plain number only for an int or a fraction, so
+    // 1.0 is refused here as the float it is.
+    if (typeof entry !== "number" || !Number.isInteger(entry) || entry < 0 || entry > 255) {
       throw new Error("palette map values must be integers in 0..255");
     }
-    out.push(value);
+    out.push(entry);
   }
   return out;
 }

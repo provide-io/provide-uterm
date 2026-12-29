@@ -6,15 +6,10 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-
 import pytest
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.control_channel_builders import (
-    _canonical_identity_signature_payload,
-    make_identity,
     make_link_patterns,
     make_presence_update,
     make_resume,
@@ -37,123 +32,6 @@ def _round_trip(payload: dict) -> dict:
     chunk = chunks[0]
     assert chunk.kind == "control"
     return chunk.control  # type: ignore[union-attr]
-
-
-# ---------------------------------------------------------------------------
-# make_identity
-# ---------------------------------------------------------------------------
-
-
-class TestMakeIdentity:
-    def test_default_identity_shape_exact(self) -> None:
-        assert make_identity("user:alice") == {
-            "type": "identity",
-            "version": 1,
-            "subject": "user:alice",
-            "fingerprint": "",
-            "transport": "ssh",
-        }
-
-    def test_happy_path_minimal(self) -> None:
-        msg = make_identity("user:alice")
-        assert msg["type"] == "identity"
-        assert msg["version"] == 1
-        assert msg["subject"] == "user:alice"
-        assert msg["fingerprint"] == ""
-        assert msg["transport"] == "ssh"
-        assert "claims" not in msg
-
-    def test_happy_path_full(self) -> None:
-        msg = make_identity(
-            "user:bob",
-            claims={"role": "admin", "org": "acme"},
-            fingerprint="SHA256:abc123",
-            transport="ws",
-        )
-        assert msg["type"] == "identity"
-        assert msg["subject"] == "user:bob"
-        assert msg["claims"] == {"role": "admin", "org": "acme"}
-        assert msg["fingerprint"] == "SHA256:abc123"
-        assert msg["transport"] == "ws"
-
-    def test_claims_are_copied(self) -> None:
-        original = {"role": "user"}
-        msg = make_identity("user:x", claims=original)
-        msg["claims"]["extra"] = "injected"
-        assert "extra" not in original, "claims dict must be a fresh copy"
-
-    def test_empty_subject_raises(self) -> None:
-        with pytest.raises(ValueError, match="subject"):
-            make_identity("")
-
-    def test_empty_subject_error_message_exact(self) -> None:
-        with pytest.raises(ValueError) as exc_info:
-            make_identity("")
-
-        assert str(exc_info.value) == "make_identity: 'subject' must be a non-empty string"
-
-    def test_returns_fresh_dict_each_call(self) -> None:
-        a = make_identity("user:x")
-        b = make_identity("user:x")
-        assert a is not b
-
-    def test_round_trip(self) -> None:
-        payload = make_identity("user:alice", claims={"role": "admin"}, fingerprint="fp1")
-        recovered = _round_trip(payload)
-        assert recovered["type"] == "identity"
-        assert recovered["subject"] == "user:alice"
-        assert recovered["claims"] == {"role": "admin"}
-
-    def test_canonical_signature_payload_exact(self) -> None:
-        payload = _canonical_identity_signature_payload(
-            version=1,
-            subject="user:alice",
-            fingerprint="SHA256:abc",
-            transport="ssh",
-            claims={"scope": ["write", "read"], "role": "admin"},
-        )
-
-        assert payload == b'1:user:alice:SHA256:abc:ssh:{"role":"admin","scope":["write","read"]}'
-
-    def test_signature_string_secret_exact(self) -> None:
-        msg = make_identity(
-            "user:alice",
-            claims={"scope": ["write", "read"], "role": "admin"},
-            fingerprint="SHA256:abc",
-            transport="ws",
-            secret="proxy-secret",  # pragma: allowlist secret
-        )
-        expected_payload = b'1:user:alice:SHA256:abc:ws:{"role":"admin","scope":["write","read"]}'
-        expected_signature = hmac.new(b"proxy-secret", expected_payload, hashlib.sha256).hexdigest()
-
-        assert msg == {
-            "type": "identity",
-            "version": 1,
-            "subject": "user:alice",
-            "fingerprint": "SHA256:abc",
-            "transport": "ws",
-            "claims": {"scope": ["write", "read"], "role": "admin"},
-            "signature": expected_signature,
-        }
-
-    def test_signature_bytes_secret_matches_string_secret(self) -> None:
-        as_text = make_identity("user:alice", fingerprint="fp", secret="proxy-secret")
-        as_bytes = make_identity("user:alice", fingerprint="fp", secret=b"proxy-secret")
-
-        assert as_bytes["signature"] == as_text["signature"]
-
-    def test_signature_without_claims_uses_empty_claims_payload(self) -> None:
-        msg = make_identity("user:alice", fingerprint="fp", transport="ssh", secret="proxy-secret")
-        expected_payload = b"1:user:alice:fp:ssh:{}"
-        expected_signature = hmac.new(b"proxy-secret", expected_payload, hashlib.sha256).hexdigest()
-
-        assert "claims" not in msg
-        assert msg["signature"] == expected_signature
-
-    def test_empty_secret_does_not_sign(self) -> None:
-        msg = make_identity("user:alice", secret="")
-
-        assert "signature" not in msg
 
 
 # ---------------------------------------------------------------------------

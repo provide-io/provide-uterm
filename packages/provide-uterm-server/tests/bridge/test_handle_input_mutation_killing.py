@@ -35,6 +35,7 @@ Documented equivalents (listed in ``mutation_equivalents.toml``):
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -122,7 +123,7 @@ class _Hub:
         others: tuple[_WS, ...] = (),
     ) -> None:
         self.ws = ws
-        self.context = SimpleNamespace(client_id=CLIENT_ID)
+        self.context = SimpleNamespace(client_id=CLIENT_ID, tenant_id="acme")
         self._policy_gate = gate if gate is not None else NoOpPolicyGate()
         self._generation = generation
         self._send_result = send_result
@@ -134,6 +135,8 @@ class _Hub:
         self._input_buffers: dict[Any, str] = {}
         self.approval_store = _Store()
         self.browsers = {ws: None, **dict.fromkeys(others)}
+        self.registry = {WID: self}
+        self._lock = asyncio.Lock()
         self.captures = 0
         self.contexts = 0
         self.buffered: list[str] = []
@@ -428,6 +431,7 @@ def _expected_request(request_id: str, command: str, ws: _WS) -> ApprovalRequest
         id=request_id,
         worker_id=WID,
         submitter_id=str(CLIENT_ID),
+        submitter_tenant_id="acme",
         command=command,
         status=ApprovalStatus.PENDING,
         created_at=NOW,

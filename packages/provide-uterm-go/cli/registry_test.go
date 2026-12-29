@@ -8,14 +8,23 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
+
+func init() {
+	for _, name := range []string{"boom", "none"} {
+		connectors.Register(name, func(string, string, map[string]any) (connectors.Connector, error) {
+			return nil, errors.New("only a test's connect hook knows this type")
+		})
+	}
+}
 
 // newTestRegistry builds a registry with a scripted connect hook: connector_type
 // "boom" errors, "none" yields no live connector, anything else yields a fake
@@ -28,7 +37,7 @@ func newTestRegistry(t *testing.T) *SessionRegistryImpl {
 	r.connect = func(_ context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
 		switch def.ConnectorType {
 		case "boom":
-			return nil, errors.New("dial failed")
+			return nil, &transports.SettingsError{Err: errors.New("dial failed")}
 		case "none":
 			return nil, nil
 		default:
@@ -36,6 +45,28 @@ func newTestRegistry(t *testing.T) *SessionRegistryImpl {
 		}
 	}
 	return r
+}
+
+// startSession is StartSession, and its first attempt.
+func startSession(ctx context.Context, r *SessionRegistryImpl, id string) (*server.SessionStatus, error) {
+	if _, err := r.StartSession(ctx, id); err != nil {
+		return nil, err
+	}
+	return attempted(ctx, r, id)
+}
+
+// attempted is the status of a session once the attempt to bring it up is over.
+func attempted(ctx context.Context, r *SessionRegistryImpl, id string) (*server.SessionStatus, error) {
+	for {
+		r.mu.Lock()
+		e := r.entries[id]
+		pending := e != nil && e.starting != nil && e.lifecycle == server.LifecycleStarting
+		r.mu.Unlock()
+		if !pending {
+			return r.GetSession(ctx, id)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func TestRegistrySeedAndList(t *testing.T) {
@@ -80,7 +111,7 @@ func TestStartAutoStartSessions(t *testing.T) {
 
 	r.StartAutoStartSessions(ctx)
 
-	st, err = r.GetSession(ctx, "provide-shell")
+	st, err = attempted(ctx, r, "provide-shell")
 	if err != nil {
 		t.Fatalf("GetSession after boot: %v", err)
 	}
@@ -180,6 +211,26 @@ func TestRegistryCreateDefaults(t *testing.T) {
 	}
 }
 
+// Who made a session decides who may use it: a creator that was forgotten could
+// not read its own private one.
+func TestRegistryCreateKeepsOwnerAndTags(t *testing.T) {
+	r := newTestRegistry(t)
+	st, err := r.CreateSession(context.Background(), map[string]any{
+		"session_id": "mine", "owner": "alice", "visibility": "private", "tags": []any{"x", " y "},
+	})
+	if err != nil || st.Owner == nil || *st.Owner != "alice" || !slices.Equal(st.Tags, []string{"x", " y "}) {
+		t.Fatalf("%+v, %v", st, err)
+	}
+	def, _ := r.GetDefinition(context.Background(), "mine")
+	if def.Owner == nil || *def.Owner != "alice" {
+		t.Fatalf("definition %+v", def)
+	}
+	if st, err = r.CreateSession(context.Background(), map[string]any{"session_id": "ours"}); err != nil ||
+		st.Owner != nil || st.Tags == nil || len(st.Tags) != 0 {
+		t.Fatalf("%+v, %v", st, err)
+	}
+}
+
 func TestRegistryUpdate(t *testing.T) {
 	r := newTestRegistry(t)
 	ctx := context.Background()
@@ -187,13 +238,25 @@ func TestRegistryUpdate(t *testing.T) {
 		t.Fatalf("want not found, got %v", err)
 	}
 	st, err := r.UpdateSession(ctx, "provide-shell", map[string]any{
-		"display_name": "Renamed", "input_mode": "hijack", "visibility": "private", "tags": []string{"x"},
+		"display_name": "Renamed", "input_mode": "hijack", "visibility": "private", "tags": []any{"x", " y "},
 	})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if st.DisplayName != "Renamed" || st.InputMode != "hijack" || st.Visibility != "private" {
+	if st.DisplayName != "Renamed" || st.InputMode != "hijack" || st.Visibility != "private" ||
+		!slices.Equal(st.Tags, []string{"x", " y "}) {
 		t.Fatalf("update not applied: %+v", st)
+	}
+	for _, tags := range []any{nil, []any{"x", 7.0}} {
+		_, err := r.UpdateSession(ctx, "provide-shell", map[string]any{"display_name": "Half", "tags": tags})
+		var invalid *server.SessionValidationError
+		if !errors.As(err, &invalid) || invalid.Msg != "tags must be a list of strings" {
+			t.Errorf("tags %v: %v", tags, err)
+		}
+	}
+	if st, err = r.UpdateSession(ctx, "provide-shell", map[string]any{"tags": []any{}}); err != nil ||
+		st.DisplayName != "Renamed" || len(st.Tags) != 0 {
+		t.Errorf("a refused update changed the session, or tags were not cleared: %+v, %v", st, err)
 	}
 	if _, err := r.UpdateSession(ctx, "provide-shell", map[string]any{"input_mode": "bogus"}); err == nil {
 		t.Fatal("expected input_mode validation error")
@@ -205,7 +268,7 @@ func TestRegistryLifecycleTransitions(t *testing.T) {
 	ctx := context.Background()
 
 	// Start a live (fake) connector.
-	st, err := r.StartSession(ctx, "provide-shell")
+	st, err := startSession(ctx, r, "provide-shell")
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -213,7 +276,7 @@ func TestRegistryLifecycleTransitions(t *testing.T) {
 		t.Fatalf("expected running+connected, got %+v", st)
 	}
 	// Starting again while connected is a no-op returning running.
-	if st2, _ := r.StartSession(ctx, "provide-shell"); st2.LifecycleState != "running" {
+	if st2, _ := startSession(ctx, r, "provide-shell"); st2.LifecycleState != "running" {
 		t.Fatalf("restart-idempotent failed: %+v", st2)
 	}
 
@@ -227,10 +290,10 @@ func TestRegistryLifecycleTransitions(t *testing.T) {
 	}
 
 	// Restart brings it back.
-	st, err = r.RestartSession(ctx, "provide-shell")
-	if err != nil {
-		t.Fatalf("restart: %v", err)
+	if st, err = r.RestartSession(ctx, "provide-shell"); err != nil || st.LifecycleState != "starting" {
+		t.Fatalf("restart: %+v, %v", st, err)
 	}
+	st, _ = attempted(ctx, r, "provide-shell")
 	if st.LifecycleState != "running" {
 		t.Fatalf("expected running after restart, got %+v", st)
 	}
@@ -241,7 +304,7 @@ func TestRegistryStartErrorAndNoConnector(t *testing.T) {
 	ctx := context.Background()
 
 	_, _ = r.CreateSession(ctx, map[string]any{"session_id": "boom", "connector_type": "boom"})
-	st, err := r.StartSession(ctx, "boom")
+	st, err := startSession(ctx, r, "boom")
 	if err != nil {
 		t.Fatalf("start boom: %v", err)
 	}
@@ -253,7 +316,7 @@ func TestRegistryStartErrorAndNoConnector(t *testing.T) {
 	}
 
 	_, _ = r.CreateSession(ctx, map[string]any{"session_id": "none", "connector_type": "none"})
-	st, err = r.StartSession(ctx, "none")
+	st, err = startSession(ctx, r, "none")
 	if err != nil {
 		t.Fatalf("start none: %v", err)
 	}
@@ -261,7 +324,7 @@ func TestRegistryStartErrorAndNoConnector(t *testing.T) {
 		t.Fatalf("expected running+not-connected, got %+v", st)
 	}
 
-	if _, err := r.StartSession(ctx, "missing"); !errors.Is(err, server.ErrSessionNotFound) {
+	if _, err := startSession(ctx, r, "missing"); !errors.Is(err, server.ErrSessionNotFound) {
 		t.Fatalf("want not found, got %v", err)
 	}
 }
@@ -291,7 +354,7 @@ func TestRegistrySetModeAndClear(t *testing.T) {
 		t.Fatalf("setmode: %v %+v", err, st)
 	}
 	// Clear with a live session.
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if _, err := r.ClearSession(ctx, "provide-shell"); err != nil {
@@ -313,42 +376,20 @@ func TestRegistryOpaqueAndAnnotate(t *testing.T) {
 		t.Fatalf("analyze: %v %v", err, a)
 	}
 
-	// No live connector → nil snapshot, ErrNoRuntime on annotate.
-	if snap, err := r.LastSnapshot(ctx, "provide-shell"); err != nil || snap != nil {
-		t.Fatalf("snapshot want nil: %v %v", snap, err)
-	}
-	if _, _, err := r.AnnotateSession(ctx, "provide-shell", server.Annotation{}); !errors.Is(err, server.ErrNoRuntime) {
-		t.Fatalf("annotate want ErrNoRuntime, got %v", err)
+	// A configured session that nobody has looked at yet.
+	if _, seq, err := r.AnnotateSession(ctx, "provide-shell", server.Annotation{}); err != nil || seq != 1 {
+		t.Fatalf("annotate before a start: %d, %v", seq, err)
 	}
 
 	// With a live connector.
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	snap, err := r.LastSnapshot(ctx, "provide-shell")
-	if err != nil || snap == nil {
-		t.Fatalf("snapshot want map: %v %v", snap, err)
-	}
 	ts, seq, err := r.AnnotateSession(ctx, "provide-shell", server.Annotation{Label: "l"})
-	if err != nil || seq != 1 || ts <= 0 {
+	if err != nil || seq != 2 || ts <= 0 {
 		t.Fatalf("annotate: %v %d %v", ts, seq, err)
 	}
 
-	if _, err := r.Events(ctx, "provide-shell", 10); err != nil {
-		t.Fatalf("events: %v", err)
-	}
-	if _, err := r.Events(ctx, "missing", 10); !errors.Is(err, server.ErrSessionNotFound) {
-		t.Fatalf("events missing: %v", err)
-	}
-	if res, err := r.WatchSessionEvents(ctx, "provide-shell", server.WatchParams{TimeoutMS: 100, MaxEvents: 5}); err != nil {
-		t.Fatalf("watch: %v", err)
-	} else if res["timed_out"] != true {
-		// No EventBus wired in this test → empty/timed_out expected.
-		t.Logf("watch no-bus result: %v", res)
-	}
-	if _, err := r.WatchSessionEvents(ctx, "missing", server.WatchParams{}); !errors.Is(err, server.ErrSessionNotFound) {
-		t.Fatalf("watch missing: %v", err)
-	}
 	if _, _, err := r.AnnotateSession(ctx, "missing", server.Annotation{}); !errors.Is(err, server.ErrSessionNotFound) {
 		t.Fatalf("annotate missing: %v", err)
 	}
@@ -365,7 +406,7 @@ func TestRegistryStartDeletedMidConnect(t *testing.T) {
 		_ = r.DeleteSession(ctx, def.SessionID)
 		return newFakeConnector(), nil
 	}
-	if _, err := r.StartSession(ctx, "provide-shell"); !errors.Is(err, server.ErrSessionNotFound) {
+	if _, err := startSession(ctx, r, "provide-shell"); !errors.Is(err, server.ErrSessionNotFound) {
 		t.Fatalf("want ErrSessionNotFound after mid-connect delete, got %v", err)
 	}
 }
@@ -373,7 +414,7 @@ func TestRegistryStartDeletedMidConnect(t *testing.T) {
 func TestRegistryDelete(t *testing.T) {
 	r := newTestRegistry(t)
 	ctx := context.Background()
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	if err := r.DeleteSession(ctx, "provide-shell"); err != nil {
@@ -385,48 +426,5 @@ func TestRegistryDelete(t *testing.T) {
 	// Idempotent.
 	if err := r.DeleteSession(ctx, "provide-shell"); err != nil {
 		t.Fatalf("delete idempotent: %v", err)
-	}
-}
-
-func TestWatchSessionEventsEventBusLongPoll(t *testing.T) {
-	cfg := serverconfig.DefaultServerConfig()
-	r := NewSessionRegistry(cfg)
-	bus := hub.NewEventBus(hub.EventBusOptions{})
-	r.SetEventBus(bus)
-	ctx := context.Background()
-
-	// Live event during wait window.
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		time.Sleep(40 * time.Millisecond)
-		bus.Enqueue("provide-shell", map[string]any{
-			"type": "term",
-			"data": map[string]any{"data": "live-watch"},
-		})
-	}()
-	res, err := r.WatchSessionEvents(ctx, "provide-shell", server.WatchParams{
-		TimeoutMS: 2000,
-		MaxEvents: 5,
-	})
-	<-done
-	if err != nil {
-		t.Fatalf("watch: %v", err)
-	}
-	events, _ := res["events"].([]map[string]any)
-	if len(events) == 0 {
-		t.Fatalf("expected at least one event: %v", res)
-	}
-	// timed_out may still be true if max_events was not filled before deadline.
-	// Timeout path.
-	res2, err := r.WatchSessionEvents(ctx, "provide-shell", server.WatchParams{
-		TimeoutMS: 80,
-		MaxEvents: 3,
-	})
-	if err != nil {
-		t.Fatalf("watch timeout: %v", err)
-	}
-	if res2["timed_out"] != true {
-		t.Fatalf("expected timed_out, got %v", res2)
 	}
 }

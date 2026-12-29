@@ -24,70 +24,67 @@ public sealed partial class UtermServer
         app.MapPost("/api/sessions/{sessionId}/mode", (Delegate)HandleSessionMode);
         app.MapPost("/api/sessions/{sessionId}/clear", (Delegate)HandleClearSession);
         app.MapPost("/api/sessions/{sessionId}/analyze", (Delegate)HandleAnalyzeSession);
-        app.MapGet("/api/sessions/{sessionId}/snapshot", (Delegate)HandleSessionSnapshot);
+        app.MapGet("/api/sessions/{sessionId}/snapshot", (Delegate)HandleSessionSnapshot)
+            .WithMetadata(new OpenDoor(Door.Reader)).AddEndpointFilter(WhileLetInAsync);
         app.MapGet("/api/sessions/{sessionId}/events", (Delegate)HandleSessionEvents);
     }
 
     private async Task<(Principal? P, SessionDefinition? Def, IResult? Error)> TryGatedSession(
-        HttpContext ctx, string sessionId, string cap)
+        HttpContext ctx, string sessionId, string cap, bool atTerminal = false)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!SessionPathId(sessionId))
         {
             return (null, null, DetailError(422, "invalid session_id"));
         }
 
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return (null, null, DetailError(404, "unknown session: " + sessionId));
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return (null, null, UnknownSession(sessionId));
 
-        if (!_deps.Authz.CanMutateSession(p, def, cap))
+        if (!(atTerminal ? _deps.Authz.CanDriveSession(p, def, cap) : _deps.Authz.CanMutateSession(p, def, cap)))
         {
-            _deps.Hub.EmitTelemetry("auth.denied", sessionId, principal: p.SubjectId, metadata: new Dictionary<string, object?> { ["status"] = 403, ["reason"] = "insufficient_privileges" });
+            TellDenied(p, sessionId, 403, "mutate_denied");
             return (null, null, DetailError(403, "insufficient privileges"));
         }
 
         return (p, def, null);
     }
 
-    private async Task<(Principal? P, IResult? Error)> TryReadableSession(
-        HttpContext ctx, string sessionId)
+    /// <summary>Report a refusal, with the reference's word for why.</summary>
+    private void TellDenied(Principal p, string sessionId, int status, string reason) => _deps.Hub.EmitTelemetry(
+        "auth.denied", sessionId, principal: p.SubjectId, metadata: new() { ["status"] = status, ["reason"] = reason });
+
+    private async Task<(Principal? P, IResult? Error)> TryReadableSession(HttpContext ctx, string sessionId, bool toAnalyze = false)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!SessionPathId(sessionId))
         {
             return (null, DetailError(422, "invalid session_id"));
         }
 
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return (null, DetailError(404, "unknown session: " + sessionId));
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return (null, UnknownSession(sessionId));
 
-        if (!_deps.Authz.CanReadSession(p, def))
+        // To watch a session is not to put its program to work: neither a link nor its being public is enough for that.
+        if (!_deps.Authz.CanReadSession(p, def, byLink: !toAnalyze) || (toAnalyze && !_deps.Authz.Belongs(p, def)))
         {
-            _deps.Hub.EmitTelemetry("auth.denied", sessionId, principal: p.SubjectId, metadata: new Dictionary<string, object?> { ["status"] = 403, ["reason"] = "insufficient_privileges" });
+            TellDenied(p, sessionId, 403, "read_denied");
             return (null, DetailError(403, "insufficient privileges"));
         }
 
+        LetIn(ctx, grounds => grounds with { OnlyWatches = !_deps.Authz.Reaches(p, def) });
         return (p, null);
     }
 
     private IResult StatusOrNotFound(string id, SessionStatus? st) =>
-        st is null ? DetailError(404, "unknown session: " + id) : Results.Json(EnrichStatus(st), JsonOpts);
+        st is null ? UnknownSession(id) : Results.Json(EnrichStatus(st), JsonOpts);
 
     private async Task<IResult> HandleConnectSession(HttpContext ctx, string sessionId)
     {
-        var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
+        var (_, def, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        var st = _deps.Registry.StartSession(sessionId);
-        if (st is not null)
-        {
-            var hubSt = _deps.Hub.Registry.Get(sessionId);
-            if (hubSt is not null) hubSt.InputMode = st.InputMode;
-        }
-
+        // One that runs goes on; one that was stopped gets a new connector.
+        var st = _deps.Registry.TryGetStatus(sessionId, out var now) && now.Connected
+            ? now
+            : await ActivateSessionAsync(sessionId, def!, ctx.RequestAborted).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, st);
     }
 
@@ -101,7 +98,7 @@ public sealed partial class UtermServer
     {
         var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        StopLiveConnector(sessionId);
+        await StopHostedAsync(sessionId).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, _deps.Registry.StopSession(sessionId));
     }
 
@@ -110,54 +107,57 @@ public sealed partial class UtermServer
     {
         var (_, def, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        StopLiveConnector(sessionId);
-        var st = _deps.Registry.RestartSession(sessionId);
-        if (st is not null && def is not null)
-        {
-            st = await ActivateSessionAsync(sessionId, def, ctx.RequestAborted).ConfigureAwait(false) ?? st;
-        }
-
-        return StatusOrNotFound(sessionId, st);
+        await StopHostedAsync(sessionId).ConfigureAwait(false);
+        return StatusOrNotFound(sessionId, await ActivateSessionAsync(sessionId, def!, ctx.RequestAborted).ConfigureAwait(false));
     }
 
     private async Task<IResult> HandleClearSession(HttpContext ctx, string sessionId)
     {
         var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.clear").ConfigureAwait(false);
         if (err is not null) return err;
+        if (_hosted.TryGetValue(sessionId, out var hosted)) await hosted.TellAsync(connector => connector.ClearScreen()).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, _deps.Registry.ClearSession(sessionId));
     }
 
     private async Task<IResult> HandleSessionMode(HttpContext ctx, string sessionId)
     {
-        var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.mode").ConfigureAwait(false);
+        var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.mode", atTerminal: true).ConfigureAwait(false);
         if (err is not null) return err;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        var mode = Str(body, "input_mode").Trim();
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var mode = Str(body, "input_mode");
         if (mode is not ("open" or "hijack"))
         {
             return DetailError(422, "input_mode must be 'open' or 'hijack'");
         }
 
-        // Opening a session ends the lease that was gating it. The reference
-        // force-releases before it writes the mode
-        // (server/registry.py:339-348: _force_release_hijack, then
-        // runtime.set_mode, then hub.set_input_mode) — which is also why the
-        // hub's "cannot open while hijacked" guard never refuses this path.
-        //
-        // The two routes onto this one field differ by authority, not by
-        // mechanism: the worker's own route is refused, while an operator
-        // opening the session is entitled to take it back. But taking it back
-        // has to *end* the lease, because in open mode the lease no longer
-        // gates anyone's input — one left alive would go on telling its holder
-        // they have an exclusivity that everyone else now shares.
+        var st = await ChangeModeAsync(sessionId, mode, () => _deps.Registry.SetMode(sessionId, mode), ctx.RequestAborted)
+            .ConfigureAwait(false);
+        return StatusOrNotFound(sessionId, st);
+    }
+
+    /// <summary>
+    /// Give a session another mode, by whichever route it was asked for.
+    ///
+    /// Opening a session ends the lease that was gating it, before the mode is written,
+    /// for the hub does not open a session that is held. The worker's own route is
+    /// refused there, while an operator is entitled to take the session back. But
+    /// taking it back has to *end* the lease, because in open mode it no longer
+    /// gates anyone's input: one left alive would go on telling its holder
+    /// they have an exclusivity that everyone else now shares.
+    /// </summary>
+    private async Task<SessionStatus?> ChangeModeAsync(string sessionId, string mode, Func<SessionStatus?> change, CancellationToken ct)
+    {
         if (mode == InputModes.Open)
         {
-            await _deps.Hub.Conn.ForceReleaseHijackAsync(sessionId, ctx.RequestAborted).ConfigureAwait(false);
+            await _deps.Hub.Conn.ForceReleaseHijackAsync(sessionId, ct).ConfigureAwait(false);
         }
 
-        var st = _deps.Registry.SetMode(sessionId, mode);
-        _deps.Hub.Router.SetInputMode(sessionId, mode);
-        return StatusOrNotFound(sessionId, st);
+        var st = change();
+        if (st is null) return null;
+        if (_hosted.TryGetValue(sessionId, out var hosted)) await hosted.TellAsync(connector => connector.SetMode(mode)).ConfigureAwait(false);
+        await _deps.Hub.Router.SetInputModeAsync(sessionId, mode, ct).ConfigureAwait(false);
+        return st;
     }
 
     /// <summary>
@@ -174,41 +174,71 @@ public sealed partial class UtermServer
     /// </summary>
     private async Task<IResult> HandleAnalyzeSession(HttpContext ctx, string sessionId)
     {
-        var (_, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (_, err) = await TryReadableSession(ctx, sessionId, toAnalyze: true).ConfigureAwait(false);
         if (err is not null) return err;
-        if (!_deps.Registry.TryGetStatus(sessionId, out _))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!_deps.Registry.TryGetStatus(sessionId, out _)) return UnknownSession(sessionId);
 
-        var analysis = _liveConnectors.TryGetValue(sessionId, out var connector)
-            ? connector.Analysis()
-            : ConnectorOffline;
+        var analysis = _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Analysis() ?? ConnectorOffline : ConnectorOffline;
         return Results.Json(new { session_id = sessionId, analysis }, JsonOpts);
     }
 
     /// <summary>What the reference says when there is nothing to analyze.</summary>
     internal const string ConnectorOffline = "connector offline";
 
+    /// <summary>A principal that reads what a session's terminal showed, for the output policy.</summary>
+    private PolicyContext ReadsOutput(string sessionId, Principal p) => ContextOf(_deps.Hub, sessionId, p, "output");
+
+    private static PolicyContext ContextOf(TermHub hub, string sessionId, Principal p, string action) =>
+        PolicyContext.Of(sessionId, p.SubjectId, p.Roles.ToList(), action, p.TenantId, hub.TenantOf(sessionId));
+
+    /// <summary>Whether <paramref name="p"/> has no part in the session, which is public.</summary>
+    private bool OnlyWatches(string sessionId, Principal p) =>
+        _deps.Registry.TryGetDefinition(sessionId, out var def) && !_deps.Authz.Reaches(p, def);
+
+    /// <summary>
+    /// The last screen, and how old it is. With <c>wait_ms</c> the worker is asked for a new
+    /// one, for which that long is waited. The age and the source tell an idle terminal from
+    /// a worker that is gone, whose last screen looks the same.
+    /// </summary>
     private async Task<IResult> HandleSessionSnapshot(HttpContext ctx, string sessionId)
     {
-        var (_, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (waitMs, badWait) = QueryWithin(ctx, "wait_ms", 0, 0, 10_000);
+        if (badWait is not null) return badWait;
+        var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
-        var snap = _deps.Hub.Router.GetLastSnapshot(sessionId);
-        return Results.Json(snap, JsonOpts);
+        var isFresh = false;
+        if (waitMs > 0)
+        {
+            var before = _deps.Hub.Router.GetLastSnapshot(sessionId)?["event_seq"] as int? ?? 0;
+            isFresh = await _deps.Hub.Polling.WaitForSnapshotAsync(sessionId, waitMs, before, ctx.RequestAborted)
+                .ConfigureAwait(false) is not null;
+        }
+
+        var snap = await _deps.Hub.GetLastSnapshotForAsync(ReadsOutput(sessionId, p!), ctx.RequestAborted)
+            .ConfigureAwait(false);
+        // Results.Json sends an empty body for null, which no JSON client can read.
+        if (snap is null) return Results.Text("null", "application/json");
+        return Results.Json(
+            new Dictionary<string, object?>(snap)
+            {
+                ["snapshot_age_ms"] = snap.GetValueOrDefault("ts") is double shown and > 0
+                    ? (long)Math.Max(0, (_clock.Wall() - shown) * 1000)
+                    : null,
+                ["snapshot_source"] = isFresh ? "fresh" : "cache",
+                ["snapshot_requested"] = waitMs > 0,
+            },
+            JsonOpts);
     }
 
     private async Task<IResult> HandleSessionEvents(HttpContext ctx, string sessionId)
     {
-        var (_, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (limit, badLimit) = QueryWithin(ctx, "limit", 100, 1, 500);
+        if (badLimit is not null) return badLimit;
+        var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
-        var limit = 100;
-        if (int.TryParse(ctx.Request.Query["limit"], out var lim))
-        {
-            limit = Math.Clamp(lim, 1, 500);
-        }
 
-        var events = _deps.Hub.Router.GetRecentEvents(sessionId, limit);
+        var events = await _deps.Hub.GetRecentEventsForAsync(
+            ReadsOutput(sessionId, p!), limit, onlyWatches: OnlyWatches(sessionId, p!), cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(events, JsonOpts);
     }
 }

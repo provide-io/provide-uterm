@@ -36,6 +36,7 @@ def make_app(
         resolve_browser_role=resolver,
         resume_store=resume_store,
         resume_ttl_s=resume_ttl_s,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())
@@ -81,8 +82,7 @@ class TestResumeRoleRestoration:
         """Connect as viewer → get token → reconnect as admin → resume → role stays viewer (downgrade preserved)."""
         store = InMemoryResumeStore()
         hub = TermHub(
-            resolve_browser_role=lambda _ws, _wid: "viewer",
-            resume_store=store,
+            resolve_browser_role=lambda _ws, _wid: "viewer", resume_store=store, allow_workers_without_token=True
         )
         app = FastAPI()
         app.include_router(hub.create_router())
@@ -97,6 +97,7 @@ class TestResumeRoleRestoration:
         hub2 = TermHub(
             resolve_browser_role=lambda _ws, _wid: "admin",
             resume_store=store,  # same store
+            allow_workers_without_token=True,
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
@@ -117,8 +118,7 @@ class TestResumeRoleRestoration:
         """Connect as operator → reconnect as admin → resume → role stays operator (downgrade preserved)."""
         store = InMemoryResumeStore()
         hub = TermHub(
-            resolve_browser_role=lambda _ws, _wid: "operator",
-            resume_store=store,
+            resolve_browser_role=lambda _ws, _wid: "operator", resume_store=store, allow_workers_without_token=True
         )
         app = FastAPI()
         app.include_router(hub.create_router())
@@ -130,8 +130,7 @@ class TestResumeRoleRestoration:
 
         # Reconnect as admin — stored operator role should be preserved
         hub2 = TermHub(
-            resolve_browser_role=lambda _ws, _wid: "admin",
-            resume_store=store,
+            resolve_browser_role=lambda _ws, _wid: "admin", resume_store=store, allow_workers_without_token=True
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
@@ -149,8 +148,7 @@ class TestResumeRoleRestoration:
         """Stored admin role is NOT restored when current role is viewer (escalation blocked)."""
         store = InMemoryResumeStore()
         hub = TermHub(
-            resolve_browser_role=lambda _ws, _wid: "admin",
-            resume_store=store,
+            resolve_browser_role=lambda _ws, _wid: "admin", resume_store=store, allow_workers_without_token=True
         )
         app = FastAPI()
         app.include_router(hub.create_router())
@@ -163,8 +161,7 @@ class TestResumeRoleRestoration:
 
         # Reconnect as viewer — stored admin role must NOT be granted back
         hub2 = TermHub(
-            resolve_browser_role=lambda _ws, _wid: "viewer",
-            resume_store=store,
+            resolve_browser_role=lambda _ws, _wid: "viewer", resume_store=store, allow_workers_without_token=True
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
@@ -184,8 +181,7 @@ class TestResumeRoleRestoration:
         """was_hijack_owner=True in token but current role is viewer → hijack NOT reclaimed."""
         store = InMemoryResumeStore()
         hub = TermHub(
-            resolve_browser_role=lambda _ws, _wid: "admin",
-            resume_store=store,
+            resolve_browser_role=lambda _ws, _wid: "admin", resume_store=store, allow_workers_without_token=True
         )
         app = FastAPI()
         app.include_router(hub.create_router())
@@ -200,14 +196,13 @@ class TestResumeRoleRestoration:
 
         # Reconnect with viewer role — hijack must not be reclaimed
         hub2 = TermHub(
-            resolve_browser_role=lambda _ws, _wid: "viewer",
-            resume_store=store,
+            resolve_browser_role=lambda _ws, _wid: "viewer", resume_store=store, allow_workers_without_token=True
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
         client2 = TestClient(app2)
 
-        with connect_test_ws(client2, f"/ws/worker/{WID}/term") as worker:
+        with client2, connect_test_ws(client2, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 
@@ -263,7 +258,7 @@ class TestResumeBranchCoverage:
     async def test_register_browser_state_snapshot_no_worker(self) -> None:
         """register_browser_state_snapshot returns defaults when worker not registered."""
         store = InMemoryResumeStore()
-        hub = TermHub(resume_store=store)
+        hub = TermHub(resume_store=store, allow_workers_without_token=True)
 
         result = await hub.register_browser_state_snapshot("nonexistent", None)  # type: ignore[arg-type]
         assert result["is_hijacked"] is False
@@ -276,7 +271,7 @@ class TestResumeBranchCoverage:
         """Calling _handle_resume with no store configured returns owned_hijack unchanged."""
         from provide.uterm.server.bridge.routes.browser_handlers import _handle_resume
 
-        hub = TermHub()  # no resume_store
+        hub = TermHub(allow_workers_without_token=True)  # no resume_store
         assert hub._resume_store is None
 
         result = await _handle_resume(hub, None, "w1", "admin", {"type": "resume", "token": "x"}, False)  # type: ignore[arg-type]
@@ -323,6 +318,7 @@ class TestOnResumeCallback:
             resolve_browser_role=lambda _ws, _wid: "admin",
             resume_store=store,
             on_resume=reject_resume,
+            allow_workers_without_token=True,
         )
         app = FastAPI()
         app.include_router(hub.create_router())
@@ -351,6 +347,7 @@ class TestOnResumeCallback:
             resolve_browser_role=lambda _ws, _wid: "admin",
             resume_store=store,
             on_resume=accept_resume,
+            allow_workers_without_token=True,
         )
         app = FastAPI()
         app.include_router(hub.create_router())
@@ -380,7 +377,7 @@ class TestResumeOpenModeGuard:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 
@@ -421,7 +418,7 @@ class TestResumeHijackReclaimBroadcast:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 

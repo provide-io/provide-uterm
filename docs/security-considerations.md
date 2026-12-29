@@ -63,11 +63,141 @@ The columns map to:
 | Session timeouts on idle | ⚠ | Hijack leases time out via transfer manager. Browser WS sessions: confirm idle eviction. |
 | Tunnel token rotation | ✅ | In-memory, IP-bound, time-rotated (`docs/roadmap/feature-roadmap.md`). |
 | Tunnel token in URL params | ⚠ | If tokens ever appear in URLs (vs Authorization header) they leak through Referer / proxy logs. Audit. |
-| Password / kbd-interactive fallback policy | ✅ | `--require-authorized-keys` opt-in rejects unknown pubkeys outright. |
+| Logging in over SSH | ✅ | `uterm gateway` takes registered public keys only, no password and no keyboard-interactive answer; the server judges every login by a pass that the gateway signs (`docs/decisions/ard-ssh-gateway-login.md`). |
 | Anonymous mode | ✅ | Server-side `auth.mode="dev"` and `"none"` are removed. Local development uses `dev_token`, which mints a local JWT and still exercises JWT auth. |
 | Command approval workflow (dangerous-command gate) | ✅ | Buffered hold + resume implemented; webhook approval delegated. |
 | Webhook-IdP response-signature verification | ✅ | `WebhookIdentityProvider` verifies the IdP response HMAC by default (`auth.webhook_idp_require_signed_response=true`); fails closed at config-load without a secret. |
 | Webhook-IdP response replay protection | ✅ | Always-on bounded per-instance replay cache, plus optional per-request nonce binding (`auth.webhook_idp_require_response_nonce`, default off). |
+| Sessions belong to a tenant | ✅ | Whoever is of a tenant reaches the sessions, connection profiles, ended sessions, held commands and fan-out groups of that tenant alone, the admins of it included; see [below](#sessions-belong-to-a-tenant). Asked ahead of the authorization provider, so none can let anybody else in (`AuthorizationService.belongs`). |
+| Admin-only connector | ✅ | Whatever `ushell` fetches, it fetches with the server's own reach. Only an admin makes, sees, watches or drives such a session, whoever owns it and whatever its visibility; a tunnel link never opens one (`AuthorizationService.can_use_connector`). |
+| Programs on the server | ✅ | A `pty` session runs a program with the server's own account, and a `pty_capture` session reads a socket with it. Only an admin of the server, who is of no tenant and not limited to one session, makes such a session or changes its `connector_config`: over `POST /api/sessions`, `POST /api/connect`, `PATCH /api/sessions/{id}` and the connection profiles, so also through MCP and the CLI, which use these. Everybody else gets a 403 before the configuration is looked at, a tenant's admin and the owner included; a link does not help, and a policy engine can refuse an admin but let nobody else in. To give people a terminal on the server, an admin makes the session, or the configuration does: watching, typing, restarting and sharing are as for every other session. **Whoever may type into a `pty` session, its owner or the holder of a control link, runs what they like there as the server's account** (or as the user that the session names with `username` or `run_as`), so give nobody that right whom you would not give a shell on the server (`AuthorizationService.can_run_programs`, corpus `hostprograms`). |
+| `ushell` egress / SSRF filtering | Optional | `security.ushell_block_private_addresses` (default off: an admin reaches whatever the server does) keeps `fetch`, `render` and `cast` to the internet: loopback, private, link-local and metadata addresses are refused, for every address a name resolves to and for each redirect, and the requests leave through `security.egress_proxy_url` if it is set. In a cloud the metadata address (`169.254.169.254`) hands out the credentials of the machine to whoever asks from it, so switch the setting on there. See `conformance/EGRESS_GUARD.md` §8. |
+
+### Sessions belong to a tenant
+
+A session and a connection profile store the `tenant_id` of whoever makes them.
+The server sets it, from the sign-in (`auth.jwt_tenant_claim`,
+`auth.tenant_header`, an API key's tenant, or `tenant_id` in the answer of an
+identity webhook); a request that names one is refused with 422. The setting may
+be the path to a claim below others, as `custom.tenant_id`, which is where
+Cloudflare Access puts what an identity provider says; so may
+`auth.jwt_roles_claim` and `auth.jwt_scopes_claim`. A claim whose whole name is
+what is left of the path comes first.
+
+- A name means somebody within a tenant: an owner is the same subject of the
+  same tenant. So are the holder of a lease, whoever a connection counts for,
+  the people shown in a session, and the maker of a fan-out group and those it
+  is granted to. What asks or tells of somebody names the tenant beside them:
+  the audit log and the request to a policy webhook have `tenant_id`, that of
+  the person, and `session_tenant_id`, that of the session. For a fan-out, whose
+  members may be of several, the request has `session_tenant_ids` in its
+  `metadata`. A command that waits for approval names both of who typed it,
+  `submitter_id` and `submitter_tenant_id`: nobody decides their own command,
+  and their namesake in another tenant is somebody else.
+- Whoever has a tenant reaches what is of it, and nothing else, whatever their
+  role and whatever a session's visibility: `operator` means the operators of
+  the tenant, and `shared` everybody of it.
+- Whoever has none reaches what has none. An **admin without a tenant**
+  administers the whole server: every session and profile, and everybody's SSH
+  keys. Give nobody the role without a tenant who is the admin of one tenant.
+- A `public` session may be watched by anybody: its state, screen and events,
+  its pages and its terminal, as a viewer. Whoever is not of its tenant gets no
+  recording of it, starts nothing in it, and is not among those who are present:
+  neither side sees the other.
+- Whoever watches it from outside its tenant is not told of the people in it.
+  Its record says no owner. Its events come without who did it (`owner` and
+  `principal` in their `data`), wherever they are read, and those about a
+  command that waits for a decision do not come at all; nor do such frames, that
+  a command was rejected, or whose command a fan-out group sent. Words that somebody typed or wrote stay as they
+  are. A webhook is registered from within the tenant and gets everything.
+- A share or control link, and a token made for a share of one session
+  (`share:{session}:...`), are good for that session in any tenant.
+- What somebody does not reach is answered like an id that there is not (404,
+  or for a terminal socket `insufficient privileges`), so an answer does not
+  say that there is one in another tenant. The exception is making a session
+  under an id that is taken: ids are one namespace, and that is a 409.
+- Sessions of the config file take an optional `tenant_id`, and those of PAM
+  logins that of `pam.tenant_id`. Without it they belong to no tenant: people
+  with one do not reach them, unless they are public. That holds for admins, too.
+  Where people sign in with a tenant, name it in the config's sessions, or keep
+  an admin without one.
+- A worker that no session describes is of no tenant.
+
+`packages/provide-uterm-ts/testdata/tenantaccess_golden.json` has what each
+person gets at every door; every implementation is held to it.
+
+### What is open ends with the right to it
+
+A right is checked at the door, and again for as long as something is open that
+came through it: a terminal, a graphical console, an event stream, a request
+that waits for events or for the screen, a lease taken over HTTP, and the socket
+of a tunnel's agent.
+
+- It is judged at once when a share or control link is revoked or rotated, when
+  the owner or the visibility of the session changes, and when an API key is
+  revoked; at the moment when the link, the API key or the sign-in expires; and
+  every 60 seconds, which is how a policy engine that has changed its mind is heard.
+  What is open goes on until there is a verdict, which is at once unless a policy
+  engine has to be asked, and then when it answers. After the verdict nothing
+  more is sent or read. Whoever is only just being let in when something changes
+  gets nothing before they are judged by it. SSH keys are looked up every second
+  (`docs/decisions/ard-ssh-gateway-login.md`).
+- Each kind of thing that is open is judged by its own door. Whoever came with an
+  API key and a control link keeps the terminal by the link when the key ends, but
+  not a graphical console, which nobody opens with a link alone.
+- Whoever has no right left is closed: with **4410** `viewer access revoked` if
+  it was a link that gave it, after which a browser does not come back, else
+  with **4403**. Whoever has less than before, a lower role or only the sight of
+  a public session, is closed with 4403 too, and gets what is left on coming
+  back. Whoever has more keeps what they have until they come again.
+- The end of a **sign-in** with a JWT, its `exp` and the allowed clock skew, ends
+  whatever it opened, also what a link or a policy engine would still allow, with
+  **4401** `your sign-in has ended`. Nobody is asked. From that moment the token
+  opens nothing more, so whoever comes back needs a new one or comes in with what
+  is left, such as a link. A browser comes back by itself with the cookies it has
+  then. When it is refused it stops and says that the sign-in has ended. The
+  hijack of a terminal is kept for it like any that lost its connection, a lease
+  taken over HTTP is given back. Such a lease lasts as long as the newest sign-in of
+  the same person that used it, by a heartbeat, a step, something sent, or the
+  console's click, type, key and drag. Reading does not count, nor does a request that is
+  refused. The same person has the same `iss`, tenant and `sub`, and the newer sign-in
+  is the one whose `exp` is later. From then on the lease is held with what that request
+  came with, its roles included, so a link that only the sign-in before
+  had counts no more. An older sign-in changes nothing.
+  Somebody else who uses the lease carries nothing over, and a program that never
+  brings a newer sign-in loses it with the first. A viewer whose tokens were revoked gets 4410
+  all the same. With an identity webhook the server knows of no end, for the
+  webhook is asked at the door only.
+- An event stream says why in a last event, `viewer_access_revoked`,
+  `access_changed` or `sign_in_ended`. A request that waits is answered 401, 403 or 404, as the
+  next one will be. A lease is given back, and the worker goes on.
+- A link that is gone takes nothing from whoever needs none, and an API key that
+  is gone takes nothing that a link gave.
+- A policy engine that gives **no answer** has not said no. It is asked again
+  after 1, 2, 4 seconds and so on, at most 60 apart; after 5 minutes without any
+  answer what waits for it is closed with 4403 `your access to this session
+  cannot be checked`. A no in the meantime counts at once. Whoever comes anew,
+  and every keystroke and change that is asked for by itself, is refused as long
+  as there is no answer. When a link or an API key is gone and nobody answers
+  for the rest, it ends at once.
+- A session that is deleted takes its links with it, and what they opened is
+  closed. The terminals of other people stay open, and nothing more comes of
+  them. When a session is made under the same id, they are closed: it is another
+  session.
+- The **agent of a tunnel** (`/tunnel/{id}`) has one right, the tunnel's own token.
+  When that is revoked or rotated the socket ends at once with **4410** `the token of
+  this tunnel is no longer valid`, also long after the token has expired. Nobody is
+  asked, and the viewers are told `worker_disconnected`. That the token expires
+  (`tunnel.token_ttl_s`, an hour unless set) ends no agent that is there: a program
+  that is being shared does not die with it. It lets no other agent in, this one
+  neither if it has to connect again, and the links end at that time. `uterm share`
+  says at the start until when they let somebody stay. At the door a token that has
+  expired, or that is bound to another address, is refused also when a proxy has
+  a name for whoever brings it. An agent that came with the token for every
+  worker (`auth.worker_bearer_token`) is not ended by any of this.
+
+`packages/provide-uterm-ts/testdata/withdrawn_golden.json` has who has to go
+after which change, and how; every implementation is held to it.
 
 ## 4. Transport security
 
@@ -83,6 +213,7 @@ The columns map to:
 | CORS allowlist | ⚠ | Confirm: are cross-origin browser clients in scope? If yes, document the allowlist; if no, ensure CORS is closed by default. |
 | WebSocket origin validation | ✅ | `WebSocketOriginMiddleware` enforces same-origin by default and denies cross-origin browser upgrades unless explicitly allowed. |
 | Connector egress / SSRF filtering | ✅ | Connector-target validation is centralised at the `SessionRegistry` chokepoint via `assert_session_egress_allowed` (`server/egress.py`) and repeated after runtime connect for SSH, telnet, and websocket peer IPs. Metadata targets are always blocked; private/loopback/link-local targets are blocked when `security.block_private_connector_targets` is enabled (default off). User-supplied `ssh.client_key_path` is rejected so session creators cannot make the server use arbitrary local key files. |
+| Webhook egress proxy | Optional | `security.egress_proxy_url` sends every webhook request through one HTTP proxy; `HTTP_PROXY` and the other environment variables are never read. Literal IP targets are still checked here, but host names are resolved by the proxy, which becomes responsible for refusing internal addresses. See `conformance/EGRESS_GUARD.md` §7. |
 | Subresource Integrity (SRI) on CDN assets | ✅ | `tests/test_frontend_sri.py` verifies. |
 | TLS cert pinning | ❌ | Not implemented. Standard PKI is enough for most deployments; opt-in pinning could be a future feature. |
 
@@ -91,6 +222,7 @@ The columns map to:
 | Item | Current | Note |
 |---|:---:|---|
 | PTY isolation | ✅ | Per-session PTY; UID mapping via `provide.uterm.platform.uid_map`. |
+| Environment of a session's program | ✅ | A `pty` session's program gets `PATH`, `LANG`, `LC_*`, `TZ`, `TERM` and the temporary directory of the server's environment (on Windows also `SYSTEMROOT` and its like), what PAM sets, and the `HOME`, `SHELL`, `USER` and `LOGNAME` of the user it runs as: never a key or token of the server (`pty/environment.py`). To give a session a variable on purpose, name it in the session's `connector_config`, e.g. `env = { EDITOR = "vi" }`. A program that runs as the server's own user can still read the server's environment from the process table (`/proc/<pid>/environ`), so run sessions of people you do not trust with it as another user (`username` or `run_as`). `uterm share` is started by a person in their own shell, and what it runs keeps that person's environment. |
 | PAM integration for credential check | ✅ | Optional, off by default; documented in `ard-pty-architecture`. |
 | Capability drop after spawn | ⚠ | Confirm `setuid`/`setgid` boundaries on the worker process before connecting the master fd. |
 | seccomp profile for worker subprocess | 📋 spec'd | Open-source library spawns workers with the host's full syscall surface by design (portable across macOS/Linux/Windows, debuggable with stock tools). Enterprise-tier seccomp confinement of connector + agent subprocesses (per-connector JSON profiles + `log`/`enforce` modes + post-exec health probe) is a planned commercial feature. |
@@ -132,7 +264,7 @@ The columns map to:
 | SLO doc | ⚠ | Numbers exist in artifacts; codify in `docs/operations/slo.md` so on-call knows the thresholds. |
 | Alerting on hijack-conflict rate | ⚠ | Metrics emit `hijack_conflicts_total`; wire to your monitoring (Prometheus alertmanager / Datadog / Grafana). |
 | Rate limiting on hijack acquire | ⚠ | Confirm bucket size + refill rate in the rate limit module. |
-| DoS posture | ⚠ | Browser WS hello loop is cheap (5.68ms p99). REST-hijack acquire no longer holds the global hub lock across the worker-pause send, so one backpressured worker can't stall all sessions (`bridge/hub/lease.py`); MCP user/LLM regex is screened for catastrophic backtracking before compile (`ai/patterns.py`). Still confirm no unbounded buffers in control-channel processing. |
+| DoS posture | ⚠ | Browser WS hello loop is cheap (5.68ms p99). REST-hijack acquire no longer holds the global hub lock across the worker-pause send, so one backpressured worker can't stall all sessions (`bridge/hub/lease.py`); MCP user/LLM regex is screened for catastrophic backtracking before compile (`ai/patterns.py`). A pattern that a caller gives to choose events or to wait for on a screen is refused if a search with it could take more than 12,000 steps from one place on, and is searched for in at most 8,192 characters (`server/_patterns.py`). One that is taken can still hold the event loop: of 4,400 random patterns, each tried on 14 texts made to be slow, nearly all took below 1.6 s of CPU time and the worst about 3.5 s, on a busy machine. Still confirm no unbounded buffers in control-channel processing. |
 | Health endpoint | ✅ | `/api/health` returns 200 with `{"status": "ok"}`. |
 | Readiness endpoint | ✅ | Distinct from health; reports `ready: true` only when sessions are loaded. |
 | Graceful shutdown | ✅ | Sessions disconnect cleanly on SIGTERM (verified via rollback drill). |
@@ -155,6 +287,7 @@ The columns map to:
 | Item | Current | Note |
 |---|:---:|---|
 | Secrets in environment, not on disk | ✅ | Tunnel tokens are in-memory only. |
+| Files with tokens or logins | ✅ | The control-plane database (with its `-wal` and `-shm`), the dev token, the telnet gateway's token and the connection profiles are mode `0600`. One that others may use is put right when the server starts; one of another user is left as it is and named in the log. Windows has no such mode. |
 | Secret rotation hooks | ✅ | Token rotation per-session. |
 | Encryption in transit | ⚠ | Depends on deployment-time TLS; document. |
 | Encryption at rest for recordings | 📋 spec'd | Enterprise tier; see §6 and the referenced monetization spec. |

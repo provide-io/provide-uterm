@@ -54,6 +54,7 @@ func TestDispatchTextMessage(t *testing.T) {
 		return pumpConfig{
 			st:             st,
 			writeClient:    func(b []byte) error { sink.Write(b); return nil },
+			encode:         controlchannel.ChannelStrToBytes,
 			writeTransform: func(b []byte) []byte { return b },
 		}
 	}

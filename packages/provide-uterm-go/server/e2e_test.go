@@ -69,6 +69,8 @@ type browserClient struct {
 	conn   *websocket.Conn
 	frames chan map[string]any
 	data   chan string
+	ended  chan struct{} // closed once the socket is, for end
+	end    error
 }
 
 func dialBrowser(t *testing.T, ctx context.Context, wsURL, subject, role string) *browserClient {
@@ -84,8 +86,12 @@ func dialBrowserWithHeaders(t *testing.T, ctx context.Context, wsURL string, hea
 	if err != nil {
 		t.Fatalf("browser dial: %v", err)
 	}
+	return newBrowserClient(ctx, conn)
+}
+
+func newBrowserClient(ctx context.Context, conn *websocket.Conn) *browserClient {
 	conn.SetReadLimit(1 << 20)
-	bc := &browserClient{conn: conn, frames: make(chan map[string]any, 64), data: make(chan string, 64)}
+	bc := &browserClient{conn: conn, frames: make(chan map[string]any, 64), data: make(chan string, 64), ended: make(chan struct{})}
 	go bc.readLoop(ctx)
 	return bc
 }
@@ -95,6 +101,8 @@ func (b *browserClient) readLoop(ctx context.Context) {
 	for {
 		mt, raw, err := b.conn.Read(ctx)
 		if err != nil {
+			b.end = err
+			close(b.ended)
 			return
 		}
 		var chunk string
@@ -146,6 +154,15 @@ func (b *browserClient) waitFrame(t *testing.T, typ string, timeout time.Duratio
 	}
 }
 
+// joined waits until the browser hears what is said to all: the server answers
+// a ping only once it has let the browser in, and much of what it says before
+// that is not kept for it.
+func (b *browserClient) joined(t *testing.T, ctx context.Context) {
+	t.Helper()
+	b.send(t, ctx, map[string]any{"type": "ping"})
+	b.waitFrame(t, "pong", 5*time.Second)
+}
+
 // waitFrameWhere waits for a control frame of the given type satisfying pred.
 func (b *browserClient) waitFrameWhere(t *testing.T, typ string, timeout time.Duration, pred func(map[string]any) bool) map[string]any {
 	t.Helper()
@@ -153,7 +170,7 @@ func (b *browserClient) waitFrameWhere(t *testing.T, typ string, timeout time.Du
 	for {
 		select {
 		case f := <-b.frames:
-			if f["type"] == typ && pred(f) {
+			if (typ == "" || f["type"] == typ) && pred(f) {
 				return f
 			}
 		case <-deadline:

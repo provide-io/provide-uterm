@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
 import struct
@@ -31,6 +32,7 @@ from provide.uterm.server.pam_owner_hook import (
 from provide.uterm.server.webhook_signing import build_webhook_signature
 
 URL = "http://127.0.0.1/owner"
+ROUTE: Any = object()
 
 
 @pytest.fixture
@@ -54,10 +56,10 @@ def served(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_the_body_is_posted_as_signed_and_the_answer_returned(served: dict[str, Any]) -> None:
     served["answer"] = lambda _request: httpx2.Response(203, headers={"X-Uterm-Signature": "s"}, content=b"{}")
 
-    status, headers, body = await _http_post(URL, {"X-Uterm-Nonce": "n"}, b"signed bytes", 1.5)
+    status, headers, body = await _http_post(ROUTE, URL, {"X-Uterm-Nonce": "n"}, b"signed bytes", 1.5)
 
     assert (status, headers["x-uterm-signature"], body) == (203, "s", b"{}")
-    assert served["options"] == {"timeout": 1.5}
+    assert served["options"] == {"timeout": 1.5, "route": ROUTE}
     request = served["request"]
     assert (request.method, str(request.url), request.content) == ("POST", URL, b"signed bytes")
     assert request.headers["x-uterm-nonce"] == "n"
@@ -74,7 +76,7 @@ async def test_a_failure_is_one_the_caller_knows(
 
     served["answer"] = fail
     with pytest.raises(expected) as failure:
-        await _http_post(URL, {}, b"", 1.0)
+        await _http_post(ROUTE, URL, {}, b"", 1.0)
     assert type(failure.value) is expected
     assert str(failure.value) == str(raised)
     assert failure.value.__cause__ is raised
@@ -95,6 +97,17 @@ def test_a_key_gets_the_fingerprint_openssh_gives_it(blob: bytes) -> None:
     assert fingerprint_ssh_keys([_line(blob)]) == [
         SshKey(key_type="ssh-ed25519", fingerprint=f"SHA256:{digest.rstrip('=')}")
     ]
+
+
+@pytest.mark.parametrize("padding", ["=", "=="])
+def test_needless_padding_is_rejected_on_every_python_version(padding: str) -> None:
+    assert fingerprint_ssh_keys([_line(KEY) + padding]) == []
+
+
+def test_a_decoding_failure_does_not_discard_the_next_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    expected = fingerprint_ssh_keys([_line(KEY)])
+    monkeypatch.setattr(base64, "b64decode", Mock(side_effect=[binascii.Error(), KEY]))
+    assert fingerprint_ssh_keys([_line(NAMED), _line(KEY)]) == expected
 
 
 def test_public_key_decoding_remains_strict(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -221,9 +234,14 @@ async def test_the_hook_is_asked_about_the_login(options: dict[str, Any]) -> Non
 
 
 @pytest.mark.parametrize(
-    "names", [("x-uterm-signature", "x-uterm-timestamp"), ("X-Uterm-Signature", "X-Uterm-Timestamp")]
+    "names",
+    [
+        ("x-uterm-signature", "x-uterm-timestamp"),
+        ("X-Uterm-Signature", "X-Uterm-Timestamp"),
+        ("X-UTERM-SIGNATURE", "X-UTERM-TIMESTAMP"),
+    ],
 )
-async def test_signature_headers_from_http_and_custom_transports(names: tuple[str, str]) -> None:
+async def test_the_signature_headers_may_have_any_case(names: tuple[str, str]) -> None:
     hook = _Hook()
     hook.names = names
     assert (await _call(hook)).owner == "alice"
@@ -266,17 +284,29 @@ async def test_a_hook_without_a_url_or_a_secret_is_not_called(missing: str) -> N
     assert hook.asked == ()
 
 
-async def test_default_transport_is_only_called_after_egress_approval(monkeypatch: pytest.MonkeyPatch) -> None:
-    guard = AsyncMock()
+async def test_the_egress_guard_chooses_where_the_request_goes(monkeypatch: pytest.MonkeyPatch) -> None:
+    guard = AsyncMock(return_value=ROUTE)
     monkeypatch.setattr(pam_owner_hook, "assert_webhook_target_allowed", guard)
     hook = _Hook()
-    monkeypatch.setattr(pam_owner_hook, "_http_post", hook)
-    assert (await _call(None)).owner == "alice"
-    guard.assert_awaited_once_with(URL)
-    assert hook.asked[0] == URL
 
+    async def post(route: Any, *asked: Any) -> tuple[int, dict[str, str], bytes]:
+        assert route is ROUTE
+        return await hook(*asked)
+
+    monkeypatch.setattr(pam_owner_hook, "_http_post", post)
+    assert (await _call(None, egress_proxy_url="http://proxy.example:3128")).owner == "alice"
+    guard.assert_awaited_once_with(URL, egress_proxy_url="http://proxy.example:3128")
+
+    assert hook.asked[0] == URL
     hook.asked = ()
     guard.side_effect = EgressBlockedError("metadata")
     with pytest.raises(HookError, match="^egress_blocked$"):
         await _call(None)
     assert hook.asked == ()
+
+
+async def test_an_answer_the_client_cannot_read_is_refused() -> None:
+    post = AsyncMock(side_effect=ValueError("not HTTP"))
+    with pytest.raises(HookError) as refused:
+        await _call(post)
+    assert refused.value.reason == "body_unparseable"

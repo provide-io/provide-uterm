@@ -22,6 +22,8 @@ cd "$ROOT"
 SMOKE_PORT_PYTHON="${SMOKE_PORT_PYTHON:-27780}"
 SMOKE_PORT_GO="${SMOKE_PORT_GO:-27781}"
 SMOKE_PORT_CSHARP="${SMOKE_PORT_CSHARP:-27782}"
+SMOKE_PORT_RUST="${SMOKE_PORT_RUST:-27783}"
+SMOKE_PORT_TYPESCRIPT="${SMOKE_PORT_TYPESCRIPT:-27784}"
 CONTAINER_PORT=27780
 
 EVIDENCE_DIR="${EVIDENCE_DIR:-${SCRATCH:-}}"
@@ -34,9 +36,9 @@ if [[ -z "${EVIDENCE_DIR}" ]]; then
 fi
 mkdir -p "${EVIDENCE_DIR}"
 
-# Languages to smoke (default: all three).
+# Languages to smoke (default: all five).
 if [[ $# -eq 0 ]]; then
-  LANGS=(python go csharp)
+  LANGS=(python go csharp rust typescript)
 else
   LANGS=("$@")
 fi
@@ -52,7 +54,7 @@ RUN_CFG="${HOME}/.cache/uterm-docker-smoke-etc-$$"
 mkdir -p "${RUN_CFG}"
 cp "${CFG_HOST}/server.toml" "${RUN_CFG}/server.toml"
 cleanup() {
-  docker rm -f uterm-smoke-py uterm-smoke-go uterm-smoke-cs 2>/dev/null || true
+  docker rm -f uterm-smoke-py uterm-smoke-go uterm-smoke-cs uterm-smoke-rs uterm-smoke-ts 2>/dev/null || true
   rm -rf "${RUN_CFG}"
 }
 trap cleanup EXIT
@@ -63,6 +65,8 @@ build_one() {
     python) df=docker/Dockerfile.server; tag=provide-uterm-server:local ;;
     go)     df=docker/Dockerfile.go;     tag=provide-uterm-server-go:local ;;
     csharp) df=docker/Dockerfile.csharp; tag=provide-uterm-server-csharp:local ;;
+    rust)   df=docker/Dockerfile.rust;   tag=provide-uterm-server-rust:local ;;
+    typescript) df=docker/Dockerfile.typescript; tag=provide-uterm-server-typescript:local ;;
     *) echo "unknown language: ${lang}" >&2; exit 2 ;;
   esac
   echo "==> docker build ${lang} (${df})"
@@ -76,6 +80,8 @@ run_and_curl() {
     python) tag=provide-uterm-server:local; name=uterm-smoke-py; port="${SMOKE_PORT_PYTHON}" ;;
     go)     tag=provide-uterm-server-go:local; name=uterm-smoke-go; port="${SMOKE_PORT_GO}" ;;
     csharp) tag=provide-uterm-server-csharp:local; name=uterm-smoke-cs; port="${SMOKE_PORT_CSHARP}" ;;
+    rust)   tag=provide-uterm-server-rust:local; name=uterm-smoke-rs; port="${SMOKE_PORT_RUST}" ;;
+    typescript) tag=provide-uterm-server-typescript:local; name=uterm-smoke-ts; port="${SMOKE_PORT_TYPESCRIPT}" ;;
   esac
   docker rm -f "${name}" 2>/dev/null || true
   # Refuse to run against a port something else already holds. Without this the
@@ -111,6 +117,22 @@ run_and_curl() {
     echo "FAIL: ${lang} health body missing status" >&2
     exit 1
   fi
+  if [[ "${lang}" == go || "${lang}" == rust || "${lang}" == typescript ]]; then
+    check_runtime_files "${name}"
+  fi
+}
+
+# What a base image without a distribution has to bring: outbound HTTPS verifies against
+# the CA bundle, and a capturing PTY session keeps its socket under /tmp.
+check_runtime_files() {
+  local name=$1 files wanted
+  files="$(docker export "${name}" | tar -tf -)"
+  for wanted in etc/ssl/certs/ca-certificates.crt tmp/; do
+    if ! grep -qx "${wanted}" <<<"${files}"; then
+      echo "FAIL: ${name} has no /${wanted}" >&2
+      exit 1
+    fi
+  done
 }
 
 echo "evidence → ${EVIDENCE_DIR}"
@@ -121,19 +143,7 @@ for lang in "${LANGS[@]}"; do
   run_and_curl "${lang}"
 done
 
-docker compose -f docker/docker-compose.yml config --services \
-  | tee "${EVIDENCE_DIR}/compose-services.txt"
-
-# Assert compose uses directory mounts (not fragile file→file server.toml binds).
-compose_cfg="$(docker compose -f docker/docker-compose.yml config 2>/dev/null || true)"
-if echo "${compose_cfg}" | grep -E 'dev-smoke\.toml:.*/etc/uterm/server\.toml' >/dev/null; then
-  echo "FAIL: compose still file-binds dev-smoke.toml onto /etc/uterm/server.toml" >&2
-  exit 1
-fi
-if ! echo "${compose_cfg}" | grep -E 'etc-uterm|target: /etc/uterm' >/dev/null; then
-  echo "FAIL: compose config missing /etc/uterm directory mount" >&2
-  exit 1
-fi
+ci/check_compose_inventory.sh | tee "${EVIDENCE_DIR}/compose-services.txt"
 
 echo "OK docker language smoke: ${LANGS[*]}"
 echo "logs and health JSON under ${EVIDENCE_DIR}"

@@ -22,24 +22,23 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from cf_js_values import JsNull
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.tunnel.token_hash import hash_token
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_runtime(worker_id: str = "tunnel-ttl") -> SessionRuntime:
     conn = sqlite3.connect(":memory:")
     ctx = SimpleNamespace(
         storage=SimpleNamespace(sql=SimpleNamespace(exec=conn.execute), setAlarm=lambda ms: None),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=_KEY,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
     return SessionRuntime(ctx, env)
@@ -53,8 +52,8 @@ def _cookie_request(worker_id: str, token: str) -> SimpleNamespace:
 
 
 def _make_fake_kv(payload: str | None) -> SimpleNamespace:
-    async def _get(_key: str) -> str | None:
-        return payload
+    async def _get(_key: str) -> str | JsNull:
+        return JsNull() if payload is None else payload
 
     return SimpleNamespace(get=_get)
 
@@ -113,10 +112,9 @@ def test_share_token_accepted_when_no_expiry_set() -> None:
 async def test_ensure_meta_loads_expires_at() -> None:
     """_ensure_meta populates _session_expires_at from a numeric KV expires_at."""
     rt = _make_runtime("w-meta")
-    rt._meta_loaded = False
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"display_name": "t", "expires_at": 1234.5}))
 
-    await rt._ensure_meta()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at == 1234.5
 
@@ -125,10 +123,9 @@ async def test_ensure_meta_loads_expires_at() -> None:
 async def test_ensure_meta_non_numeric_expires_at_is_none() -> None:
     """A missing/non-numeric expires_at leaves _session_expires_at as None."""
     rt = _make_runtime("w-meta2")
-    rt._meta_loaded = False
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"display_name": "t", "expires_at": "soon"}))
 
-    await rt._ensure_meta()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at is None
 
@@ -137,10 +134,10 @@ async def test_ensure_meta_non_numeric_expires_at_is_none() -> None:
 async def test_ensure_credentials_loads_expires_at() -> None:
     """_ensure_credentials refreshes _session_expires_at on its TTL (rotation propagation)."""
     rt = _make_runtime("w-cred")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"expires_at": 9999.0}))
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at == 9999.0
 
@@ -149,9 +146,9 @@ async def test_ensure_credentials_loads_expires_at() -> None:
 async def test_ensure_credentials_non_numeric_expires_at_is_none() -> None:
     """A non-numeric expires_at from KV resolves to None in the credential refresh."""
     rt = _make_runtime("w-cred2")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"expires_at": None}))
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at is None

@@ -29,6 +29,7 @@ host turns into an observer session here — so the parts worth pinning are:
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -38,6 +39,8 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
 from provide.uterm.server.registry import SessionValidationError
+
+from .tenant_helpers import authz_in_tenant
 
 MODULE = "provide.uterm.server.routes.pam_events"
 
@@ -49,11 +52,11 @@ def _handler() -> Any:
 
 
 def _principal(subject_id: str = "alice", roles: tuple[str, ...] = ()) -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set(roles))
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set(roles))
 
 
 def _authz(*, can_create: bool = True, admin: bool = False) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_create_session = AsyncMock(return_value=can_create)
     az.is_admin = AsyncMock(return_value=admin)
     return az
@@ -74,7 +77,7 @@ def _registry(
 def _request(
     *,
     body: Any = None,
-    json_exc: BaseException | None = None,
+    raw: bytes | None = None,
     registry: Any = None,
     authz_obj: Any = None,
     principal: Any = None,
@@ -85,7 +88,8 @@ def _request(
         uterm_authz=authz_obj if authz_obj is not None else _authz(),
     )
     req.state = SimpleNamespace(uterm_principal=principal if principal is not None else _principal())
-    req.json = AsyncMock(side_effect=json_exc, return_value=body)
+    req.headers = {"content-type": "application/json"}
+    req.body = AsyncMock(return_value=json.dumps(body).encode() if raw is None else raw)
     return req
 
 
@@ -244,7 +248,7 @@ class TestIngestRejections:
         az.can_create_session.assert_awaited_once_with(principal)
 
     async def test_an_unparseable_body_is_a_400(self) -> None:
-        req = _request(json_exc=ValueError("not json"))
+        req = _request(raw=b"{")
 
         response = await _handler()(req)
 
@@ -265,7 +269,7 @@ class TestIngestRejections:
 
     async def test_an_unparseable_body_touches_no_session(self) -> None:
         reg = _registry()
-        req = _request(json_exc=ValueError("nope"), registry=reg)
+        req = _request(raw=b"nope", registry=reg)
 
         await _handler()(req)
 
@@ -367,6 +371,7 @@ class TestIngestOpen:
             "tags": ["pam", "enforce", "alice"],
             "recording_enabled": False,
             "owner": "alice",
+            "tenant_id": None,
             "visibility": "operator",
         }
         assert result == {"ok": True, "session_id": "pam-alice-3", "action": "created"}

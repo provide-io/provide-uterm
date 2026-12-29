@@ -39,6 +39,7 @@ def test_list_approvals_with_request(client):
         id=req_id,
         worker_id="worker1",
         submitter_id="user1",
+        submitter_tenant_id=None,
         command="ls -la",
         status=ApprovalStatus.PENDING,
         created_at=time.time(),
@@ -67,6 +68,7 @@ def test_approve_request(client):
         id=req_id,
         worker_id="worker1",
         submitter_id="user1",
+        submitter_tenant_id=None,
         command="rm -rf /",
         status=ApprovalStatus.PENDING,
         created_at=time.time(),
@@ -90,6 +92,7 @@ def test_approve_refuses_truthfully_when_delivery_owner_is_stale(client):
         id=req_id,
         worker_id="worker1",
         submitter_id="user1",
+        submitter_tenant_id=None,
         command="rm -rf /",
         status=ApprovalStatus.PENDING,
         created_at=time.time(),
@@ -111,6 +114,7 @@ def test_approve_remains_approved_when_only_buffered_replay_fails(client):
         id=req_id,
         worker_id="worker1",
         submitter_id="user1",
+        submitter_tenant_id=None,
         command="safe-command",
         status=ApprovalStatus.PENDING,
         created_at=time.time(),
@@ -132,6 +136,7 @@ def test_reject_request(client):
         id=req_id,
         worker_id="worker1",
         submitter_id="user1",
+        submitter_tenant_id=None,
         command="format c:",
         status=ApprovalStatus.PENDING,
         created_at=time.time(),
@@ -147,14 +152,16 @@ def test_reject_request(client):
     assert updated_req.status == ApprovalStatus.REJECTED
 
 
-def test_approve_own_command_rejected(client):
-    """require_different_user: an admin cannot approve a command they submitted."""
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_own_command_cannot_be_decided(client, decision):
+    """The gate is a two-person control: an admin decides nothing they submitted."""
     hub = client.app.state.uterm_hub
     req_id = str(uuid.uuid4())
     req = ApprovalRequest(
         id=req_id,
         worker_id="worker1",
-        submitter_id="admin-user",  # same principal as ADMIN_H → self-approval
+        submitter_id="admin-user",  # same principal as ADMIN_H
+        submitter_tenant_id=None,
         command="rm -rf /",
         status=ApprovalStatus.PENDING,
         created_at=time.time(),
@@ -162,10 +169,10 @@ def test_approve_own_command_rejected(client):
     )
     hub.approval_store.add(req)
 
-    response = client.post(f"/api/approvals/{req_id}/approve", headers=ADMIN_H)
+    response = client.post(f"/api/approvals/{req_id}/{decision}", headers=ADMIN_H)
     assert response.status_code == 403
-    assert response.json()["detail"] == "Cannot approve your own command"
-    # Must remain pending — not approved.
+    assert response.json()["detail"] == f"Cannot {decision} your own command"
+    # Still pending, for somebody else to decide.
     assert hub.approval_store.get(req_id).status == ApprovalStatus.PENDING
 
 
@@ -184,6 +191,7 @@ def test_approve_already_resolved_returns_400(client):
         id=req_id,
         worker_id="worker1",
         submitter_id="user1",
+        submitter_tenant_id=None,
         command="rm -rf /",
         status=ApprovalStatus.APPROVED,
         created_at=time.time(),
@@ -205,6 +213,7 @@ def test_reject_already_resolved_returns_400(client):
         id=req_id,
         worker_id="worker1",
         submitter_id="user1",
+        submitter_tenant_id=None,
         command="format c:",
         status=ApprovalStatus.REJECTED,
         created_at=time.time(),

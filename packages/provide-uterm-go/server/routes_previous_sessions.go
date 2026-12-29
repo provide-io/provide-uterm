@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -36,7 +37,7 @@ import (
 // and its visibility with it, once it has ended. A share viewer never,
 // whatever its roles.
 
-func (s *Server) registerPreviousSessionRoutes(mux *http.ServeMux) {
+func (s *Server) registerPreviousSessionRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/previous-sessions", s.authenticated(s.handleListPreviousSessions))
 	mux.HandleFunc("GET /api/previous-sessions/{session_id}", s.authenticated(s.handleGetPreviousSession))
 	mux.HandleFunc("PATCH /api/previous-sessions/{session_id}", s.authenticated(s.handleUpdatePreviousSession))
@@ -79,12 +80,13 @@ func (s *Server) callerStanding(p *serverauth.Principal) standing {
 // mayReadPrevious reports whether p may read an ended session: its owner,
 // its admin, or an operator of one not private. Never a share viewer
 // ("share:...", a watch or a tunnel share), and never anyone the live read
-// would have refused: CanReadSession and the owner check are the live read's
+// would have refused, and only of its tenant: that it was public then is for those
+// who watched. CanReadSession and the owner check are the live read's
 // per-session gate, and the rest is st (callerStanding). Port of
 // may_read_previous.
 func (s *Server) mayReadPrevious(p *serverauth.Principal, st standing, rec *capturestate.Record) bool {
 	def := rec.Definition
-	if strings.HasPrefix(p.SubjectID, "share:") || !s.deps.Authz.CanReadSession(p, &def) {
+	if strings.HasPrefix(p.SubjectID, "share:") || !s.deps.Authz.Belongs(p, &def) || !s.deps.Authz.CanReadSession(p, &def) {
 		return false
 	}
 	if s.deps.Authz.IsOwner(p, &def) {
@@ -124,7 +126,7 @@ type previousSession struct {
 
 func (s *Server) handleGetPreviousSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
+	if !requireID(w, r, "session_id") {
 		return
 	}
 	unknown := "unknown previous session: " + id
@@ -134,7 +136,7 @@ func (s *Server) handleGetPreviousSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	kept, ok := store.PreviousSummary(id)
-	if !ok {
+	if !ok || !s.deps.Authz.Belongs(principalOf(r), &kept.Definition) {
 		detailError(w, http.StatusNotFound, unknown)
 		return
 	}
@@ -156,8 +158,7 @@ func (s *Server) handleGetPreviousSession(w http.ResponseWriter, r *http.Request
 		r.Context(), id, append([]string{*rec.Screen}, rec.Scrollback...), &browserConn{principal: p},
 	)
 	if err != nil {
-		// Fail closed: the unredacted screen is never the fallback.
-		detailError(w, http.StatusServiceUnavailable, "output policy unavailable")
+		detailError(w, http.StatusServiceUnavailable, outputPolicyUnavailable)
 		return
 	}
 	writeJSON(w, http.StatusOK, previousSession{Summary: rec.Summary(), Screen: texts[0], Scrollback: texts[1:]})

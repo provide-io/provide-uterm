@@ -9,15 +9,14 @@
  * Port of the reference's `tests/server/test_viewer_revocation.py`. A share
  * viewer is a `share:{session_id}:...` subject holding only the viewer role;
  * `POST /api/sessions/{id}/viewers/revoke` records a cutoff and every such
- * token issued at or before it is refused from then on. This server binds no
- * browser WebSocket, so there are never live sockets to close and `closed` is
- * always zero — but the refusal on every read path is the same.
+ * token issued at or before it is refused from then on, on every read path.
  */
 
 import { describe, expect, it } from "vitest";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { type Logger, noopLogger } from "../telemetry/index.ts";
+import { stillSessions } from "../testing/sessions.ts";
 import { createServerApp } from "./app.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -30,8 +29,6 @@ import {
   SHARE_VIEWER_REVOCATIONS_PER_PRINCIPAL_MAX,
   ShareViewerRevocations,
   ShareViewerRevocationsFullError,
-  VIEWER_REVOKED_CLOSE_CODE,
-  VIEWER_REVOKED_REASON,
 } from "./viewer-revocation.ts";
 
 function viewer(sessionId: string, iat: unknown, roles: string[] = ["viewer"]) {
@@ -236,15 +233,11 @@ describe("the revocation cutoff", () => {
     expect(revocations.cutoff("edge")).toBe(2000);
     expect(revocations.cutoff("new")).toBe(2000 + SHARE_VIEWER_REVOCATION_TTL_S);
   });
-
-  it("closes with an application code and a generic reason", () => {
-    expect(VIEWER_REVOKED_CLOSE_CODE).toBe(4410);
-    expect(VIEWER_REVOKED_REASON).toBe("viewer access revoked");
-  });
 });
 
-const SECRET = "uterm-test-secret-32-byte-minimum-key";
+const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const AUTH = {
+  mode: "jwt",
   jwt_public_key_pem: SECRET,
   jwt_algorithms: ["HS256"],
   jwt_issuer: "provide-uterm",
@@ -273,15 +266,13 @@ function buildApp(now?: () => number, logger?: Logger) {
   return createServerApp({
     registry,
     auth: AUTH,
-    hub: new SessionHub(),
-    connectors: { setMode: async () => undefined },
+    ...stillSessions(registry),
     recordings: {
       recordingStore: new NullRecordingStore(),
       recordingDirectory: ".",
       flushRecording: async () => undefined,
     },
     version: "0.0.0",
-    controlPlaneBackend: "memory",
     startupTime: 0,
     now,
     logger,
@@ -381,17 +372,18 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
     } finally {
       ShareViewerRevocations.prototype.revoke = original;
     }
-    expect(calls).toEqual([[undefined], ["owner1"]]);
+    // As the person of no tenant, who is nobody else's owner1.
+    expect(calls).toEqual([[undefined], ["/owner1"]]);
   });
 
   it("audits a cutoff the cap evicts, naming the session and the principal", async () => {
     const records: Array<[Record<string, unknown>, string | undefined]> = [];
-    const logger: Logger = { ...noopLogger, info: (obj, msg) => records.push([obj, msg]) };
+    const logger: Logger = { ...noopLogger, info: (obj, msg) => msg !== "http_request" && records.push([obj, msg]) };
     const app = buildApp(() => 1_700_000_100, logger);
     const original = ShareViewerRevocations.prototype.revoke;
     ShareViewerRevocations.prototype.revoke = function (this: ShareViewerRevocations, ...args) {
       for (let index = 0; index < SHARE_VIEWER_REVOCATIONS_PER_PRINCIPAL_MAX; index += 1) {
-        original.call(this, `mine-${index}`, 1_700_000_000, "owner1");
+        original.call(this, `mine-${index}`, 1_700_000_000, "/owner1");
       }
       ShareViewerRevocations.prototype.revoke = original;
       return original.apply(this, args);
@@ -403,13 +395,22 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
     } finally {
       ShareViewerRevocations.prototype.revoke = original;
     }
-    expect(records).toEqual([
+    // Before it stands who asked, and after it what for.
+    expect(records.map(([{ action }]) => action)).toEqual([
+      "auth.success",
+      "session.viewers.cutoff_evicted",
+      "session.viewers.revoke",
+    ]);
+    expect(records.slice(1, 2)).toEqual([
       [
         {
           action: "session.viewers.cutoff_evicted",
           principal: "owner1",
+          tenant_id: null,
           session_id: "mine-0",
-          revoked_session_id: "bb",
+          session_tenant_id: null,
+          source_ip: "unknown",
+          detail: { revoked_session_id: "bb" },
         },
         "audit_event",
       ],

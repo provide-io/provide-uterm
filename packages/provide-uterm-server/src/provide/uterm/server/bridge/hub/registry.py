@@ -18,12 +18,31 @@ itself takes no locks.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from provide.telemetry import get_logger
+
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Generator, Iterator
 
     from provide.uterm.server.bridge.models import WorkerTermState
+
+logger = get_logger(__name__)
+
+
+def close_console(state: WorkerTermState) -> None:
+    """Close the graphical console attached to *state*, if there is one, and let go of it.
+
+    The server holds a connection to it, and a thread that reads from it.
+    """
+    close = getattr(state.graphical_session, "close", None)
+    state.graphical_session = None
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            logger.debug("graphical_console_close_failed")
 
 
 class WorkerRegistry:
@@ -37,10 +56,11 @@ class WorkerRegistry:
     :meth:`all`, :meth:`items`).
     """
 
-    __slots__ = ("_workers",)
+    __slots__ = ("_ends", "_workers")
 
     def __init__(self) -> None:
         self._workers: dict[str, WorkerTermState] = {}
+        self._ends: dict[str, list[Callable[[], None]]] = {}
 
     # -- Explicit accessors (preferred for new code) -----------------------
 
@@ -64,12 +84,41 @@ class WorkerRegistry:
         return self._workers.setdefault(worker_id, state)
 
     def pop(self, worker_id: str) -> WorkerTermState | None:
-        """Remove and return the state for *worker_id*, or ``None`` if absent."""
-        return self._workers.pop(worker_id, None)
+        """Remove and return the state for *worker_id*, or ``None`` if absent. Its console is closed."""
+        state = self._workers.pop(worker_id, None)
+        if state is not None:
+            close_console(state)
+        return state
 
     def discard(self, worker_id: str) -> bool:
         """Remove *worker_id* if present; return True if removed."""
-        return self._workers.pop(worker_id, None) is not None
+        return self.pop(worker_id) is not None
+
+    # -- The end of a session ----------------------------------------------
+
+    @contextmanager
+    def until_session_ends(self, worker_id: str, end: Callable[[], None]) -> Generator[None]:
+        """Call *end* if the session of *worker_id* is deleted in the meantime."""
+        ends = self._ends.setdefault(worker_id, [])
+        ends.append(end)
+        try:
+            yield
+        finally:
+            ends.remove(end)
+            if not ends:
+                del self._ends[worker_id]
+
+    def end_session(self, worker_id: str) -> None:
+        """Close the graphical consoles of a session that is no more.
+
+        The state stays for as long as somebody is at the terminal, whom the next
+        session under the id turns away; a console ends with its session.
+        """
+        state = self._workers.get(worker_id)
+        if state is not None:
+            close_console(state)
+        for end in list(self._ends.get(worker_id, ())):
+            end()
 
     def contains(self, worker_id: str) -> bool:
         """Return True if *worker_id* is registered."""

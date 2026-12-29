@@ -3,14 +3,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import type { JwtConfig } from "./index.ts";
-import { decodeJwt, defaultConfig, JwksCache, JwtValidationError, requestJwks, verifyRs256 } from "./index.ts";
+import {
+  decodeJwt,
+  defaultConfig,
+  JWKS_STALE_MAX_S,
+  JwksCache,
+  JwtValidationError,
+  requestJwks,
+  verifyRs256,
+} from "./index.ts";
 
 interface VerifyGolden {
   cache_ttl_s: number;
   negative_ttl_s: number;
+  stale_max_s: number;
   cache_steps: Array<{
     name: string;
     elapsed: number;
@@ -34,6 +43,20 @@ interface VerifyGolden {
 }
 
 const golden = loadGolden<VerifyGolden>("cfjwtverify_golden.json");
+
+/** Whom a verified token is about, the roles in order. */
+const { principals: PEOPLE } = loadGolden<{
+  principals: {
+    name: string;
+    claims: Record<string, unknown>;
+    config: Record<string, unknown>;
+    subject_id?: string;
+    roles?: string[];
+    admin_session_scope?: string | null;
+    tenant_id?: string | null;
+    error?: string;
+  }[];
+}>("cfjwtclaims_golden.json");
 
 /** A key as `crypto.subtle` hands it back. */
 type SigningKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
@@ -78,12 +101,18 @@ describe("the JWKS cache", () => {
       previous = step.elapsed;
       endpoint.failing = step.endpoint_failing;
       const before = endpoint.calls;
-      const result = await cache.get(JWKS_URL);
-      expect({ fetched: endpoint.calls > before, keys: (result as { keys: unknown }).keys }).toEqual({
+      const keys = await cache.get(JWKS_URL).then(
+        (jwks) => (jwks as { keys: unknown }).keys,
+        () => null,
+      );
+      expect({ name: step.name, fetched: endpoint.calls > before, keys }).toEqual({
+        name: step.name,
         fetched: step.fetched,
         keys: step.keys,
       });
     }
+    expect(golden.cache_steps).toHaveLength(12);
+    expect(JWKS_STALE_MAX_S).toBe(golden.stale_max_s);
   });
 
   it("serves a cached copy without touching the endpoint", async () => {
@@ -105,6 +134,23 @@ describe("the JWKS cache", () => {
     clock.advance(golden.cache_ttl_s);
     await cache.get(JWKS_URL);
     expect(endpoint.calls).toBe(2);
+  });
+
+  it("goes by the clock of the runtime when given none", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const fetch = vi.fn(async () => ({ keys: [] }));
+      const cache = new JwksCache({ fetch, ttlS: 10 });
+      await cache.get("https://keys.example.test/");
+      vi.advanceTimersByTime(9_999);
+      await cache.get("https://keys.example.test/");
+      expect(fetch).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      await cache.get("https://keys.example.test/");
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refreshes once the copy is stale", async () => {
@@ -214,6 +260,26 @@ describe("what a verified token becomes", () => {
     const result = await principal(record.claims, record.config);
     expect(result.subjectId).toBe(record.subject_id);
     expect([...result.roles]).toEqual(record.roles);
+  });
+
+  it.each(PEOPLE)("is what the reference makes of a token: $name", async ({ claims, config: settings, ...row }) => {
+    const made = principal(claims, settings);
+    if (row.error !== undefined) {
+      await expect(made).rejects.toThrow(new JwtValidationError(row.error));
+      return;
+    }
+    const { subjectId, roles, adminOf = null, tenantId = null } = await made;
+    expect({
+      subject_id: subjectId,
+      roles: [...roles].sort(),
+      admin_session_scope: adminOf,
+      tenant_id: tenantId,
+    }).toEqual({
+      subject_id: row.subject_id,
+      roles: row.roles,
+      admin_session_scope: row.admin_session_scope,
+      tenant_id: row.tenant_id,
+    });
   });
 
   it("refuses a token that names nobody", async () => {
@@ -436,7 +502,7 @@ describe("checking a signature", () => {
     const { privateKey, jwks } = await keyPair();
     const token = await sign(privateKey, { alg: "RS256", kid: "k1" }, claims);
     const cache = { get: async () => jwks };
-    expect(await decodeJwt(token, config(), { jwks: cache, now: NOW })).toEqual({
+    expect(await decodeJwt(token, config(), { jwks: cache, now: NOW })).toMatchObject({
       subjectId: "u1",
       roles: ["viewer"],
     });
@@ -461,6 +527,14 @@ describe("checking a signature", () => {
     // checking turns the assumption into a preflight rather than opening
     // whatever scheme it names.
     await expect(requestJwks("file:///etc/passwd")).rejects.toThrow(/must be http/);
+  });
+
+  it.each([
+    // Node's own refusal of a URL with credentials quotes the whole of it.
+    ["https://user:hunter2@idp.invalid/jwks", "JWKS fetch failed: TypeError"], // pragma: allowlist secret
+    ["ftp://user:hunter2@idp.invalid/jwks", "JWKS URL must be http(s)"], // pragma: allowlist secret
+  ])("says nothing of %j when it refuses it", async (url, said) => {
+    await expect(requestJwks(url)).rejects.toThrow(new JwtValidationError(said));
   });
 
   it("refuses a JWKS endpoint that answers with an error", async () => {
@@ -519,7 +593,7 @@ describe("checking a signature", () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () => Response.json(jwks)) as typeof fetch;
     try {
-      expect(await decodeJwt(token, config({ jwks_url: "https://idp/live-jwks" }), { now: NOW })).toEqual({
+      expect(await decodeJwt(token, config({ jwks_url: "https://idp/live-jwks" }), { now: NOW })).toMatchObject({
         subjectId: "u1",
         roles: ["viewer"],
       });
@@ -543,8 +617,8 @@ describe("checking a signature", () => {
     // A malformed JWK must be a refusal, not an exception escaping into the
     // request path.
     const token = await sign((await keyPair()).privateKey, { alg: "RS256", kid: "k1" }, claims);
-    await expect(verifyRs256(token, { keys: [{ kid: "k1", kty: "oct" }] }, config(), NOW)).rejects.toThrow(
-      JwtValidationError,
-    );
+    const refused = expect(verifyRs256(token, { keys: [{ kid: "k1", kty: "oct" }] }, config(), NOW)).rejects;
+    await refused.toThrow(JwtValidationError);
+    await refused.toThrow(/^unusable key in JWKS: ./);
   });
 });

@@ -12,10 +12,15 @@ remaining phases of the refactor migrate call sites off the raw
 
 from __future__ import annotations
 
+from typing import Any
+from unittest.mock import MagicMock
+
 import pytest
 
+from provide.uterm.server.bridge.hub import registry
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.models import WorkerTermState
+from provide.uterm.server.gui_session import MemoryGraphicalSession
 
 
 def _state() -> WorkerTermState:
@@ -80,3 +85,65 @@ def test_registry_require_raises_on_missing() -> None:
         r.require("missing")
     # The KeyError names the missing worker (pins KeyError(worker_id) vs KeyError(None)).
     assert excinfo.value.args == ("missing",)
+
+
+# -- Graphical consoles -----------------------------------------------------
+
+
+@pytest.mark.parametrize("how", ["pop", "discard", "end_session"])
+def test_a_console_is_closed_with_its_session(how: str) -> None:
+    """The server holds a connection to it, and a thread that reads from it."""
+    registry = WorkerRegistry()
+    console, others = MagicMock(), MagicMock()
+    state = WorkerTermState(graphical_session=console)
+    registry.put("w1", state)
+    registry.put("w2", WorkerTermState(graphical_session=others))
+    getattr(registry, how)("w1")
+    console.close.assert_called_once_with()
+    assert state.graphical_session is None
+    others.close.assert_not_called()
+
+
+def test_a_deleted_session_keeps_who_is_at_its_terminal() -> None:
+    registry = WorkerRegistry()
+    state = WorkerTermState()
+    registry.put("w1", state)
+    registry.end_session("w1")
+    assert registry.get("w1") is state
+
+
+@pytest.mark.parametrize("console", [MemoryGraphicalSession(1, 1), MagicMock(close=MagicMock(side_effect=OSError))])
+def test_a_console_that_cannot_be_closed_is_let_go_of(console: Any) -> None:
+    registry = WorkerRegistry()
+    state = WorkerTermState(graphical_session=console)
+    registry.put("w1", state)
+    registry.end_session("w1")
+    assert state.graphical_session is None
+
+
+def test_whoever_waits_for_the_end_of_a_session_is_told() -> None:
+    registry = WorkerRegistry()
+    first, second, others = MagicMock(), MagicMock(), MagicMock()
+    with registry.until_session_ends("w2", others), registry.until_session_ends("w1", first):
+        with registry.until_session_ends("w1", second):
+            registry.end_session("w1")
+        registry.end_session("w1")
+    registry.end_session("w1")
+    assert (first.call_count, second.call_count, others.call_count) == (2, 1, 0)
+    assert not registry._ends
+
+
+def test_whoever_waits_is_forgotten_when_he_fails() -> None:
+    registry = WorkerRegistry()
+    end = MagicMock()
+    with pytest.raises(ValueError, match="broken"), registry.until_session_ends("w1", end):
+        raise ValueError("broken")
+    registry.end_session("w1")
+    end.assert_not_called()
+
+
+def test_the_log_says_why_a_console_could_not_be_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    said = MagicMock()
+    monkeypatch.setattr(registry, "logger", said)
+    registry.close_console(WorkerTermState(graphical_session=MagicMock(close=MagicMock(side_effect=OSError))))
+    said.debug.assert_called_once_with("graphical_console_close_failed")

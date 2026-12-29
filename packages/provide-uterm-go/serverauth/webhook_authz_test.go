@@ -21,7 +21,7 @@ func TestWebhookAuthzRejectsUnsignedWhenSecretSet(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := NewWebhookAuthorizationProvider(srv.URL, secret, 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, secret, 2, nil)
 	prin := &Principal{SubjectID: "alice", Roles: NewSet("admin")}
 	if p.HasCapability(prin, "session.read") {
 		t.Fatal("unsigned allow must fail closed when secret is set")
@@ -40,7 +40,7 @@ func TestWebhookAuthzAcceptsSignedAllow(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := NewWebhookAuthorizationProvider(srv.URL, secret, 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, secret, 2, nil)
 	prin := &Principal{SubjectID: "alice", Roles: NewSet("admin")}
 	if !p.HasCapability(prin, "session.read") {
 		t.Fatal("signed allow must succeed")
@@ -56,10 +56,7 @@ func TestWebhookAuthzNoSecretAllowsUnsigned(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
-	if p.RequireSignedResponse {
-		t.Fatal("empty secret must not require signed response")
-	}
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 	prin := &Principal{SubjectID: "alice", Roles: NewSet("admin")}
 	if !p.HasCapability(prin, "session.read") {
 		t.Fatal("unsigned allow ok when no secret")
@@ -67,7 +64,7 @@ func TestWebhookAuthzNoSecretAllowsUnsigned(t *testing.T) {
 }
 
 func TestNewAuthorizationServiceFromConfigNilLocal(t *testing.T) {
-	svc := NewAuthorizationServiceFromConfig(nil)
+	svc := NewAuthorizationServiceFromConfig(nil, nil)
 	if svc == nil {
 		t.Fatal("nil")
 	}

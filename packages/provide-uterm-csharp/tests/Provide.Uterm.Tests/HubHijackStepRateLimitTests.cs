@@ -40,15 +40,6 @@ public sealed class HubHijackStepRateLimitTests
 {
     private const string Worker = "provideshell";
 
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
     private sealed class Harness : IAsyncDisposable
     {
         public required UtermServer Server { get; init; }

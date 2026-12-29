@@ -4,7 +4,7 @@
 #
 """Mutation kill-suite for ``approvals`` — the fencing, the clock, and the delivery.
 
-``InMemoryApprovalStore`` is the ``approval_store`` service. CLAUDE.md lists it
+``InMemoryApprovalStore`` is the ``approval_store`` service. AGENTS.md lists it
 among the nine hub services on the mutation perimeter; it was never in
 ``source_paths``, so none of it was enforced. Measured cold it killed 89 of 105
 mutants, and the 16 that lived are the parts that decide whether a held command
@@ -67,6 +67,7 @@ def _request(request_id: str = "r1", *, expires_at: float = _NOW + 60.0) -> Appr
         id=request_id,
         worker_id="w1",
         submitter_id="u1",
+        submitter_tenant_id=None,
         command="rm -rf /",
         status=ApprovalStatus.PENDING,
         created_at=_NOW,

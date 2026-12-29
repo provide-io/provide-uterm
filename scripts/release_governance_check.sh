@@ -28,6 +28,9 @@ echo "[1/4] dependency vulnerability scan"
 # - PYSEC-2025-183 (pyjwt): disputed by upstream — "the key length is
 #   chosen by the application that uses the library". Library users
 #   pick the HMAC key length, so this isn't a pyjwt-side fix.
+# - CVE-2026-137940 (pillow): only PIL.ImageMath is affected, which
+#   nothing here uses. No fixed release yet; see ci/quality_checks.sh,
+#   and remove it in both places once there is one.
 #
 # A full mktemp template rather than `-t <prefix>`: GNU mktemp requires the
 # trailing X's that BSD mktemp does not, so the short form runs on macOS and
@@ -43,6 +46,7 @@ source ci/pillow_audit_policy.sh
 audit_with_pillow_policy uvx pip-audit --desc --no-deps --disable-pip \
     --requirement "${REQUIREMENTS}" \
     --ignore-vuln PYSEC-2025-183 \
+    --ignore-vuln CVE-2026-137940 \
     > "${OUT_DIR}/pip-audit.txt" 2>&1
 
 echo "[2/4] build artifacts"

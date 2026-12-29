@@ -6,14 +6,17 @@
 
 from __future__ import annotations
 
-import contextlib
+import asyncio
 import time
-from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from provide.uterm.server.app import factory_sweeps
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.models import WorkerTermState
+from provide.uterm.server.models import ServerConfig
 
 
 @pytest.fixture
@@ -44,121 +47,73 @@ async def test_touch_activity_noop_for_unknown_worker(hub: TermHub) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _sweep_idle_sessions (imported from app.py indirectly, tested via extraction)
+# sweep_idle_sessions
 # ---------------------------------------------------------------------------
 
 
-async def _run_sweep_once(hub: TermHub, timeout_s: int) -> None:
-    """Simulate one sweep iteration matching the logic in app.py."""
-    if timeout_s <= 0:
-        return
-    now = time.time()
-    async with hub._lock:
-        candidates = [
-            (wid, st.last_activity_at)
-            for wid, st in hub.registry._workers.items()
-            if not st.browsers and (now - st.last_activity_at) > timeout_s
-        ]
-    for worker_id, _last_at in candidates:
-        await hub.disconnect_worker(worker_id)
+async def _run_sweep_once(hub: TermHub, timeout_s: int) -> MagicMock:
+    """Have the sweeper look once. Returns its log."""
+    pauses = AsyncMock(side_effect=[None, asyncio.CancelledError])
+    with (
+        patch.object(factory_sweeps, "asyncio", SimpleNamespace(sleep=pauses)),
+        patch.object(factory_sweeps, "logger") as log,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await factory_sweeps.sweep_idle_sessions(config=ServerConfig(session_idle_timeout_s=timeout_s), hub=hub)
+    pauses.assert_awaited_with(60)
+    return log
+
+
+def _worker(hub: TermHub, worker_id: str, *, silent_s: float) -> WorkerTermState:
+    st = WorkerTermState()
+    st.worker_ws = AsyncMock()
+    st.last_activity_at = time.monotonic() - silent_s
+    hub.registry.put(worker_id, st)
+    return st
 
 
 async def test_idle_session_disconnected_after_timeout(hub: TermHub) -> None:
-    """A worker idle beyond timeout_s with no browsers should be disconnected."""
-    ws_mock = AsyncMock()
-    st = WorkerTermState()
-    st.worker_ws = ws_mock
-    st.last_activity_at = time.time() - 600  # 10 minutes ago
-    hub.registry._workers["idle-1"] = st
-
-    await _run_sweep_once(hub, timeout_s=300)
-
-    # Worker should have been disconnected and pruned
-    assert "idle-1" not in hub.registry._workers
+    """A worker idle beyond timeout_s with no browsers is disconnected, and the log says for how long it was."""
+    _worker(hub, "idle-1", silent_s=600)
+    log = await _run_sweep_once(hub, timeout_s=300)
+    assert hub.registry.get("idle-1") is None
+    log.info.assert_called_once_with("session_idle_timeout", idle_s=600)
 
 
 async def test_active_session_not_disconnected(hub: TermHub) -> None:
-    """A worker with recent activity should not be disconnected."""
-    ws_mock = AsyncMock()
-    st = WorkerTermState()
-    st.worker_ws = ws_mock
-    st.last_activity_at = time.time()  # just now
-    hub.registry._workers["active-1"] = st
-
+    st = _worker(hub, "active-1", silent_s=290)
     await _run_sweep_once(hub, timeout_s=300)
-
-    assert "active-1" in hub.registry._workers
-    assert st.worker_ws is ws_mock
+    assert hub.registry.get("active-1") is st
 
 
 async def test_timeout_disabled_when_zero(hub: TermHub) -> None:
-    """When timeout_s=0, sweep should do nothing."""
-    ws_mock = AsyncMock()
-    st = WorkerTermState()
-    st.worker_ws = ws_mock
-    st.last_activity_at = time.time() - 99999
-    hub.registry._workers["old-1"] = st
-
+    st = _worker(hub, "old-1", silent_s=99999)
     await _run_sweep_once(hub, timeout_s=0)
-
-    assert "old-1" in hub.registry._workers
-    assert st.worker_ws is ws_mock
+    assert hub.registry.get("old-1") is st
 
 
 async def test_session_with_browsers_not_disconnected(hub: TermHub) -> None:
-    """A worker with connected browsers should not be swept even if idle."""
-    ws_mock = AsyncMock()
-    browser_mock = AsyncMock()
-    st = WorkerTermState()
-    st.worker_ws = ws_mock
-    st.last_activity_at = time.time() - 600
-    st.browsers[browser_mock] = "viewer"
-    hub.registry._workers["has-browser"] = st
-
+    st = _worker(hub, "has-browser", silent_s=600)
+    st.browsers[AsyncMock()] = "viewer"
     await _run_sweep_once(hub, timeout_s=300)
-
-    assert "has-browser" in hub.registry._workers
-    assert st.worker_ws is ws_mock
+    assert hub.registry.get("has-browser") is st
 
 
 async def test_sweep_resilient_to_per_worker_errors(hub: TermHub) -> None:
-    """If disconnecting one worker fails, others should still be processed."""
-    ws1 = AsyncMock()
-    ws2 = AsyncMock()
-    st1 = WorkerTermState()
-    st1.worker_ws = ws1
-    st1.last_activity_at = time.time() - 600
-    st2 = WorkerTermState()
-    st2.worker_ws = ws2
-    st2.last_activity_at = time.time() - 600
-    hub.registry._workers["fail-1"] = st1
-    hub.registry._workers["ok-1"] = st2
+    """If disconnecting one worker fails, others are still processed."""
+    _worker(hub, "fail-1", silent_s=600)
+    _worker(hub, "ok-1", silent_s=600)
+    disconnect = hub.disconnect_worker
 
-    original_disconnect = hub.disconnect_worker
-    call_count = 0
-
-    async def _patched_disconnect(worker_id: str) -> bool:
-        nonlocal call_count
-        call_count += 1
+    async def fails_for_one(worker_id: str) -> bool:
         if worker_id == "fail-1":
             raise RuntimeError("simulated failure")
-        return await original_disconnect(worker_id)
+        return await disconnect(worker_id)
 
-    # Replicate the resilient sweep from app.py
-    now = time.time()
-    async with hub._lock:
-        candidates = [
-            (wid, st.last_activity_at)
-            for wid, st in hub.registry._workers.items()
-            if not st.browsers and (now - st.last_activity_at) > 300
-        ]
-    for worker_id, _ in candidates:
-        with contextlib.suppress(Exception):
-            await _patched_disconnect(worker_id)
-
-    assert call_count == 2
-    # ok-1 should be cleaned up; fail-1 still there since disconnect raised
-    assert "ok-1" not in hub.registry._workers
+    with patch.object(hub, "disconnect_worker", fails_for_one):
+        log = await _run_sweep_once(hub, timeout_s=300)
+    assert hub.registry.get("ok-1") is None
+    log.error.assert_called_once_with("session_idle_timeout_error")
 
 
 async def test_activity_updated_on_worker_data() -> None:
@@ -171,15 +126,11 @@ async def test_activity_updated_on_worker_data() -> None:
 
 async def test_config_default_idle_timeout() -> None:
     """ServerConfig.session_idle_timeout_s defaults to 0 (disabled)."""
-    from provide.uterm.server.models import ServerConfig
-
     cfg = ServerConfig()
     assert cfg.session_idle_timeout_s == 0
 
 
 async def test_config_custom_idle_timeout() -> None:
     """ServerConfig.session_idle_timeout_s can be set to a positive value."""
-    from provide.uterm.server.models import ServerConfig
-
     cfg = ServerConfig(session_idle_timeout_s=300)
     assert cfg.session_idle_timeout_s == 300

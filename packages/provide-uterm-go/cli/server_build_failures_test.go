@@ -24,15 +24,11 @@ func buildFailureConfig() *serverconfig.UtermServerConfig {
 }
 
 // TestBuildServerRejectsUnbuildableAuthenticator drives the authenticator
-// construction failure: a webhook IdP configured with an on_failure mode the
-// provider refuses. The build must surface that rather than starting a server
+// construction failure: a webhook IdP without a URL. The build must surface that rather than starting a server
 // with no working identity provider.
 func TestBuildServerRejectsUnbuildableAuthenticator(t *testing.T) {
 	cfg := buildFailureConfig()
-	url := "https://idp.invalid/verify"
 	cfg.Auth.IdentityProvider = "webhook"
-	cfg.Auth.WebhookIDPURL = &url
-	cfg.Auth.WebhookIDPOnFailure = "sometimes"
 
 	bundle, err := buildServerFromConfig(context.Background(), cfg, "")
 	if err == nil {
@@ -41,7 +37,7 @@ func TestBuildServerRejectsUnbuildableAuthenticator(t *testing.T) {
 	if bundle != nil {
 		t.Fatal("no bundle may be returned for a failed build")
 	}
-	if !strings.Contains(err.Error(), "on_failure") {
+	if !strings.Contains(err.Error(), "auth.webhook_idp_url") {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -80,5 +76,25 @@ func TestTokenFileDefaultFallsBackWithoutHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	if got := tokenFileDefault(); got != ".uterm/session_token" {
 		t.Fatalf("fallback = %q", got)
+	}
+}
+
+// The checks run on the packaged server, after --host was applied, and before
+// a dev token is written.
+func TestBuildServerRefusesAnUnsafeAuthConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dev_token")
+	t.Setenv("UTERM_DEV_TOKEN_PATH", path)
+	for want, change := range map[string]func(*serverconfig.UtermServerConfig){
+		"auth.mode='dev_token'":    func(cfg *serverconfig.UtermServerConfig) { cfg.Server.Host = "0.0.0.0" },
+		"auth.worker_bearer_token": func(cfg *serverconfig.UtermServerConfig) { cfg.Auth.Mode = "jwt" },
+	} {
+		cfg := buildFailureConfig()
+		change(cfg)
+		if bundle, err := buildServerFromConfig(context.Background(), cfg, ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("build = %v, %v; want a refusal for %s", bundle, err, want)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("a token was written: %v", err)
 	}
 }

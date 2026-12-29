@@ -5,20 +5,26 @@
 from __future__ import annotations
 
 import contextlib
-import functools
-import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING
+from itertools import islice
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
-from provide.uterm.cloudflare.state.registry import update_kv_session
+from provide.uterm.cloudflare.api._as_shown import as_shown
+from provide.uterm.cloudflare.api._body import NAMES_A_TENANT
+from provide.uterm.cloudflare.api._numbers import int_or
+from provide.uterm.cloudflare.api._redaction_rules import redact
+from provide.uterm.cloudflare.auth.access import session_record
+from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, SESSION_KEY_PREFIX, is_described
 
+from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
+
+from ._hijack import set_input_mode
 from ._recording import route_recording
 from ._shared import (
     _extract_prompt_id,
-    _safe_int,
     _session_status_item,
     _wait_for_analysis,
 )
@@ -26,9 +32,11 @@ from ._shared import (
 try:
     from provide.uterm.cloudflare.do._sse import route_sse
     from provide.uterm.cloudflare.do._webhooks import route_webhooks
+    from provide.uterm.cloudflare.do.ushell import end_shell, open_shell
 except ImportError:  # pragma: no cover — CF flat-path fallback
     from do._sse import route_sse  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
     from do._webhooks import route_webhooks  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
+    from do.ushell import end_shell, open_shell  # type: ignore[import-not-found,no-redef]  # ty:ignore[import-not-found]
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
@@ -44,34 +52,23 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
 
+# The longest pattern of a watch.
+_MAX_WATCH_PATTERN_CHARS = 200
+
 SessionHandler = Callable[..., Awaitable[object]]
 SESSION_ROUTE_REGISTRY = RouteRegistry(tuple(route for route in API_ROUTES if route.scope is RouteScope.SESSION))
 
 
-async def _can_mutate_session(runtime: RuntimeProtocol, request: object) -> bool:
-    """Return True when the caller may mutate the current session.
-
-    Cloudflare browser roles are broader than the FastAPI mutation policy, so
-    we require either an admin caller or the session owner. This keeps
-    operator visibility useful for reads without turning it into a blanket
-    mutation grant.
-    """
-    if await runtime.browser_role_for_request(request) == "admin":
-        return True
-    subject = await runtime.browser_subject_for_request(request)
-    owner = runtime.meta.get("owner")
-    return subject is not None and subject == owner
-
-
 async def _get_session(
     runtime: RuntimeProtocol,
-    _request: object,
+    request: object,
     _path: str,
     _url: str,
     _route: RouteDef,
     _params: Mapping[str, str],
 ) -> object:
-    return json_response(_session_status_item(runtime))
+    within = await runtime.is_of_the_tenant(request)
+    return json_response(session_record(_session_status_item(runtime), within=within))
 
 
 async def _snapshot(
@@ -92,11 +89,11 @@ async def _snapshot(
 
 
 async def _events(
-    runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
+    runtime: RuntimeProtocol, request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
     qs = parse_qs(urlparse(url).query)
-    after_seq = _safe_int(qs.get("after_seq", ["0"])[0], 0)
-    limit = _safe_int(qs.get("limit", ["100"])[0], 100, min_val=1, max_val=500)
+    after_seq = int_or(0, qs.get("after_seq", ["0"])[0])
+    limit = int_or(100, qs.get("limit", ["100"])[0], min_val=1, max_val=500)
     rows = runtime.store.list_events_since(runtime.worker_id, after_seq, limit)
     latest_seq = runtime.store.current_event_seq(runtime.worker_id)
     min_event_seq = runtime.store.min_event_seq(runtime.worker_id)
@@ -107,66 +104,65 @@ async def _events(
             "latest_seq": latest_seq,
             "min_event_seq": min_event_seq,
             "has_more": len(rows) >= limit,
-            "events": rows,
+            "events": list(await as_shown(runtime, request, rows)),
         }
     )
 
 
 async def _events_watch(
-    runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
+    runtime: RuntimeProtocol, request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    """Return an immediate event batch; DO hibernation cannot safely long-poll."""
+    """The newest events that are wanted, at once: an object that waited for more would be kept awake."""
     qs = parse_qs(urlparse(url).query)
-    max_events = _safe_int(qs.get("max_events", ["50"])[0], 50, min_val=1, max_val=200)
-    events = runtime.store.list_events_since(runtime.worker_id, 0, max_events)
+    max_events = int_or(50, qs.get("max_events", ["50"])[0], min_val=1, max_val=200)
     event_types = {item for item in qs.get("event_types", [""])[0].split(",") if item}
+    events = await as_shown(runtime, request, runtime.store.newest_events(runtime.worker_id))
     if event_types:
-        events = [event for event in events if event.get("type") in event_types]
+        events = (event for event in events if event["type"] in event_types)
     pattern = qs.get("pattern", [None])[0]
     if pattern:
         try:
-            regex = re.compile(pattern)
-        except re.error:
-            return json_response({"error": "invalid pattern"}, status=422)
-        events = [event for event in events if regex.search(str(event))]
-    return json_response({"events": events, "dropped_count": 0, "timed_out": False})
+            regex = compile_bounded(pattern, _MAX_WATCH_PATTERN_CHARS)
+        except ValueError as exc:
+            return json_response({"error": f"invalid pattern: {exc}"}, status=422)
+        events = (event for event in events if regex.search(str(event["data"].get("screen", ""))[:MAX_SEARCHED_CHARS]))
+    newest = list(islice(events, max_events))
+    return json_response({"events": newest[::-1], "dropped_count": 0, "timed_out": False})
 
 
 async def _set_mode(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if await runtime.browser_role_for_request(request) != "admin":
-        return json_response({"error": "admin role required"}, status=403)
-    payload = await runtime.request_json(request)
-    mode = str(payload.get("input_mode") or "")
-    if mode not in {"hijack", "open"}:
-        return json_response({"error": "input_mode must be 'hijack' or 'open'"}, status=400)
-    async with runtime.input_delivery_guard():
-        if mode == "open" and runtime.hijack.session is not None:
-            return json_response({"error": "Cannot switch to open while hijack is active."}, status=409)
-        runtime.input_mode = mode
-        runtime.store.save_input_mode(runtime.worker_id, mode)
-    await runtime.broadcast_hijack_state()
-    return json_response({"ok": True, "input_mode": mode, "worker_id": runtime.worker_id})
+    return await set_input_mode(runtime, request)
+
+
+def _forget_screen(runtime: RuntimeProtocol) -> None:
+    """Forget the screen, also what is put away of it: that would be shown again."""
+    runtime.last_snapshot = None
+    runtime.store.save_snapshot(runtime.worker_id, None)
 
 
 async def _clear(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    runtime.last_snapshot = None
-    if runtime.worker_ws is not None:
-        await runtime.send_ws(runtime.worker_ws, {"type": "snapshot_req", "ts": time.monotonic()})
+    if runtime._ushell is not None:
+        await runtime._ushell.clear()
+    else:
+        _forget_screen(runtime)
+        await runtime.request_snapshot()
     return json_response(_session_status_item(runtime))
 
 
 async def _analyze(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    if not await runtime.push_worker_control("analyze", owner="", lease_s=0):
+    # What the worker said before is no answer to this.
+    runtime.last_analysis = None
+    if not await runtime.request_analysis():
         return json_response({"error": "no_worker"}, status=409)
     analysis = await _wait_for_analysis(runtime, timeout_ms=5_000)
     return json_response({"ok": True, "analysis": analysis, "worker_id": runtime.worker_id})
@@ -175,19 +171,73 @@ async def _analyze(
 async def _delete(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    async with runtime.input_delivery_guard():
+    await delete_session(runtime)
+    return json_response({"ok": True, "session_id": runtime.worker_id, "deleted": True})
+
+
+async def delete_session(runtime: RuntimeProtocol, *, due: float | None = None) -> None:
+    """Erase the session, and end it for everybody."""
+
+    def erase() -> None:
+        deleted_at = time.time()
+        runtime.store.erase(runtime.worker_id, deleted_at)
         runtime.lifecycle_state = "deleted"
-        runtime._deleted_at = time.time()  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
-        with contextlib.suppress(Exception):
-            runtime.store.mark_deleted(runtime.worker_id)
+        runtime._deleted_at = deleted_at  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+
+    await _end(runtime, erase, due=due)
+
+
+async def make_room(runtime: RuntimeProtocol) -> None:
+    """End the session that had this id before, if it has not ended, and forget it: the next one is another."""
+
+    def forget() -> None:
+        runtime.store.forget()
+        runtime.lifecycle_state = "stopped"
+        runtime.input_mode = "hijack"
+        runtime.last_snapshot = None
+        runtime.last_analysis = None
+        # What it was set to is forgotten with the rest.
+        runtime._alarm_at = None  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+
+    await _end(runtime, forget)
+
+
+async def _end(runtime: RuntimeProtocol, forget: Callable[[], None], *, due: float | None = None) -> None:
+    async with runtime.input_delivery_guard():
+        if due is not None:
+            # Recheck under the same lock as installing a replacement. Drain old
+            # registry writes before deleting the entry. A failed delete keeps
+            # the deadline so the next alarm can finish the job.
+            async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+                kept = runtime.store.load_tunnel_invite_state(runtime.worker_id) or {}
+                if (
+                    kept.get("_tunnel_due") != due
+                    or runtime.worker_ws is not None
+                    or getattr(runtime, "_worker_generation", None) is not None
+                    or runtime._ushell is not None
+                ):
+                    return
+                registry = getattr(runtime.env, "SESSION_REGISTRY", None)
+                if registry is not None:
+                    try:
+                        await registry.delete(f"{SESSION_KEY_PREFIX}{runtime.worker_id}")
+                    except Exception:
+                        runtime.wake_at(time.time() + KV_REFRESH_S)  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+                        return
+        # First: a session that cannot be erased would be back after a while.
+        forget()
+        if turns := getattr(runtime, "turns", None):
+            turns.reset()
         sockets = [
             runtime.worker_ws,
             *getattr(runtime, "browser_sockets", {}).values(),
             *getattr(runtime, "raw_sockets", {}).values(),
         ]
         runtime.worker_ws = None
+        # Its worker still says that it is gone, which is nothing to whoever comes next.
+        runtime._worker_generation = None  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
         for sockets_by_id in (getattr(runtime, "browser_sockets", None), getattr(runtime, "raw_sockets", None)):
             if sockets_by_id is not None:
                 sockets_by_id.clear()
@@ -201,40 +251,47 @@ async def _delete(
         if sock is not None:
             with contextlib.suppress(Exception):
                 sock.close(1001, "session deleted")
-    ushell = getattr(runtime, "_ushell", None)
-    if ushell is not None and bool(getattr(runtime, "_ushell_started", False)):
-        with contextlib.suppress(Exception):
-            await ushell.stop()
-    runtime._ushell_started = False
-    return json_response({"ok": True, "session_id": runtime.worker_id, "deleted": True})
+    shell, runtime._ushell = runtime._ushell, None
+    if shell is not None:
+        await shell.stop()
+    # What is on its way to the registry arrives before the Worker deletes or replaces the entry.
+    async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
+        pass
 
 
 async def _restart(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    runtime.last_snapshot = None
+    _forget_screen(runtime)
     async with runtime.input_delivery_guard():
         worker_ws = runtime.worker_ws
         runtime.worker_ws = None
     if worker_ws is not None:
         with contextlib.suppress(Exception):
             worker_ws.close(1001, "restart requested")
+    await end_shell(runtime)
+    await _start_shell(runtime)
     return json_response({**_session_status_item(runtime), "restarted": True})
+
+
+async def _start_shell(runtime: RuntimeProtocol) -> None:
+    """Start the shell of a session that is one, if somebody is there and it does not run."""
+    shell = open_shell(runtime)
+    if shell is not None:
+        await shell.start()
 
 
 async def _connect(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    # A Durable Object cannot start an external connector process. Its ushell
-    # connector starts only on browser attachment, so neither case is a
-    # successful replacement for FastAPI's start_session().
-    if runtime.worker_ws is None and not (
-        getattr(runtime, "_ushell", None) is not None and bool(getattr(runtime, "_ushell_started", False))
-    ):
+    # A Durable Object cannot start an external connector process, but it can
+    # its own shell.
+    await _start_shell(runtime)
+    if runtime.worker_ws is None and runtime._ushell is None:
         return json_response({"error": "no_worker"}, status=409)
     runtime.lifecycle_state = "running"
     return json_response(_session_status_item(runtime))
@@ -243,7 +300,7 @@ async def _connect(
 async def _disconnect(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     async with runtime.input_delivery_guard():
         worker_ws = runtime.worker_ws
@@ -251,35 +308,28 @@ async def _disconnect(
     if worker_ws is not None:
         with contextlib.suppress(Exception):
             worker_ws.close(1001, "disconnect requested")
-    ushell = getattr(runtime, "_ushell", None)
-    if ushell is not None and bool(getattr(runtime, "_ushell_started", False)):
-        with contextlib.suppress(Exception):
-            await ushell.stop()
-        runtime._ushell_started = False
-    runtime.lifecycle_state = "stopped"
-    await update_kv_session(
-        getattr(runtime, "env", None),
-        runtime.worker_id,
-        connected=False,
-        remove_offline=False,
-        hijacked=runtime.hijack.session is not None,
-        input_mode=runtime.input_mode,
-        recording_available=runtime.store.current_event_seq(runtime.worker_id) > 0,
-        meta=runtime.meta,
-    )
+    if not await end_shell(runtime):
+        runtime.lifecycle_state = "stopped"
+        await runtime.report_to_registry(connected=False)
     return json_response(_session_status_item(runtime))
 
 
 async def _update(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     payload = await runtime.request_json(request)
+    if "tenant_id" in payload:
+        return json_response({"error": NAMES_A_TENANT}, status=422)
     supported = frozenset({"display_name", "tags", "visibility"})
     unsupported = sorted(set(payload) - supported)
     if not payload or unsupported:
         return json_response({"error": "unsupported session update fields", "fields": unsupported}, status=422)
+    if not is_described(runtime.meta) and runtime._registry_unreadable:
+        # The session may be somebody's, whose description this one would take
+        # the place of.
+        return json_response({"error": "registry_unavailable"}, status=503)
     next_meta = dict(runtime.meta)
     if "display_name" in payload:
         display_name = payload["display_name"]
@@ -296,39 +346,31 @@ async def _update(
         if visibility not in {"public", "operator", "private"}:
             return json_response({"error": "visibility must be public, operator, or private"}, status=422)
         next_meta["visibility"] = visibility
+    if not is_described(next_meta):
+        next_meta["visibility"] = "private"
     runtime.meta = next_meta
     runtime.store.save_session_meta(runtime.worker_id, runtime.meta)
-    await update_kv_session(
-        runtime.env,
-        runtime.worker_id,
-        connected=None,
-        hijacked=runtime.hijack.session is not None,
-        input_mode=runtime.input_mode,
-        recording_available=runtime.store.current_event_seq(runtime.worker_id) > 0,
-        meta=runtime.meta,
-    )
+    await runtime.end_without_right()
+    await runtime.report_to_registry(connected=None)
     return json_response(_session_status_item(runtime))
 
 
-@functools.cache
-def _annotation_redactor() -> Callable[[str], str]:
-    """The server-default ruleset, built once (imported lazily, like ``_shared``'s server helpers)."""
-    from provide.uterm.server.bridge.hub.redaction import StreamRedactor
-    from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
-
-    return StreamRedactor(default_rules()).redact
+def _text(payload: dict[str, Any], name: str) -> str:
+    """A field as text. One that is null is one that was left out."""
+    value = payload.get(name)
+    return "" if value is None else str(value)
 
 
 async def _annotate(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     payload = await runtime.request_json(request)
-    label = str(payload.get("label", "")).strip()
+    label = _text(payload, "label").strip()
     if not label:
         return json_response({"error": "label is required"}, status=400)
-    severity = str(payload.get("severity", "info"))
+    severity = _text(payload, "severity") or "info"
     if severity not in {"info", "warning", "high", "critical"}:
         return json_response({"error": f"invalid severity: {severity}"}, status=400)
     from provide.uterm.redaction import redact_structure
@@ -341,11 +383,11 @@ async def _annotate(
         {
             "type": "annotation",
             "label": label,
-            "description": str(payload.get("description", "")),
+            "description": _text(payload, "description"),
             "severity": severity,
             "ts": time.time(),
         },
-        _annotation_redactor(),
+        redact,
         key_aware=True,
     )
     await runtime.broadcast_worker_frame(event)

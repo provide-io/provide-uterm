@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 # wcwidth is the width function pyte draws with; _unicode pins the Unicode data it composes with.
 try:
     import pyte
+    from provide.uterm._vt_limits import BoundedScreen, BoundedStream
     from pyte import modes as _modes
     from wcwidth import wcwidth as _wcwidth
 
@@ -105,8 +106,11 @@ def _tolerant_of_surplus_params(method: Any) -> Any:
     return tolerant
 
 
-class _TolerantScreen(pyte.Screen):
+class _TolerantScreen(BoundedScreen):
     """A :class:`pyte.Screen` that survives a CSI sequence with too many parameters.
+
+    The state output can grow on it is capped by its base; see
+    :mod:`provide.uterm._vt_limits`.
 
     Every handler reachable from pyte's CSI dispatch table is wrapped, rather
     than the handful a sweep happened to find, so a pyte upgrade that tightens
@@ -251,11 +255,12 @@ class TerminalEmulator:
             default remains CP437 for byte-oriented BBS compatibility.
 
     Memory / scrollback bounds:
-        Backed by ``pyte.Screen``, which is **bounded**: only the visible
-        viewport (``cols * rows`` cells) is retained. Scrolling overwrites
-        rather than buffering. There is no off-screen scrollback in this
-        layer — applications that need history must record the raw byte
-        stream separately (see :mod:`provide.uterm.replay`). This means
+        Backed by ``pyte.Screen``, of which only the visible viewport
+        (``cols * rows`` cells) is retained, and by the caps in
+        :mod:`provide.uterm._vt_limits` on what pyte itself does not bound.
+        Scrolling overwrites rather than buffering. There is no off-screen
+        scrollback in this layer — applications that need history must record
+        the raw byte stream separately (see :mod:`provide.uterm.replay`). This means
         ``get_snapshot`` and ``ansi_screen`` always allocate O(cols*rows),
         independent of session age. ``resize`` is also O(cols*rows): pyte
         re-flows the buffer, clipping rows that no longer fit.
@@ -280,7 +285,7 @@ class TerminalEmulator:
         # state to hold, so it decodes exactly as before.)
         self._decoder = codecs.getincrementaldecoder(receive_encoding)(errors="replace")
         self._screen = _TolerantScreen(cols, rows)
-        self._stream = pyte.Stream(self._screen)
+        self._stream = BoundedStream(self._screen)
         if codecs.lookup(receive_encoding).name == "utf-8":
             # Bytes are decoded before the stream sees them, so pyte's UTF-8
             # mode buys nothing here, and it costs DEC special graphics: with
@@ -294,13 +299,14 @@ class TerminalEmulator:
         self._last_snapshot: dict[str, Any] | None = None
         self._raw_tail: str = ""
 
-    def process(self, data: bytes) -> None:
+    def process(self, data: bytes, *, final: bool = False) -> None:
         """Decode and feed raw terminal bytes through the emulator.
 
         Args:
             data: Raw bytes from a transport or file.
+            final: Flush an incomplete character at the end of the stream.
         """
-        text = self._decoder.decode(data)
+        text = self._decoder.decode(data, final=final)
         self._stream.feed(text)
         # Retain a bounded tail of the raw decoded stream (ANSI/control intact)
         # so consumers can recover content that scrolled off pyte's viewport

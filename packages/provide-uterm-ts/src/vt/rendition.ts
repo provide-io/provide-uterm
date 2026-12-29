@@ -19,11 +19,9 @@ import {
 /**
  * Apply an SGR parameter list to `pen`'s pending attributes.
  *
- * An empty list is a reset, which is why a bare `ESC [ m` clears
- * everything rather than doing nothing.
+ * A bare `ESC [ m` arrives as a single zero, which is a reset.
  */
-export function applyRendition(pen: { attrs: Char }, params: readonly number[]): void {
-  const codes = params.length === 0 ? [0] : params;
+export function applyRendition(pen: { attrs: Char }, codes: readonly number[]): void {
   for (let i = 0; i < codes.length; i += 1) {
     const code = codes[i] as number;
     if (code === 0) {

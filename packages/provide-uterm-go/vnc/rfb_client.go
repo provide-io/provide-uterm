@@ -4,6 +4,7 @@
 package vnc
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -11,7 +12,6 @@ import (
 	"net"
 	"strings"
 	"sync"
-	"time"
 )
 
 // RFB security types. Only None is supported, matching every other port.
@@ -50,20 +50,16 @@ type RFBClient struct {
 	done    chan struct{}
 }
 
-// DialRFB connects to host:port, completes the handshake, and starts tracking
-// framebuffer updates in the background.
+// NewRFBClient completes the handshake on conn, which is the client's from now on, and
+// starts tracking framebuffer updates in the background.
 //
-// The dialer is injectable so tests drive a scripted pipe rather than a socket;
-// a nil dialer uses net.DialTimeout.
-func DialRFB(host string, port int, timeout time.Duration, dial func(string, string, time.Duration) (net.Conn, error)) (*RFBClient, error) {
-	if dial == nil {
-		dial = net.DialTimeout
+// All of that has to be done before ctx ends, which does not end the client.
+func NewRFBClient(ctx context.Context, conn net.Conn) (*RFBClient, error) {
+	inTime := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	client, err := startRFBClient(conn)
+	if err == nil && !inTime() {
+		err = fmt.Errorf("rfb handshake: %w", ctx.Err())
 	}
-	conn, err := dial("tcp", net.JoinHostPort(host, fmt.Sprint(port)), timeout)
-	if err != nil {
-		return nil, fmt.Errorf("rfb dial: %w", err)
-	}
-	client, err := newRFBClient(conn)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -71,8 +67,8 @@ func DialRFB(host string, port int, timeout time.Duration, dial func(string, str
 	return client, nil
 }
 
-// newRFBClient runs the handshake on an established connection.
-func newRFBClient(conn net.Conn) (*RFBClient, error) {
+// startRFBClient runs the handshake on an established connection.
+func startRFBClient(conn net.Conn) (*RFBClient, error) {
 	clientVersion, err := negotiateVersion(conn)
 	if err != nil {
 		return nil, err
@@ -245,10 +241,12 @@ func (c *RFBClient) readLoop() {
 		if _, err := io.ReadFull(c.conn, header); err != nil {
 			return
 		}
-		if header[0] != 0 {
-			// Bell and ServerCutText carry no length we can skip blindly, so
-			// stopping beats guessing and desynchronising the stream.
-			return
+		if header[0] != ServerFramebufferUpdate {
+			// Stopping beats guessing where a message we cannot read ends.
+			if skipServerMessage(c.conn, header[0]) != nil {
+				return
+			}
+			continue
 		}
 		rest := make([]byte, 3)
 		if _, err := io.ReadFull(c.conn, rest); err != nil {
@@ -283,11 +281,22 @@ func (c *RFBClient) applyRect() error {
 	w := int(binary.BigEndian.Uint16(header[4:6]))
 	h := int(binary.BigEndian.Uint16(header[6:8]))
 	encoding := int32(binary.BigEndian.Uint32(header[8:12]))
-	if w == 0 || h == 0 {
-		return nil
-	}
-	if x+w > c.width || y+h > c.height {
+	empty := w == 0 || h == 0
+	if !empty && (x+w > c.width || y+h > c.height) {
 		return fmt.Errorf("RFB rect out of bounds: %d,%d %dx%d", x, y, w, h)
+	}
+	// A copy names its source even when it covers nothing.
+	if encoding == EncodingCopyRect {
+		source := make([]byte, 4)
+		if _, err := io.ReadFull(c.conn, source); err != nil || empty {
+			return err
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.tracker.CopyRect(int(binary.BigEndian.Uint16(source[0:2])), int(binary.BigEndian.Uint16(source[2:4])), x, y, w, h)
+	}
+	if empty {
+		return nil
 	}
 	switch int(encoding) {
 	case EncodingRaw:
@@ -304,11 +313,6 @@ func (c *RFBClient) applyRect() error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return c.tracker.ApplyRawUpdate(x, y, w, h, pixels)
-	case EncodingCopyRect:
-		// Consume the source coordinates; a missed copyrect costs staleness in
-		// a region, not a desynchronised stream.
-		_, err := io.ReadFull(c.conn, make([]byte, 4))
-		return err
 	default:
 		return fmt.Errorf("RFB encoding not negotiated: %d", encoding)
 	}

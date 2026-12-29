@@ -20,6 +20,7 @@ from provide.uterm.server.app.factory import (
     _detect_multi_replica_environment,
     create_server_app,
 )
+from provide.uterm.server.app.factory_components import log_durability_posture
 from provide.uterm.server.models import AuthConfig, ControlPlaneConfig, ServerConfig
 
 
@@ -69,7 +70,8 @@ class TestDurabilityStartupWarning:
         )
         create_server_app(config, api_only=True)
         msgs = [r.getMessage() for r in caplog.records]
-        assert any("standalone_server_durability=process-local" in m for m in msgs)
+        assert any("server.durability.memory" in m and "process-local" in m for m in msgs)
+        assert "_schema_error" not in caplog.text
 
     def test_memory_backend_on_kubernetes_emits_error(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -82,7 +84,8 @@ class TestDurabilityStartupWarning:
         )
         create_server_app(config, api_only=True)
         errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
-        assert errors, "expected at least one ERROR-level record"
+        assert any("server.durability.replicas" in r.getMessage() for r in errors)
+        assert "_schema_error" not in caplog.text
         assert any("multi-replica environment" in r.getMessage() for r in errors)
         assert any("Kubernetes" in r.getMessage() for r in errors)
 
@@ -96,3 +99,13 @@ class TestDurabilityStartupWarning:
         # No ERROR should fire when no multi-replica env vars are set.
         errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
         assert not any("multi-replica environment" in r.getMessage() for r in errors)
+
+    def test_sqlite_warning_omits_database_path(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.INFO)
+        config = ServerConfig(
+            control_plane=ControlPlaneConfig(backend="sqlite", database_url="sqlite:///private-posture.db"),
+        )
+        log_durability_posture(config)
+        assert "server.durability.sqlite" in caplog.text
+        assert "private-posture" not in caplog.text
+        assert "_schema_error" not in caplog.text

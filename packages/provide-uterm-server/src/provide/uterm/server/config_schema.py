@@ -18,25 +18,28 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
-from provide.uterm.bridge.contracts import Visibility  # noqa: TC001 — Pydantic needs it at runtime
 from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.server import config_schema_gateway as gateway_rules
+from provide.uterm.server.api_keys import configured_tenant_id
 from provide.uterm.server.bridge.ratelimit import MIN_RATE_PER_SEC
+from provide.uterm.server.config_schema_base import SERVER_BUILTIN_CONNECTOR_TYPES as SERVER_BUILTIN_CONNECTOR_TYPES
+from provide.uterm.server.config_schema_base import ServerBaseModel as ServerBaseModel
+from provide.uterm.server.config_schema_security import SecurityConfig as SecurityConfig
+from provide.uterm.server.config_schema_session import SessionDefinition as SessionDefinition
 
 # CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 XTERM_CDN_DEFAULT = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0"
 FITADDON_CDN_DEFAULT = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0"
 FONTS_CDN_DEFAULT = "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap"
-SERVER_BUILTIN_CONNECTOR_TYPES = frozenset({"shell", "ssh", "telnet", "websocket", "ushell"})
 # Bounds on [session_persistence]: ten years of previous sessions, and ten
 # times a terminal's usual scrollback, which keeps a previous session's file
 # well inside the size it may be read back at.
 MAX_PREVIOUS_KEEP_DAYS = TerminalDefaults.MAX_PREVIOUS_KEEP_DAYS
 MAX_PREVIOUS_SCROLLBACK_LINES = TerminalDefaults.MAX_PREVIOUS_SCROLLBACK_LINES
-# The modes pam.capture_socket_mode may name: owner-only (the default), or
-# owner and group. The platform's CaptureSocket accepts the same two; this
-# package cannot import it, since the platform package is optional.
+# CaptureSocket in the optional platform package accepts the same two
+# pam.capture_socket_mode values. The default grants access only to the owner.
 OWNER_ONLY_CAPTURE_SOCKET_MODE = TerminalDefaults.OWNER_ONLY_CAPTURE_SOCKET_MODE
 OWNER_AND_GROUP_CAPTURE_SOCKET_MODE = TerminalDefaults.OWNER_AND_GROUP_CAPTURE_SOCKET_MODE
 CAPTURE_SOCKET_MODES = (OWNER_ONLY_CAPTURE_SOCKET_MODE, OWNER_AND_GROUP_CAPTURE_SOCKET_MODE)
@@ -65,12 +68,6 @@ def mount_prefix(path: str) -> str:
     Mirrors the C# port's ``UiPaths.MountPrefix``.
     """
     return "" if path == "/" else path
-
-
-class ServerBaseModel(BaseModel):
-    """Base class for mutable server models with strict validation."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class AuthConfig(ServerBaseModel):
@@ -109,10 +106,6 @@ class AuthConfig(ServerBaseModel):
     # unless this list is set).
     trusted_proxy_ips: list[str] = Field(default_factory=list)
 
-    # Secret used to sign/verify identity control frames from upstream proxies.
-    upstream_proxy_secret: str | None = None
-    require_upstream_proxy_secret: bool = False
-
     # Applied when a verified JWT carries no known roles (typical Cloudflare
     # Access JWTs have no roles claim) — see _apply_cf_access_team_domain and
     # server.auth._roles_from_claims. Empty means fall through to the
@@ -130,13 +123,6 @@ class AuthConfig(ServerBaseModel):
     webhook_idp_url: str | None = None
     webhook_idp_secret: str | None = None
     webhook_idp_timeout_s: float = 2.0
-    # Finding #7: webhook IdP failure mode.  Before this field, *any* exception
-    # from the webhook (HTTP error, timeout, JSON parse failure, network down)
-    # produced a synthetic ``viewer`` principal — the request silently passed
-    # auth as an anonymous-equivalent viewer.  Default ``deny`` returns None
-    # so the request fails authn (411).  ``viewer`` restores the old fail-open
-    # behaviour for callers who explicitly want it.
-    webhook_idp_on_failure: Literal["deny", "viewer"] = "deny"
     # 1f: require the webhook IdP to sign its RESPONSE (secure-by-default). When
     # True the provider verifies X-Uterm-Signature over the raw response bytes
     # so a MITM/compromised transport cannot forge a principal; needs a shared
@@ -163,10 +149,15 @@ class AuthConfig(ServerBaseModel):
     # claim for unregistered workers.
     allow_adhoc_browser_observers: bool = False
 
+    # The SSH gateways people may log in through, and how long a person may go
+    # without signing in before their SSH keys are refused.
+    gateways: list[gateway_rules.GatewayConfig] = Field(default_factory=list)
+    ssh_key_max_idle_days: int = gateway_rules.DEFAULT_KEY_MAX_IDLE_DAYS
+
     @model_validator(mode="after")
-    def _validate_proxy_secret(self) -> AuthConfig:
-        if self.require_upstream_proxy_secret and not str(self.upstream_proxy_secret or "").strip():
-            raise ValueError("auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True")
+    def _validate_gateways(self) -> AuthConfig:
+        gateway_rules.check_key_max_idle_days(self.ssh_key_max_idle_days)
+        gateway_rules.check_gateways(self.gateways)
         return self
 
     @model_validator(mode="after")
@@ -256,7 +247,7 @@ class UiConfig(ServerBaseModel):
 class RecordingConfig(ServerBaseModel):
     """Session recording settings."""
 
-    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True, hide_input_in_errors=True)
 
     enabled_by_default: bool = False
     directory: Path = Path(".uterm-recordings")
@@ -342,44 +333,6 @@ class ControlPlaneConfig(ServerBaseModel):
         if self.backend == "sqlite" and not str(self.database_url or "").strip():
             raise ValueError("control_plane.database_url is required when control_plane.backend='sqlite'")
         return self
-
-
-class SecurityConfig(ServerBaseModel):
-    """Configurable security response headers."""
-
-    mode: Literal["strict", "dev"] = "strict"
-    # Escape hatch for intentionally serving the relaxed (dev) header set on a
-    # non-loopback host. Mirrors AuthConfig.header_mode_acknowledged: the
-    # startup validator rejects security.mode='dev' on a routable bind unless
-    # this flag is set, so a dev config can't silently ship to prod.
-    dev_mode_acknowledged: bool = False
-    csp: str | None = None
-    hsts: str | None = None
-    x_frame_options: str | None = None
-    x_content_type_options: str | None = None
-    referrer_policy: str | None = None
-    permissions_policy: str | None = None
-    # When True, connector targets that resolve to private / loopback /
-    # link-local / multicast / unspecified / reserved addresses are blocked.
-    # Default False preserves the intended use-case: SSHing into internal
-    # servers is the tool's purpose.  Enable in multi-tenant / hosted
-    # deployments where tenants must not reach the operator's internal network.
-    # Cloud-metadata IPs (169.254.169.254, 100.100.100.200, fd00:ec2::254) are
-    # ALWAYS blocked regardless of this flag.
-    block_private_connector_targets: bool = False
-    # When True, /metrics and /metrics/prometheus require an authenticated
-    # (non-anonymous) principal. Default False keeps them open for the usual
-    # Prometheus scraping convention (protect at the network/proxy layer);
-    # enable it to require auth when the endpoints are reachable from untrusted
-    # networks.
-    metrics_require_auth: bool = False
-    # Visibility applied to a session created WITHOUT an explicit ``visibility``.
-    # ``public`` (default, back-compat) means any authenticated viewer can list,
-    # read, and subscribe to it; ``operator`` restricts it to the operator role
-    # and ``private`` to the owner/admins. Set ``private`` for a "private unless
-    # shared" posture so a low-trust viewer cannot enumerate every default
-    # session. An explicit per-session ``visibility`` always overrides this.
-    default_session_visibility: Visibility = "public"
 
 
 class TunnelConfig(ServerBaseModel):
@@ -479,24 +432,27 @@ class ServerBindConfig(ServerBaseModel):
     node_id: str = "default"
     allowed_origins: list[str] = Field(default_factory=list)
     max_sessions: int | None = None
+    # What public_base_url says when nobody wrote it out.
+    _assumed_base_url: str | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def _derive_public_base_url(self) -> ServerBindConfig:
         if not self.public_base_url:
-            self.public_base_url = f"http://{self.host}:{self.port}"
+            self.assume_public_base_url(self.listens_at("http"))
         return self
 
+    def listens_at(self, scheme: str) -> str:
+        """The URL of where the server listens."""
+        return f"{scheme}://{f'[{self.host}]' if ':' in self.host else self.host}:{self.port}"
 
-# SessionDefinition lives in a sibling module to keep this file under 500 LOC.
-# It is a pure Pydantic model (zero mutmut mutants); the mutation-bearing
-# helpers (_clean_path, _require_secure_url) deliberately stay here so this
-# module keeps a non-empty mutant set. The import is placed AFTER ServerBaseModel
-# and SERVER_BUILTIN_CONNECTOR_TYPES (which the sibling imports back) and BEFORE
-# UtermServerConfig (which references SessionDefinition). Re-exported below so
-# ``from provide.uterm.server.config_schema import SessionDefinition`` resolves.
-# `as SessionDefinition` marks this an explicit re-export (PEP 484) so strict
-# mypy lets `from ...config_schema import SessionDefinition` resolve downstream.
-from provide.uterm.server.config_schema_session import SessionDefinition as SessionDefinition  # noqa: E402
+    def assume_public_base_url(self, url: str) -> None:
+        """Take *url* for the server's address, though nobody has said that it is."""
+        self.public_base_url = self._assumed_base_url = url
+
+    @property
+    def names_public_address(self) -> bool:
+        """Whether ``public_base_url`` was written out."""
+        return self.public_base_url != self._assumed_base_url
 
 
 class PamConfig(ServerBaseModel):
@@ -516,6 +472,10 @@ class PamConfig(ServerBaseModel):
     # configured URL who owns the login and uses the answer. "none": today's
     # behaviour, no owner.
     capture_owner: Literal["pam_user", "hook", "none"] = TerminalDefaults.PAM_CAPTURE_OWNER
+    # The tenant that the sessions of this machine's logins belong to. Without
+    # it they belong to none: their owner without a tenant and the admins of
+    # the whole server reach them.
+    tenant_id: str | None = None
     # The URL uterm POSTs to under capture_owner = "hook". Required when
     # capture_owner is "hook". Held to https:// or http:// to a loopback host.
     capture_owner_hook_url: str | None = None
@@ -549,6 +509,11 @@ class PamConfig(ServerBaseModel):
             raise ValueError(f"pam.capture_socket_mode must be 0o600 or 0o660, got: {oct(value)}")
         return value
 
+    @field_validator("tenant_id")
+    @classmethod
+    def _validate_tenant_id(cls, value: str | None) -> str | None:
+        return configured_tenant_id(value)
+
     @model_validator(mode="after")
     def _validate_outbound_url_schemes(self) -> PamConfig:
         _require_secure_url(self.relay_url, "pam.relay_url")
@@ -558,9 +523,9 @@ class PamConfig(ServerBaseModel):
     @model_validator(mode="after")
     def _validate_hook_owner_requires_url_and_secret(self) -> PamConfig:
         if self.capture_owner == "hook":
-            if self.capture_owner_hook_url is None:
+            if not self.capture_owner_hook_url:
                 raise ValueError("pam.capture_owner_hook_url is required when pam.capture_owner is hook")
-            if self.capture_owner_hook_secret is None:
+            if not str(self.capture_owner_hook_secret or "").strip():
                 raise ValueError("pam.capture_owner_hook_secret is required when pam.capture_owner is hook")
         return self
 
@@ -586,7 +551,11 @@ def _require_secure_url(url: str | None, field_name: str) -> None:
     """
     if not url:
         return
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        # Not chained: urllib may quote the user info.
+        raise ValueError(f"{field_name} is not a valid URL") from None
     if parsed.scheme == "https":
         return
     if parsed.scheme != "http":
@@ -720,6 +689,7 @@ class UtermServerConfig(ServerBaseModel):
     # stays alive; one bad frame can no longer DoS the session.  ``reject``
     # sends a structured ``invalid_frame`` error frame and closes the worker
     # WS with code 1003.
+    join_screen_timeout: Literal["keep", "retry", "warn"] = "keep"
     worker_frame_on_invalid: Literal["drop", "reject"] = "drop"
     # Maximum concurrent BROWSER WebSocket connections per authenticated
     # principal (identified by subject_id).  Workers and anonymous principals

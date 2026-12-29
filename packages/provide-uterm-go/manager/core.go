@@ -8,17 +8,20 @@ package manager
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
-)
 
-// statusSink receives broadcast status text. A dashboard WebSocket client
-// implements it. Mirrors the send_text side of broadcast_status.
-type statusSink interface {
-	sendText(msg string) error
-}
+	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fileio"
+)
 
 // AgentManager is the generic coordinator for an agent swarm, mirroring
 // AgentManager in core.py.
@@ -39,12 +42,19 @@ type AgentManager struct {
 	Timeseries *TimeseriesManager
 	PM         *AgentProcessManager
 
-	wsMu      sync.Mutex
-	wsClients map[statusSink]struct{}
+	// wsMu guards the sockets: each dashboard with its feed, and each MCP client
+	// without one.
+	wsMu          sync.Mutex
+	sockets       map[*websocket.Conn]*statusFeed
+	socketsClosed bool
+	shutdownTimer *time.Timer
 
-	// mcpShutdownCancel cancels a pending auto-shutdown timer.
-	// Shutdown is invoked when auto-shutdown fires (e.g. to stop the server).
+	// Shutdown is called when the last MCP client has been gone for a while, to stop
+	// the server.
 	Shutdown func()
+
+	writing sync.Mutex
+	closed  sync.Once
 
 	now    func() float64
 	logger *slog.Logger
@@ -64,7 +74,7 @@ func NewAgentManager(cfg ManagerConfig, tsPlugin TimeseriesPlugin, now func() fl
 		startTime:           now(),
 		Agents:              map[string]*AgentStatus{},
 		Processes:           map[string]processHandle{},
-		wsClients:           map[statusSink]struct{}{},
+		sockets:             map[*websocket.Conn]*statusFeed{},
 		now:                 now,
 		logger:              getLogger("provide.uterm.manager.core"),
 	}
@@ -92,37 +102,67 @@ func (m *AgentManager) KillAgent(agentID string) { m.PM.KillAgent(agentID) }
 
 // --- Fleet operations ---
 
+// freePlaces is how many agents more there may be. The caller holds the lock.
+func (m *AgentManager) freePlaces() int { return m.MaxAgents - len(m.Agents) }
+
+// SetDesired has the fleet be of count agents from now on, or returns what to tell the
+// caller.
+func (m *AgentManager) SetDesired(count int) error {
+	if count < 0 {
+		return errors.New("count must be >= 0")
+	}
+	if count > m.MaxAgents {
+		return fmt.Errorf("count must be <= max agents (%d)", m.MaxAgents)
+	}
+	m.mu.Lock()
+	m.DesiredAgents = count
+	m.mu.Unlock()
+	m.PM.SyncNextAgentIndex()
+	return nil
+}
+
+// refuseOversizedBatch is what to tell the caller when size agents are more than there
+// may be. Told before the first is started: the others would only be missing later.
+func (m *AgentManager) refuseOversizedBatch(size int) error {
+	if size > m.MaxAgents {
+		return fmt.Errorf("config_paths must not exceed max agents (%d)", m.MaxAgents)
+	}
+	return nil
+}
+
+// endAll starts nothing any more and ends every process. The fleet stays that way: no
+// agent is wanted, and none comes back that was to restart.
+func (m *AgentManager) endAll() []string {
+	m.mu.Lock()
+	m.DesiredAgents = 0
+	m.mu.Unlock()
+	m.PM.cancelRestarts()
+	m.PM.CancelSpawn()
+	ids := m.runningIDs()
+	for _, id := range ids {
+		m.KillAgent(id)
+	}
+	return ids
+}
+
+// runningIDs are the agents that have a process, in order.
+func (m *AgentManager) runningIDs() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string{}, slices.Sorted(maps.Keys(m.Processes))...)
+}
+
 // KillAll cancels pending spawns and kills all running processes, mirroring
 // kill_all.
 func (m *AgentManager) KillAll() map[string]any {
-	m.PM.CancelSpawn()
-	killed := []string{}
-	m.mu.Lock()
-	ids := make([]string, 0, len(m.Processes))
-	for id := range m.Processes {
-		ids = append(ids, id)
-	}
-	m.mu.Unlock()
-	for _, id := range ids {
-		m.KillAgent(id)
-		killed = append(killed, id)
-	}
+	killed := m.endAll()
 	return map[string]any{"killed": killed, "count": len(killed)}
 }
 
 // ClearSwarm kills all processes and removes all registrations, mirroring
 // clear_swarm.
 func (m *AgentManager) ClearSwarm() map[string]any {
-	m.PM.CancelSpawn()
-	m.mu.Lock()
-	ids := make([]string, 0, len(m.Processes))
-	for id := range m.Processes {
-		ids = append(ids, id)
-	}
-	m.mu.Unlock()
-	for _, id := range ids {
-		m.KillAgent(id)
-	}
+	m.endAll()
 	m.mu.Lock()
 	count := len(m.Agents)
 	m.Agents = map[string]*AgentStatus{}
@@ -132,36 +172,23 @@ func (m *AgentManager) ClearSwarm() map[string]any {
 	return map[string]any{"cleared": count}
 }
 
-// PruneDead removes agents in terminal states, mirroring prune_dead.
+// PruneDead removes agents that have finished for good, mirroring prune_dead.
 func (m *AgentManager) PruneDead() map[string]any {
-	terminal := map[string]struct{}{"stopped": {}, "error": {}, "completed": {}}
 	m.mu.Lock()
-	var deadIDs []string
-	for id, a := range m.Agents {
-		if _, ok := terminal[a.State]; ok {
-			deadIDs = append(deadIDs, id)
+	var dead []string
+	for id, agent := range m.Agents {
+		if m.PM.hasFinished(agent) {
+			dead = append(dead, id)
+			delete(m.Agents, id)
 		}
 	}
-	m.mu.Unlock()
-	for _, id := range deadIDs {
-		m.mu.Lock()
-		_, hasProc := m.Processes[id]
-		m.mu.Unlock()
-		if hasProc {
-			m.KillAgent(id)
-			m.mu.Lock()
-			delete(m.Processes, id)
-			m.mu.Unlock()
-		}
-		m.mu.Lock()
-		delete(m.Agents, id)
-		m.mu.Unlock()
-	}
-	m.BroadcastStatus()
-	m.mu.Lock()
 	remaining := len(m.Agents)
 	m.mu.Unlock()
-	return map[string]any{"pruned": len(deadIDs), "remaining": remaining}
+	for _, id := range dead {
+		m.PM.endProcess(id)
+	}
+	m.BroadcastStatus()
+	return map[string]any{"pruned": len(dead), "remaining": remaining}
 }
 
 // PauseSwarm pauses the swarm and marks active agents paused, mirroring
@@ -221,8 +248,8 @@ func (m *AgentManager) GetTimeseriesSummary(windowMinutes int) map[string]any {
 func (m *AgentManager) GetSwarmStatus() *SwarmStatus {
 	m.mu.Lock()
 	agents := make([]*AgentStatus, 0, len(m.Agents))
-	for _, a := range m.Agents {
-		agents = append(agents, a)
+	for _, id := range slices.Sorted(maps.Keys(m.Agents)) {
+		agents = append(agents, m.Agents[id].clone())
 	}
 	running, completed, errs, stopped := 0, 0, 0, 0
 	for _, a := range agents {
@@ -263,49 +290,6 @@ func (m *AgentManager) GetSwarmStatus() *SwarmStatus {
 	}
 }
 
-// --- WebSocket broadcasting ---
-
-// registerWSClient adds a dashboard client.
-func (m *AgentManager) registerWSClient(c statusSink) {
-	m.wsMu.Lock()
-	m.wsClients[c] = struct{}{}
-	m.wsMu.Unlock()
-}
-
-// unregisterWSClient removes a dashboard client.
-func (m *AgentManager) unregisterWSClient(c statusSink) {
-	m.wsMu.Lock()
-	delete(m.wsClients, c)
-	m.wsMu.Unlock()
-}
-
-// BroadcastStatus pushes the current status to all dashboard clients, mirroring
-// broadcast_status.
-func (m *AgentManager) BroadcastStatus() {
-	// SwarmStatus.MarshalJSON encodes a map it just decoded from JSON (and
-	// GetSwarmStatus sets no Extra), so this cannot fail.
-	msg, _ := json.Marshal(m.GetSwarmStatus())
-	m.wsMu.Lock()
-	clients := make([]statusSink, 0, len(m.wsClients))
-	for c := range m.wsClients {
-		clients = append(clients, c)
-	}
-	m.wsMu.Unlock()
-	var disconnected []statusSink
-	for _, c := range clients {
-		if err := c.sendText(string(msg)); err != nil {
-			disconnected = append(disconnected, c)
-		}
-	}
-	if len(disconnected) > 0 {
-		m.wsMu.Lock()
-		for _, c := range disconnected {
-			delete(m.wsClients, c)
-		}
-		m.wsMu.Unlock()
-	}
-}
-
 // --- State persistence ---
 
 // writeState writes the state dict to disk atomically, mirroring _write_state.
@@ -313,21 +297,31 @@ func (m *AgentManager) writeState(state map[string]any) {
 	if m.StateFile == "" {
 		return
 	}
-	tmp := m.StateFile + ".tmp"
+	m.writing.Lock()
+	defer m.writing.Unlock()
 	data, err := json.MarshalIndent(state, "", "  ")
+	if err == nil {
+		err = replaceState(m.StateFile, data)
+	}
 	if err != nil {
-		m.logger.Error("state_save_failed", "error", err.Error(), "state_file", m.StateFile)
-		return
+		m.logger.Error("state_save_failed")
 	}
-	if err := os.WriteFile(tmp, data, 0o644); err != nil { //nolint:gosec // operator-owned state file
-		m.logger.Error("state_save_failed", "error", err.Error(), "state_file", m.StateFile)
-		_ = os.Remove(tmp)
-		return
+}
+
+func replaceState(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".state-*")
+	if err != nil {
+		return err
 	}
-	if err := os.Rename(tmp, m.StateFile); err != nil {
-		m.logger.Error("state_save_failed", "error", err.Error(), "state_file", m.StateFile)
-		_ = os.Remove(tmp)
+	_, err = file.Write(data)
+	err = errors.Join(err, file.Close())
+	if err == nil {
+		err = os.Rename(file.Name(), path)
 	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+	}
+	return err
 }
 
 // snapshotState builds the persisted state dict.
@@ -371,23 +365,24 @@ func (m *AgentManager) LoadState() {
 	if m.StateFile == "" {
 		return
 	}
-	if _, err := os.Stat(m.StateFile); err != nil {
+	if info, err := os.Lstat(m.StateFile); err != nil || !info.Mode().IsRegular() {
 		return
 	}
+	fileio.KeepToOwner(m.StateFile)
 	data, err := os.ReadFile(m.StateFile) //nolint:gosec // operator-owned state file
 	if err != nil {
-		m.logger.Error("state_load_failed", "error", err.Error())
+		m.logger.Error("state_load_failed")
 		return
 	}
 	var state map[string]any
 	if err := json.Unmarshal(data, &state); err != nil {
-		m.logger.Error("state_load_failed", "error", err.Error())
+		m.logger.Error("state_load_failed")
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if v, ok := state["desired_agents"]; ok {
-		m.DesiredAgents = asInt(v)
+		m.DesiredAgents = min(max(asInt(v), 0), m.MaxAgents)
 	}
 	if v, ok := state["swarm_paused"].(bool); ok {
 		m.SwarmPaused = v
@@ -402,7 +397,7 @@ func (m *AgentManager) LoadState() {
 			}
 		}
 	}
-	m.logger.Info("agents_loaded_from_state", "count", len(m.Agents), "desired_agents", m.DesiredAgents, "swarm_paused", m.SwarmPaused, "state_file", m.StateFile)
+	m.logger.Info("agents_loaded_from_state", "count", len(m.Agents), "desired_agents", m.DesiredAgents, "swarm_paused", m.SwarmPaused)
 }
 
 // StartBackground launches the monitor, timeseries, and save loops, mirroring
@@ -429,4 +424,17 @@ func (m *AgentManager) StartBackground(ctx context.Context, wg *sync.WaitGroup) 
 			}
 		}
 	}()
+}
+
+// Close ends every worker and every socket, and with save writes the fleet down. How many
+// agents are wanted is kept. A manager that never served has nothing to write: it is not
+// the one whose state is on disk.
+func (m *AgentManager) Close(save bool) {
+	m.closed.Do(func() {
+		m.closeSockets()
+		m.PM.Close()
+		if save {
+			m.writeState(m.snapshotState())
+		}
+	})
 }

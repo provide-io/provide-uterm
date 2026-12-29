@@ -28,14 +28,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>Third wave to close the remaining ~1% to 95%.</summary>
 public class CoverageTo95Wave3Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     /// <summary>IDictionary&lt;string,object?&gt; that is NOT IReadOnlyDictionary (hits WriteValue branch).</summary>
     private sealed class DictOnly : IDictionary<string, object?>
@@ -119,60 +111,6 @@ public class CoverageTo95Wave3Tests
         {
             _ = CanonicalJson.PyFloatRepr(f);
         }
-    }
-
-    [Fact]
-    public void DeckMux_Identity_IDictClaims_And_VersionEdges()
-    {
-        // IDictionary claims path (not Dictionary concrete — use DictOnly)
-        var id = Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "user:1",
-            ["claims"] = new DictOnly { ["display_name"] = "Ada", ["role"] = "op" },
-            ["fingerprint"] = "fp",
-        });
-        Assert.NotNull(id);
-        Assert.Equal("Ada", id!.Claims.GetValueOrDefault("display_name")?.ToString());
-
-        // unsupported version
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 99,
-            ["subject"] = "s",
-        }));
-
-        // wrong type
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?> { ["type"] = "x" }));
-
-        // signature missing with secret
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "s",
-        }, expectedSecret: new byte[] { 1, 2, 3 }));
-
-        // presence with claims display
-        var resolved = new ResolvedIdentity
-        {
-            Subject = "u",
-            Claims = new Dictionary<string, object?>
-            {
-                ["display_name"] = "Name",
-                ["name"] = "N",
-                ["color"] = "#ff0000",
-                ["initials"] = "NM",
-            },
-        };
-        var presence = Identity.PresenceFromIdentity(resolved, "c1", null, "operator");
-        Assert.Equal("Name", presence.Name);
-        var principal = Identity.IdentityAsPrincipal(resolved);
-        Assert.Equal("u", principal.SubjectId);
-        _ = principal.DisplayName;
-        _ = principal.Identity;
     }
 
     [Fact]

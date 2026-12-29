@@ -7,9 +7,9 @@
  * The server configuration's defaults and its field names.
  *
  * Port of the model definitions in `provide.uterm.server.config_schema`.
- * Every default here is the safe side of its choice: an identity the webhook
- * could not verify is denied rather than downgraded to a viewer, a response
- * must be signed, and an observer of an unregistered session is refused.
+ * Every default here is the safe side of its choice: an identity webhook's
+ * response must be signed, and an observer of an unregistered session is
+ * refused.
  */
 
 /**
@@ -25,6 +25,7 @@ export const AUTH_FIELDS: ReadonlySet<string> = new Set([
   "cf_access_team_domain",
   "clock_skew_seconds",
   "delegate_roles",
+  "gateways",
   "header_mode_acknowledged",
   "identity_provider",
   "jwt_algorithms",
@@ -40,18 +41,16 @@ export const AUTH_FIELDS: ReadonlySet<string> = new Set([
   "principal_cookie",
   "principal_header",
   "require_jwt_in_production",
-  "require_upstream_proxy_secret",
   "role_cookie",
   "role_header",
+  "ssh_key_max_idle_days",
   "surface_cookie",
   "tenant_cookie",
   "tenant_header",
   "token_cookie",
   "trusted_proxy_ips",
-  "upstream_proxy_secret",
   "webhook_idp_forward_cookies",
   "webhook_idp_forward_headers",
-  "webhook_idp_on_failure",
   "webhook_idp_require_response_nonce",
   "webhook_idp_require_signed_response",
   "webhook_idp_secret",
@@ -64,14 +63,13 @@ export const AUTH_FIELDS: ReadonlySet<string> = new Set([
 export const AUTH_DEFAULTS = {
   mode: "jwt",
   identityProvider: "local",
-  /** Deny, not viewer: a webhook that failed has not identified anybody. */
-  webhookIdpOnFailure: "deny",
   /** A response nobody signed could have come from the network. */
   webhookIdpRequireSignedResponse: true,
   webhookIdpRequireResponseNonce: false,
   delegateRoles: true,
   clockSkewSeconds: 15,
   jwtAlgorithms: ["HS256"] as readonly string[],
+  sshKeyMaxIdleDays: 30,
   trustedProxyIps: [] as readonly string[],
   /** An unregistered session has no definition to authorise against. */
   allowAdhocBrowserObservers: false,

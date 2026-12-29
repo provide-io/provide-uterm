@@ -120,6 +120,29 @@ class TestWatchAppBehavior:
             await pilot.press("l")
             assert app._layout_mode == "horizontal"
 
+    @pytest.mark.parametrize("start", ["horizontal", "vertical", "modal"])
+    async def test_each_layout_places_the_details_elsewhere(self, start: str) -> None:
+        """Below the list, beside it, or not there until they are asked for."""
+        app = WatchApp(ws_url="ws://localhost:9999/ws/browser/test/term", tunnel_id="t", initial_layout=start)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await pilot.pause()
+            places = {}
+            for _ in range(3):
+                table, details = app.query_one("#request-table").region, app.query_one("#detail-pane").region
+                places[app._layout_mode] = (table, details)
+                await pilot.press("l")
+                await pilot.pause()
+        table, details = places["horizontal"]
+        assert (table.width, details.width) == (120, 120)
+        assert details.y == table.bottom
+        table, details = places["vertical"]
+        assert (table.width, details.width) == (60, 60)
+        assert details.x == table.right
+        assert (details.y, details.height) == (table.y, table.height)
+        table, details = places["modal"]
+        assert details.area == 0
+        assert (table.width, table.height) == (120, places["vertical"][0].height)
+
     async def test_method_filter_cycle(self, app: WatchApp) -> None:
         """Pressing 'f' cycles through method filters and rebuilds the table."""
         async with app.run_test(size=(120, 30)) as pilot:

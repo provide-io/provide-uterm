@@ -13,11 +13,14 @@ Covers the CF-runtime-specific branches that require mocking:
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from cf_session_doubles import Edge
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
@@ -44,7 +47,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -54,8 +57,7 @@ def _make_env() -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     return SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
 
@@ -132,32 +134,6 @@ def test_lazy_init_worker_id_url_raises_returns_early() -> None:
 
 
 # ---------------------------------------------------------------------------
-# request_json — oversized body guard
-# ---------------------------------------------------------------------------
-
-
-async def test_request_json_oversized_body_returns_empty() -> None:
-    """request_json returns {} when body exceeds _MAX_REQUEST_BODY (no crash, no OOM)."""
-    from provide.uterm.cloudflare.do.session_runtime.io import _MAX_REQUEST_BODY
-
-    rt = _make_runtime()
-
-    class _BigReq:
-        def __init__(self) -> None:
-            self.headers = type(
-                "MockHeaders",
-                (),
-                {"get": lambda self, k, d=None: "application/json" if k.lower() == "content-type" else d},
-            )()
-
-        async def text(self) -> str:
-            return "x" * (_MAX_REQUEST_BODY + 1)
-
-    result = await rt.request_json(_BigReq())
-    assert result == {}
-
-
-# ---------------------------------------------------------------------------
 # fetch() — WebSocket upgrade path (lines 199-265)
 # ---------------------------------------------------------------------------
 
@@ -179,7 +155,7 @@ async def test_fetch_websocket_browser_upgrade() -> None:
     assert resp.web_socket is client
     # hello frame sent synchronously in fetch()
     assert server.send.called
-    hello = _decode_control(server.send.call_args[0][0])
+    hello = _decode_control(server.send.call_args_list[0][0][0])
     assert hello["type"] == "hello"
     assert hello["role"] == "admin"  # dev mode
 
@@ -199,7 +175,7 @@ async def test_public_browser_upgrade_resume_disabled_advertises_no_token() -> N
         )
 
     assert resp.status == 101
-    hello = _decode_control(server.send.call_args[0][0])
+    hello = _decode_control(server.send.call_args_list[0][0][0])
     assert hello["resume_supported"] is False
     assert "resume_token" not in hello
     assert rt.browser_resume_tokens == {}
@@ -213,7 +189,7 @@ async def test_fetch_websocket_worker_upgrade() -> None:
 
     with (
         patch.dict(sys.modules, {"js": js_mock}),
-        patch("provide.uterm.cloudflare.do.session_runtime.fetch.update_kv_session", mock_kv),
+        patch("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", mock_kv),
     ):
         resp = await rt.fetch(
             _MockRequest(
@@ -265,24 +241,11 @@ async def test_fetch_websocket_serialize_attachment_raises_uses_fallback() -> No
     assert server._ut_browser_role == "admin"  # dev mode → admin
 
 
-async def test_fetch_websocket_worker_kv_raises_still_returns_101() -> None:
-    """KV registration failure in worker path is swallowed — 101 still returned."""
-    rt = _make_runtime()
-    js_mock, client, server = _ws_pair_mock()
-    mock_kv = AsyncMock(side_effect=RuntimeError("KV unavailable"))
-
-    with (
-        patch.dict(sys.modules, {"js": js_mock}),
-        patch("provide.uterm.cloudflare.do.session_runtime.fetch.update_kv_session", mock_kv),
-    ):
-        resp = await rt.fetch(
-            _MockRequest(
-                url="https://x/ws/worker/test-worker/term",
-                headers={"Upgrade": "websocket"},
-            )
-        )
-
-    assert resp.status == 101
+async def test_a_worker_is_let_in_when_the_registry_is_out_of_reach() -> None:
+    edge = Edge()
+    edge.registry.fails = True
+    await edge.worker()
+    assert edge.registry.data == {}
 
 
 async def test_fetch_websocket_browser_hello_send_raises_still_returns_101() -> None:
@@ -320,6 +283,7 @@ async def test_broadcast_to_browsers_send_failure_removes_socket() -> None:
     rt.send_ws = AsyncMock(side_effect=RuntimeError("send failed"))
 
     await rt.broadcast_to_browsers({"type": "test_event"})
+    await asyncio.gather(*rt._leaving)
 
     assert ws_id not in rt.browser_sockets
 

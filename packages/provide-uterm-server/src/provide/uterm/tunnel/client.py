@@ -7,11 +7,10 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import Protocol, cast
 
-from websockets.asyncio.client import connect
-
+from provide.telemetry import get_logger
+from provide.uterm.server._ws import connect_checked
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     FLAG_EOF,
@@ -21,8 +20,9 @@ from provide.uterm.tunnel.protocol import (
     encode_frame,
 )
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
+MAX_MESSAGE_BYTES = 1 << 20
 BACKOFF_SCHEDULE: tuple[int, ...] = (1, 2, 5, 10, 30)
 
 
@@ -48,11 +48,14 @@ class TunnelClient:
     """Async WebSocket tunnel client.
 
     Connects to a CF tunnel endpoint and sends/receives binary tunnel frames.
+    The endpoint is what the relay answered, so it passes the egress guard, and
+    is reached through *egress_proxy_url* if there is one.
     """
 
-    def __init__(self, ws_url: str, token: str) -> None:
+    def __init__(self, ws_url: str, token: str, *, egress_proxy_url: str | None = None) -> None:
         self._ws_url = ws_url
         self._token = token
+        self._egress_proxy_url = egress_proxy_url
         self._ws: _TunnelWebSocket | None = None
 
     @property
@@ -68,8 +71,11 @@ class TunnelClient:
         """Establish the WebSocket connection."""
         self._ws = cast(
             "_TunnelWebSocket",
-            await connect(
+            await connect_checked(
                 self._ws_url,
+                egress_proxy_url=self._egress_proxy_url,
+                compression=None,
+                max_size=MAX_MESSAGE_BYTES,
                 additional_headers={"Authorization": f"Bearer {self._token}"},
             ),
         )

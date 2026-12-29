@@ -16,7 +16,7 @@ from pathlib import Path
 from provide.telemetry import get_logger
 from provide.uterm.defaults import TerminalDefaults
 
-from provide.uterm.pty.socket_utils import validate_socket_path
+from provide.uterm.pty.socket_utils import bind_with_mode, validate_socket_path
 
 logger = get_logger(__name__)
 
@@ -135,11 +135,6 @@ def check_socket_mode(mode: object) -> int:
     return mode
 
 
-def _bind_umask(mode: int) -> int:
-    """The umask that leaves exactly *mode*'s bits on a file it creates (0o177 for 0o600)."""
-    return 0o777 & ~mode
-
-
 # How long a probe of a socket already at the path may take to be answered.
 _PROBE_TIMEOUT_S = 0.1
 
@@ -205,40 +200,16 @@ class CaptureSocket:
         self._connections: set[asyncio.StreamWriter] = set()
 
     async def start(self) -> None:
-        # Restrict the listening socket to its mode (the owner, or the owner
-        # and the directory's group) so no other local user can connect and
-        # inject/observe captured terminal traffic. Set the umask that leaves
-        # exactly the mode's bits *before* the bind so the socket is created
-        # with them atomically: a post-bind chmod would leave a window where
-        # the socket exists with default-umask perms (e.g. srwxr-xr-x) that any
-        # local user could connect to.
-        #
-        # os.umask is process-global, so it must never be held across an
-        # await: ``start_unix_server(path=...)`` yields after its bind, and a
-        # second start begun in that tick would read this bind's umask as the
-        # one to restore and leave it behind for every file the server creates
-        # afterwards (at 0o660, 0o117: wider than a service's 0o077). So the
-        # socket is bound here, synchronously, as PamNotifyListener binds its
-        # own, and asyncio is handed the bound socket. The event loop runs one
-        # coroutine at a time, so no other start can come between the set and
-        # the restore, and nothing else in the server sets the umask from a
-        # thread.
         # Off the loop: a busy listener holds the probe up to its timeout.
         await asyncio.to_thread(_clear_stale_socket, self._path)
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        # Its mode lets in the owner, or the owner and the directory's group, so
+        # no other local user can connect and inject/observe terminal traffic.
+        sock = bind_with_mode(self._path, self._mode)
         try:
-            prev_umask = os.umask(_bind_umask(self._mode))
-            try:
-                sock.bind(self._path)
-            finally:
-                os.umask(prev_umask)
             self._server = await asyncio.start_unix_server(self._handle_connection, sock=sock)
         except BaseException:
             sock.close()
             raise
-        # Belt-and-suspenders: enforce the mode even if the platform ignored the
-        # umask for AF_UNIX sockets. With the umask in place this is a no-op.
-        os.chmod(self._path, self._mode)  # noqa: PTH101 — chmod the just-bound socket fd path
 
     async def stop(self) -> None:
         if self._server is None:

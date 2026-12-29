@@ -7,19 +7,14 @@ package serverauth
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"math/big"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
 
@@ -83,57 +78,8 @@ func TestSetupDevIDPWriteError(t *testing.T) {
 	}
 }
 
-func TestDecodeEmbeddedIPv4MalformedLength(t *testing.T) {
-	// A non-nil IP of neither 4 nor 16 bytes has no IPv4 or IPv6 form.
-	if got := decodeEmbeddedIPv4(net.IP{1, 2, 3}); got != nil {
-		t.Fatalf("decodeEmbeddedIPv4(3 bytes) = %v, want nil", got)
-	}
-}
-
-func jwksServer(t *testing.T, key *rsa.PublicKey) *httptest.Server {
-	t.Helper()
-	n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
-	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{
-			map[string]any{"kty": "RSA", "kid": "k1", "n": n, "e": e},
-		}})
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-func TestResolveJWKSKeyEvictsWhenCacheFull(t *testing.T) {
-	resetJWKSCache()
-	t.Cleanup(resetJWKSCache)
-	origMax := jwksCacheMax
-	jwksCacheMax = 1
-	t.Cleanup(func() { jwksCacheMax = origMax })
-	jwksCacheMu.Lock()
-	jwksCache["https://stale.example/jwks"] = map[string]any{"old": "key"}
-	jwksCacheMu.Unlock()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := jwksServer(t, &key.PublicKey)
-	got, err := resolveJWKSKey(srv.URL, &jwt.Token{Header: map[string]any{"kid": "k1"}})
-	if err != nil {
-		t.Fatalf("resolveJWKSKey: %v", err)
-	}
-	if pub, ok := got.(*rsa.PublicKey); !ok || pub.N.Cmp(key.N) != 0 {
-		t.Fatalf("resolved key mismatch: %T", got)
-	}
-	jwksCacheMu.Lock()
-	defer jwksCacheMu.Unlock()
-	if len(jwksCache) != 1 || jwksCache["https://stale.example/jwks"] != nil || jwksCache[srv.URL] == nil {
-		t.Fatalf("cache after eviction = %v", jwksCache)
-	}
-}
-
 func TestFetchJWKSInvalidURL(t *testing.T) {
-	if _, err := fetchJWKS("http://example.com/\x7f"); err == nil {
+	if _, err := newKeySet("http://example.com/\x7f", nil, time.Now).fetch(context.Background()); err == nil {
 		t.Fatal("expected request-construction error")
 	}
 }
@@ -142,14 +88,14 @@ func TestFetchJWKSTransportError(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close() // nothing listens any more
-	if _, err := fetchJWKS(url); err == nil {
+	if _, err := newKeySet(url, nil, time.Now).fetch(context.Background()); err == nil {
 		t.Fatal("expected transport error against closed server")
 	}
 }
 
 func TestFetchJWKSTruncatedBody(t *testing.T) {
 	srv := truncatedBodyServer(t)
-	if _, err := fetchJWKS(srv.URL); err == nil || !strings.Contains(err.Error(), "EOF") {
+	if _, err := newKeySet(srv.URL, nil, time.Now).fetch(context.Background()); err == nil || !strings.Contains(err.Error(), "EOF") {
 		t.Fatalf("fetchJWKS err = %v; want unexpected EOF", err)
 	}
 }
@@ -159,20 +105,8 @@ func TestFetchJWKSBadRSAKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"keys":[{"kty":"RSA","kid":"a","n":"!!!","e":"AQAB"}]}`))
 	}))
 	t.Cleanup(srv.Close)
-	if keys, err := fetchJWKS(srv.URL); err == nil || keys != nil {
+	if keys, err := newKeySet(srv.URL, nil, time.Now).fetch(context.Background()); err == nil || keys != nil {
 		t.Fatalf("fetchJWKS = %v, %v; want decode error", keys, err)
-	}
-}
-
-func TestJWTKeyFuncUnknownAlgFamilyReturnsPEM(t *testing.T) {
-	pem := "raw-key-material"
-	p := &LocalIdentityProvider{Auth: &serverconfig.AuthConfig{JWTPublicKeyPEM: &pem}}
-	got, err := p.jwtKeyFunc(&jwt.Token{Method: jwt.SigningMethodEdDSA})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, ok := got.([]byte); !ok || string(b) != pem {
-		t.Fatalf("jwtKeyFunc = %#v, want raw PEM bytes", got)
 	}
 }
 
@@ -186,14 +120,14 @@ func TestSecurityOverrideUnknownField(t *testing.T) {
 
 func TestWebhookAuthzTruncatedResponseDenies(t *testing.T) {
 	srv := truncatedBodyServer(t)
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 	if p.CanCreateSession(&Principal{SubjectID: "alice", Roles: NewSet(), Scopes: NewSet()}) {
 		t.Fatal("truncated authz response must deny")
 	}
 }
 
 func TestWebhookAuthzCapabilitiesNilPrincipal(t *testing.T) {
-	p := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2)
+	p := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2, nil)
 	if got := p.CapabilitiesFor(nil); len(got) != 0 {
 		t.Fatalf("CapabilitiesFor(nil) = %v, want empty", got)
 	}
@@ -208,8 +142,8 @@ func TestWebhookIDPInvalidURLFailsClosed(t *testing.T) {
 	if err != nil || p != nil {
 		t.Fatalf("Authenticate = %+v, %v; want fail-closed nil", p, err)
 	}
-	if len(audited) != 1 || !strings.Contains(audited[0]["error"].(string), "control character") {
-		t.Fatalf("audit = %v; want request-construction error", audited)
+	if len(audited) != 1 || !strings.Contains(audited[0]["error"].(string), "invalid URL") {
+		t.Fatalf("audit = %v; want a refusal", audited)
 	}
 }
 

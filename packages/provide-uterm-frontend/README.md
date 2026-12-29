@@ -41,6 +41,12 @@ terminal plus hijack chrome) and `<uterm-terminal>` (`TerminalElement`,
 terminal only). Register them with `registerUtermElements()`, set `config`, and
 call `connect()` / `disconnect()`.
 
+The page loads xterm.js itself: its script, its fit add-on and a `<link>` to its
+`xterm.css`, all of one version. `<uterm-terminal>` is drawn in the page and uses
+that stylesheet as it is. `<uterm-session>` has a shadow root, where it brings a
+copy of the page's link, with its `integrity` and `crossorigin`; so the link must
+be in the document before the element is. DeckMux brings its own styles.
+
 Both elements reconnect by themselves, with backoff, when their socket closes.
 They report the stream through public DOM events, so a page never needs their
 private fields:
@@ -48,7 +54,7 @@ private fields:
 | Event | `detail` | Cancelable | When |
 |-------|----------|------------|------|
 | `uterm:connection` | `{ connected: boolean }` | no | The socket opened (`true`), or an open socket went away (`false`): a close, `disconnect()`, or a `connect()` that replaced it. Changes only. |
-| `uterm:close` | `{ code: number, reason: string, wasClean: boolean, willReconnect: boolean }` | yes | The server closed a socket, or it dropped (`code` 1006), whether it had opened or not. Fires before the reconnect is scheduled; `preventDefault()` cancels that reconnect. Not fired for `disconnect()`. |
+| `uterm:close` | `{ code: number, reason: string, wasClean: boolean, willReconnect: boolean, status: number \| null }` | yes | The server closed a socket, or it dropped (`code` 1006), whether it had opened or not. Fires before the reconnect is scheduled; `preventDefault()` cancels that reconnect. Not fired for `disconnect()`. |
 
 Both bubble and are `composed`, and both fire for every socket the element
 opens: the first `connect()`, its own reconnects, and manual reconnects. The
@@ -65,6 +71,21 @@ not (`willReconnect` is `false`). Today that is only `4410` (`VIEWER_REVOKED_CLO
 the server revoked this viewer's access, so a reconnect could only be refused).
 A page may still call `connect()` again itself.
 
+The server refuses a socket that is not for this person before it opens, and a
+browser does not tell the page so (`code` 1006, as for a server that is gone).
+The element therefore asks for the session over HTTP (`GET /api/sessions/{id}`,
+with the page's cookies) when a socket ends that never opened. `status` is the
+answer when it is `401`, `403` or `404`, and `null` otherwise. After two such
+answers in a row the element stops, and says that there is no access to the
+session, or that the sign-in has ended. Only sockets under `/ws/browser/{id}/term`
+can be asked for; any other `wsUrl` keeps reconnecting.
+
+After `4401` (`SIGN_IN_ENDED_CLOSE_CODE`: the sign-in has run out that the socket
+was opened with) the element comes back by itself with the cookies there are
+then. A page that renews the sign-in does so in its `uterm:close` listener. When
+the element is refused three times it stops, says that the sign-in has ended, and
+its last `uterm:close` has `willReconnect` `false`; `connect()` starts it again.
+
 ```ts
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT, VIEWER_REVOKED_CLOSE_CODE } from "provide-uterm-frontend";
 
@@ -80,6 +101,14 @@ and both events are declared on `HTMLElementEventMap`, so `addEventListener`
 types `e.detail` without a cast. `<uterm-session>` also dispatches
 `uterm:geometry` (`detail: {cols, rows}`) when the session's size changes.
 
+## Using the package with Vite
+
+The package exports TypeScript source. When Vite 8 bundles it from
+`node_modules`, configure Oxc to compile Lit field decorators with
+`decorator.legacy` and `assumptions.setPublicClassFields` both set to `true`.
+The application tsconfig alone does not cover installed dependencies.
+See the [independent consumer configuration](../../tests/fixtures/browser-consumer/vite.config.ts).
+
 ## Build and test
 
 From the repository root with Node.js 26+ and npm 10+, run
@@ -89,7 +118,12 @@ npm ci
 npm run build:frontend
 npm run typecheck:frontend
 npm test --workspace=packages/provide-uterm-frontend
+npm run test:browser-consumer
 ```
+
+The last command installs, type-checks and bundles the independent consumer.
+The [browser fixture](../../tests/fixtures/browser-consumer/) uses both
+elements from the installed package.
 
 The build writes the widgets, application and asset manifest under
 `packages/provide-uterm-server/src/provide/uterm/server/frontend/`.

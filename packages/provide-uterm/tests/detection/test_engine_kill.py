@@ -71,10 +71,7 @@ async def test_process_screen_saves_with_detected_prompt_id() -> None:
 
 
 async def test_process_screen_logs_screen_saver_failure(caplog: pytest.LogCaptureFixture) -> None:
-    """A raising screen saver is swallowed and logged with a traceback.
-
-    Pins the exact warning text + ``exc_info=True``; detection still proceeds.
-    """
+    """Report failure without copying private saver details into diagnostics."""
     saver = MagicMock()
     saver.save_screen.side_effect = RuntimeError("disk full")
     engine = DetectionEngine(_ruleset("login"), screen_saver=saver)
@@ -83,16 +80,16 @@ async def test_process_screen_logs_screen_saver_failure(caplog: pytest.LogCaptur
         result = await engine.process_screen(_snap("prompt-login"))
 
     assert result is not None  # detection continues despite the saver failure
-    recs = [r for r in caplog.records if r.getMessage() == "Screen saver failed; detection continues"]
+    recs = [r for r in caplog.records if r.getMessage() == "screen_saver_failed"]
     assert recs, "expected the exact screen-saver-failure warning"
-    assert recs[0].exc_info  # truthy exc tuple — kills exc_info=True -> False/None
+    assert recs[0].exc_info is None
 
 
 # == process_screen: hook-failure warning ====================================
 
 
 async def test_process_screen_logs_hook_failure(caplog: pytest.LogCaptureFixture) -> None:
-    """A raising hook is swallowed and logged with its repr + a traceback."""
+    """Only the event name is safe to log for application callbacks."""
 
     class _RaisingHook:
         def __repr__(self) -> str:
@@ -108,9 +105,9 @@ async def test_process_screen_logs_hook_failure(caplog: pytest.LogCaptureFixture
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
         await engine.process_screen(_snap("prompt-login"))
 
-    recs = [r for r in caplog.records if r.getMessage() == "Hook <raising-hook> raised; continuing"]
-    assert recs, "expected the exact hook-failure warning with the hook repr"
-    assert recs[0].exc_info  # truthy exc tuple — kills exc_info=True -> False/None
+    recs = [r for r in caplog.records if r.getMessage() == "detection_hook_failed"]
+    assert recs, "expected the exact hook-failure warning"
+    assert recs[0].exc_info is None
 
 
 # == debug_state: get_recent + indexing ======================================

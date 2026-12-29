@@ -66,7 +66,7 @@ func TestJWTWithRSAPublicKeyPEM(t *testing.T) {
 	idp := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTPublicKeyPEM: &pemStr, JWTAlgorithms: []string{"RS256"},
 		JWTIssuer: "provide-uterm", JWTAudience: "provide-uterm-server", JWTRolesClaim: "roles", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 	p, err := idp.PrincipalFromJWTToken(signRS256(t, key, ""))
 	if err != nil || p.SubjectID != "rsa-user" || !p.Roles.Has("admin") {
 		t.Fatalf("RS256 PEM validation: %v %+v", err, p)
@@ -88,7 +88,7 @@ func TestJWTWithECPublicKeyPEM(t *testing.T) {
 	idp := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTPublicKeyPEM: &pemStr, JWTAlgorithms: []string{"ES256"},
 		JWTIssuer: "provide-uterm", JWTAudience: "provide-uterm-server", JWTRolesClaim: "roles", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 	p, err := idp.PrincipalFromJWTToken(signed)
 	if err != nil || p.SubjectID != "ec-user" || !p.Roles.Has("operator") {
 		t.Fatalf("ES256 PEM validation: %v %+v", err, p)
@@ -99,7 +99,7 @@ func TestJWTNoKeyConfigured(t *testing.T) {
 	idp := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTAlgorithms: []string{"HS256"}, JWTIssuer: "provide-uterm",
 		JWTAudience: "provide-uterm-server", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 	if _, err := idp.PrincipalFromJWTToken(makeToken(t, "u", []string{"admin"}, 600)); err == nil {
 		t.Error("validation succeeded with no key configured")
 	}
@@ -116,7 +116,6 @@ func jwksHandler(t *testing.T, pub *rsa.PublicKey, kid string) http.Handler {
 }
 
 func TestJWTViaJWKS(t *testing.T) {
-	resetJWKSCache()
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	srv := httptest.NewServer(jwksHandler(t, &key.PublicKey, "kid-1"))
 	defer srv.Close()
@@ -125,7 +124,7 @@ func TestJWTViaJWKS(t *testing.T) {
 	idp := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTJWKSURL: &url, JWTAlgorithms: []string{"RS256"},
 		JWTIssuer: "provide-uterm", JWTAudience: "provide-uterm-server", JWTRolesClaim: "roles", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 
 	// with matching kid
 	p, err := idp.PrincipalFromJWTToken(signRS256(t, key, "kid-1"))
@@ -136,15 +135,13 @@ func TestJWTViaJWKS(t *testing.T) {
 	if _, err := idp.PrincipalFromJWTToken(signRS256(t, key, "kid-1")); err != nil {
 		t.Fatalf("cached JWKS validation: %v", err)
 	}
-	// unknown kid on a multi-key doc would fail; single-key doc accepts no-kid token
-	resetJWKSCache()
-	if _, err := idp.PrincipalFromJWTToken(signRS256(t, key, "")); err != nil {
-		t.Fatalf("single-key no-kid JWKS: %v", err)
+	// a token has to name its key, even where the set holds one
+	if _, err := idp.PrincipalFromJWTToken(signRS256(t, key, "")); err == nil {
+		t.Fatal("a token without a kid verified")
 	}
 }
 
 func TestJWKSFetchErrors(t *testing.T) {
-	resetJWKSCache()
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 
 	// non-200
@@ -154,13 +151,12 @@ func TestJWKSFetchErrors(t *testing.T) {
 	idp := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTJWKSURL: &badURL, JWTAlgorithms: []string{"RS256"},
 		JWTIssuer: "provide-uterm", JWTAudience: "provide-uterm-server", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 	if _, err := idp.PrincipalFromJWTToken(signRS256(t, key, "k")); err == nil {
 		t.Error("non-200 JWKS accepted")
 	}
 
 	// no RSA keys
-	resetJWKSCache()
 	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]any{"kty": "oct", "kid": "x"}}})
 	}))
@@ -169,7 +165,7 @@ func TestJWKSFetchErrors(t *testing.T) {
 	idp2 := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTJWKSURL: &emptyURL, JWTAlgorithms: []string{"RS256"},
 		JWTIssuer: "provide-uterm", JWTAudience: "provide-uterm-server", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 	if _, err := idp2.PrincipalFromJWTToken(signRS256(t, key, "k")); err == nil {
 		t.Error("no-RSA-key JWKS accepted")
 	}

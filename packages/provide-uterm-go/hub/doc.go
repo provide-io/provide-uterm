@@ -27,11 +27,10 @@
 //     sleep against the real wall clock.
 //   - Where the Python services log via provide.telemetry get_logger, the Go
 //     services accept an injectable *slog.Logger (nil selects
-//     slog.Default()).
+//     the SDK logger).
 //
 // Deviations from the Python original are documented at each site; the
 // notable ones are: OpenTelemetry tracing spans are dropped (no OTel
-// dependency), and regex compilation uses Go's RE2 engine (which rejects the
-// lookaround/backreference constructs Python's `re` accepts, though the
-// ReDoS-safety validator is ported verbatim).
+// dependency), and patterns are compiled by Go's RE2 engine, which has fewer
+// constructs than Python's (see package patterns).
 package hub

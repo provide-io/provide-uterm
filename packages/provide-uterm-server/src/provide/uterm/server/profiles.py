@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
+from provide.uterm.file_io import keep_to_owner, write_private
 from provide.uterm.server.models import ServerBaseModel
 
 if TYPE_CHECKING:
@@ -37,6 +38,8 @@ class ConnectionProfile(ServerBaseModel):
 
     profile_id: str
     owner: str
+    # The owner's tenant, set by the server. People of another do not reach the profile.
+    tenant_id: str | None = None
     name: str
     connector_type: Literal["ssh", "telnet", "websocket", "ushell", "shell"]
     host: str | None = None
@@ -46,7 +49,7 @@ class ConnectionProfile(ServerBaseModel):
     input_mode: Literal["open", "hijack"] = "open"
     recording_enabled: bool = False
     visibility: Literal["private", "shared"] = "private"
-    # Profile visibility: "private" = owner-only, "shared" = all authenticated users.
+    # Profile visibility: "private" = owner-only, "shared" = everybody of the owner's tenant.
     # Distinct from session Visibility which uses ("public", "operator", "private").
     created_at: float
     updated_at: float
@@ -62,6 +65,8 @@ class FileProfileStore:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
         self._lock = asyncio.Lock()
+        # Profiles hold logins.
+        keep_to_owner(self._path())
 
     def _path(self) -> Path:
         return self._directory / "profiles.json"
@@ -82,10 +87,7 @@ class FileProfileStore:
         self._directory.mkdir(parents=True, exist_ok=True)
         path = self._path()
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps([p.model_dump(mode="python") for p in profiles], indent=2),
-            encoding="utf-8",
-        )
+        write_private(tmp, json.dumps([p.model_dump(mode="python") for p in profiles], indent=2))
         tmp.replace(path)
 
     async def list_profiles(self, *, owner: str | None = None) -> list[ConnectionProfile]:

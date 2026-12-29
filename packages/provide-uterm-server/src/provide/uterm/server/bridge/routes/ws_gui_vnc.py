@@ -8,11 +8,13 @@ Registers::
 
     WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=…
 
-Authz mirrors GUI inject: authenticated principal, operator+/admin role
-(``session.control.hijack``), live REST hijack session, and ``acquired_by``
-principal bind. Browser→upstream RFB input is gated by
-:func:`provide.uterm.bridge.policy.can_inject` via
-:func:`provide.uterm.vnc.run_human_relay_streams`.
+Authz: an authenticated principal of role operator or admin, a live REST hijack
+session, ``acquired_by`` principal bind, and what ``POST gui/attach`` asks: the
+capability ``graphical.session.attach``, and ``session.control.hijack`` on the
+session, by who the caller is or by a control link. A lease does not stand for
+them, for it outlives the right that it was taken by. Browser→upstream RFB input is gated by the same lease and by
+:func:`provide.uterm.bridge.policy.can_inject`, for each key, click and paste:
+whoever's lease has ended goes on watching.
 
 Without an upstream duplex factory (RFB dial not wired), the socket is
 accepted then closed with 1013 ``upstream unavailable`` after a successful
@@ -24,7 +26,8 @@ from __future__ import annotations
 import asyncio
 import socket
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
@@ -36,10 +39,14 @@ except ImportError as _e:  # pragma: no cover
 
 from provide.telemetry import get_logger
 from provide.uterm.bridge.policy import can_inject
+from provide.uterm.identity import identity_of
+from provide.uterm.server.bridge.routes.rest_gui import CAP_DRIVE, has_attach_capability
 from provide.uterm.vnc import DEFAULT_UPDATE_DRIVE_INTERVAL_S, run_human_relay_streams
 
 if TYPE_CHECKING:
+    from provide.uterm.server.authorization import AuthorizationService
     from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.registry import SessionRegistry
 
 logger = get_logger(__name__)
 
@@ -48,8 +55,15 @@ _CLOSE_POLICY = 1008
 _CLOSE_UPSTREAM = 1013
 _CLOSE_NORMAL = 1000
 
-# (worker_id, target_id | None) -> (upstream_r, upstream_w) or None if unavailable.
-UpstreamDuplexFactory = Callable[[str, str | None], tuple[BinaryIO, BinaryIO] | None]
+# (worker_id, target_id | None, caller's tenant_id | None)
+#   -> (upstream_r, upstream_w) or None if unavailable to that tenant.
+UpstreamDuplexFactory = Callable[[str, str | None, str | None], Awaitable[tuple[BinaryIO, BinaryIO] | None]]
+
+# RFB client messages (RFC 6143, 7.5): the type, and how long one is.
+_KEY_EVENT, _KEY_EVENT_LEN = 4, 8
+_POINTER_EVENT, _POINTER_EVENT_LEN = 5, 6
+# How long a key may stay down after the lease of whoever held it has ended.
+_LET_GO_WITHIN_S = 0.1
 
 _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
@@ -89,9 +103,11 @@ def check_vnc_relay_authz(
     principal: Any,
     hijack_session: Any | None,
     hijack_id: str,
+    may_attach: bool,
 ) -> VncRelayAuth | str:
     """Return :class:`VncRelayAuth` on success, else a stable denial reason string.
 
+    *may_attach* is the answer of :func:`_may_attach`.
     Pure helper for unit tests — no WebSocket / hub side effects.
     """
     if principal is None:
@@ -103,8 +119,10 @@ def check_vnc_relay_authz(
         return "invalid or expired hijack session"
     subject = principal_subject_id(principal)
     acquired_by = getattr(hijack_session, "acquired_by", None)
-    if acquired_by is not None and subject != acquired_by:
+    if acquired_by is not None and identity_of(principal) != acquired_by:
         return "hijack lease not owned by caller"
+    if not may_attach:
+        return "insufficient privileges"
     return VncRelayAuth(
         session_id=str(getattr(hijack_session, "hijack_id", hijack_id) or hijack_id),
         lease_id=str(getattr(hijack_session, "hijack_id", hijack_id) or hijack_id),
@@ -113,9 +131,83 @@ def check_vnc_relay_authz(
     )
 
 
-def _policy_can_inject(sid: str, lid: str, _pid: str, role: str) -> bool:
-    """Adapt :func:`can_inject` (``None`` = allow) to the RFB filter bool callback."""
-    return can_inject(sid, lid, role) is None
+async def _may_attach(websocket: WebSocket, principal: Any, worker_id: str) -> bool:
+    """Whether ``POST gui/attach`` would let *principal* through to a console for the session."""
+    state = websocket.app.state
+    try:
+        if not await has_attach_capability(websocket, principal):
+            return False
+        session = await cast("SessionRegistry", state.uterm_registry).get_definition(worker_id)
+        authz = cast("AuthorizationService", state.uterm_authz)
+        return session is not None and await authz.can_drive_session(principal, session, CAP_DRIVE)
+    except Exception as exc:
+        # A policy that cannot answer has not said yes.
+        logger.warning("gui_vnc_authz_error worker_id=%s error=%s", worker_id, type(exc).__name__)
+        return False
+
+
+def _may_inject(hub: TermHub, worker_id: str, auth: VncRelayAuth) -> bool:
+    """Whether one more key, click or paste goes through: the role is right and the lease is still held.
+
+    Asked for each of them, on the relay's thread. It only reads, so it does not
+    wait for the hub's lock, which belongs to the event loop.
+    """
+    st = hub.registry.get(worker_id)
+    lease = st.hijack_session if st is not None else None
+    if lease is None or lease.hijack_id != auth.lease_id or lease.lease_expires_at <= time.monotonic():
+        return False
+    return can_inject(auth.session_id, auth.lease_id, auth.principal_role) is None
+
+
+class _HeldDown:
+    """The way to the VNC server, which remembers what went through as pressed and not as let go.
+
+    Whoever held a key when the lease ended cannot let it go any more, and the
+    next one would type with it. So the relay does it.
+    """
+
+    def __init__(self, upstream: BinaryIO) -> None:
+        self._upstream = upstream
+        self._lock = threading.Lock()
+        self._keys: dict[bytes, None] = {}
+        self._pointer: bytes | None = None
+
+    def write(self, data: bytes) -> int:
+        """Pass on a message of a client, which comes whole."""
+        with self._lock:
+            written = self._upstream.write(data)
+            if len(data) == _KEY_EVENT_LEN and data[0] == _KEY_EVENT:
+                key = data[4:]
+                if data[1]:
+                    self._keys[key] = None
+                else:
+                    self._keys.pop(key, None)
+            elif len(data) == _POINTER_EVENT_LEN and data[0] == _POINTER_EVENT:
+                self._pointer = data[2:] if data[1] else None
+            return written
+
+    def flush(self) -> None:
+        self._upstream.flush()
+
+    def fileno(self) -> int:
+        """For the relay, which tells the console by it that nothing more comes."""
+        return self._upstream.fileno()
+
+    def anything(self) -> bool:
+        return bool(self._keys) or self._pointer is not None
+
+    def let_go(self) -> None:
+        """Release it all, the last key first and the buttons where the pointer is."""
+        with self._lock:
+            releases = [bytes([_KEY_EVENT, 0, 0, 0]) + key for key in reversed(self._keys)]
+            if self._pointer is not None:
+                releases.append(bytes([_POINTER_EVENT, 0]) + self._pointer)
+            self._keys.clear()
+            self._pointer = None
+            # A console that is gone has let go of everything.
+            with suppress(OSError, ValueError):
+                for release in releases:
+                    self._upstream.write(release)
 
 
 def _close_quietly(obj: Any) -> None:
@@ -127,9 +219,12 @@ def _close_quietly(obj: Any) -> None:
             close()
 
 
-def _shutdown_quietly(sock: socket.socket, how: int = socket.SHUT_RDWR) -> None:
-    with suppress(OSError):
-        sock.shutdown(how)
+def _shutdown_quietly(sock: socket.socket, *ways: int) -> None:
+    # Each way for itself: macOS refuses to shut down both of a socket that has
+    # been shut down in one, and whoever waits for it would wait on.
+    for way in ways or (socket.SHUT_RD, socket.SHUT_WR):
+        with suppress(OSError):
+            sock.shutdown(way)
 
 
 async def _close_ws(websocket: WebSocket, *, code: int, reason: str) -> None:
@@ -161,8 +256,11 @@ def register_gui_vnc_ws_routes(
         await websocket.accept()
 
         principal = getattr(getattr(websocket, "state", None), "uterm_principal", None)
+        # The lease is looked up last: a policy service may take its time, and
+        # the session must not end unseen in between.
+        may_attach = await _may_attach(websocket, principal, worker_id)
         hs = await hub.get_rest_session(worker_id, hijack_id)
-        auth = check_vnc_relay_authz(principal=principal, hijack_session=hs, hijack_id=hijack_id)
+        auth = check_vnc_relay_authz(principal=principal, hijack_session=hs, hijack_id=hijack_id, may_attach=may_attach)
         if isinstance(auth, str):
             logger.info(
                 "gui_vnc_denied worker_id=%s hijack_id=%s reason=%s",
@@ -173,40 +271,44 @@ def register_gui_vnc_ws_routes(
             await _close_ws(websocket, code=_CLOSE_POLICY, reason=auth)
             return
 
-        factory = upstream_factory
-        if factory is None:
-            factory = getattr(hub, "vnc_upstream_factory", None)
-        streams: tuple[BinaryIO, BinaryIO] | None = None
-        if callable(factory):
-            try:
-                streams = factory(worker_id, target_id)
-            except Exception as exc:
-                logger.warning(
-                    "gui_vnc_upstream_factory_error worker_id=%s target_id=%s error=%s",
+        ended = asyncio.Event()
+        with hub.registry.until_session_ends(worker_id, ended.set):
+            factory = upstream_factory
+            if factory is None:
+                factory = getattr(hub, "vnc_upstream_factory", None)
+            streams: tuple[BinaryIO, BinaryIO] | None = None
+            if callable(factory):
+                try:
+                    streams = await factory(worker_id, target_id, getattr(principal, "tenant_id", None))
+                except Exception as exc:
+                    logger.warning(
+                        "gui_vnc_upstream_factory_error worker_id=%s target_id=%s error=%s",
+                        worker_id,
+                        target_id,
+                        type(exc).__name__,
+                    )
+                    streams = None
+
+            if streams is None:
+                logger.info(
+                    "gui_vnc_upstream_unavailable worker_id=%s hijack_id=%s target_id=%s",
                     worker_id,
+                    hijack_id,
                     target_id,
-                    exc,
                 )
-                streams = None
+                await _close_ws(websocket, code=_CLOSE_UPSTREAM, reason="upstream unavailable")
+                return
 
-        if streams is None:
-            logger.info(
-                "gui_vnc_upstream_unavailable worker_id=%s hijack_id=%s target_id=%s",
-                worker_id,
-                hijack_id,
-                target_id,
+            upstream_r, upstream_w = streams
+            await _run_ws_relay(
+                websocket,
+                upstream_r=upstream_r,
+                upstream_w=upstream_w,
+                auth=auth,
+                worker_id=worker_id,
+                may_inject=lambda: _may_inject(hub, worker_id, auth),
+                ended=ended,
             )
-            await _close_ws(websocket, code=_CLOSE_UPSTREAM, reason="upstream unavailable")
-            return
-
-        upstream_r, upstream_w = streams
-        await _run_ws_relay(
-            websocket,
-            upstream_r=upstream_r,
-            upstream_w=upstream_w,
-            auth=auth,
-            worker_id=worker_id,
-        )
 
 
 async def _run_ws_relay(
@@ -216,9 +318,12 @@ async def _run_ws_relay(
     upstream_w: BinaryIO,
     auth: VncRelayAuth,
     worker_id: str,
+    may_inject: Callable[[], bool],
+    ended: asyncio.Event,
 ) -> None:
-    """Bridge *websocket* ↔ upstream via :func:`run_human_relay_streams`."""
+    """Bridge *websocket* ↔ upstream via :func:`run_human_relay_streams`, until *ended* at the latest."""
     browser_sock, relay_sock = socket.socketpair()
+    held_down = _HeldDown(upstream_w)
     relay_r: BinaryIO | None = None
     relay_w: BinaryIO | None = None
     try:
@@ -248,13 +353,14 @@ async def _run_ws_relay(
                     br,
                     bw,
                     upstream_r,
-                    upstream_w,
-                    can_inject=_policy_can_inject,
+                    cast("BinaryIO", held_down),
+                    can_inject=lambda *_who: may_inject(),
                     session_id=auth.session_id,
                     lease_id=auth.lease_id,
                     principal_id=auth.principal_id,
                     principal_role=auth.principal_role,
                     on_upstream_eof=_on_upstream_eof,
+                    on_client_gone=held_down.let_go,
                     # Drive periodic framebuffer-update requests upstream: noVNC
                     # sends one full request then goes silent, so without this the
                     # mirror freezes on frame 1 against a request-driven RFB server.
@@ -315,15 +421,25 @@ async def _run_ws_relay(
             except (WebSocketDisconnect, ConnectionError, OSError):  # pragma: no cover - live relay exit
                 return
 
+        async def _let_go_with_the_lease() -> None:
+            while True:
+                await asyncio.sleep(_LET_GO_WITHIN_S)
+                if held_down.anything() and not may_inject():
+                    # Off the loop: the console may be slow to take it.
+                    await asyncio.to_thread(held_down.let_go)
+
+        let_go_task = asyncio.ensure_future(_let_go_with_the_lease())
+        ended_task = asyncio.ensure_future(ended.wait())
         ws_task = asyncio.ensure_future(_ws_to_relay())
         relay_task = asyncio.ensure_future(_relay_to_ws())
         try:
             # Whichever pump finishes first (browser disconnect, upstream EOF, or a
-            # caught IO error) ends the relay. Without the teardown below an
-            # upstream EOF while the browser sits idle would leave _ws_to_relay
-            # blocked in websocket.receive() forever, hanging the coroutine and
-            # leaking the socketpair until the browser eventually disconnects.
-            await asyncio.wait({ws_task, relay_task}, return_when=asyncio.FIRST_COMPLETED)
+            # caught IO error) ends the relay, and so does the end of the session.
+            # Without the teardown below an upstream EOF while the browser sits
+            # idle would leave _ws_to_relay blocked in websocket.receive()
+            # forever, hanging the coroutine and leaking the socketpair until
+            # the browser eventually disconnects.
+            await asyncio.wait({ws_task, relay_task, ended_task}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             # Unblock the still-waiting pump WITHOUT cancelling it: shutting
             # browser_sock makes _relay_to_ws's sock_recv return EOF, and closing
@@ -331,15 +447,18 @@ async def _run_ws_relay(
             # Cancelling a task parked in starlette's receive() instead would
             # corrupt the ASGI receive stream and cancel the whole endpoint.
             _shutdown_quietly(browser_sock)
-            await _close_ws(websocket, code=_CLOSE_NORMAL, reason="eof")
+            await _close_ws(websocket, code=_CLOSE_NORMAL, reason="session ended" if ended.is_set() else "eof")
+            let_go_task.cancel()
+            ended_task.cancel()
+            # Not the two just cancelled: if this endpoint is cancelled as well, a
+            # gather that ends with one of them raises that one's cancellation
+            # and not its own, which whoever cancelled it does not recognise.
             await asyncio.gather(ws_task, relay_task, return_exceptions=True)
-            # By now both pumps have returned, so the relay thread is winding
-            # down (its filter/pump saw the EOFs above) — these waits are prompt
-            # and don't stall the event loop.
-            relay_done.wait(timeout=5.0)
-            thr.join(timeout=2.0)
+            # Off the loop: whatever the console does, the server goes on.
+            await asyncio.to_thread(relay_done.wait, 5.0)
+            await asyncio.to_thread(thr.join, 2.0)
             if relay_error:
-                logger.warning("gui_vnc_relay_error worker_id=%s error=%s", worker_id, relay_error[0])
+                logger.warning("gui_vnc_relay_error worker_id=%s error=%s", worker_id, type(relay_error[0]).__name__)
     finally:
         _close_quietly(browser_sock)
         _close_quietly(relay_sock)

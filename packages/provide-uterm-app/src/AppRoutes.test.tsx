@@ -12,6 +12,7 @@ vi.mock("./components/operator/OperatorPage", () => ({ OperatorPage: () => <div>
 vi.mock("./components/session/SessionPage", () => ({ SessionPage: () => <div>session page</div> }));
 vi.mock("./components/replay/ReplayPage", () => ({ ReplayPage: () => <div>replay page</div> }));
 vi.mock("./components/inspect/InspectPage", () => ({ InspectPage: () => <div>inspect page</div> }));
+vi.mock("./components/ssh-keys/SshKeysPage", () => ({ SshKeysPage: () => <div>ssh-keys page</div> }));
 
 import { App } from "./App";
 
@@ -20,7 +21,7 @@ function bootstrap(page_kind: AppPageKind): AppBootstrap {
 }
 
 describe("App operational routing", () => {
-  for (const kind of ["dashboard", "connect", "operator", "session", "replay", "inspect"] as const) {
+  for (const kind of ["dashboard", "connect", "operator", "session", "replay", "inspect", "ssh-keys"] as const) {
     it(`routes ${kind} bootstraps to the ${kind} view`, () => {
       render(<App bootstrap={bootstrap(kind)} />);
       expect(screen.getByText(`${kind} page`)).toBeInTheDocument();

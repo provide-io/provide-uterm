@@ -65,6 +65,7 @@ class TestEveryKind:
             # tests and helpers to the targets a static reading said they reach.
             "packages/provide-uterm/conftest.py",
             "packages/provide-uterm/tests/bridge/testdata/behavior_vectors.json",
+            "packages/provide-uterm-ts/testdata/detector_golden.json",
             "packages/provide-uterm-server/tests/conftest_part1.py",
             "packages/provide-uterm-server/tests/bridge/control_channel_helpers.py",
             "packages/provide-uterm-server/src/provide/uterm/server/bridge/hub/__init__.py",
@@ -91,6 +92,7 @@ class TestEveryKind:
             "packages/provide-uterm-go/internal/term/screen.go",
             "packages/provide-uterm-ts/src/emulator.ts",
             "packages/provide-uterm-csharp/src/Provide.Uterm/Policy.cs",
+            "packages/provide-uterm-rust/src/policy/mod.rs",
             "packages/provide-uterm-cloudflare/src/worker.ts",
             "packages/provide-uterm-frontend/src/send-keys.ts",
             "docs/operations/runbook.md",
@@ -199,13 +201,10 @@ _REVIEWED = {
     ("conftest.py", "packages/provide-uterm-cloudflare/src"): (
         "puts the Worker's Python on sys.path; .py, .pyi and .toml are excluded from the cloudflare entry"
     ),
-    ("packages/provide-uterm/tests/playwright/backend_server.py", "packages/provide-uterm-go"): (
-        "the playwright backend matrix, which only the unbound playwright suite loads"
+    ("packages/provide-uterm/tests/playwright/backend_server.py", "packages/provide-uterm-ts/bin/uterm-ts.mjs"): (
+        "starts the TypeScript server in a process of its own, and only when UTERM_TEST_BACKEND asks for it, "
+        "which no mutation run does; then no Python server is under test"
     ),
-    (
-        "packages/provide-uterm/tests/playwright/backend_server.py",
-        "packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj",
-    ): ("the playwright backend matrix, which only the unbound playwright suite loads"),
 }
 _REVIEWED_READS = frozenset(_REVIEWED)
 

@@ -29,12 +29,19 @@ class TerminalDefaults:
     PROXY_WS_PATH: str = "/ws/terminal"  # uterm proxy default WebSocket path
     SERVER_HOST: str = "127.0.0.1"  # provide-uterm-server default bind host
     SERVER_PORT: int = 8780  # provide-uterm-server default port
+    # How long a server that shuts down waits for open connections before it ends
+    # them (seconds). One to a browser that does not read would else hold it up for a
+    # minute, and a stream of events for as long as somebody listens.
+    SHUTDOWN_LIMIT_S: int = 10
     TELNET_REMOTE_PORT: int = 23  # default remote telnet port (connect-to)
     SSH_REMOTE_PORT: int = 22  # default remote SSH port (connect-to)
     WS_PING_INTERVAL: int = 20  # websocket ping interval (seconds)
     WS_PING_TIMEOUT: int = 20  # websocket ping response timeout (seconds)
     WS_OPEN_TIMEOUT: float = 10.0  # TCP/TLS/HTTP opening deadline (seconds)
     WS_CLOSE_TIMEOUT: int = 10  # websocket close timeout (seconds)
+    # How long attaching to a console may take from looking up its host until it is
+    # ready, over all addresses of the host (seconds).
+    CONSOLE_HANDSHAKE_S: float = 15.0
     RECONNECT_MAX_RETRIES: int = 5  # reconnect attempts before giving up
     RECONNECT_BASE_BACKOFF_S: float = 0.5  # initial reconnect backoff (seconds)
     RECONNECT_MAX_BACKOFF_S: float = 30.0  # ceiling for reconnect backoff (seconds)

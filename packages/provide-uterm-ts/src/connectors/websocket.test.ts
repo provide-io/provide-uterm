@@ -241,6 +241,40 @@ describe("the settings a WebSocket session takes", () => {
     }
   });
 
+  it("connects with the credentials it never shows", async () => {
+    const url = "wss://ada:pw@feed.example/s?token=x#frag"; // pragma: allowlist secret
+    const opened: string[] = [];
+    const connect = async (endpoint: string) => {
+      opened.push(endpoint);
+      return new ScriptedSocket();
+    };
+    const connector = new WebSocketSessionConnector("sess-1", "Demo Session", { url }, { connect });
+    await connector.start();
+    expect(opened).toEqual([url]);
+    expect((await connector.getSnapshot()).screen).toContain("Connected to wss://***@feed.example/s?***#***");
+  });
+
+  const urls = loadGolden<{
+    quick_connect: { name: string; connector_config: { url?: string }; shown: { url?: string } }[];
+  }>("security_requests_golden.json").quick_connect.filter(
+    ({ connector_config }) => connector_config.url !== undefined,
+  );
+
+  it("is recorded both ways", () => expect(urls).toHaveLength(2));
+
+  it.each(urls)("shows the reference's masking of $name", async ({ connector_config, shown }) => {
+    const url = connector_config.url as string;
+    const opened: string[] = [];
+    const connect = async (endpoint: string) => {
+      opened.push(endpoint);
+      return new ScriptedSocket();
+    };
+    const connector = new WebSocketSessionConnector("sess-1", "Demo Session", { url }, { connect });
+    await connector.start();
+    expect(opened).toEqual([url]);
+    expect((await connector.getSnapshot()).screen).toContain(`Connected to ${shown.url}`);
+  });
+
   it("takes an endpoint with a port, a path and a query", () => {
     expect(() => connectorFor({ url: "wss://feed.example:8443/s?token=x" })).not.toThrow();
   });

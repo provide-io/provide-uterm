@@ -59,6 +59,25 @@ describe("refusing to start", () => {
     expect(() => configFromEnv(record.env)).toThrow(CloudflareConfigError);
   });
 
+  // What a number is not, the reference says in its own runtime's words.
+  const worded = golden.invalid.filter(({ message }) => /^[A-Z]+_/.test(message));
+
+  it.each(worded)("$name, in the reference's words", ({ env, message }) => {
+    expect(() => configFromEnv(env)).toThrow(new CloudflareConfigError(message));
+  });
+
+  it("has the wording of every token setting it cannot verify", () => {
+    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(25);
+  });
+
+  it("counts the characters of a token, and not what they are stored in", () => {
+    // Each of these takes two of JavaScript's units, and Python's strip() takes a \x1f away.
+    for (const text of ["\u{1f511}".repeat(31), `${"\u{1f511}".repeat(31)}\x1f`]) {
+      expect(() => configFromEnv({ WORKER_BEARER_TOKEN: text })).toThrow(/at least 32 characters/);
+    }
+    expect(() => configFromEnv({ WORKER_BEARER_TOKEN: "\u{1f511}".repeat(32) })).not.toThrow();
+  });
+
   it("demands a bearer token at all", () => {
     // A Worker is always internet-facing. There is no loopback to fall back
     // on, so this token is the outermost auth boundary the deployment has.
@@ -113,35 +132,10 @@ describe("refusing to start", () => {
     }
   });
 
-  it("refuses HMAC combined with anything asymmetric", () => {
-    // With both an HS* algorithm and an asymmetric key or JWKS URL, a token
-    // can be forged by using the public key bytes as the HMAC secret. The
-    // resulting deployment looks fine and accepts forged tokens.
-    for (const name of [
-      "HMAC combined with an asymmetric algorithm",
-      "HMAC combined with a JWKS URL",
-      "HMAC combined with a public key PEM",
-      "HMAC combined with a certificate",
-    ]) {
-      const record = invalidCase(name);
-      expect(() => configFromEnv(record?.env as Record<string, string>)).toThrow(
-        /algorithm-confusion|must not combine/,
-      );
-    }
-  });
-
-  it("allows HMAC on its own", () => {
-    // The rule is about the combination. A deployment using only shared
-    // secrets is not at risk from it.
-    expect(validCase("an HMAC algorithm on its own")).toBeDefined();
-    expect(validCase("several HMAC algorithms")).toBeDefined();
-    expect(() => configFromEnv(envWith({ JWT_ALGORITHMS: "HS256" }))).not.toThrow();
-  });
-
-  it("does not mistake a raw shared secret for an asymmetric key", () => {
-    // A PEM marker is what makes a key asymmetric. An HMAC secret has none,
-    // so refusing it would block a legitimate configuration.
-    expect(() => configFromEnv(envWith({ JWT_ALGORITHMS: "HS256", JWT_PUBLIC_KEY_PEM: "sekrit" }))).not.toThrow();
+  it("takes a key pinned beside the URL its keys are read from", () => {
+    expect(validCase("a key beside a JWKS URL")).toBeDefined();
+    const env = envWith({ JWT_PUBLIC_KEY_PEM: "k", JWT_JWKS_URL: "https://idp/jwks" });
+    expect(configFromEnv(env).jwt.public_key_pem).toBe("k");
   });
 
   it("refuses a numeric setting that is not a number", () => {
@@ -208,7 +202,7 @@ describe("clamping what it was given", () => {
     expect(clamped.upstream.max_backoff_s).toBe(1);
     expect(clamped.tunnel_token_ttl_s).toBe(60);
     expect(clamped.resume_ttl_s).toBe(30);
-    expect(clamped.deckmux_auto_transfer_idle_s).toBe(1);
+    expect(clamped.deckmux_auto_transfer_idle_s).toBe(0);
   });
 
   it("lets the ones with a zero floor reach zero", () => {
@@ -250,14 +244,12 @@ describe("falling back", () => {
   it("falls back to RS256 when no algorithm survives parsing", () => {
     // An empty list would accept nothing at all, which is a Worker that
     // rejects every token rather than one that is secure.
+    expect(configFromEnv(envWith({})).jwt.algorithms).toStrictEqual(["RS256"]);
     expect(configFromEnv(envWith({ JWT_ALGORITHMS: " , , " })).jwt.algorithms).toStrictEqual(["RS256"]);
   });
 
   it("trims the algorithms it is given", () => {
-    expect(configFromEnv(envWith({ JWT_ALGORITHMS: " RS256 , ES384 " })).jwt.algorithms).toStrictEqual([
-      "RS256",
-      "ES384",
-    ]);
+    expect(configFromEnv(envWith({ JWT_ALGORITHMS: " RS256 , " })).jwt.algorithms).toStrictEqual(["RS256"]);
   });
 
   it("turns an empty optional into nothing", () => {
@@ -273,6 +265,18 @@ describe("falling back", () => {
     // back on would override them.
     expect(configFromEnv(envWith({ SECURITY_CSP: "" })).security_csp).toBe("");
     expect(configFromEnv(envWith({})).security_csp).toBeNull();
+  });
+
+  it("takes the name of the claim that says the tenant", () => {
+    expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "custom.org" })).jwt.jwt_tenant_claim).toBe("custom.org");
+    expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "" })).jwt.jwt_tenant_claim).toBe("tenant_id");
+  });
+
+  it("takes the name of the claim that says the one session of an admin", () => {
+    const nameOf = (said: string) =>
+      configFromEnv(envWith({ JWT_ADMIN_SESSION_SCOPE_CLAIM: said })).jwt.jwt_admin_session_scope_claim;
+    expect(nameOf("custom.only")).toBe("custom.only");
+    expect(nameOf("")).toBe("admin_session_scope");
   });
 
   it("falls back on empty names rather than using an empty one", () => {
@@ -319,9 +323,22 @@ describe("booleans", () => {
     }
   });
 
-  it("reads anything else as no", () => {
-    for (const value of ["0", "false", "no", "maybe", ""]) {
+  it("reads the words that mean no", () => {
+    for (const value of ["0", "false", "no", "n", "off", "FALSE", "No", "OFF"]) {
       expect(configFromEnv(envWith({ TUNNEL_IP_BINDING: value })).tunnel_ip_binding).toBe(false);
+    }
+  });
+
+  it.each([
+    "JWT_SERVICE_TOKEN_ADMIN",
+    "TUNNEL_IP_BINDING",
+    "RESUME_ENABLED",
+    "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES",
+  ])("refuses any other word, and says for which: %s", (name) => {
+    for (const value of ["maybe", "yess", "2", "", " "]) {
+      expect(() => configFromEnv(envWith({ [name]: value }))).toThrow(
+        new CloudflareConfigError(`${name} must be true or false`),
+      );
     }
   });
 

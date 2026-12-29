@@ -278,7 +278,7 @@ func startedWith(t *testing.T, conn connectors.Connector) *SessionRegistryImpl {
 	r.connect = func(context.Context, serverconfig.SessionDefinition) (connectors.Connector, error) { return conn, nil }
 	r.SetRecording(recording.NewInMemoryStore(), nil)
 	must(t, createRetireSession(t, r, retireID))
-	if _, err := r.StartSession(context.Background(), retireID); err != nil {
+	if _, err := startSession(context.Background(), r, retireID); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -347,7 +347,7 @@ func TestATimedOutStopsLateWritesAreDropped(t *testing.T) {
 	r.connect = func(context.Context, serverconfig.SessionDefinition) (connectors.Connector, error) { return conn, nil }
 	r.SetRecording(store, nil)
 	must(t, createRetireSession(t, r, retireID))
-	if _, err := r.StartSession(context.Background(), retireID); err != nil {
+	if _, err := startSession(context.Background(), r, retireID); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -408,7 +408,7 @@ func TestAPanicUnderTheLockStillReleasesTheID(t *testing.T) {
 	r := newTestRegistry(t)
 	must(t, createRetireSession(t, r, retireID))
 	r.mu.Lock()
-	r.entries[retireID] = nil // takeBridge(nil) panics while r.mu is held
+	r.entries[retireID] = nil // takeRunning(nil) panics while r.mu is held
 	r.mu.Unlock()
 	done := make(chan any, 1)
 	go func() {

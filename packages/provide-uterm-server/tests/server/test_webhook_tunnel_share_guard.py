@@ -40,6 +40,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from provide.uterm.server import _http
 from provide.uterm.server.app import create_server_app
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.webhooks import _MAX_BLOCKED_DELIVERIES, WebhookConfig, WebhookManager
@@ -82,17 +83,9 @@ def _config(*, host: str = "127.0.0.1", allow_loopback: bool | None = None) -> A
     )
 
 
-def _post_mock() -> tuple[MagicMock, AsyncMock]:
-    """Return (stub ``httpx2.AsyncClient`` class, its ``post`` AsyncMock)."""
-    response = MagicMock(name="response")
-    response.is_success = True
-    response.status_code = 200
-    post = AsyncMock(name="post", return_value=response)
-    client = MagicMock(name="client")
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=False)
-    client.post = post
-    return MagicMock(name="AsyncClient", return_value=client), post
+def _post_mock() -> AsyncMock:
+    """Stands in for the request itself, with a receiver that takes every event."""
+    return AsyncMock(name="send_checked", return_value=_http.Answer(200))
 
 
 class _Harness:
@@ -125,9 +118,9 @@ class _Harness:
         guard reads is still the app's real state), while ``_deliver`` itself
         needs no app loop.
         """
-        client_cls, post = _post_mock()
+        post = _post_mock()
         with contextlib.ExitStack() as stack:
-            stack.enter_context(patch("httpx2.AsyncClient", client_cls))
+            stack.enter_context(patch("provide.uterm.server.webhooks._http.send_checked", post))
             stack.enter_context(patch("provide.uterm.server.webhooks.asyncio.sleep", AsyncMock()))
             if resolved is not None:
                 stack.enter_context(patch.object(self.manager, "_resolver", lambda _host: resolved))
@@ -280,8 +273,11 @@ def _bare_cfg(url: str = LOOPBACK_URL) -> WebhookConfig:
 
 
 async def _run(mgr: WebhookManager, cfg: WebhookConfig) -> AsyncMock:
-    client_cls, post = _post_mock()
-    with patch("httpx2.AsyncClient", client_cls), patch("provide.uterm.server.webhooks.asyncio.sleep", AsyncMock()):
+    post = _post_mock()
+    with (
+        patch("provide.uterm.server.webhooks._http.send_checked", post),
+        patch("provide.uterm.server.webhooks.asyncio.sleep", AsyncMock()),
+    ):
         await mgr._deliver(cfg, {"type": "snapshot"})
     return post
 

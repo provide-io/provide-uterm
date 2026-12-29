@@ -304,6 +304,19 @@ describe("validating the standard claims", () => {
     );
   });
 
+  it("reads claims that are no object as none", () => {
+    for (const payload of [null, undefined, 5]) {
+      expect(() => checkExp(payload, NOW, 0)).toThrow(new JwtValidationError("missing exp claim"));
+      expect(() => checkNbf(payload, NOW, 0)).not.toThrow();
+    }
+  });
+
+  it("refuses an expiry that is no number, which nothing would ever be past", () => {
+    for (const exp of ["soon", `${NOW + 60}`, [NOW + 60], true]) {
+      expect(() => checkExp({ exp }, NOW, 0)).toThrow(new JwtValidationError("invalid exp claim"));
+    }
+  });
+
   it("names each failure separately", () => {
     // The four are diagnosed differently: an expired token is a client that
     // needs to refresh, a wrong issuer is a misconfiguration.
@@ -359,6 +372,16 @@ describe("deriving roles from a token", () => {
     // Both present means the deployment set a roles claim, and that is the
     // authoritative one.
     expect([...extractRoles({ roles: ["viewer"], scope: "admin" }, config())]).toEqual(["viewer"]);
+  });
+
+  it("takes no claim for another with nearly its name", () => {
+    expect([...extractRoles({ role: { roles: ["admin"] } }, config())]).toEqual(["viewer"]);
+  });
+
+  it("reads no role between two spaces, nor in a group of an odd name", () => {
+    const mapped = config({ jwt_role_map: { ops: "admin" } });
+    expect(extractRoles({ scope: " operator  viewer " }, mapped)).toEqual(["operator", "viewer"]);
+    expect(extractRoles({ scope: "constructor ops" }, mapped)).toEqual(["constructor", "admin"]);
   });
 
   it("falls back to the scope, split on spaces", () => {

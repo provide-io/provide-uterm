@@ -10,48 +10,75 @@ import (
 	"crypto/md5" //nolint:gosec // non-crypto change-detection hash (matches Python md5)
 	"encoding/hex"
 	"fmt"
-	"runtime"
+	"os"
+	"time"
+	"unicode/utf8"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
+// lastOutputFor is how long a terminal that takes nothing more is still read for what its
+// program printed last.
+const lastOutputFor = 2 * time.Second
+
 // PollMessages returns a snapshot frame when new output has arrived since the
-// last poll, else nil. Returns nil while paused or flow-paused. Port of
+// last poll, else nil. A hijack ("pause") hides nothing: its holder reads as well.
+// Only backpressure ("flow_pause") does, and only until the program has ended. Port of
 // PTYConnector.poll_messages.
 func (c *PTYConnector) PollMessages() []Frame {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.connected || c.master == nil || c.paused || c.flowPaused {
-		return nil
-	}
-	if !c.dirty {
+	if c.master == nil || !c.dirty || c.flowPaused && c.connected {
 		return nil
 	}
 	c.dirty = false
 	return []Frame{c.snapshotLocked()}
 }
 
-// HandleInput writes keystrokes to the PTY master (unless paused/disconnected)
-// and returns a snapshot. Port of PTYConnector.handle_input.
+// HandleInput writes keystrokes to the PTY master and returns a snapshot. Who may
+// type during a hijack is the hub's to say: what gets here is of its holder. Port
+// of PTYConnector.handle_input.
 func (c *PTYConnector) HandleInput(ctx context.Context, data string) []Frame {
-	c.mu.Lock()
-	master := c.master
-	writable := c.connected && master != nil && !c.paused
-	c.mu.Unlock()
-
-	if writable {
-		// Write outside the lock: a full PTY buffer must not block Stop (which
-		// takes the lock to close master) — that would deadlock.
-		if _, err := master.Write([]byte(data)); err != nil {
-			// The PTY master flips to EIO/EPIPE the instant the child exits.
-			// Mirror readLoop: mark disconnected rather than raising out.
-			c.mu.Lock()
-			c.connected = false
-			c.mu.Unlock()
-		}
-	}
+	_, _ = c.Write([]byte(data)) // a program that has ended is no error here
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return []Frame{c.snapshotLocked()}
+}
+
+// Write types p to the program, without waiting for it to be read.
+func (c *PTYConnector) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.connected || c.master == nil {
+		return 0, os.ErrClosed
+	}
+	return c.keyboard.Write(p)
+}
+
+// hasMaster gives the connector the server's end of its program's terminal.
+// Caller must hold c.mu.
+func (c *PTYConnector) hasMaster(master *os.File) {
+	c.master = master
+	c.connected = true
+	c.keyboard = NewKeyboard(master, c.sessionID, func() {
+		// The PTY master flips to EIO/EPIPE the instant the child exits. What it printed
+		// before is read first.
+		c.mu.Lock()
+		read := c.readDone
+		c.mu.Unlock()
+		if read != nil {
+			select {
+			case <-read:
+			case <-time.After(lastOutputFor):
+			}
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.master == master {
+			c.connected = false
+		}
+	})
 }
 
 // HandleControl applies hijack pause/resume/step and flow_pause/flow_resume
@@ -88,16 +115,24 @@ func (c *PTYConnector) GetAnalysis() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return fmt.Sprintf(
-		"PTYConnector command=%q connected=%t paused=%t inject=%t cols=%d rows=%d buffer_len=%d",
-		c.command, c.connected, c.paused, c.inject, c.cols, c.rows, len(c.buffer),
+		"PTYConnector command=%s connected=%s paused=%s inject=%s cols=%d rows=%d buffer_len=%d",
+		screen.PyStrRepr(c.command), pyBool(c.connected), pyBool(c.paused), pyBool(c.inject), c.cols, c.rows,
+		utf8.RuneCountInString(c.buffer),
 	)
+}
+
+func pyBool(b bool) string {
+	if b {
+		return "True"
+	}
+	return "False"
 }
 
 // SetMode changes the input mode and re-advertises it. Port of
 // PTYConnector.set_mode.
 func (c *PTYConnector) SetMode(mode string) ([]Frame, error) {
 	if _, ok := validModes[mode]; !ok {
-		return nil, fmt.Errorf("invalid mode %q: must be one of %v", mode, sortedModes())
+		return nil, fmt.Errorf("invalid mode %s: must be one of ['hijack', 'open']", screen.PyStrRepr(mode))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -127,7 +162,7 @@ func (c *PTYConnector) snapshotLocked() Frame {
 		"screen_hash":        md5Hex(screen),
 		"cursor_at_end":      true,
 		"has_trailing_space": false,
-		"prompt_detected":    false,
+		"prompt_detected":    nil,
 		"ts":                 nowTS(),
 	}
 }
@@ -143,10 +178,4 @@ func (c *PTYConnector) helloLocked() Frame {
 func md5Hex(s string) string {
 	sum := md5.Sum([]byte(s)) //nolint:gosec // change-detection hash, not security
 	return hex.EncodeToString(sum[:])
-}
-
-// isDarwin reports whether the host is macOS (for DYLD vs LD_PRELOAD selection).
-// A variable so a test can exercise both injection variants on one host.
-var isDarwin = func() bool {
-	return runtime.GOOS == "darwin"
 }

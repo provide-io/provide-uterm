@@ -8,8 +8,10 @@ package hub
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // Input modes for a worker. Mirrors provide.uterm.bridge.contracts.InputMode.
@@ -43,9 +45,18 @@ type HijackSession struct {
 	LeaseExpiresAt float64
 	AcquiredAt     float64
 	LastHeartbeat  float64
-	// AcquiredBy is the authenticated subject_id of the acquiring principal
-	// (nil for unauthenticated/legacy leases).
+	// AcquiredBy is who took the lease, as [identity.In] has them (nil when nobody
+	// signed in).
 	AcquiredBy *string
+	// InputLine is what was typed of a line that is not complete, kept only when
+	// an input policy has to judge it. It goes with the lease.
+	InputLine string
+	// AwaitingApproval is the id of the approval request that holds the lease's
+	// input, "" when nothing is held.
+	AwaitingApproval string
+	// LastServedEventSeq is the event_seq of the last screen that its holder was
+	// given.
+	LastServedEventSeq int
 }
 
 // HijackLease is a view object over the three hijack fields on a
@@ -160,15 +171,24 @@ type WorkerTermState struct {
 	// Cleared when a socket registers, because a reconnecting worker has to say
 	// it again — the mode belongs to the connection, even though the operator's
 	// decision above it does not.
-	HelloApplied     bool
-	LastSnapshot     map[string]any
+	HelloApplied bool
+	LastSnapshot map[string]any
+	// AwaitingScreen are the browsers for which the worker was asked for its present
+	// screen, and ScreenAskedAt when (monotonic) it was asked last; see
+	// screen_for_one.go.
+	AwaitingScreen   map[BrowserConn]bool
+	ScreenAskedAt    *float64
+	screenTimer      *time.Timer
 	Events           []map[string]any
 	EventSeq         int
 	MinEventSeq      int
 	LastActivityAt   float64
 	ProtocolVersion  *int
 	IsTunnelWorker   bool
+	WorkerArrival    uint64 // of WorkerWS, see TermHub.NextArrival
 	WorkerGeneration uint64
+	// GraphicalSession is read and changed through the registry: see
+	// [WorkerRegistry.Console].
 	GraphicalSession gui.GraphicalSession
 }
 
@@ -230,12 +250,12 @@ func (st *WorkerTermState) clearDashboardOwner() {
 	st.setDashboardOwner(nil, nil)
 }
 
-// loggerOrDefault returns l, or slog.Default() when l is nil.
+// loggerOrDefault returns l, or the SDK logger when l is nil.
 func loggerOrDefault(l *slog.Logger) *slog.Logger {
 	if l == nil {
-		return slog.Default()
+		return diagnostics.GetLogger(context.Background(), "provide.uterm.hub")
 	}
-	return l
+	return diagnostics.Protect(l)
 }
 
 // f64p returns a pointer to v — a convenience for optional float fields.

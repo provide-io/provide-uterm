@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# cargo-mutants perimeter: security-critical and wire-format surfaces, the
+# same philosophy as Python's [tool.mutmut] source_paths and the Go port's
+# gremlins perimeter. Grown one module at a time as each is driven to zero
+# survivors. A module added here must also be built by the mutation slice
+# (src/lib.rs, ci/mutation_slice/). A mutant no test can tell from the original
+# is excused in mutation_equivalents.toml, not here.
+examine_globs = [
+    "src/audit/canonical.rs",
+    "src/audit/chain.rs",
+    "src/audit/torn.rs",
+    "src/audit/verify.rs",
+    "src/auth/**",
+    "src/controlchannel/**",
+    "src/deckmux/**",
+    "src/frames/**",
+    "src/hub/approvals*.rs",
+    "src/hub/input_reservation.rs",
+    "src/hub/lease*.rs",
+    "src/hub/reservation.rs",
+    "src/patterns/**",
+    "src/policy/**",
+    "src/processgroup.rs",
+    "src/redaction/**",
+    "src/sanitizer/**",
+    "src/server/auth.rs",
+    "src/server/ws_worker/**",
+    "src/serverauth/**",
+]

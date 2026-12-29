@@ -4,8 +4,10 @@
 #
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -13,31 +15,28 @@ from pydantic import BaseModel, Field
 
 from provide.telemetry import event, get_logger
 from provide.uterm.server import _http
+from provide.uterm.server._net import EgressRoute
 from provide.uterm.server.tracing import inject_trace_context
-from provide.uterm.server.webhook_signing import build_webhook_signature
+from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
 _sink_logger = get_logger(__name__)
 
-
-async def _assert_webhook_target_allowed(url: str) -> None:
-    """Lazy wrapper around the egress SSRF guard.
-
-    Imported lazily to break the ``egress -> webhooks -> bridge.hub -> egress``
-    import cycle: ``egress`` must be importable cold (e.g. via
-    ``pam_integration``) without this module holding a module-level back-
-    reference while ``egress`` is still initialising.
-    """
-    from provide.uterm.server.egress import assert_webhook_target_allowed
-
-    await assert_webhook_target_allowed(url)
+# Most telemetry events waiting to be delivered; further ones are lost.
+_MAX_QUEUED_EVENTS = 1024
 
 
 @dataclass(frozen=True)
 class PolicyContext:
-    """Context for policy decisions in TermHub."""
+    """Context for policy decisions in TermHub.
+
+    ``client_id`` is a name within ``tenant_id``: the same one in another tenant
+    is somebody else. ``session_tenant_id`` is the tenant of the session.
+    """
 
     worker_id: str
     client_id: str | None = None
+    tenant_id: str | None = None
+    session_tenant_id: str | None = None
     role: str | None = None
     action: str | None = None
     metadata: dict[str, Any] | None = None
@@ -68,20 +67,50 @@ class NoOpPolicyGate:
         return PolicyDecision(action="allow")
 
 
-class WebhookPolicyGate:
-    """Policy gate that delegates decisions to an external webhook."""
+class _GovernanceWebhook:
+    """One operator-configured governance endpoint: guarded, signed, and pooled."""
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0):
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, egress_proxy_url: str | None = None
+    ) -> None:
         self.url = url
+        self._egress_proxy_url = egress_proxy_url
         self.secret = secret
         self.timeout = timeout_s
         # Reuse one client across calls so HTTP keep-alive / connection pooling
         # avoids a fresh TLS handshake per keystroke (intercept_input is hot).
-        self._client = _http.async_client(timeout=timeout_s)
+        self._client = _http.async_client(timeout=timeout_s, route=EgressRoute())
 
     async def aclose(self) -> None:
         """Release the pooled client's connection pool (lifecycle cleanup)."""
         await self._client.aclose()
+
+    async def _post(self, payload: dict[str, Any]) -> _http.Answer:
+        """POST *payload*, signed. Raises when the target is refused or unreachable."""
+        return await self._send(*self._signed(payload))
+
+    def _signed(self, payload: dict[str, Any]) -> tuple[bytes, dict[str, str]]:
+        body = _encode_webhook_payload(payload)
+        return body, _build_webhook_headers(self.secret, body)
+
+    async def _send(self, body: bytes, headers: dict[str, str]) -> _http.Answer:
+        return await _http.send_checked(
+            "POST",
+            self.url,
+            timeout=self.timeout,
+            egress_proxy_url=self._egress_proxy_url,
+            client=self._client,
+            content=body,
+            headers=headers,
+        )
+
+    def _answered(self, resp: _http.Answer) -> bool:
+        """Whether *resp* is an answer to act on: a 200 the webhook signed."""
+        return resp.status_code == 200 and response_signature_ok(self.secret, resp)
+
+
+class WebhookPolicyGate(_GovernanceWebhook):
+    """Policy gate that delegates decisions to an external webhook."""
 
     async def intercept_input(self, data: str, context: PolicyContext) -> PolicyDecision:
         # Redact secrets out of the keystroke stream before it leaves the
@@ -90,21 +119,20 @@ class WebhookPolicyGate:
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role,
             "action": context.action,
             "data": _governance_redactor().redact(data),
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 body = resp.json()
                 if "action" in body:
                     return PolicyDecision(**body)
-                allow = bool(body.get("allow", False))
+                allow = body.get("allow") is True
                 return PolicyDecision(action="allow" if allow else "deny")
             return PolicyDecision(action="deny")
         except Exception:
@@ -125,18 +153,8 @@ class FanOutPolicyGate(Protocol):
         ...
 
 
-class WebhookFanOutPolicyGate:
+class WebhookFanOutPolicyGate(_GovernanceWebhook):
     """Fan-out policy gate that delegates to an external webhook."""
-
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0):
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
 
     async def intercept_fanout(
         self,
@@ -149,17 +167,16 @@ class WebhookFanOutPolicyGate:
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role,
             "command": _governance_redactor().redact(command),
             "group_id": group_id,
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 return PolicyDecision(**resp.json())
             return PolicyDecision(action="deny")
         except Exception:
@@ -223,22 +240,23 @@ class NoOpBehavioralAuditGate:
         return PolicyDecision(action="allow")
 
 
-class WebhookBehavioralAuditGate:
+class WebhookBehavioralAuditGate(_GovernanceWebhook):
     """Behavioral gate that delegates to an external webhook."""
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, fail_open: bool = False):
+    def __init__(
+        self,
+        url: str,
+        secret: str | None = None,
+        timeout_s: float = 2.0,
+        *,
+        fail_open: bool = False,
+        egress_proxy_url: str | None = None,
+    ):
         # fail_open: when the webhook errors, allow (True) instead of the
         # secure default deny (False). Programmatic opt-out; surfacing it as a
         # GovernanceConfig field is a planned follow-up.
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
+        super().__init__(url, secret, timeout_s, egress_proxy_url=egress_proxy_url)
         self.fail_open = fail_open
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
 
     async def audit_connection(
         self,
@@ -249,18 +267,19 @@ class WebhookBehavioralAuditGate:
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "heuristics": heuristics.model_dump(),
             "thresholds": thresholds.model_dump(),
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 return PolicyDecision(**resp.json())
-            return PolicyDecision(action="allow" if self.fail_open else "deny")
+            # Failing open is for a gate that could not answer. A 200 nobody
+            # signed is an answer somebody else gave.
+            return PolicyDecision(action="allow" if self.fail_open and resp.status_code != 200 else "deny")
         except Exception:
             return PolicyDecision(action="allow" if self.fail_open else "deny")
 
@@ -284,7 +303,7 @@ class TelemetrySink(Protocol):
     """Protocol for the upward Node→Fleet-Manager telemetry channel."""
 
     async def emit(self, event: TelemetryEvent) -> None:
-        """Emit a lifecycle event to the sink. Must never raise."""
+        """Emit a lifecycle event to the sink. Must never raise, nor wait: a request does."""
         ...
 
 
@@ -296,34 +315,56 @@ class NoOpTelemetrySink:
         return
 
 
-class WebhookTelemetrySink:
+class WebhookTelemetrySink(_GovernanceWebhook):
     """Telemetry sink that POSTs signed events to an external webhook.
 
-    Telemetry is always **fail-open**: any transport or egress error is
-    swallowed and logged at DEBUG level so a misbehaving or unreachable
-    Fleet Manager endpoint can never block terminal I/O or alter control flow.
+    ``emit`` only queues the event; a task delivers one after the other, in the
+    order they happened. Telemetry is always **fail-open**: any transport or
+    egress error is swallowed and logged at DEBUG level, and past
+    :data:`_MAX_QUEUED_EVENTS` waiting events the new ones are lost, so a
+    misbehaving or unreachable Fleet Manager endpoint can never hold up a
+    request or a terminal.
     """
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0) -> None:
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, egress_proxy_url: str | None = None
+    ) -> None:
+        super().__init__(url, secret, timeout_s, egress_proxy_url=egress_proxy_url)
+        self._queue: deque[tuple[bytes, dict[str, str]]] = deque()
+        self._delivery: asyncio.Task[None] | None = None
+        self._is_behind = False
 
     async def emit(self, event: TelemetryEvent) -> None:
-        payload = event.model_dump()
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
-        try:
-            await _assert_webhook_target_allowed(self.url)
-            await self._client.post(self.url, content=body, headers=headers)
-        except Exception as exc:
-            # Fail-open: telemetry must never raise into the hub or block I/O.
-            _sink_logger.debug("telemetry_sink_error url=%s: %s", self.url, exc)
+        if len(self._queue) >= _MAX_QUEUED_EVENTS:
+            # Said once each time it falls behind, not for every event.
+            if not self._is_behind:
+                _sink_logger.warning("telemetry_events_dropped reason=webhook_is_behind")
+            self._is_behind = True
+            return
+        self._is_behind = False
+        # Signed here: the trace is that of whatever caused the event.
+        self._queue.append(self._signed(event.model_dump()))
+        if self._delivery is None or self._delivery.done():
+            self._delivery = asyncio.create_task(self._deliver())
+
+    async def _deliver(self) -> None:
+        while self._queue:
+            try:
+                await self._send(*self._queue.popleft())
+            except Exception:
+                _sink_logger.debug("telemetry_sink_error")
+
+    async def drain(self) -> None:
+        """Wait, for at most the webhook's timeout, until what was reported is delivered or lost."""
+        if self._delivery is None:
+            return
+        await asyncio.wait({self._delivery}, timeout=self.timeout)
+        if self._delivery.cancel():
+            _sink_logger.warning("telemetry_webhook_drain_timed_out")
+
+    async def aclose(self) -> None:
+        await self.drain()
+        await super().aclose()
 
 
 # Standardized DAS Events for Terminal Sessions
@@ -343,18 +384,8 @@ class NoOpOutputPolicyGate:
         return []
 
 
-class WebhookOutputPolicyGate:
+class WebhookOutputPolicyGate(_GovernanceWebhook):
     """Output policy gate that fetches redaction patterns from an external webhook."""
-
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0):
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
 
     async def get_redaction_rules(self, context: PolicyContext) -> list[RedactionRule]:
         # Imported lazily: redaction_defaults imports RedactionRule from this
@@ -364,20 +395,19 @@ class WebhookOutputPolicyGate:
         payload = {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "role": context.role,
             "action": "get_redaction_rules",
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 rules_data = resp.json().get("rules", [])
                 return [RedactionRule(**r) for r in rules_data]
-            # Fail CLOSED: a non-200 webhook response must not silently
-            # disable redaction. Fall back to the built-in default ruleset
+            # Fail CLOSED: a non-200 or unsigned webhook response must not
+            # silently disable redaction. Fall back to the built-in default ruleset
             # so secrets keep getting redacted from terminal output.
             return default_rules()
         except Exception:
@@ -403,6 +433,15 @@ def _governance_redactor() -> Any:
     return _GOVERNANCE_REDACTOR
 
 
+def without_secrets(text: str) -> str:
+    """*text* as somebody may read it who is not to know the secrets in it.
+
+    To be asked for the whole text, before any cut: a cut could leave part of a
+    secret that no rule knows.
+    """
+    return str(_governance_redactor().redact(text))
+
+
 def _encode_webhook_payload(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
@@ -416,6 +455,6 @@ def _build_webhook_headers(secret: str | None, body: bytes) -> dict[str, str]:
     # Propagate the active W3C trace context (traceparent) onto the outbound
     # governance webhook so distributed traces survive the hop. Via
     # provide.telemetry (OpenTelemetry-optional) — no-op when no span is active.
-    # Covers all four gate classes, which share this builder.
+    # Covers every governance webhook, which share this builder.
     inject_trace_context(headers)
     return headers

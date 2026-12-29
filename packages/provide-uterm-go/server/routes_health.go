@@ -6,9 +6,11 @@
 package server
 
 import (
-	"math"
+	"cmp"
 	"net/http"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -43,12 +45,17 @@ const (
 // owner-only in its own private directory. Port of CAPTURE_SOCKET_MODE_FEATURE.
 const captureSocketModeFeature = "capture.socket_mode"
 
-// captureOwnerPamUserFeature / captureOwnerHookFeature / captureInputFeature:
-// the capture-owner selection (pam.capture_owner) and the 0x06 input channel.
+// The features of a server that PAM gives its logins to (pam.mode = "capture").
 const (
+	// A capture session belongs to who logged in, or to who the operator's hook
+	// says (pam.capture_owner).
 	captureOwnerPamUserFeature = "sessions.capture.owner.pam_user"
 	captureOwnerHookFeature    = "sessions.capture.owner.hook"
-	captureInputFeature        = "capture.input"
+	// A producer may announce its keystroke socket (channel 0x06).
+	captureInputFeature = "capture.input"
+	// Logins that opened while this server was down are found at startup, so a
+	// client need not create their sessions again.
+	captureAdoptFeature = "sessions.capture.adopt"
 )
 
 // features is what /api/health lists, given the config.
@@ -65,30 +72,24 @@ func (s *Server) features() []string {
 	}
 	if s.cfg.Pam.Mode == "capture" {
 		switch s.cfg.Pam.CaptureOwner {
-		case "", "pam_user":
+		case "pam_user":
 			out = append(out, captureOwnerPamUserFeature)
 		case "hook":
 			out = append(out, captureOwnerHookFeature)
 		}
-		// The 0x06 input channel: a producer that can deliver keystrokes (a
-		// supervisor) announces its keystroke-socket path. A client that reads
-		// this feature knows the session's input path may arrive via 0x06.
-		out = append(out, captureInputFeature)
-		// Login adoption: at startup, uterm scans login records pam_uterm left
-		// and adopts logins it never heard of (a login that opened while uterm
-		// was down). A client that reads this feature skips its own restore loop.
-		out = append(out, "sessions.capture.adopt")
+		out = append(out, captureInputFeature, captureAdoptFeature)
 	}
 	return out
 }
 
 // registerHealthRoutes wires the anonymous liveness/readiness/health routes and
 // the authenticated security-posture route. Port of create_health_router.
-func (s *Server) registerHealthRoutes(mux *http.ServeMux) {
+func (s *Server) registerHealthRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /readyz", s.handleReadyz)
 	mux.HandleFunc("GET /api/security-posture", s.authenticated(s.handleSecurityPosture))
+	mux.HandleFunc("GET /api/durability/capabilities", s.authenticated(s.handleDurability))
 }
 
 // handleHealth is the rich health endpoint. It is 503 until the server is ready,
@@ -100,13 +101,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	backend := s.cfg.ControlPlane.Backend
-	if backend == "" {
-		backend = "memory"
-	}
 	uptime := 0.0
 	if s.startTime > 0 {
-		uptime = math.Round((s.clock.Wall()-s.startTime)*100) / 100
+		uptime = pynumber.Round(s.clock.Wall()-s.startTime, 2)
 	}
 	active := len(s.deps.Registry.ListWithDefinitions(r.Context()))
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -117,7 +114,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"version":               s.deps.Version,
 		"uptime_s":              uptime,
 		"active_sessions":       active,
-		"control_plane_backend": backend,
+		"control_plane_backend": s.controlPlaneBackend(),
 		"features":              s.features(),
 	})
 }
@@ -140,16 +137,10 @@ func (s *Server) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 // coarse view to other authenticated callers.
 func (s *Server) handleSecurityPosture(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
-	secure := s.cfg.Security.Mode == "strict"
-	posture := map[string]any{
-		"environment": s.cfg.Environment,
-		"secure":      secure,
-	}
-	if s.postureCallerPrivileged(p) {
-		posture["mode"] = s.cfg.Security.Mode
-		posture["auth_mode"] = s.cfg.Auth.Mode
-		posture["metrics_require_auth"] = s.cfg.Security.MetricsRequireAuth
-		posture["block_private_connector_targets"] = s.cfg.Security.BlockPrivateConnectorTargets
+	posture := postureOf(s.cfg)
+	if !s.postureCallerPrivileged(p) {
+		writeJSON(w, http.StatusOK, map[string]any{"environment": posture.Environment, "secure": posture.Secure})
+		return
 	}
 	writeJSON(w, http.StatusOK, posture)
 }
@@ -160,4 +151,43 @@ func (s *Server) postureCallerPrivileged(p *serverauth.Principal) bool {
 		return false
 	}
 	return s.deps.Authz.IsAdmin(p) || s.deps.Authz.HasRole(p, "operator")
+}
+
+func (s *Server) controlPlaneBackend() string {
+	return cmp.Or(s.cfg.ControlPlane.Backend, "memory")
+}
+
+// handleDurability says what of this server's state is there after a restart. Port of
+// _build_durability_capabilities.
+func (s *Server) handleDurability(w http.ResponseWriter, _ *http.Request) {
+	durable := []string{}
+	lost := []string{
+		"tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
+		"live_session_arbitration", "session_registry_runtime_state",
+	}
+	kept := "SQLite mode persists only the resume-token store."
+	stored := s.controlPlaneBackend() == "sqlite"
+	if stored {
+		durable = append(durable, "resume_tokens")
+	}
+	if len(s.cfg.Auth.Gateways) > 0 { // else there are no registered SSH keys, kept or not
+		kept = "SQLite mode persists only the resume-token store and the registered SSH keys."
+		if stored {
+			durable = append(durable, "ssh_keys")
+		} else {
+			lost = append(lost, "ssh_keys")
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"control_plane_backend": s.controlPlaneBackend(),
+		"durable_state":         durable,
+		"process_local_state":   lost,
+		"ha_safe":               false,
+		"notes": []string{
+			kept,
+			"Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+			"Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+			"Run one active instance of this server.",
+		},
+	})
 }

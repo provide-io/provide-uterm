@@ -45,7 +45,7 @@ class TelnetClient:
             asyncio.open_connection(self._host, self._port),
             timeout=self._connect_timeout,
         )
-        logger.debug("telnet client connected host=%s port=%d", self._host, self._port)
+        logger.debug("telnet client connected port=%d", self._port)
 
     async def close(self) -> None:
         """Close the TCP connection."""

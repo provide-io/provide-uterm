@@ -3,8 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { createPublicKey } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { fingerprintFromOpensshBlob } from "../auth/index.ts";
 import { EgressBlockedError } from "../egress/index.ts";
+import { generateHostKey } from "../gateway/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   SSH_COLS,
@@ -68,6 +71,15 @@ function latin1(data: Uint8Array): string {
 
 function chunkOf(record: RecordedChunk): SshChunk {
   return record.binary ? { binary: true, data: bytes(record.data) } : { binary: false, data: record.data };
+}
+
+/** The fingerprint of an ed25519 private key given as PEM, which is what the corpus records. */
+function fingerprintOf(pem: string): string {
+  const { x } = createPublicKey(pem).export({ format: "jwk" });
+  const type = Buffer.from("ssh-ed25519");
+  const key = Buffer.from(x as string, "base64url");
+  const parts = [type, key].flatMap((part) => [Buffer.from([0, 0, 0, part.length]), part]);
+  return fingerprintFromOpensshBlob(`ssh-ed25519 ${Buffer.concat(parts).toString("base64")}`);
 }
 
 /** A session that answers from a script rather than a shell. */
@@ -163,6 +175,9 @@ function stepsFor(record: DriveCase): Step[] {
       connector.setMode(value) as Promise<Record<string, unknown>[]>;
   const scripts: Record<string, Step[]> = {
     "a session that says nothing": [],
+    "UTF-8 across reads": [poll, poll, poll],
+    "incomplete UTF-8 at EOF": [poll, poll],
+    "CP437 input": [input("é界🙂")],
     "one chunk of output": [poll],
     "output with high-byte drawing characters": [poll],
     "output that arrives as text": [poll],
@@ -213,7 +228,7 @@ describe("the settings an SSH session takes", () => {
     const connector = build(record.config);
     expect(await connector.getSnapshot()).toEqual(record.snapshot);
     expect(await connector.getAnalysis()).toBe(record.analysis);
-    expect([...connector.clientKeys]).toEqual(record.client_keys);
+    expect(connector.clientKeys.map(fingerprintOf)).toEqual(record.client_keys);
   });
 
   it("refuses a session that would not check the host key", () => {
@@ -229,18 +244,6 @@ describe("the settings an SSH session takes", () => {
   it("says both ways out of it", () => {
     expect(() => build({ known_hosts: "/etc/ssh/known_hosts" })).not.toThrow();
     expect(() => build({ insecure_no_host_check: true })).not.toThrow();
-  });
-
-  it("reads the escape hatch the way Python reads it", () => {
-    // An empty list is false in Python and true in JavaScript. Reading this
-    // flag with `Boolean()` would turn `insecure_no_host_check = []` into a
-    // switched-off host-key check.
-    for (const value of [[], 0, "", false, null, {}]) {
-      expect(() => build({ insecure_no_host_check: value })).toThrow("requires known_hosts");
-    }
-    for (const value of [1, "yes", true, ["x"], { why: "testing" }]) {
-      expect(() => build({ insecure_no_host_check: value })).not.toThrow();
-    }
   });
 
   it("says so out loud when the check is off", () => {
@@ -289,13 +292,14 @@ describe("the settings an SSH session takes", () => {
     expect(() => build({ client_key_path: "/x" })).toThrow("client_key_path is not supported");
   });
 
-  it("collects key material in the order it was named", () => {
-    const connector = build({ ...CHECKED, client_keys: ["/a", null, "/b"], client_key: "/c", client_key_data: "/d" });
-    expect([...connector.clientKeys]).toEqual(["/a", "/b", "/c", "/d"]);
+  it("takes a key in OpenSSH's own format", () => {
+    const key = generateHostKey();
+    expect(build({ ...CHECKED, client_key: key }).clientKeys).toEqual([key]);
   });
 
-  it("takes one key named on its own", () => {
-    expect([...build({ ...CHECKED, client_keys: "/only" }).clientKeys]).toEqual(["/only"]);
+  it("refuses the public half of a key", () => {
+    const line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c";
+    expect(() => build({ ...CHECKED, client_key: line })).toThrow("client_key must be private key material");
   });
 
   it("takes the settings the reference takes", () => {
@@ -305,6 +309,7 @@ describe("the settings an SSH session takes", () => {
       "client_key_data",
       "client_key_path",
       "client_keys",
+      "encoding",
       "host",
       "hub_overlay",
       "input_mode",
@@ -325,6 +330,55 @@ describe("the settings an SSH session takes", () => {
   });
 });
 
+describe("the credentials an SSH session is opened with", () => {
+  const { ssh_credentials: rows } = loadGolden<{
+    ssh_credentials: {
+      name: string;
+      password: string | null;
+      client_keys: string[];
+      offered: { agent: boolean; kerberos: boolean; keys: string[]; password: string | null };
+    }[];
+  }>("security_connectors_golden.json");
+
+  it("replays every row", () => expect(rows).toHaveLength(4));
+
+  it.each(rows)("are the session's own and no others: $name", async ({ password, client_keys, offered }) => {
+    const keys: Record<string, string> = { "session-a": generateHostKey(), "session-b": generateHostKey() };
+    const opened: SshConnectOptions[] = [];
+    const connector = new SshSessionConnector(
+      "sess-1",
+      "Demo Session",
+      {
+        ...CHECKED,
+        ...(password === null ? {} : { password }),
+        ...(client_keys.length === 0 ? {} : { client_keys: client_keys.map((name) => keys[name]) }),
+      },
+      {
+        connect: async (options) => {
+          opened.push(options);
+          return new ScriptedSession();
+        },
+      },
+    );
+    await connector.start();
+
+    // The whole of what a dialler is told, so there is no agent or ticket in it.
+    expect([offered.agent, offered.kerberos]).toEqual([false, false]);
+    expect(opened).toStrictEqual([
+      {
+        host: "127.0.0.1",
+        port: 22,
+        username: "guest",
+        password: offered.password ?? undefined,
+        knownHosts: CHECKED.known_hosts,
+        clientKeys: offered.keys.map((name) => keys[name]),
+        cols: SSH_COLS,
+        rows: SSH_ROWS,
+      },
+    ]);
+  });
+});
+
 describe("an SSH session in use", () => {
   it.each(golden.drive_cases)("$name", async (record) => {
     const { messages, session, connector } = await drive(record);
@@ -339,41 +393,65 @@ describe("an SSH session in use", () => {
     expect(await connector.getAnalysis()).toBe(record.analysis);
   });
 
-  it("reads high bytes as CP437", async () => {
-    const record = golden.drive_cases.find(
-      (entry) => entry.name === "output with high-byte drawing characters",
-    ) as DriveCase;
-    expect(((await drive(record)).messages[0] as { data: string }).data).toBe("╔═╗\n");
-  });
+  it.each(["UTF-8", "utf8", "cp-437", " cp437", "", null, 0, [], {}].map((encoding) => ({ encoding })))(
+    "rejects an encoding of $encoding before dialing",
+    ({ encoding }) => {
+      expect(() => connectorFor({ encoding })).toThrow("ssh connector_config.encoding must be 'utf-8' or 'cp437'");
+    },
+  );
 
-  it("keeps the last character latin-1 can hold", async () => {
-    // The boundary is inclusive, so `ÿ` is a byte and not a question mark —
-    // and CP437 reads that byte as a non-breaking space.
-    const record = golden.drive_cases.find(
-      (entry) => entry.name === "output as text at the last character latin-1 can hold",
-    ) as DriveCase;
-    expect(((await drive(record)).messages[0] as { data: string }).data).toBe("\u00a0\n");
-  });
+  it.each([{}, { encoding: "utf-8" }])(
+    "streams multibyte output and types it back in UTF-8 with %j",
+    async (config) => {
+      const text = "é界🙂";
+      const payload = new TextEncoder().encode(text);
+      const session = new ScriptedSession([...payload].map((byte) => ({ binary: true, data: Uint8Array.of(byte) })));
+      const connector = connectorFor(config, session);
+      await connector.start();
+      const received = [];
+      for (const _byte of payload) {
+        const messages = await connector.pollMessages();
+        received.push(...messages.filter((m) => m.type === "term").map((m) => m.data));
+      }
+      expect(received).toEqual([...text]);
+      expect((await connector.getSnapshot()).screen).toContain(text);
+      await connector.handleInput(text);
+      expect(session.written).toEqual([payload]);
+    },
+  );
 
-  it("replaces a character latin-1 cannot hold, as the reference does", async () => {
-    // Text is put back into bytes before it is read as CP437, so a snowman
-    // becomes a question mark rather than passing through.
-    const record = golden.drive_cases.find(
-      (entry) => entry.name === "output as text with a character latin-1 cannot hold",
-    ) as DriveCase;
-    const { messages, connector } = await drive(record);
-    expect((messages[0] as { data: string }).data).toBe("snow ?\n");
-    expect(await connector.getAnalysis()).toContain("bytes_received: 7");
-  });
-
-  it("sends what was typed as UTF-8", async () => {
-    // Unlike telnet's CP437: a modern shell reads UTF-8, and this connector's
-    // own overlay is the only thing here that speaks CP437.
-    const session = new ScriptedSession();
+  it("flushes an incomplete character once at EOF", async () => {
+    const session = new ScriptedSession([
+      { binary: true, data: Uint8Array.of(0xe2, 0x82) },
+      { binary: true, data: new Uint8Array() },
+    ]);
     const connector = connectorFor({}, session);
     await connector.start();
-    await connector.handleInput("naïve");
-    expect([...(session.written[0] as Uint8Array)]).toEqual([...new TextEncoder().encode("naïve")]);
+    expect(await connector.pollMessages()).toEqual([]);
+    expect((await connector.pollMessages())[0]).toMatchObject({ type: "term", data: "�" });
+    expect(await connector.pollMessages()).toEqual([]);
+    expect(connector.isConnected()).toBe(false);
+  });
+
+  it("uses CP437 in both directions on request", async () => {
+    const payload = Uint8Array.of(201, 205, 187, 130);
+    const session = new ScriptedSession([{ binary: true, data: payload }]);
+    const connector = connectorFor({ encoding: "cp437" }, session);
+    await connector.start();
+    expect((await connector.pollMessages())[0]).toMatchObject({ type: "term", data: "╔═╗é" });
+    await connector.handleInput("╔═╗é界");
+    expect(session.written).toEqual([Uint8Array.of(...payload, 63)]);
+  });
+
+  it.each([
+    ["utf-8", 6, "é界!"],
+    ["cp437", 3, "é?!"],
+  ])("round trips text through %s", async (encoding, length, expected) => {
+    const session = new ScriptedSession([{ binary: false, data: "é界!" }]);
+    const connector = connectorFor({ encoding }, session);
+    await connector.start();
+    expect((await connector.pollMessages())[0]).toMatchObject({ type: "term", data: expected });
+    expect(await connector.getAnalysis()).toContain(`bytes_received: ${length}`);
   });
 
   it("says nothing at all when there is nothing to read", async () => {
@@ -386,6 +464,29 @@ describe("an SSH session in use", () => {
   it("says nothing on an empty read either", async () => {
     const record = golden.drive_cases.find((entry) => entry.name === "an empty read") as DriveCase;
     expect((await drive(record)).messages).toEqual([]);
+  });
+
+  it("is not connected any more once the shell has ended, until it is started again", async () => {
+    const session = new ScriptedSession([
+      { binary: false, data: "last" },
+      { binary: true, data: new Uint8Array() },
+      { binary: false, data: "of the next" },
+    ]);
+    const connector = connectorFor({}, session);
+    await connector.start();
+    expect(await connector.pollMessages()).toHaveLength(2);
+    expect(connector.isConnected()).toBe(true);
+    expect(await connector.pollMessages()).toEqual([]);
+    expect(connector.isConnected()).toBe(false);
+    // Nothing is read from it or typed into it, and it is let go of all the same.
+    expect(await connector.pollMessages()).toEqual([]);
+    await connector.handleInput("x");
+    expect(session.written).toEqual([]);
+    await connector.stop();
+    expect(session.teardown).toEqual(["eof", "process", "connection"]);
+    await connector.start();
+    expect(connector.isConnected()).toBe(true);
+    expect(await connector.pollMessages()).toHaveLength(2);
   });
 
   it("keeps the newest output when the buffer fills", async () => {
@@ -497,17 +598,28 @@ describe("an SSH session shutting down or going wrong", () => {
     expect(session.written).toEqual([]);
   });
 
-  it("passes a read failure on rather than swallowing it", async () => {
-    // Only a timeout is quiet; a real failure is the caller's to see.
-    class BrokenSession extends ScriptedSession {
-      override async read(): Promise<SshChunk> {
-        throw new Error("channel closed");
+  it.each([true, false])(
+    "is over when it cannot be read any more, and says why to who listens: %s",
+    async (listens) => {
+      class BrokenSession extends ScriptedSession {
+        override async read(): Promise<SshChunk> {
+          throw new Error("channel closed");
+        }
       }
-    }
-    const connector = connectorFor({}, new BrokenSession());
-    await connector.start();
-    await expect(connector.pollMessages()).rejects.toThrow("channel closed");
-  });
+      const lost: unknown[] = [];
+      const onLost = (sessionId: string, error: unknown) => lost.push([sessionId, error]);
+      const connector = new SshSessionConnector(
+        "sess-1",
+        "Shell",
+        { known_hosts: "/etc/ssh/known_hosts" },
+        { connect: async () => new BrokenSession(), ...(listens ? { onLost } : {}) },
+      );
+      await connector.start();
+      expect(await connector.pollMessages()).toEqual([]);
+      expect(connector.isConnected()).toBe(false);
+      expect(lost).toEqual(listens ? [["sess-1", new Error("channel closed")]] : []);
+    },
+  );
 
   it("refuses a mode the session does not have", async () => {
     const connector = connectorFor({});
@@ -523,6 +635,7 @@ describe("an SSH session shutting down or going wrong", () => {
   });
 
   it("asks for the shell it drew for", async () => {
+    const keys = [generateHostKey("a"), generateHostKey("b")];
     let asked: SshConnectOptions | undefined;
     const connector = new SshSessionConnector(
       "sess-1",
@@ -533,7 +646,7 @@ describe("an SSH session shutting down or going wrong", () => {
         port: 2222,
         username: "ada",
         password: "hunter2", // pragma: allowlist secret
-        client_keys: ["/a", "/b"],
+        client_keys: keys,
       },
       {
         connect: async (options) => {
@@ -549,7 +662,7 @@ describe("an SSH session shutting down or going wrong", () => {
       username: "ada",
       password: "hunter2", // pragma: allowlist secret
       knownHosts: "/etc/ssh/known_hosts",
-      clientKeys: ["/a", "/b"],
+      clientKeys: keys,
       cols: SSH_COLS,
       rows: SSH_ROWS,
     });

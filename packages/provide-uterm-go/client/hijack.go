@@ -15,10 +15,13 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // DefaultTimeout is the per-request timeout used when none is configured, in
@@ -104,7 +107,9 @@ func NewHijackClient(baseURL string, opts ...Option) *HijackClient {
 		opt(c)
 	}
 	if c.httpClient == nil {
-		c.httpClient = &http.Client{}
+		// A redirect is an answer like any other, as httpx treats it: following
+		// one would send a hijack's keystrokes to whoever wrote the Location.
+		c.httpClient = egress.NamedClient(nil)
 	}
 	return c
 }
@@ -144,18 +149,18 @@ func (c *HijackClient) sp(sessionID string) (string, error) {
 
 // -- request core ---------------------------------------------------------
 
-// doRequest issues an HTTP request and returns the decoded body. On success it
-// returns (body, nil). On a non-2xx response or a transport failure it returns
-// (nil, *APIError) whose Body carries the decoded response, mirroring the
-// (ok, body) contract of the Python _request helper.
+// doRequest issues an HTTP request and returns the status, 0 when there was no
+// response, and the decoded body. On a non-2xx response or a transport failure the
+// body is nil and the error an *APIError whose Body carries the decoded response,
+// mirroring the (ok, body) contract of the Python _request helper.
 func (c *HijackClient) doRequest(
 	ctx context.Context,
 	method, path string,
 	body map[string]any,
 	params url.Values,
 	timeout time.Duration,
-) (any, error) {
-	logger := ptel.GetLogger(ctx, "provide.uterm.client.hijack")
+) (int, any, error) {
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.client.hijack")
 
 	if timeout <= 0 {
 		timeout = c.timeout
@@ -165,21 +170,21 @@ func (c *HijackClient) doRequest(
 
 	fullURL, err := c.buildURL(path, params)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 
 	var reader io.Reader
 	if body != nil {
 		encoded, mErr := json.Marshal(body)
 		if mErr != nil {
-			return nil, c.transportError(logger, method, path, mErr)
+			return 0, nil, c.transportError(logger, mErr)
 		}
 		reader = bytes.NewReader(encoded)
 	}
 
 	req, err := http.NewRequestWithContext(reqCtx, method, fullURL, reader)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -191,24 +196,26 @@ func (c *HijackClient) doRequest(
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, err)
 	}
 
 	decoded := decodeBody(raw)
+	if resp.StatusCode/100 == 3 {
+		// It is not followed, and where it leads is not said.
+		decoded = map[string]any{"error": "redirect refused: HTTP " + strconv.Itoa(resp.StatusCode)}
+	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return decoded, nil
+		return resp.StatusCode, decoded, nil
 	}
 
-	logger.Warn("HijackClient request failed",
-		"method", method, "path", path,
-		"status", resp.StatusCode, "body", sanitize(decoded))
-	return nil, &APIError{
+	logger.Warn("HijackClient request failed", "status", resp.StatusCode)
+	return resp.StatusCode, nil, &APIError{
 		StatusCode: resp.StatusCode,
 		Body:       decoded,
 		Message:    extractError(decoded),
@@ -228,14 +235,16 @@ func (c *HijackClient) buildURL(path string, params url.Values) (string, error) 
 }
 
 // transportError logs and wraps a transport-level failure, matching the
-// Python client's (False, {"error": str(exc)}) fallback.
-func (c *HijackClient) transportError(logger *slog.Logger, method, path string, err error) *APIError {
-	logger.Warn("HijackClient request failed", "method", method, "path", path, "error", err.Error())
+// Python client's (False, {"error": str(exc)}) fallback. No error repeats the URL, which may
+// hold a password.
+func (c *HijackClient) transportError(logger *slog.Logger, err error) *APIError {
+	said := egress.ErrorText(err)
+	logger.Warn("HijackClient request failed", "error", err)
 	return &APIError{
 		StatusCode: 0,
 		Transport:  true,
-		Message:    err.Error(),
-		Body:       map[string]any{"error": err.Error()},
+		Message:    said,
+		Body:       map[string]any{"error": said},
 	}
 }
 
@@ -247,15 +256,20 @@ func (c *HijackClient) requestObject(
 	params url.Values,
 	timeout time.Duration,
 ) (map[string]any, error) {
-	v, err := c.doRequest(ctx, method, path, body, params, timeout)
+	_, v, err := c.doRequest(ctx, method, path, body, params, timeout)
 	if err != nil {
 		return nil, err
 	}
+	return object(v), nil
+}
+
+// object is the answer of an endpoint that answers an object. Another one is its data, as
+// the tools show it.
+func object(v any) map[string]any {
 	if m, ok := v.(map[string]any); ok {
-		return m, nil
+		return m
 	}
-	// Defensive: an object endpoint returned a non-object body.
-	return map[string]any{"raw": v}, nil
+	return map[string]any{"data": v}
 }
 
 // requestAny issues a request whose successful body may be any JSON value
@@ -266,7 +280,8 @@ func (c *HijackClient) requestAny(
 	params url.Values,
 	timeout time.Duration,
 ) (any, error) {
-	return c.doRequest(ctx, method, path, nil, params, timeout)
+	_, v, err := c.doRequest(ctx, method, path, nil, params, timeout)
+	return v, err
 }
 
 // decodeBody parses raw response bytes into a JSON value, falling back to
@@ -279,7 +294,7 @@ func (c *HijackClient) requestAny(
 // a caller cannot tell a JSON body from a non-JSON one. Python's r.json() —
 // json.loads on the full text — rejects trailing bytes, and so does this.
 func decodeBody(raw []byte) any {
-	if !json.Valid(raw) {
+	if !boundedjson.Within(raw, boundedjson.MaxDepth) || !json.Valid(raw) {
 		return map[string]any{"raw": string(raw)}
 	}
 	var v any

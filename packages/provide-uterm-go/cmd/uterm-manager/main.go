@@ -10,7 +10,6 @@ package main
 
 import (
 	"context"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -18,8 +17,11 @@ import (
 	"strconv"
 	"sync"
 	"syscall"
+	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/manager"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // parseArgs applies the simple --host/--port/--log-level flags onto cfg,
@@ -47,46 +49,42 @@ func main() {
 	parseArgs(&cfg, os.Args[1:])
 
 	if err := run(cfg); err != nil {
-		slog.Error("swarm_manager_failed", "error", err.Error())
+		diagnostics.GetLogger(context.Background(), "provide.uterm.manager").Error("swarm_manager_failed")
 		os.Exit(1)
 	}
 }
 
-// run builds the app, starts background loops, and serves HTTP until a signal
-// (or auto-shutdown) fires, mirroring AgentManager.run.
+// run builds the app, starts the background loops, and serves HTTP until a signal (or
+// auto-shutdown) ends it, mirroring AgentManager.run. The workers end with it, and the
+// fleet is written down for the next start.
 func run(cfg manager.ManagerConfig) error {
-	logger := slog.Default()
+	logger := diagnostics.GetLogger(context.Background(), "provide.uterm.manager")
 	s, handler, err := manager.CreateManagerApp(cfg, manager.AppOptions{})
 	if err != nil {
 		return err
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	var wg sync.WaitGroup
-	s.M.StartBackground(ctx, &wg)
-
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	srv := &http.Server{Addr: addr, Handler: handler} //nolint:gosec // operator-configured bind
-	s.M.Shutdown = func() { _ = srv.Shutdown(context.Background()) }
-
-	// Translate SIGINT/SIGTERM into a graceful shutdown.
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		<-sigCh
-		logger.Info("swarm_manager_stopping")
-		_ = srv.Shutdown(context.Background())
-	}()
-
-	logger.Info("swarm_manager_starting", "host", cfg.Host, "port", cfg.Port)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		cancel()
-		wg.Wait()
-		return err
+	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
+	if err != nil {
+		return err // the state on disk is that of whoever listens there
 	}
-	cancel()
-	wg.Wait()
-	return nil
+	signalled, forget := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer forget()
+	ctx, end := context.WithCancel(signalled)
+	defer end()
+	s.M.Shutdown = end
+
+	background, stop := context.WithCancel(context.Background())
+	var loops sync.WaitGroup
+	s.M.StartBackground(background, &loops)
+
+	logger.Info("swarm_manager_starting", "port", cfg.Port)
+	err = webserver.Serve(ctx, &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout}, ln)
+	logger.Info("swarm_manager_stopping")
+	stop()
+	loops.Wait()
+	s.M.Close(err == nil)
+	return err
 }
+
+// readHeaderTimeout is how long a client may take to send its headers.
+const readHeaderTimeout = 30 * time.Second

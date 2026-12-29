@@ -18,7 +18,7 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { parse as parseToml } from "smol-toml";
+import { parse as parseToml, type TomlError } from "smol-toml";
 
 /** A configuration that cannot be loaded. Stands in for the reference's `ValueError`. */
 export class ConfigLoadError extends Error {}
@@ -146,8 +146,11 @@ export function parseTomlDocument(text: string): Record<string, unknown> {
     return parseToml(text) as Record<string, unknown>;
   } catch (error) {
     // Named as a configuration problem: the parser's own message says what is
-    // wrong with the bytes but nothing about which file was being read.
-    throw new ConfigLoadError(`invalid TOML: ${(error as Error).message}`);
+    // wrong with the bytes but nothing about which file was being read. Below
+    // it the parser quotes the lines around, and any of them may hold a secret.
+    const { message, line, column } = error as TomlError;
+    const [, wrong] = /^Invalid TOML document: (.*)$/m.exec(message) as RegExpExecArray;
+    throw new ConfigLoadError(`invalid TOML: ${wrong} (at line ${line}, column ${column})`);
   }
 }
 

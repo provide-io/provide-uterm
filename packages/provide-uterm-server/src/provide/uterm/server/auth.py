@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import re
+import string
 import threading
 import time  # noqa: F401  # re-exported so legacy ``auth.time`` monkeypatches reach the webhook replay clock
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, unquote
 
 from provide.telemetry import get_logger
+from provide.uterm.json_nesting import check_token
 from provide.uterm.server.api_keys import canonical_tenant_id
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.auth_roles import (
@@ -24,12 +26,14 @@ from provide.uterm.server.auth_webhook import (
     WebhookIdentityProvider,
 )
 from provide.uterm.server.bridge.identity import IdentityProvider, Principal
+from provide.uterm.server.public_key_text import algorithms_for_key
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
     from fastapi import Request, WebSocket
 
+    from provide.uterm.server.jwks import JwksClient
     from provide.uterm.server.models import AuthConfig
 
 # Explicit re-export list for mypy strict mode. ``Principal`` is the
@@ -45,35 +49,27 @@ __all__ = [
     "Principal",
     "WebhookIdentityProvider",
     "extract_bearer_token",
+    "name_in_cookie",
     "resolve_http_principal",
 ]
 
 logger = get_logger(__name__)
 
 
-# Module-level cache: jwks_url → PyJWKClient instance.
-# PyJWKClient fetches and caches the JWKS document internally; sharing one
+# Module-level cache: (jwks_url, egress proxy) → JwksClient instance.
+# JwksClient fetches and caches the JWKS document internally; sharing one
 # instance per URL avoids a redundant HTTP round-trip on every token validation.
 # Capped at 16 entries — in practice this is always 1 (one issuer per deployment).
 # Protected by a threading.Lock because _resolve_jwt_key may run in a worker
 # thread (via resolve_principal's asyncio.to_thread) concurrently with the
 # event-loop thread.
-_JWKS_CLIENT_CACHE: dict[str, Any] = {}
+_JWKS_CLIENT_CACHE: dict[tuple[str, str | None], JwksClient] = {}
 _JWKS_CLIENT_CACHE_MAX = 16
 _JWKS_CLIENT_CACHE_LOCK = threading.Lock()
 
 
-def _provider(auth: AuthConfig, api_key_store: Any = None) -> LocalIdentityProvider:
-    return LocalIdentityProvider(auth, api_key_store)
-
-
-def _cookie_value(cookies: dict[str, str], key: str) -> str | None:
-    value = cookies.get(key)
-    if value is None:
-        return None
-    text = str(value).strip()
-    return text or None
-
+#: Seconds since 1970; a token may name an end that no float can hold.
+_NO_END_IN_SIGHT = 2**53
 
 _ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
 _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
@@ -82,69 +78,37 @@ _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 def _admin_session_scope_from_claims(claims: dict[str, Any]) -> str | None:
     """Confine a JWT's ``admin`` role to a single session, when it asks to be.
 
-    Mirrors the tunnel share-operator principal: an issuer that wants to grant
-    admin over one session emits this claim, and ``LocalAuthorizationProvider``
+    An issuer that wants to grant admin over one session, managing it included,
+    emits this claim, and ``LocalAuthorizationProvider``
     then treats the principal as admin for that session only, never globally.
-    Absent or malformed claims leave the scope unset, so existing tokens keep
-    their current meaning.
+    A token without the claim is unscoped. One whose claim cannot be read is
+    refused: the issuer meant to confine it, so "unscoped" would be the widest
+    possible reading of a token that asked for the narrowest.
     """
 
-    raw = claims.get(_ADMIN_SESSION_SCOPE_CLAIM)
-    if raw is None:
+    if _ADMIN_SESSION_SCOPE_CLAIM not in claims:
         return None
-    text = str(raw).strip()
-    return text if _ADMIN_SESSION_SCOPE.fullmatch(text) else None
+    raw = claims[_ADMIN_SESSION_SCOPE_CLAIM]
+    text = raw.strip() if isinstance(raw, str) else ""
+    if not _ADMIN_SESSION_SCOPE.fullmatch(text):
+        raise ValueError(f"invalid {_ADMIN_SESSION_SCOPE_CLAIM} claim")
+    return text
 
 
-def _roles_from_claims(claims: dict[str, Any], auth: AuthConfig) -> frozenset[str]:
-    return _provider(auth)._roles_from_claims(claims)
+# A cookie carries printable ASCII. The percent sign is the escape, so it is one itself.
+_PLAIN_IN_COOKIE = (string.punctuation + " ").replace("%", "")
 
 
-def _scopes_from_claims(claims: dict[str, Any], auth: AuthConfig) -> frozenset[str]:
-    return _provider(auth)._scopes_from_claims(claims)
-
-
-def _resolve_jwt_key(token: str, auth: AuthConfig) -> Any:
-    return _provider(auth)._resolve_jwt_key(token)
-
-
-def _principal_from_jwt_token(token: str, auth: AuthConfig) -> Principal:
-    return _provider(auth)._principal_from_jwt_token(token)
-
-
-def _principal_from_header_auth(
-    headers: Any,
-    cookies: dict[str, str],
-    auth: AuthConfig,
-) -> Principal:
-    return _provider(auth)._principal_from_header_auth(headers, cookies)
-
-
-def _anonymous_principal() -> Principal:
-    return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
-
-
-def _resolve_principal(
-    headers: Any,
-    cookies: dict[str, str],
-    auth: AuthConfig,
-    api_key_store: Any,
-) -> Principal:
-    connection = _HeadersAndCookies(headers=headers, cookies=cookies)
-    return _provider(auth, api_key_store).resolve_principal_sync(connection)  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
-
-
-@dataclass(slots=True)
-class _HeadersAndCookies:
-    headers: Any = field(default_factory=dict)
-    cookies: dict[str, str] = field(default_factory=dict)
+def name_in_cookie(name: str) -> str:
+    """The principal cookie's text for *name*, whatever characters a token has put in it."""
+    return quote(name, safe=_PLAIN_IN_COOKIE, errors="replace")
 
 
 def extract_bearer_token(headers: Any) -> str | None:
-    authorization = str(headers.get("authorization", "")).strip()
-    if not authorization:
+    authorization = headers.get("authorization")
+    if authorization is None:
         return None
-    parts = authorization.split(" ", 1)
+    parts = str(authorization).strip().split(" ", 1)
     if len(parts) != 2:
         return None
     scheme, token = parts
@@ -154,16 +118,32 @@ def extract_bearer_token(headers: Any) -> str | None:
     return token or None
 
 
+def _claim(claims: object, name: str) -> Any:
+    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``.
+
+    Cloudflare Access puts what an identity provider says below ``custom``. A
+    name may have dots of its own, as that of ``https://example.com/roles``: a
+    claim whose name is all that is left of the path comes first.
+    """
+    if not isinstance(claims, dict):
+        return None
+    if name in claims:
+        return claims[name]
+    first, dot, below = name.partition(".")
+    return _claim(claims.get(first), below) if dot else None
+
+
 class LocalIdentityProvider(IdentityProvider):
     """Standard AGPL RBAC implementation of IdentityProvider."""
 
-    def __init__(self, auth: AuthConfig, api_key_store: Any = None):
+    def __init__(self, auth: AuthConfig, api_key_store: Any = None, *, egress_proxy_url: str | None = None):
         self.auth = auth
         self.api_key_store = api_key_store
+        self.egress_proxy_url = egress_proxy_url
 
     async def resolve_principal(self, connection: Request | WebSocket) -> Principal:
         # resolve_principal_sync can block on a synchronous JWKS network fetch
-        # (PyJWKClient.get_signing_key_from_jwt on a cache miss), so offload it
+        # (JwksClient.get_signing_key_from_jwt on a cache miss), so offload it
         # to a worker thread rather than running it on the event loop.
         return await asyncio.to_thread(self.resolve_principal_sync, connection)
 
@@ -181,21 +161,19 @@ class LocalIdentityProvider(IdentityProvider):
             # Finding #4: when trusted_proxy_ips is configured, only callers
             # from those source IPs may set X-Uterm-Role.  Other callers fall
             # through to the anonymous principal (same shape as a missing JWT).
-            trusted = list(getattr(self.auth, "trusted_proxy_ips", ()) or [])
+            trusted = self.auth.trusted_proxy_ips
             if trusted:
                 source = self._connection_source_ip(connection)
                 if source not in trusted:
-                    logger.warning(
-                        "header_auth_rejected_untrusted_source source=%s trusted=%s",
-                        source,
-                        sorted(trusted),
-                    )
+                    logger.warning("header_auth_rejected_untrusted_source")
                     audit_event(
                         "auth.failure",
                         detail={"method": "header", "reason": "untrusted_source", "source_ip": source},
                     )
                     return self._anonymous_principal()
             return self._principal_from_header_auth(headers, cookies)
+        if mode in {"api_key", "webhook"}:
+            return self._anonymous_principal()  # an API key would have been found above
         if mode != "jwt":
             raise ValueError(f"unknown auth mode: {mode!r}")
 
@@ -205,11 +183,11 @@ class LocalIdentityProvider(IdentityProvider):
         try:
             principal = self._principal_from_jwt_token(token)
         except Exception as exc:
-            logger.warning("jwt_auth_failed error=%s", exc)
+            logger.warning("jwt_auth_failed error=%s", type(exc).__name__)
             audit_event("auth.failure", detail={"error": str(exc)})
             return self._anonymous_principal()
 
-        audit_event("auth.success", principal=principal.subject_id)
+        audit_event("auth.success", principal=principal.subject_id, tenant_id=principal.tenant_id)
         return principal
 
     @staticmethod
@@ -221,8 +199,7 @@ class LocalIdentityProvider(IdentityProvider):
         ``trusted_proxy_ips`` is to authenticate the *transport peer*, not
         any header the peer claims.
         """
-        client = getattr(connection, "client", None)
-        host = getattr(client, "host", None) if client is not None else None
+        host = getattr(getattr(connection, "client", None), "host", None)
         return str(host) if host else ""
 
     def _cookie_value(self, cookies: dict[str, str], key: str) -> str | None:
@@ -233,28 +210,22 @@ class LocalIdentityProvider(IdentityProvider):
         return text or None
 
     def _roles_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
-        raw = claims.get(self.auth.jwt_roles_claim)
+        raw = _claim(claims, self.auth.jwt_roles_claim)
+        pieces: list[Any] = []
         if isinstance(raw, str):
-            pieces = [part.strip().lower() for part in re.split(r"[,\s]+", raw) if part.strip()]
+            pieces = re.split(r"[,\s]+", raw)
         elif isinstance(raw, list):
-            pieces = [str(part).strip().lower() for part in raw if str(part).strip()]
-        else:
-            pieces = []
+            pieces = raw
         # Prefer claim roles when any known role is present. When the claim is
         # empty or only unknown values (typical Cloudflare Access JWTs have no
         # roles claim), apply jwt_default_role if configured, else
         # _filter_known_roles falls back to viewer. Matches Go's
         # rolesFromClaims / C#'s RolesFromClaimList.
-        known = frozenset(role for role in pieces if role in _KNOWN_ROLES)
-        if known:
-            return known
-        default_role = str(self.auth.jwt_default_role or "").strip()
-        if default_role:
-            return _filter_known_roles([default_role])
-        return _filter_known_roles(pieces)
+        known = _KNOWN_ROLES.intersection(str(part).strip().lower() for part in pieces)
+        return known or _filter_known_roles([self.auth.jwt_default_role])
 
     def _scopes_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
-        raw = claims.get(self.auth.jwt_scopes_claim)
+        raw = _claim(claims, self.auth.jwt_scopes_claim)
         if isinstance(raw, str):
             return frozenset(part.strip() for part in raw.split() if part.strip())
         if isinstance(raw, list):
@@ -263,40 +234,42 @@ class LocalIdentityProvider(IdentityProvider):
 
     def _resolve_jwt_key(self, token: str) -> Any:
         if self.auth.jwt_jwks_url:
-            import jwt
+            from provide.uterm.server.jwks import JwksClient
 
-            url = self.auth.jwt_jwks_url
+            source = (self.auth.jwt_jwks_url, self.egress_proxy_url)
             with _JWKS_CLIENT_CACHE_LOCK:
-                client = _JWKS_CLIENT_CACHE.get(url)
+                client = _JWKS_CLIENT_CACHE.get(source)
                 if client is None:
                     if len(_JWKS_CLIENT_CACHE) >= _JWKS_CLIENT_CACHE_MAX:
                         evict_n = _JWKS_CLIENT_CACHE_MAX // 2
                         for _k in list(_JWKS_CLIENT_CACHE)[:evict_n]:
                             del _JWKS_CLIENT_CACHE[_k]
-                    client = jwt.PyJWKClient(url, cache_keys=True, timeout=10)
-                    _JWKS_CLIENT_CACHE[url] = client
+                    client = JwksClient(self.auth.jwt_jwks_url, egress_proxy_url=self.egress_proxy_url)
+                    _JWKS_CLIENT_CACHE[source] = client
             return client.get_signing_key_from_jwt(token).key
-        if self.auth.jwt_public_key_pem:
+        if str(self.auth.jwt_public_key_pem or "").strip():
             return self.auth.jwt_public_key_pem
         raise ValueError("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode")
 
     def _principal_from_jwt_token(self, token: str) -> Principal:
         import jwt
 
+        check_token(token)
         key = self._resolve_jwt_key(token)
+        leeway = max(0, int(self.auth.clock_skew_seconds))
         claims = jwt.decode(
             token,
             key=key,
-            algorithms=list(self.auth.jwt_algorithms),
+            algorithms=algorithms_for_key(key, self.auth.jwt_algorithms),
             issuer=self.auth.jwt_issuer,
             audience=self.auth.jwt_audience,
-            leeway=max(0, int(self.auth.clock_skew_seconds)),
+            leeway=leeway,
             options={"require": ["sub", "exp"]},
         )
-        subject = str(claims.get("sub", "")).strip()
+        subject = str(claims["sub"]).strip()
         if not subject:
             raise ValueError("sub claim is required")
-        raw_tenant_claim = claims.get(self.auth.jwt_tenant_claim)
+        raw_tenant_claim = _claim(claims, self.auth.jwt_tenant_claim)
         raw_tenant = "" if raw_tenant_claim is None else str(raw_tenant_claim).strip()
         tenant = canonical_tenant_id(raw_tenant)
         if raw_tenant and tenant is None:
@@ -308,25 +281,32 @@ class LocalIdentityProvider(IdentityProvider):
             scopes=self._scopes_from_claims(claims),
             claims=claims,
             admin_session_scope=_admin_session_scope_from_claims(claims),
+            # To the second when ``jwt.decode`` takes it no more.
+            signed_in_until=float(min(int(claims["exp"]) + leeway, _NO_END_IN_SIGHT)),
         )
 
     def _anonymous_principal(self) -> Principal:
-        return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
+        return Principal(subject_id="anonymous", roles=frozenset({"viewer"}))
 
     def _principal_from_header_auth(self, headers: Any, cookies: Any) -> Principal:
+        identity_headers = (self.auth.principal_header, self.auth.role_header, self.auth.tenant_header)
+        if any(headers.get(name) is not None for name in identity_headers):
+            # The proxy has spoken for this caller. Cookies are the caller's own
+            # claim, so what the proxy left out stays absent.
+            cookies = {}
         principal = (
             headers.get(self.auth.principal_header)
-            or self._cookie_value(cookies, self.auth.principal_cookie)
+            or unquote(self._cookie_value(cookies, self.auth.principal_cookie) or "")
             or "anonymous"
         )
-        role_raw = headers.get(self.auth.role_header) or self._cookie_value(cookies, self.auth.role_cookie) or ""
+        role_raw = headers.get(self.auth.role_header) or self._cookie_value(cookies, self.auth.role_cookie)
         roles = _filter_known_roles([role_raw])
         raw_tenant = headers.get(self.auth.tenant_header) or self._cookie_value(cookies, self.auth.tenant_cookie) or ""
         tenant = canonical_tenant_id(raw_tenant)
         # A supplied-but-invalid tenant fails closed to the anonymous principal.
         if raw_tenant.strip() and tenant is None:
             return self._anonymous_principal()
-        return Principal(subject_id=str(principal), tenant_id=tenant, roles=roles, scopes=frozenset())
+        return Principal(subject_id=str(principal), tenant_id=tenant, roles=roles)
 
     def _principal_from_api_key(self, headers: Any) -> Principal | None:
         if not self.auth.api_keys_enabled:
@@ -387,7 +367,7 @@ class LocalIdentityProvider(IdentityProvider):
                 },
             )
             return None
-        audit_event("auth.success", principal=record.key_id, detail={"method": "api_key"})
+        audit_event("auth.success", principal=record.key_id, tenant_id=tenant, detail={"method": "api_key"})
         return Principal(
             subject_id=f"apikey:{record.key_id}",
             tenant_id=tenant,
@@ -397,41 +377,46 @@ class LocalIdentityProvider(IdentityProvider):
         )
 
 
-def _principal_from_api_key(headers: Any, auth: AuthConfig, api_key_store: Any) -> Principal | None:
-    """Backward-compatible module helper for API key principal resolution."""
-    return LocalIdentityProvider(auth, api_key_store)._principal_from_api_key(headers)
-
-
 class _AwaitablePrincipal:
-    """Compatibility wrapper that acts like a Principal and can also be awaited."""
+    """The principal of a connection, looked up when it is first needed.
 
-    def __init__(self, principal: Principal) -> None:
-        self._principal = principal
+    Awaiting it does so in a worker thread: verifying a token may have to fetch
+    the issuer's keys. Reading an attribute instead blocks until that is done.
+    """
+
+    def __init__(self, idp: LocalIdentityProvider, connection: Request | WebSocket) -> None:
+        self._idp = idp
+        self._connection = connection
+        self._principal: Principal | None = None
+
+    def _resolve(self) -> Principal:
+        if self._principal is None:
+            self._principal = self._idp.resolve_principal_sync(self._connection)
+        return self._principal
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._principal, name)
+        return getattr(self._resolve(), name)
 
     def __await__(self) -> Generator[Any, None, Principal]:
-        async def _resolve() -> Principal:
-            return self._principal
-
-        return _resolve().__await__()
+        return asyncio.to_thread(self._resolve).__await__()
 
 
-def _api_key_store_from(connection: object) -> Any:
-    """Pull the per-app ApiKeyStore off ``connection.app.state`` when present."""
-    app = getattr(connection, "app", None)
-    state = getattr(app, "state", None) if app is not None else None
-    return getattr(state, "uterm_api_key_store", None) if state is not None else None
+def _local_provider(connection: object, auth: AuthConfig) -> LocalIdentityProvider:
+    """The provider for *auth*, with what the app of *connection*, if any, adds to it."""
+    state = getattr(getattr(connection, "app", None), "state", None)
+    config = getattr(state, "uterm_config", None)
+    return LocalIdentityProvider(
+        auth,
+        getattr(state, "uterm_api_key_store", None),
+        egress_proxy_url=None if config is None else config.security.egress_proxy_url,
+    )
 
 
 def resolve_http_principal(request: Request, auth: AuthConfig) -> _AwaitablePrincipal:
     """Resolve a principal from a FastAPI/Starlette Request-like object."""
-    idp = LocalIdentityProvider(auth, _api_key_store_from(request))
-    return _AwaitablePrincipal(idp.resolve_principal_sync(request))
+    return _AwaitablePrincipal(_local_provider(request, auth), request)
 
 
 def resolve_ws_principal(websocket: WebSocket, auth: AuthConfig) -> _AwaitablePrincipal:
     """Resolve a principal from a FastAPI/Starlette WebSocket-like object."""
-    idp = LocalIdentityProvider(auth, _api_key_store_from(websocket))
-    return _AwaitablePrincipal(idp.resolve_principal_sync(websocket))
+    return _AwaitablePrincipal(_local_provider(websocket, auth), websocket)

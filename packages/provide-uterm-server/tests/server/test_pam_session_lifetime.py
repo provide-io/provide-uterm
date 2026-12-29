@@ -13,6 +13,7 @@ again. A PAM login owns its session: only the PAM ``close`` event removes it.
 from __future__ import annotations
 
 import asyncio
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -59,7 +60,9 @@ def env(tmp_path: Path) -> Any:
         recording=rec,
         recording_store=LocalFileRecordingStore(rec.directory),
     )
-    return _Env(hub, registry, str(tmp_path / "c.sock"), tmp_path)
+    # Keep the path short for macOS and honor TMPDIR.
+    with tempfile.TemporaryDirectory() as sockets:
+        yield _Env(hub, registry, f"{sockets}/c.sock", Path(sockets))
 
 
 @pytest.fixture
@@ -165,6 +168,7 @@ async def test_notify_payload_is_not_ephemeral() -> None:
 
 
 async def test_relay_route_payload_is_not_ephemeral() -> None:
+    from provide.uterm.server.bridge.identity import Principal
     from provide.uterm.server.routes.pam_events import pam_event_capability_handlers
 
     registry = MagicMock()
@@ -173,8 +177,9 @@ async def test_relay_route_payload_is_not_ephemeral() -> None:
     authz.can_create_session = AsyncMock(return_value=True)
     request = MagicMock()
     request.app.state = SimpleNamespace(uterm_registry=registry, uterm_authz=authz)
-    request.state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id="a", roles=set()))
-    request.json = AsyncMock(return_value={"event": "open", "username": "alice", "tty": "/dev/pts/3"})
+    request.state = SimpleNamespace(uterm_principal=Principal("a"))
+    request.headers = {"content-type": "application/json"}
+    request.body = AsyncMock(return_value=b'{"event": "open", "username": "alice", "tty": "/dev/pts/3"}')
 
     await pam_event_capability_handlers()["pam_events.ingest"](request)
 

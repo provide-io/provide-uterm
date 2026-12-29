@@ -43,6 +43,8 @@ jwt_algorithms = ["RS256"]
 # Access JWTs typically lack uterm roles — map authenticated users to a role.
 jwt_default_role = "viewer"
 clock_skew_seconds = 15
+# Access puts what your identity provider says below "custom": "custom.roles" is
+# the claim roles there. The same goes for jwt_scopes_claim and jwt_tenant_claim.
 jwt_roles_claim = "roles"
 jwt_scopes_claim = "scope"
 # jwt_jwks_url is optional when cf_access_team_domain is set:
@@ -76,6 +78,9 @@ directory = ".uterm-recordings"
 # Block private/loopback connector + RFB/litevirt dials (SSRF). Set false only
 # for lab networks that intentionally target internal VNC endpoints.
 block_private_connector_targets = true
+# The same for fetch, render and cast of the ushell connector, which only admins
+# use: the metadata address of a cloud hands out the machine's credentials.
+ushell_block_private_addresses = true
 
 # Optional: seed a graphical target for human VNC relay (RFB or litevirt).
 # [[graphical_targets]]

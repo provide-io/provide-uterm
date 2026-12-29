@@ -12,12 +12,15 @@
 package sessionlogger
 
 import (
+	"context"
 	"encoding/base64"
 	"log/slog"
+	"runtime/pprof"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/redaction"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
@@ -48,7 +51,7 @@ type Options struct {
 	FlushInterval time.Duration
 	// BatchSize triggers a flush when the buffer reaches it; zero selects 100.
 	BatchSize int
-	// Logger receives quota/flush warnings; nil selects slog.Default().
+	// Logger receives quota/flush warnings; nil selects the SDK logger.
 	Logger *slog.Logger
 	// Instance names the session instance this logger records for. Every
 	// Start passes it to the store, which continues the recording on file only
@@ -97,7 +100,7 @@ func New(store recording.Store, opts Options) *SessionLogger {
 		opts.BatchSize = 100
 	}
 	if opts.Logger == nil {
-		opts.Logger = slog.Default()
+		opts.Logger = diagnostics.GetLogger(context.Background(), "provide.uterm.sessionlogger")
 	}
 	return &SessionLogger{
 		store:              store,
@@ -106,7 +109,7 @@ func New(store recording.Store, opts Options) *SessionLogger {
 		redactor:           opts.Redactor,
 		flushInterval:      opts.FlushInterval,
 		batchSize:          opts.BatchSize,
-		logger:             opts.Logger,
+		logger:             diagnostics.Protect(opts.Logger),
 		instance:           opts.Instance,
 	}
 }
@@ -363,6 +366,7 @@ func (l *SessionLogger) flushLocked() error {
 // store failure must not kill the flusher: the batch stays buffered and the
 // next tick retries it.
 func (l *SessionLogger) periodicFlush(stop <-chan struct{}, done chan<- struct{}) {
+	pprof.SetGoroutineLabels(pprof.WithLabels(context.Background(), pprof.Labels("uterm.operation", "recording.flush")))
 	defer close(done)
 	ticker := time.NewTicker(l.flushInterval)
 	defer ticker.Stop()
@@ -376,7 +380,7 @@ func (l *SessionLogger) periodicFlush(stop <-chan struct{}, done chan<- struct{}
 				sessionID := l.sessionID
 				l.mu.Unlock()
 				l.logger.Warn("session_logger_periodic_flush_failed",
-					"session_id", sessionID, "error", err.Error())
+					"session_id", sessionID)
 			}
 		}
 	}

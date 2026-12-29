@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import time
 from unittest.mock import AsyncMock
 
 import pytest
 
 from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.runtime import HostedSessionRuntime
+from provide.uterm.server.runtime_helpers import asks_for_password
 
 
 def _make_session(session_id: str = "test-session") -> SessionDefinition:
@@ -82,6 +84,27 @@ _COMMON_PROMPTS = [
     "[sudo] password for tim:",
     "Enter passphrase for key '/root/.ssh/id_rsa':",
 ]
+
+
+@pytest.mark.parametrize(
+    ("screen", "asks"),
+    [
+        ("Password:\n \n", True),
+        ("PASSPHRASE for: x:  ", True),
+        ("password", False),
+        ("password: hunter2", False),
+        ("password\nname:", False),
+        ("password:\n$ ", False),
+        ("name:", False),
+        ("", False),
+        # Every "password" once read all the rest of the line: a minute for this one.
+        ("password " * 100_000 + "!", False),
+    ],
+)
+def test_what_asks_for_a_password(screen: str, asks: bool) -> None:
+    began = time.thread_time()
+    assert asks_for_password(screen) is asks
+    assert time.thread_time() - began < 1
 
 
 class TestCommonPromptsArmedFlag:

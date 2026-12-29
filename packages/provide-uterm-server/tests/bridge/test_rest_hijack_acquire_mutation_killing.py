@@ -25,7 +25,7 @@ that mirrors ``TermHub``'s real method signatures (see
 ``notify_hijack_changed``/``clamp_lease``, ``core_impl.py.emit_telemetry``/
 ``send_worker_if_unowned``/``append_event``/``broadcast_hijack_state``/
 ``release_rest_hijack``, and ``core_delegates_lease.py.cleanup_expired_hijack``/
-``try_acquire_rest_hijack``/``get_rest_session``). Several of the fake's
+``try_acquire_rest_hijack``). Several of the fake's
 methods deliberately drop the real signature's defaults (``notify_hijack_changed``,
 ``append_event``, ``emit_telemetry``'s ``metadata``) because every call site in
 ``_hijack_acquire`` always supplies those arguments explicitly -- making them
@@ -95,6 +95,7 @@ EXPECTED_TRY_ACQUIRE_CALL: dict[str, Any] = {
     "lease_s": 42,
     "hijack_id": FIXED_HIJACK_ID,
     "now": MONO_NOW,
+    "acquired_by": None,
 }
 
 
@@ -162,6 +163,8 @@ class _FakeRequest:
     def __init__(self, *, client_host: str | None = CLIENT_HOST, principal: _Principal | None = None) -> None:
         self.client = _Client(client_host) if client_host is not None else None
         self.state = _State(principal)
+        # No app: nobody has the lease end with the right to it.
+        self.scope: dict[str, Any] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -182,14 +185,12 @@ class _Hub:
         rate_limited: bool = False,
         acquire_result: tuple[bool, str | None] = (True, None),
         acquire_raises: BaseException | None = None,
-        get_rest_session_result: Any = None,
         release_result: tuple[bool, bool] = (True, False),
         release_raises: BaseException | None = None,
     ) -> None:
         self._rate_limited = rate_limited
         self._acquire_result = acquire_result
         self._acquire_raises = acquire_raises
-        self._get_rest_session_result = get_rest_session_result
         self._release_result = release_result
         self._release_raises = release_raises
 
@@ -202,7 +203,6 @@ class _Hub:
         self.notify_calls: list[tuple[str, bool, str | None]] = []
         self.append_event_calls: list[tuple[str, str, dict[str, Any]]] = []
         self.broadcast_calls: list[str] = []
-        self.get_rest_session_calls: list[tuple[str, str]] = []
         self.release_calls: list[tuple[str, str]] = []
 
     def allow_rest_acquire_for(self, client_id: str) -> bool:
@@ -241,10 +241,18 @@ class _Hub:
         lease_s: int,
         hijack_id: str,
         now: float,
+        acquired_by: str | None = None,
     ) -> tuple[bool, str | None]:
         assert worker_id == WID, f"try_acquire_rest_hijack got worker_id={worker_id!r}"
         self.try_acquire_calls.append(
-            {"worker_id": worker_id, "owner": owner, "lease_s": lease_s, "hijack_id": hijack_id, "now": now}
+            {
+                "worker_id": worker_id,
+                "owner": owner,
+                "lease_s": lease_s,
+                "hijack_id": hijack_id,
+                "now": now,
+                "acquired_by": acquired_by,
+            }
         )
         if self._acquire_raises is not None:
             raise self._acquire_raises
@@ -264,10 +272,6 @@ class _Hub:
 
     async def broadcast_hijack_state(self, worker_id: str) -> None:
         self.broadcast_calls.append(worker_id)
-
-    async def get_rest_session(self, worker_id: str, hijack_id: str) -> Any:
-        self.get_rest_session_calls.append((worker_id, hijack_id))
-        return self._get_rest_session_result
 
     async def release_rest_hijack(self, worker_id: str, hijack_id: str) -> tuple[bool, bool]:
         self.release_calls.append((worker_id, hijack_id))
@@ -420,14 +424,12 @@ async def test_successful_acquire_returns_the_exact_body_and_side_effects() -> N
     ``worker_id``/``enabled``/dropped-``owner`` arguments), mutmut_173-186
     (the ``hijack_acquired`` event: its type, the dropped payload, and every
     key of ``hijack_id``/``owner``/``lease_s``), mutmut_187 (broadcasting to
-    ``None`` instead of ``worker_id``), mutmut_188-190 (``get_rest_session``
-    called with ``None``/omitted entirely), mutmut_194 (the acquiring
-    principal hardcoded to ``None`` instead of read from the request) and
+    ``None`` instead of ``worker_id``), the acquiring principal hardcoded to
+    ``None``/omitted instead of read from the request, and
     mutmut_201/202/207 (the final response's ``worker_id`` key and
     ``lease_expires_at`` computed by subtracting instead of adding the
     lease)."""
-    acquired_session = SimpleNamespace(acquired_by=None)
-    hub = _Hub(acquire_result=(True, None), get_rest_session_result=acquired_session)
+    hub = _Hub(acquire_result=(True, None))
     http_request = _FakeRequest(client_host=CLIENT_HOST, principal=_Principal("alice-1"))
     result = await _call(hub, http_request, WID, REQUEST)
     assert result == {
@@ -443,9 +445,22 @@ async def test_successful_acquire_returns_the_exact_body_and_side_effects() -> N
         (WID, "hijack_acquired", {"hijack_id": FIXED_HIJACK_ID, "owner": "dashboard", "lease_s": 42})
     ]
     assert hub.broadcast_calls == [WID]
-    assert hub.get_rest_session_calls == [(WID, FIXED_HIJACK_ID)]
-    assert acquired_session.acquired_by == "alice-1"
+    assert hub.try_acquire_calls == [{**EXPECTED_TRY_ACQUIRE_CALL, "acquired_by": "/alice-1"}]
     assert hub.release_calls == []
+
+
+async def test_the_lease_that_was_taken_ends_with_the_right_to_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What that does is checked in tests/server/test_withdrawn_leases.py."""
+    asked: list[tuple[Any, ...]] = []
+
+    async def end_with_the_right(*args: Any) -> None:
+        asked.append(args)
+
+    monkeypatch.setattr(rest, "end_with_the_right", end_with_the_right)
+    hub = _Hub(acquire_result=(True, None))
+    http_request = _FakeRequest(client_host=CLIENT_HOST)
+    await _call(hub, http_request, WID, REQUEST)
+    assert asked == [(hub, http_request, WID, FIXED_HIJACK_ID)]
 
 
 async def test_successful_acquire_logs_the_exact_info_line(logger_recorder: _LoggerRecorder) -> None:
@@ -453,7 +468,7 @@ async def test_successful_acquire_logs_the_exact_info_line(logger_recorder: _Log
     body-and-side-effects assertions above stay readable): kills
     mutmut_153-155/157/164 again from a second, independent angle -- a
     differently-shaped ``request``/client than the body test."""
-    hub = _Hub(acquire_result=(True, None), get_rest_session_result=SimpleNamespace(acquired_by=None))
+    hub = _Hub(acquire_result=(True, None))
     http_request = _FakeRequest(client_host=CLIENT_HOST)
     await _call(hub, http_request, WID, REQUEST)
     assert logger_recorder.info_calls == [
@@ -511,5 +526,5 @@ async def test_compensating_resume_failure_is_logged_and_original_error_reraised
     with pytest.raises(RuntimeError, match="outer boom"):
         await _call(hub, http_request, WID, REQUEST)
     assert logger_recorder.warning_calls == [
-        ("hijack_acquire_compensating_resume_failed worker_id=%s: %s", WID, release_exc)
+        ("hijack_acquire_compensating_resume_failed worker_id=%s: %s", WID, "OSError")
     ]

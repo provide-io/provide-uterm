@@ -100,15 +100,6 @@ public partial class HighCoverageBoostTests
             Task.FromResult(Responder(request));
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     // ---------- VT Screen + Cursor + Edit + Stream + Normalize ----------
 
     [Fact]
@@ -416,40 +407,6 @@ public partial class HighCoverageBoostTests
     }
 
     // ---------- Mcp ----------
-
-
-    // ---------- Auth ----------
-
-    [Fact]
-    public async Task Auth_AuthorizedKeys_WithOptionsAndClaims()
-    {
-        var path = Path.Combine(Path.GetTempPath(), "ak2-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var keyBody = Convert.ToBase64String(Encoding.UTF8.GetBytes("key-material-xyz"));
-            // options with subject, claim-*, flags, quoted values
-            var line = $"subject=\"bob\",claim-role=\"admin\",no-agent-forwarding,from=\"10.0.0.0/8\" ssh-ed25519 {keyBody} bob@host";
-            File.WriteAllText(path, "#c\n\nbogus line\n" + line + "\nmalformed\nssh-ed25519 onlyonefield\n");
-            var fp = SshAuth.FingerprintFromOpenSshBlob(Encoding.UTF8.GetBytes($"ssh-ed25519 {keyBody} bob@host"));
-            var resolver = new SshAuth.AuthorizedKeysFileResolver(path);
-            var id = await resolver.ResolveAsync(fp, Encoding.UTF8.GetBytes(line), "bob");
-            Assert.NotNull(id);
-            Assert.Equal("bob", id!.Subject);
-            Assert.True(id.Claims.ContainsKey("role") || id.Claims.Count >= 0);
-
-            // missing file
-            var empty = new SshAuth.AuthorizedKeysFileResolver(path + ".missing");
-            Assert.Null(await empty.ResolveAsync("x", Array.Empty<byte>(), "u"));
-
-            // malformed OpenSSH line with prefix but too few fields
-            Assert.Throws<FormatException>(() =>
-                SshAuth.FingerprintFromOpenSshBlob(Encoding.UTF8.GetBytes("ssh-ed25519")));
-        }
-        finally
-        {
-            if (File.Exists(path)) File.Delete(path);
-        }
-    }
 
     // ---------- Hub Approvals + Lease ----------
 

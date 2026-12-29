@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 )
@@ -34,6 +35,16 @@ type bgEntry struct {
 func (bt *BackgroundTasks) Add(cancel context.CancelFunc, result <-chan error) {
 	bt.mu.Lock()
 	defer bt.mu.Unlock()
+	// Those that have ended are of no more interest than their context.
+	bt.entries = slices.DeleteFunc(bt.entries, func(e bgEntry) bool {
+		select {
+		case <-e.result:
+			e.cancel()
+			return true
+		default:
+			return false
+		}
+	})
 	bt.entries = append(bt.entries, bgEntry{cancel: cancel, result: result})
 }
 
@@ -98,6 +109,10 @@ type StateStore struct {
 	roleResolveTimeout time.Duration
 	tasks              *BackgroundTasks
 
+	// TenantOf says which tenant a session is of; nil knows of none. Set it
+	// before the hub serves. It runs outside the lock.
+	TenantOf func(workerID string) *string
+
 	inputBuffersMu sync.Mutex
 	inputBuffers   map[BrowserConn]string
 }
@@ -139,7 +154,7 @@ func (s *StateStore) BufferAndGetCommand(ws BrowserConn, data string) (string, b
 	s.inputBuffersMu.Lock()
 	defer s.inputBuffersMu.Unlock()
 	buf := s.inputBuffers[ws] + data
-	if len(buf) > s.maxBufferChars {
+	if runeLen(buf) > s.maxBufferChars {
 		delete(s.inputBuffers, ws)
 		return "", false
 	}
@@ -149,6 +164,13 @@ func (s *StateStore) BufferAndGetCommand(ws BrowserConn, data string) (string, b
 	}
 	s.inputBuffers[ws] = buf
 	return "", false
+}
+
+// HasPartialLine reports whether ws typed a line that is not complete yet.
+func (s *StateStore) HasPartialLine(ws BrowserConn) bool {
+	s.inputBuffersMu.Lock()
+	defer s.inputBuffersMu.Unlock()
+	return s.inputBuffers[ws] != ""
 }
 
 // containsAny reports whether s contains any byte in chars.
@@ -188,12 +210,7 @@ func (s *StateStore) TouchActivity(workerID string) {
 func (s *StateStore) GetOrCreate(workerID string) *WorkerTermState {
 	s.lock.Lock()
 	defer s.lock.Unlock()
-	st := s.registry.Get(workerID)
-	if st == nil {
-		st = NewWorkerTermState()
-		s.registry.Put(workerID, st)
-	}
-	return st
+	return s.registry.SetDefault(workerID, NewWorkerTermState())
 }
 
 // Metric emits a named metric via the configured callback, swallowing (and
@@ -212,17 +229,6 @@ func (s *StateStore) Metric(name string, value int) {
 		}
 	}()
 	s.onMetric(name, value)
-}
-
-// ClampLease clamps a lease duration into [1, 14400] seconds. Port of clamp_lease.
-func ClampLease(leaseS int) int {
-	if leaseS < 1 {
-		return 1
-	}
-	if leaseS > 14400 {
-		return 14400
-	}
-	return leaseS
 }
 
 // HasValidRESTLease reports whether st has an unexpired REST hijack session.

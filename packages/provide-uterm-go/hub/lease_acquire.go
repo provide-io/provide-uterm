@@ -21,6 +21,10 @@ import (
 // the lease is finalised under the lock; a deferred rollback clears a stuck
 // reservation on failure/cancellation.
 //
+// acquiredBy is whom the lease belongs to, as [identity.In] has them (nil when nobody
+// signed in). It is part of the lease from the moment it exists, so there is no
+// point at which another caller who has learned hijackID could release it.
+//
 // Returns (ok, reason, err). reason is "" on success (the Python None); err is
 // non-nil only for an encode failure or a cancelled context.
 func (lm *HijackLeaseManager) TryAcquireRest(
@@ -30,6 +34,7 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 	leaseS int,
 	hijackID string,
 	now float64,
+	acquiredBy *string,
 ) (ok bool, reason string, err error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
@@ -38,7 +43,7 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 	var workerWS WorkerWS
 	var workerGeneration uint64
 	var lifecycle *LifecycleReservation
-	pauseDelivered := false
+	isTunnel, pauseDelivered := false, false
 	for {
 		lm.lock.Lock()
 		st = lm.registry.Get(workerID)
@@ -61,15 +66,11 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 			lm.lock.Unlock()
 			return false, "open_mode", nil
 		}
-		if st.IsTunnelWorker {
-			lm.lock.Unlock()
-			return false, OwnedInputUnsupported, nil
-		}
 		if lm.hub.IsDashboardHijackActive(st) || lm.hub.HasValidRESTLease(st) || st.HijackPending != nil {
 			lm.lock.Unlock()
 			return false, "already_hijacked", nil
 		}
-		workerWS = st.WorkerWS
+		workerWS, isTunnel = st.WorkerWS, st.IsTunnelWorker
 		workerGeneration = st.WorkerGeneration
 		st.HijackPending = strp(hijackID)
 		lifecycle = &LifecycleReservation{
@@ -120,7 +121,13 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 	if encErr != nil {
 		return false, "", encErr
 	}
-	if sendErr := workerWS.SendText(opCtx, encoded); sendErr != nil {
+	pause := func() error {
+		if isTunnel {
+			return nil // It has no agent that could: the lease says who alone may type.
+		}
+		return workerWS.SendText(opCtx, encoded)
+	}
+	if sendErr := pause(); sendErr != nil {
 		if opCtx.Err() != nil {
 			// Cancellation: propagate like Python's CancelledError. The
 			// deferred rollback still clears the reservation; the socket is
@@ -132,12 +139,12 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 		st := lm.registry.Get(workerID)
 		// Only null the SAME socket (a mid-send reconnect must be preserved).
 		if st != nil && st.WorkerWS == workerWS {
-			st.WorkerWS = nil
+			st.clearWorker()
 		}
 		lm.lock.Unlock()
 		return false, "no_worker", nil
 	}
-	pauseDelivered = true
+	pauseDelivered = !isTunnel
 	if opCtx.Err() != nil {
 		return false, "", opCtx.Err()
 	}
@@ -160,6 +167,7 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 		AcquiredAt:     now,
 		LeaseExpiresAt: now + float64(leaseS),
 		LastHeartbeat:  now,
+		AcquiredBy:     acquiredBy,
 	}
 	st.HijackPending = nil
 	lm.lock.Unlock()

@@ -62,6 +62,13 @@ func (p *fakeProc) SignalGroup(sig syscall.Signal) error {
 	return nil
 }
 
+func (p *fakeProc) FinishGroup() {}
+
+func (p *fakeProc) GroupLives() bool {
+	_, exited := p.Poll()
+	return !exited
+}
+
 func (p *fakeProc) sent() []syscall.Signal {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -126,11 +133,40 @@ func TestWriteStateFailuresLeaveNoTempFile(t *testing.T) {
 
 func TestLoadStateUnreadableStateFile(t *testing.T) {
 	m := testManager(t, nil)
-	m.StateFile = t.TempDir() // a directory: stats fine, cannot be read
+	m.StateFile = t.TempDir() // LoadState rejects directories before opening them.
 	m.DesiredAgents = 3
 	m.LoadState()
 	if m.DesiredAgents != 3 || len(m.Agents) != 0 {
 		t.Fatal("an unreadable state file must change nothing")
+	}
+}
+
+func TestLoadStateRetriesAfterReadPermissionIsRestored(t *testing.T) {
+	m := testManager(t, nil)
+	m.DesiredAgents = 3
+	live := newAgentStatus("live")
+	m.Agents["live"] = live
+	saved := `{"desired_agents":1,"swarm_paused":true,"agents":{"saved":{"state":"running"}}}`
+	if err := os.WriteFile(m.StateFile, []byte(saved), 0o200); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(m.StateFile); err == nil {
+		t.Skip("this account can read owner-write-only files")
+	} else if !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(err)
+	}
+
+	m.LoadState()
+	if m.DesiredAgents != 3 || m.SwarmPaused || len(m.Agents) != 1 || m.Agents["live"] != live {
+		t.Fatal("a failed read changed the live swarm")
+	}
+
+	if err := os.Chmod(m.StateFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.LoadState()
+	if m.DesiredAgents != 1 || !m.SwarmPaused || m.Agents["live"] != live || m.agentState("saved") != "stopped" {
+		t.Fatal("retry must restore the saved swarm and preserve the live agent")
 	}
 }
 
@@ -171,7 +207,7 @@ func TestSpawnPolicyGateRejectsUnreadableAndInvalidBodies(t *testing.T) {
 		}
 	}()
 	defer func() { _ = ln.Close() }()
-	short := NewWebhookAgentSpawnPolicyGate("http://"+ln.Addr().String(), "", 5)
+	short := NewWebhookAgentSpawnPolicyGate("http://"+ln.Addr().String(), "", 5, nil)
 	if short.InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
 		t.Fatal("a truncated response must not allow the spawn")
 	}
@@ -180,7 +216,7 @@ func TestSpawnPolicyGateRejectsUnreadableAndInvalidBodies(t *testing.T) {
 		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
-	invalid := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 5)
+	invalid := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 5, nil)
 	if invalid.InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
 		t.Fatal("a non-JSON response must not allow the spawn")
 	}
@@ -450,36 +486,9 @@ func TestSpawnProcessLogFailures(t *testing.T) {
 func TestStopProcessTreeEscalatesToKill(t *testing.T) {
 	m := testManager(t, nil)
 	proc := &fakeProc{pid: 4242, waitErrs: []error{errWaitTimeout}}
-	m.PM.stopProcessTree("agent_001", proc, 0, time.Millisecond)
+	m.PM.stopProcessTree("agent_001", proc, time.Millisecond)
 	if got := proc.sent(); len(got) != 2 || got[0] != syscall.SIGTERM || got[1] != syscall.SIGKILL {
 		t.Fatalf("signals = %v, want TERM then KILL", got)
-	}
-}
-
-// KillAgent with no process handle falls back to the recorded pid and kills
-// that process group outright.
-func TestKillAgentFallsBackToRecordedPID(t *testing.T) {
-	m := testManager(t, nil)
-	cmd := exec.Command("sleep", "30")
-	cmd.SysProcAttr = newSysProcAttr()
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	a := newAgentStatus("agent_001")
-	a.State = "running"
-	a.PID = intPtr(cmd.Process.Pid)
-	m.Agents["agent_001"] = a
-	m.PM.KillAgent("agent_001")
-	select {
-	case <-exited:
-	case <-time.After(5 * time.Second):
-		_ = cmd.Process.Kill()
-		t.Fatal("the recorded process group was not killed")
-	}
-	if m.agentState("agent_001") != "stopped" {
-		t.Fatalf("state = %q", m.agentState("agent_001"))
 	}
 }
 
@@ -532,12 +541,9 @@ func TestUpdateCommandHistorySkipsOtherSeqs(t *testing.T) {
 // absolute; it must be refused, never resolved against a guess.
 func TestValidateConfigPathWithoutWorkingDirectory(t *testing.T) {
 	base := t.TempDir()
-	saved := absolutePath
-	t.Cleanup(func() { absolutePath = saved })
-	absolutePath = func(p string) (string, error) {
-		if filepath.IsAbs(p) {
-			return p, nil
-		}
+	saved := workingDirectory
+	t.Cleanup(func() { workingDirectory = saved })
+	workingDirectory = func() (string, error) {
 		return "", os.ErrNotExist
 	}
 	if _, rejected := validateConfigPath("agent.yaml", base, func(string) string { return "" }); rejected == nil {
@@ -644,5 +650,19 @@ func TestWriteSampleWriteFailureDropsHandle(t *testing.T) {
 	}
 	if info, _ := os.Stat(tm.Path); info.Size() != 0 {
 		t.Fatal("nothing may be written through a read-only handle")
+	}
+}
+
+// The answer that allows a spawn comes from the URL configured, not from
+// wherever that one points.
+func TestSpawnPolicyWebhookFollowsNoRedirect(t *testing.T) {
+	allowing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"allow":true}`))
+	}))
+	defer allowing.Close()
+	configured := httptest.NewServer(http.RedirectHandler(allowing.URL, http.StatusTemporaryRedirect))
+	defer configured.Close()
+	if NewWebhookAgentSpawnPolicyGate(configured.URL, "", 5, nil).InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
+		t.Error("a redirect allowed the spawn")
 	}
 }

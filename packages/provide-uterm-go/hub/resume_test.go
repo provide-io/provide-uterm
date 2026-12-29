@@ -23,7 +23,7 @@ func TestResumeStoreCreateGetConsume(t *testing.T) {
 	clk.SetMonotonic(1000)
 	s := NewInMemoryResumeStore(clk, seqTokenGen())
 
-	tok, err := s.Create(bg(), "w1", "operator", 300)
+	tok, err := s.Create(bg(), "w1", "operator", 300, "")
 	mustEqual(t, err, nil, "create err")
 	mustEqual(t, tok, "tok1", "token")
 	mustEqual(t, s.Len(), 1, "len after create")
@@ -57,7 +57,7 @@ func TestResumeStoreGetExpiredPrunes(t *testing.T) {
 	clk := NewManualClock(5000)
 	clk.SetMonotonic(1000)
 	s := NewInMemoryResumeStore(clk, seqTokenGen())
-	tok, _ := s.Create(bg(), "w1", "viewer", 10)
+	tok, _ := s.Create(bg(), "w1", "viewer", 10, "")
 	clk.SetMonotonic(1011) // past expiry (1010)
 	sess, _ := s.Get(bg(), tok)
 	if sess != nil {
@@ -70,7 +70,7 @@ func TestResumeStoreConsumeExpired(t *testing.T) {
 	clk := NewManualClock(5000)
 	clk.SetMonotonic(1000)
 	s := NewInMemoryResumeStore(clk, seqTokenGen())
-	tok, _ := s.Create(bg(), "w1", "viewer", 10)
+	tok, _ := s.Create(bg(), "w1", "viewer", 10, "")
 	clk.SetMonotonic(1011)
 	got, _ := s.Consume(bg(), tok)
 	if got != nil {
@@ -96,7 +96,7 @@ func TestResumeStoreMarkHijackOwner(t *testing.T) {
 	clk := NewManualClock(5000)
 	clk.SetMonotonic(1000)
 	s := NewInMemoryResumeStore(clk, seqTokenGen())
-	tok, _ := s.Create(bg(), "w1", "operator", 300)
+	tok, _ := s.Create(bg(), "w1", "operator", 300, "")
 	mustEqual(t, s.MarkHijackOwner(bg(), tok, true), nil, "mark err")
 	sess, _ := s.Get(bg(), tok)
 	mustTrue(t, sess.WasHijackOwner, "was owner set")
@@ -108,7 +108,7 @@ func TestResumeStoreRevoke(t *testing.T) {
 	clk := NewManualClock(5000)
 	clk.SetMonotonic(1000)
 	s := NewInMemoryResumeStore(clk, seqTokenGen())
-	tok, _ := s.Create(bg(), "w1", "viewer", 300)
+	tok, _ := s.Create(bg(), "w1", "viewer", 300, "")
 	mustEqual(t, s.Revoke(bg(), tok), nil, "revoke err")
 	mustEqual(t, s.Len(), 0, "revoked")
 }
@@ -117,18 +117,18 @@ func TestResumeStoreCleanupOnCreate(t *testing.T) {
 	clk := NewManualClock(5000)
 	clk.SetMonotonic(1000)
 	s := NewInMemoryResumeStore(clk, seqTokenGen())
-	_, _ = s.Create(bg(), "w1", "viewer", 10)
+	_, _ = s.Create(bg(), "w1", "viewer", 10, "")
 	clk.SetMonotonic(1011)
 	// Creating again should prune the expired first token.
-	_, _ = s.Create(bg(), "w2", "viewer", 10)
+	_, _ = s.Create(bg(), "w2", "viewer", 10, "")
 	mustEqual(t, s.Len(), 1, "expired pruned on create")
 	mustEqual(t, s.CleanupExpired(), 0, "nothing left to clean")
 }
 
 func TestResumeStoreDefaultTokenGen(t *testing.T) {
 	s := NewInMemoryResumeStore(nil, nil) // real clock + crypto tokens
-	a, _ := s.Create(bg(), "w", "viewer", 300)
-	b, _ := s.Create(bg(), "w", "viewer", 300)
+	a, _ := s.Create(bg(), "w", "viewer", 300, "")
+	b, _ := s.Create(bg(), "w", "viewer", 300, "")
 	if a == "" || b == "" || a == b {
 		t.Fatalf("expected distinct non-empty tokens, got %q %q", a, b)
 	}

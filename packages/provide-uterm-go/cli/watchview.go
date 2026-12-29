@@ -8,8 +8,11 @@ package cli
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // humanSize formats a byte count like the Textual app's human_size.
@@ -58,9 +61,17 @@ func (m watchModel) View() string {
 	}
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("uterm watch — "+m.tunnelID) + "\n")
-	b.WriteString(m.renderTable())
-	if m.layoutMode != "modal" {
-		b.WriteString("\n" + m.renderDetailPane())
+	switch m.layoutMode { // the requests above their details, beside them, or alone
+	case "vertical":
+		left := m.width / 2
+		beside := lipgloss.NewStyle().MaxHeight(max(m.height-3, 1))
+		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
+			beside.Width(left).MaxWidth(left).Render(m.renderTable(max(left-tableRest, 1))),
+			beside.Width(m.width-left).Render(m.renderDetailPane())))
+	case "modal":
+		b.WriteString(m.renderTable(urlWidth))
+	default:
+		b.WriteString(m.renderTable(urlWidth) + "\n" + m.renderDetailPane())
 	}
 	b.WriteString("\n" + m.renderStatusBar())
 	return b.String()
@@ -72,11 +83,16 @@ var (
 	statusStyle = lipgloss.NewStyle()
 )
 
-// renderTable renders the request table with the cursor marker.
-func (m watchModel) renderTable() string {
+const (
+	urlWidth  = 40 // of the column with the URLs, when nothing is beside the table
+	tableRest = 35 // of the other columns, with what is between them
+)
+
+// renderTable renders the request table with the cursor marker, the URLs that wide.
+func (m watchModel) renderTable(urls int) string {
 	rows := m.filtered()
 	var b strings.Builder
-	b.WriteString(headerStyle.Render(fmt.Sprintf("  %-7s %-40s %-6s %-8s %-8s", "Method", "URL", "Status", "Dur", "Size")) + "\n")
+	b.WriteString(headerStyle.Render(fmt.Sprintf("  %-7s %-*s %-6s %-8s %-8s", "Method", urls, "URL", "Status", "Dur", "Size")) + "\n")
 	if len(rows) == 0 {
 		b.WriteString("  (no requests)\n")
 		return b.String()
@@ -86,8 +102,8 @@ func (m watchModel) renderTable() string {
 		if i == m.cursor {
 			marker = "> "
 		}
-		fmt.Fprintf(&b, "%s%-7s %-40s %-6s %-8s %-8s\n",
-			marker, ex.method, truncate(ex.url, 40), statusLabel(ex), durationLabel(ex), sizeLabel(ex))
+		fmt.Fprintf(&b, "%s%-7s %-*s %-6s %-8s %-8s\n",
+			marker, ex.method, urls, truncate(ex.url, urls), statusLabel(ex), durationLabel(ex), sizeLabel(ex))
 	}
 	return b.String()
 }
@@ -105,6 +121,8 @@ func (m watchModel) renderStatusBar() string {
 	conn := "Disconnected"
 	if m.connected {
 		conn = "Connected"
+	} else if m.endedBecause != "" {
+		conn += ": " + m.endedBecause
 	}
 	filter := m.methodFilter
 	if filter == "" {
@@ -154,11 +172,11 @@ func detailLines(ex *exchange) []string {
 }
 
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
 	if n <= 1 {
-		return s[:n]
+		return screen.FirstChars(s, n)
 	}
-	return s[:n-1] + "…"
+	return screen.FirstChars(s, n-1) + "…"
 }

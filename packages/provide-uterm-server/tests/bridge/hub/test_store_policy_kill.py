@@ -53,6 +53,7 @@ class _FakeHub:
         self._resolve_browser_role = resolve_browser_role
         self._identity_provider = identity_provider
         self._delegate_roles = delegate_roles
+        self.session_tenant = {"w": "globex"}.get
 
 
 def _store(**kw: Any) -> tuple[StateStore, _FakeHub]:
@@ -187,7 +188,8 @@ async def test_resolve_role_generic_exception_wrapped(caplog: pytest.LogCaptureF
     assert excinfo.value.args == ("w",)  # error carries the worker_id, not None
     # Exact message pins the worker_id + error args and the format string.
     assert any(
-        "resolve_browser_role_failed worker_id=w error=nope [provide.uterm.server.bridge.hub.store]" in r.getMessage()
+        "resolve_browser_role_failed worker_id=w error=ValueError [provide.uterm.server.bridge.hub.store]"
+        in r.getMessage()
         for r in caplog.records
     )
 
@@ -290,6 +292,7 @@ async def test_prepare_context_no_principal_uses_browser_role() -> None:
     assert ctx.client_id == "anonymous"
     assert ctx.action == "send"
     assert ctx.metadata == {}
+    assert (ctx.tenant_id, ctx.session_tenant_id) == (None, "globex")
 
 
 async def test_prepare_context_missing_worker_role_none() -> None:
@@ -314,7 +317,7 @@ async def test_prepare_context_ws_without_state_attr_is_clean() -> None:
 
 async def test_prepare_context_principal_admin_overrides_role_and_projects_metadata() -> None:
     store, hub = _store()
-    principal = Principal(subject_id="u-1", roles=frozenset({"admin", "viewer"}))
+    principal = Principal(subject_id="u-1", tenant_id="acme", roles=frozenset({"admin", "viewer"}))
     ws = _ws_with_principal(principal)
     st = WorkerTermState()
     st.browsers = {ws: "viewer"}
@@ -323,6 +326,7 @@ async def test_prepare_context_principal_admin_overrides_role_and_projects_metad
     ctx = await store.prepare_policy_context(ws, "w")
     assert ctx.role == "admin"  # principal admin overrides the browser viewer role
     assert ctx.client_id == "u-1"
+    assert (ctx.tenant_id, ctx.session_tenant_id) == ("acme", "globex")
     # JSON-safe projection: ONLY subject_id + sorted roles.
     assert ctx.metadata == {"principal": {"subject_id": "u-1", "roles": ["admin", "viewer"]}}
 
@@ -353,10 +357,11 @@ async def test_prepare_context_string_principal_branch() -> None:
     ctx = await store.prepare_policy_context(ws, "w")
     assert ctx.role == "operator"  # string principal → no role override
     assert ctx.client_id == "anon-token"
+    assert ctx.tenant_id is None
     assert ctx.metadata == {"principal": "anon-token"}
 
 
-async def test_prepare_context_uses_identity_provider_when_present() -> None:
+async def test_prepare_context_asks_the_identity_provider_only_about_somebody_unknown() -> None:
     captured: list[Any] = []
 
     class _IdP:
@@ -365,8 +370,12 @@ async def test_prepare_context_uses_identity_provider_when_present() -> None:
             return Principal(subject_id="idp-user", roles=frozenset({"admin"}))
 
     store, _ = _store(identity_provider=_IdP())
-    ws = _ws_with_principal(Principal(subject_id="ignored", roles=frozenset({"viewer"})))
+    known = _ws_with_principal(Principal(subject_id="known", roles=frozenset({"viewer"})))
+    assert (await store.prepare_policy_context(known, "w")).client_id == "known"
+    assert captured == []
+
+    ws = _FakeWS(state=SimpleNamespace())
     ctx = await store.prepare_policy_context(ws, "w")
-    assert captured == [ws]  # IdP path taken, not ws.state
+    assert captured == [ws]
     assert ctx.role == "admin"
     assert ctx.client_id == "idp-user"

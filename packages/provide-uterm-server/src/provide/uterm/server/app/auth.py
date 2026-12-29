@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
+from provide.uterm.server.public_key_text import HMAC_ALGORITHMS, is_public_key_text
 
 if TYPE_CHECKING:
     from provide.uterm.server.models import ServerConfig
@@ -56,17 +57,23 @@ _MIN_BEARER_TOKEN_CHARS = 32
 _PEM_PREFIX = "-----BEGIN"
 
 
+_AUTH_MODES = ("dev_token", "jwt", "header", "api_key", "webhook")
+
+
 def _is_loopback_host(host: str) -> bool:
     return str(host).strip().lower() in _LOOPBACK_HOSTS
 
 
+def _is_blank(value: str | None) -> bool:
+    """Whether a secret is missing. Whitespace is none: anybody can guess it."""
+    return not str(value or "").strip()
+
+
 def _is_placeholder_auth_value(value: str | None) -> bool:
-    text = str(value or "").strip().lower()
-    if not text:
+    if value is None:
         return False
-    if text in _PLACEHOLDER_AUTH_VALUES:
-        return True
-    return any(marker in text for marker in _PLACEHOLDER_AUTH_MARKERS)
+    text = value.strip().lower()
+    return text in _PLACEHOLDER_AUTH_VALUES or any(marker in text for marker in _PLACEHOLDER_AUTH_MARKERS)
 
 
 def _is_low_entropy_bearer(value: str | None) -> bool:
@@ -75,8 +82,7 @@ def _is_low_entropy_bearer(value: str | None) -> bool:
     Checks raw character length only — base64 / hex / raw bytes all admit
     a uniform ≥32-char floor that maps to ≥128 bits of attacker work.
     """
-    text = str(value or "")
-    return 0 < len(text) < _MIN_BEARER_TOKEN_CHARS
+    return value is not None and 0 < len(value) < _MIN_BEARER_TOKEN_CHARS
 
 
 def _is_low_entropy_hmac_secret(value: str | None, algorithms: tuple[str, ...] | list[str]) -> bool:
@@ -166,6 +172,10 @@ def _validate_auth_config(config: ServerConfig) -> None:
             "Use 'dev_token' for local development or 'jwt' for production."
         )
 
+    if mode not in _AUTH_MODES:
+        allowed = ", ".join(map(repr, _AUTH_MODES))
+        raise ValueError(f"auth.mode must be one of {allowed}; got: {mode!r}")
+
     if mode == "header":
         if not config.auth.header_mode_acknowledged:
             raise ValueError(
@@ -177,7 +187,7 @@ def _validate_auth_config(config: ServerConfig) -> None:
         # bypass unless the operator has explicitly listed the trusted proxy
         # source IPs.  Refuse to start in that configuration.
         bind_host = str(config.server.host).strip().lower()
-        trusted_proxy_ips = list(getattr(config.auth, "trusted_proxy_ips", ()) or [])
+        trusted_proxy_ips = config.auth.trusted_proxy_ips
         if not _is_loopback_host(bind_host) and not trusted_proxy_ips:
             raise ValueError(
                 f"auth.mode='header' on a non-loopback bind ({bind_host!r}) requires "
@@ -186,13 +196,16 @@ def _validate_auth_config(config: ServerConfig) -> None:
                 "that can reach the listener can claim any role via X-Uterm-Role."
             )
         logger.warning(
-            "auth_mode=header: trusting X-Principal/X-Role headers from %s. "
-            "This mode MUST run behind a reverse proxy that sets these headers. "
-            "Direct exposure allows any client to claim any identity.",
-            f"trusted proxy IPs {sorted(trusted_proxy_ips)}" if trusted_proxy_ips else "all callers",
+            "server.auth.header",
+            auth_mode="header",
+            trusted="listed proxies" if trusted_proxy_ips else "all callers",
+            proxy_count=len(trusted_proxy_ips),
+            guidance="Run behind a reverse proxy that sets X-Principal and X-Role. Direct exposure permits identity claims.",
         )
+    if config.auth.identity_provider == "webhook" and not config.auth.webhook_idp_url:
+        raise ValueError("auth.webhook_idp_url is required when auth.identity_provider='webhook'")
     # All authenticated modes (jwt, header, …) require a worker bearer token.
-    if not config.auth.worker_bearer_token:
+    if _is_blank(config.auth.worker_bearer_token):
         raise ValueError(f"auth.worker_bearer_token is required when auth.mode='{mode}'")
     _validate_no_placeholder_auth_values(config, mode)
     if mode != "jwt":
@@ -201,7 +214,7 @@ def _validate_auth_config(config: ServerConfig) -> None:
         raise ValueError("auth.jwt_algorithms must not be empty when auth.mode='jwt'")
     if any(a.strip().lower() == "none" for a in config.auth.jwt_algorithms):
         raise ValueError("'none' is not permitted in auth.jwt_algorithms")
-    if not config.auth.jwt_public_key_pem and not config.auth.jwt_jwks_url:
+    if _is_blank(config.auth.jwt_public_key_pem) and not config.auth.jwt_jwks_url:
         raise ValueError("configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'")
     _validate_no_jwt_algorithm_confusion(config)
 
@@ -230,18 +243,14 @@ def _validate_security_config(config: ServerConfig) -> None:
 
 
 def _validate_environment_profile(config: ServerConfig) -> None:
-    """Production assertion: refuse fail-open / unsigned-response IDP on a routable bind.
+    """Production assertion: refuse an unsigned-response IDP on a routable bind.
 
-    When ``environment='production'`` and the bind is NON-loopback, two
-    security-weakening webhook-IdP opt-outs are refused:
+    When ``environment='production'`` and the bind is NON-loopback,
+    ``auth.identity_provider='webhook'`` with
+    ``auth.webhook_idp_require_signed_response=false`` is refused: it trusts an
+    unsigned IdP response that a MITM/compromised transport could forge.
 
-      * ``auth.webhook_idp_on_failure='viewer'`` — fails open to an anonymous
-        viewer when the webhook IdP errors; and
-      * ``auth.identity_provider='webhook'`` with
-        ``auth.webhook_idp_require_signed_response=false`` — trusts an unsigned
-        IdP response that a MITM/compromised transport could forge.
-
-    These are the security-weakening dev opt-outs that the existing
+    This is the security-weakening dev opt-out that the existing
     ``_validate_auth_config`` / ``_validate_security_config`` validators do not
     already loopback-gate. The dev_token and security.mode=dev cases are
     already refused on non-loopback by those validators, so we do not
@@ -255,19 +264,9 @@ def _validate_environment_profile(config: ServerConfig) -> None:
         return
     if _is_loopback_host(config.server.host):
         return
-    if str(getattr(config.auth, "webhook_idp_on_failure", "deny")).strip().lower() == "viewer":
-        raise ValueError(
-            "environment='production' on a non-loopback bind refuses "
-            "auth.webhook_idp_on_failure='viewer': this fails open to an anonymous "
-            "viewer principal whenever the webhook IdP errors (timeout, HTTP error, "
-            "network down). Use auth.webhook_idp_on_failure='deny', or set "
-            "environment='dev' to intentionally accept the fail-open behaviour."
-        )
     # 1f: an unauthenticated IdP RESPONSE on a routable bind is a forgeable-
     # principal risk — a MITM/compromised transport could mint any principal.
-    identity_provider = str(getattr(config.auth, "identity_provider", "local")).strip().lower()
-    require_signed = bool(getattr(config.auth, "webhook_idp_require_signed_response", True))
-    if identity_provider == "webhook" and not require_signed:
+    if config.auth.identity_provider == "webhook" and not config.auth.webhook_idp_require_signed_response:
         raise ValueError(
             "environment='production' on a non-loopback bind refuses "
             "auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: "
@@ -282,7 +281,6 @@ def _validate_environment_profile(config: ServerConfig) -> None:
 # key. Accepting both at once is the classic alg-confusion vulnerability: an
 # attacker forges an HS256 token using the *public* key bytes (which are not
 # secret) as the HMAC secret, and the server accepts it.
-_HMAC_ALGS = frozenset({"HS256", "HS384", "HS512"})
 
 
 def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
@@ -291,17 +289,17 @@ def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
     Fires loudly at config-load time (never per-request). A config is rejected
     when an HMAC algorithm (``HS256``/``HS384``/``HS512``) is listed *together
     with* an asymmetric algorithm, **or** alongside an asymmetric verification
-    key — a PEM-encoded public key or a JWKS URL. A pure-HMAC config that
-    stores its shared secret in ``jwt_public_key_pem`` (a non-PEM string) is
+    key — a public key in any form (see ``is_public_key_text``) or a JWKS URL. A
+    pure-HMAC config that stores its shared secret in ``jwt_public_key_pem`` is
     still permitted, as are pure-asymmetric configs.
     """
     algorithms = [str(a).strip().upper() for a in config.auth.jwt_algorithms]
-    has_hmac = any(a in _HMAC_ALGS for a in algorithms)
+    has_hmac = any(a in HMAC_ALGORITHMS for a in algorithms)
     if not has_hmac:
         return
-    has_asymmetric_alg = any(a not in _HMAC_ALGS for a in algorithms)
-    pem = str(config.auth.jwt_public_key_pem or "").strip()
-    has_public_key = pem.startswith(_PEM_PREFIX)
+    has_asymmetric_alg = any(a not in HMAC_ALGORITHMS for a in algorithms)
+    key = config.auth.jwt_public_key_pem
+    has_public_key = key is not None and is_public_key_text(key)
     has_jwks = bool(config.auth.jwt_jwks_url)
     if has_asymmetric_alg or has_public_key or has_jwks:
         raise ValueError(

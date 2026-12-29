@@ -13,6 +13,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.bridge.hijack import HijackSession
 from provide.uterm.cloudflare.do import _webhooks as _wh_mod
 from provide.uterm.cloudflare.do._webhooks import _deliver_webhook
@@ -20,8 +21,6 @@ from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 from provide.uterm.cloudflare.state.store import LeaseRecord
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, DataChunk
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_ctx(worker_id: str = "test-worker"):
@@ -31,7 +30,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -39,8 +38,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -260,41 +258,6 @@ async def test_push_worker_input_sends_frame() -> None:
     rt.worker_ws = ws
     assert await rt.push_worker_input("ls\r") is True
     assert _decode_sent(ws.sent[0], data_frame_type="input")["type"] == "input"
-
-
-async def test_push_worker_control_via_ushell() -> None:
-    """push_worker_control delegates to _ushell.handle_control when ushell active."""
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
-    rt = _make_runtime()
-    mock_ushell = SimpleNamespace(handle_control=AsyncMock())
-    rt._ushell = mock_ushell
-    result = await rt.push_worker_control("pause", owner="a", lease_s=60)
-    assert result is True
-    mock_ushell.handle_control.assert_awaited_once_with("pause")
-
-
-async def test_push_worker_input_via_ushell_broadcasts_frames() -> None:
-    """push_worker_input routes through ushell and broadcasts returned frames."""
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock, patch
-
-    rt = _make_runtime()
-    frame = {"type": "term", "data": "hello", "ts": 0.0}
-    mock_ushell = SimpleNamespace(handle_input=AsyncMock(return_value=[frame]))
-    rt._ushell = mock_ushell
-
-    broadcast_calls: list[dict] = []
-
-    async def _fake_broadcast(f):
-        broadcast_calls.append(f)
-
-    with patch.object(rt, "broadcast_to_browsers", side_effect=_fake_broadcast):
-        result = await rt.push_worker_input("hi")
-
-    assert result is True
-    assert broadcast_calls == [frame]
 
 
 # ---------------------------------------------------------------------------

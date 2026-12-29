@@ -130,14 +130,10 @@ public class CoveragePush90Tests
         Assert.NotEmpty(alias.Feed("z"));
     }
 
-
     [Fact]
     public async Task ManagerServer_Auth_Stop_Delete_NotFound()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var mgr = new AgentManager(new ManagerConfig
         {
@@ -162,7 +158,7 @@ public class CoveragePush90Tests
         (await http.GetAsync("/swarm/agents")).EnsureSuccessStatusCode();
         (await http.GetAsync("/swarm/timeseries/info")).EnsureSuccessStatusCode();
         (await http.GetAsync("/swarm/timeseries/recent?limit=2")).EnsureSuccessStatusCode();
-        (await http.GetAsync("/swarm/timeseries/recent?limit=nope")).EnsureSuccessStatusCode();
+        Assert.Equal(422, (int)(await http.GetAsync("/swarm/timeseries/recent?limit=nope")).StatusCode);
 
         var spawn = await http.PostAsync("/swarm/agents",
             new StringContent("""{"worker_type":"w"}""", Encoding.UTF8, "application/json"));
@@ -193,15 +189,6 @@ public class CoveragePush90Tests
         Assert.Equal(0, ManagerHost.Run(["--version"]));
         Assert.Equal(0, ManagerHost.Run(["--once", "--host", "127.0.0.1", "--port", "0"]));
         Assert.Equal(0, await ManagerProgram.RunAsync(["help"]));
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
     }
 
     [Fact]
@@ -236,26 +223,8 @@ public class CoveragePush90Tests
             await Task.Delay(30);
         }
 
-        var p3 = FreePort();
-        await using var ssh = new SshGateway
-        {
-            OnAccept = (client, _) =>
-            {
-                client.Dispose();
-                return Task.CompletedTask;
-            },
-        };
-        await ssh.StartAsync("127.0.0.1", p3);
-        Assert.Equal(p3, ssh.Port);
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(30);
-        }
-
         await gw.StopAsync();
         await gw2.StopAsync();
-        await ssh.StopAsync();
         Assert.True(accepted >= 1);
     }
 
@@ -268,27 +237,6 @@ public class CoveragePush90Tests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             bridge.SendControlAsync(new Dictionary<string, object?> { ["type"] = "ping" }));
         await bridge.DisconnectAsync(); // safe when null
-    }
-
-    [Fact]
-    public async Task Connector_Base_NotStarted_And_RegistryCustom()
-    {
-        var reg = new ConnectorRegistry();
-        reg.Register("fake", _ => new FakeConnector());
-        var c = (FakeConnector)reg.Create("fake", new Dictionary<string, object?>());
-        Assert.Contains("fake", reg.Types());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => c.HandleInputAsync("x"));
-        await c.StartAsync();
-        await c.HandleInputAsync("hi");
-        c.HandleControl("step");
-        c.SetMode("open");
-        c.Clear();
-        Assert.NotNull(c.Snapshot());
-        Assert.NotEmpty(c.Analysis());
-        _ = c.Events();
-        Assert.NotNull(c.Session());
-        await c.StopAsync();
-        await c.StopAsync(); // second stop
     }
 
     [Fact]
@@ -434,46 +382,5 @@ public class CoveragePush90Tests
             Task.FromResult(Array.Empty<byte>());
 
         public bool IsConnected() => _c;
-    }
-
-    private sealed class FakeConnector : BaseConnector
-    {
-        private sealed class T : IConnectionTransport
-        {
-            private bool _c;
-            public readonly List<byte[]> Sent = new();
-            public Task ConnectAsync(string host, int port, ConnectOptions? options = null, CancellationToken cancellationToken = default)
-            {
-                _c = true;
-                return Task.CompletedTask;
-            }
-
-            public Task DisconnectAsync(CancellationToken cancellationToken = default)
-            {
-                _c = false;
-                return Task.CompletedTask;
-            }
-
-            public Task SendAsync(byte[] data, CancellationToken cancellationToken = default)
-            {
-                Sent.Add(data);
-                return Task.CompletedTask;
-            }
-
-            public Task<byte[]> ReceiveAsync(int maxBytes, TimeSpan timeout, CancellationToken cancellationToken = default) =>
-                Task.FromResult(Array.Empty<byte>());
-
-            public bool IsConnected() => _c;
-        }
-
-        private readonly T _t = new();
-
-        public override async Task StartAsync(CancellationToken cancellationToken = default)
-        {
-            var session = new TransportSession(_t, ct => _t.ConnectAsync("h", 1, null, ct));
-            AttachWatch(session);
-            await session.ConnectAsync(cancellationToken);
-            LiveSession = session;
-        }
     }
 }

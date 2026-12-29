@@ -51,19 +51,38 @@ internal static class NativeUnixPty
     private static extern int openpty(out int amaster, out int aslave, IntPtr name, IntPtr termp, ref Winsize winp);
 
     [DllImport("libc", SetLastError = true)]
-    private static extern int openpty(out int amaster, out int aslave, IntPtr name, IntPtr termp, IntPtr winp);
-
-    [DllImport("libc", SetLastError = true)]
     private static extern int close(int fd);
 
     [DllImport("libc", SetLastError = true)]
     private static extern int ioctl(int fd, UIntPtr request, ref Winsize arg);
 
-    [DllImport("libc", SetLastError = true)]
-    private static extern int kill(int pid, int sig);
+    [DllImport("libc", SetLastError = true, EntryPoint = "ioctl")]
+    private static extern int ioctl_apple_arm64(
+        int fd, UIntPtr request, IntPtr x2, IntPtr x3, IntPtr x4, IntPtr x5, IntPtr x6, IntPtr x7, ref Winsize arg);
 
     [DllImport("libc", SetLastError = true)]
-    private static extern int waitpid(int pid, out int status, int options);
+    private static extern int fcntl(int fd, int cmd, int arg);
+
+    [DllImport("libc", SetLastError = true, EntryPoint = "fcntl")]
+    private static extern int fcntl_apple_arm64(
+        int fd, int cmd, IntPtr x2, IntPtr x3, IntPtr x4, IntPtr x5, IntPtr x6, IntPtr x7, int arg);
+
+    /// <summary>
+    /// ioctl and fcntl take a variable number of arguments. Apple's arm64 passes those on
+    /// the stack, where a call that is declared like any other does not put them, and the
+    /// callee reads whatever lies there. Six arguments nobody reads fill the registers.
+    /// </summary>
+    private static bool VariadicOnStack =>
+        OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+
+    private static int Fcntl(int fd, int cmd, int arg) =>
+        VariadicOnStack ? fcntl_apple_arm64(fd, cmd, 0, 0, 0, 0, 0, 0, arg) : fcntl(fd, cmd, arg);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int tcgetattr(int fd, IntPtr termios);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int tcsetattr(int fd, int actions, IntPtr termios);
 
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawn(
@@ -86,6 +105,12 @@ internal static class NativeUnixPty
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawn_file_actions_addclose(IntPtr fileActions, int fildes);
 
+    [DllImport("libc")]
+    private static extern int posix_spawn_file_actions_addchdir_np(IntPtr fileActions, string path);
+
+    [DllImport("libc")]
+    private static extern int posix_spawn_file_actions_addclosefrom_np(IntPtr fileActions, int first);
+
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawnattr_init(IntPtr attr);
 
@@ -95,45 +120,99 @@ internal static class NativeUnixPty
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawnattr_setflags(IntPtr attr, short flags);
 
-    // POSIX_SPAWN_SETSID = 0x0400 on Darwin and Linux glibc.
-    private const short PosixSpawnSetsid = 0x0400;
+    [DllImport("libc", SetLastError = true)]
+    private static extern int posix_spawnattr_setsigdefault(IntPtr attr, IntPtr signals);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int posix_spawnattr_setsigmask(IntPtr attr, IntPtr signals);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int posix_spawn_file_actions_addopen(
+        IntPtr fileActions, int fildes, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, uint mode);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int sigemptyset(IntPtr signals);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int sigaddset(IntPtr signals, int signal);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int ttyname_r(int fd, [Out] byte[] name, nint size);
+
+    // SETSIGDEF and SETSIGMASK, and SETSID, which has another number on Darwin than on Linux.
+    private static short SpawnFlags => (short)(0x0004 | 0x0008 | (OperatingSystem.IsMacOS() ? 0x0400 : 0x0080));
+
+    private const int ReadWrite = 2;
+
+    // SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGTERM: what .NET or whoever started the server ignores.
+    private static readonly int[] HeardAgain = [1, 2, 3, 13, 15];
+
+    // More than any sigset_t: 128 bytes with glibc.
+    private const int SignalsBytes = 256;
 
     private static UIntPtr Tiocswinsz =>
         RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
             ? (UIntPtr)0x80087467UL
             : (UIntPtr)0x5414UL;
 
-    private const int SigTerm = 15;
-    private const int SigKill = 9;
-    private const int Wnohang = 1;
+    private static UIntPtr Tiocgwinsz =>
+        RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+            ? (UIntPtr)0x40087468UL
+            : (UIntPtr)0x5413UL;
+
+    // More than any termios: 72 bytes on Darwin, 60 on Linux.
+    internal const int TermiosBytes = 256;
+
+    private const int FSetFd = 2;
+    private const int FdCloexec = 1;
+    private const int FGetFl = 3;
+    private const int FSetFl = 4;
 
     internal static bool IsSupported =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
         RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
-    internal static (int MasterFd, int Pid) Spawn(string file, string[] args, int cols, int rows)
+    private static Winsize SizeOf(int cols, int rows) => new()
     {
-        var ws = new Winsize
-        {
-            ws_row = (ushort)Math.Clamp(rows, 1, 9999),
-            ws_col = (ushort)Math.Clamp(cols, 1, 9999),
-        };
+        ws_row = (ushort)Math.Clamp(rows, 1, 9999), ws_col = (ushort)Math.Clamp(cols, 1, 9999),
+    };
 
-        int master, slave;
-        var rc = openpty(out master, out slave, IntPtr.Zero, IntPtr.Zero, ref ws);
-        if (rc != 0)
+    /// <summary>
+    /// Start a program on a terminal of its own, to which Ctrl-C and a hang-up go as they do for
+    /// one that a person has started. The terminal has its size before the program is there to
+    /// see it, and does not echo unless <paramref name="echo"/> is set.
+    /// </summary>
+    /// <exception cref="ProgramStartException">There is no such program, or it cannot be run.</exception>
+    internal static SafeUnixFdStream Spawn(
+        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false, bool switching = false)
+    {
+        var ws = SizeOf(cols, rows);
+        if (openpty(out var master, out var slave, IntPtr.Zero, IntPtr.Zero, ref ws) != 0)
         {
-            rc = openpty(out master, out slave, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            if (rc != 0)
-            {
-                throw new InvalidOperationException("openpty failed: " + Marshal.GetLastPInvokeError());
-            }
+            throw new InvalidOperationException("openpty failed: " + Marshal.GetLastPInvokeError());
         }
+
+        // No other program that this process starts gets either end.
+        _ = Fcntl(master, FSetFd, FdCloexec);
+        _ = Fcntl(slave, FSetFd, FdCloexec);
+        _ = Fcntl(master, FSetFl, Fcntl(master, FGetFl, 0) | (OperatingSystem.IsMacOS() ? 0x0004 : 0x0800)); // O_NONBLOCK
+        if (!echo) SetNoEcho(slave);
+
+        // The first program of a new session that opens a terminal has it as its own, by
+        // which Ctrl-C reaches it. A descriptor that it is given does not do that.
+        var name = new byte[1024];
+        var path = ttyname_r(slave, name, name.Length) == 0
+            ? System.Text.Encoding.UTF8.GetString(name, 0, Array.IndexOf(name, (byte)0))
+            : null;
 
         // posix_spawn file actions: slave → 0/1/2, close master in child.
         var actionsMem = Marshal.AllocHGlobal(SpawnOpaqueBytes);
         var attrMem = Marshal.AllocHGlobal(SpawnOpaqueBytes);
+        var signals = Marshal.AllocHGlobal(SignalsBytes);
+        string[] argTexts = [file, .. args];
+        var envTexts = environment.Select(one => $"{one.Key}={one.Value}").ToArray();
         var argv = IntPtr.Zero;
+        var envp = IntPtr.Zero;
         try
         {
             Zero(actionsMem, SpawnOpaqueBytes);
@@ -148,28 +227,40 @@ internal static class NativeUnixPty
                 throw new InvalidOperationException("posix_spawnattr_init failed");
             }
 
-            _ = posix_spawnattr_setflags(attrMem, PosixSpawnSetsid);
-            if (posix_spawn_file_actions_adddup2(actionsMem, slave, 0) != 0 ||
-                posix_spawn_file_actions_adddup2(actionsMem, slave, 1) != 0 ||
-                posix_spawn_file_actions_adddup2(actionsMem, slave, 2) != 0 ||
+            if (posix_spawnattr_setflags(attrMem, SpawnFlags) != 0)
+            {
+                throw new InvalidOperationException("posix_spawnattr_setflags failed");
+            }
+
+            _ = sigemptyset(signals);
+            _ = posix_spawnattr_setsigmask(attrMem, signals);
+            foreach (var one in HeardAgain) _ = sigaddset(signals, one);
+            _ = posix_spawnattr_setsigdefault(attrMem, signals);
+            var opened = path is null
+                ? posix_spawn_file_actions_adddup2(actionsMem, slave, 0)
+                : posix_spawn_file_actions_addopen(actionsMem, 0, path, ReadWrite, 0);
+            if (opened != 0 ||
+                posix_spawn_file_actions_adddup2(actionsMem, 0, 1) != 0 ||
+                posix_spawn_file_actions_adddup2(actionsMem, 0, 2) != 0 ||
                 posix_spawn_file_actions_addclose(actionsMem, master) != 0 ||
                 (slave > 2 && posix_spawn_file_actions_addclose(actionsMem, slave) != 0))
             {
                 throw new InvalidOperationException("posix_spawn_file_actions setup failed");
             }
 
-            argv = BuildArgv(file, args);
-            // Inherit environment
-            var envp = GetEnviron();
-            rc = posix_spawn(out var pid, file, actionsMem, attrMem, argv, envp);
+            if (switching && (posix_spawn_file_actions_addchdir_np(actionsMem, "/") != 0 ||
+                posix_spawn_file_actions_addclosefrom_np(actionsMem, 3) != 0))
+                throw new InvalidOperationException("cannot isolate the PTY program");
+
+            argv = BuildTexts(argTexts);
+            envp = BuildTexts(envTexts);
+            var rc = posix_spawn(out var pid, file, actionsMem, attrMem, argv, envp);
             if (rc != 0)
             {
-                throw new InvalidOperationException("posix_spawn failed: " + rc);
+                throw new ProgramStartException(file, Marshal.GetPInvokeErrorMessage(rc), rc);
             }
 
-            close(slave);
-            _ = ioctl(master, Tiocswinsz, ref ws);
-            return (master, pid);
+            return new SafeUnixFdStream(master, slave, new UnixChild(pid));
         }
         catch
         {
@@ -183,66 +274,49 @@ internal static class NativeUnixPty
             try { _ = posix_spawnattr_destroy(attrMem); } catch { /* ignore */ }
             Marshal.FreeHGlobal(actionsMem);
             Marshal.FreeHGlobal(attrMem);
-            FreeArgv(argv, 1 + args.Length);
+            Marshal.FreeHGlobal(signals);
+            FreeTexts(argv, argTexts.Length);
+            FreeTexts(envp, envTexts.Length);
+        }
+    }
+
+    private static void SetNoEcho(int slave)
+    {
+        var termios = Marshal.AllocHGlobal(TermiosBytes);
+        try
+        {
+            if (tcgetattr(slave, termios) != 0) return;
+            // c_lflag is the fourth of the flags: 8 bytes each on Darwin, 4 on Linux. ECHO is 8 on both.
+            var at = OperatingSystem.IsMacOS() ? 24 : 12;
+            Marshal.WriteInt32(termios, at, Marshal.ReadInt32(termios, at) & ~0x8);
+            _ = tcsetattr(slave, 0, termios);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(termios);
         }
     }
 
     internal static void SetSize(int masterFd, int cols, int rows)
     {
-        var ws = new Winsize
-        {
-            ws_row = (ushort)Math.Clamp(rows, 1, 9999),
-            ws_col = (ushort)Math.Clamp(cols, 1, 9999),
-        };
-        if (ioctl(masterFd, Tiocswinsz, ref ws) != 0)
+        var ws = SizeOf(cols, rows);
+        var rc = VariadicOnStack
+            ? ioctl_apple_arm64(masterFd, Tiocswinsz, 0, 0, 0, 0, 0, 0, ref ws)
+            : ioctl(masterFd, Tiocswinsz, ref ws);
+        if (rc != 0)
         {
             throw new InvalidOperationException("TIOCSWINSZ failed: " + Marshal.GetLastPInvokeError());
         }
     }
 
-    internal static void Terminate(int pid, bool force = false)
+    /// <summary>The columns and rows of a terminal; 80 and 24 if it does not know them.</summary>
+    internal static (int Columns, int Rows) SizeOf(int terminal)
     {
-        if (pid <= 0)
-        {
-            return;
-        }
-
-        kill(pid, force ? SigKill : SigTerm);
-        // Non-blocking reap loop briefly, then blocking wait once.
-        for (var i = 0; i < 20; i++)
-        {
-            var r = waitpid(pid, out _, Wnohang);
-            if (r == pid || r < 0)
-            {
-                return;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        kill(pid, SigKill);
-        _ = waitpid(pid, out _, 0);
-    }
-
-    internal static bool? IsChildAlive(int pid)
-    {
-        if (pid <= 0)
-        {
-            return false;
-        }
-
-        var r = waitpid(pid, out _, Wnohang);
-        if (r == 0)
-        {
-            return true;
-        }
-
-        if (r == pid)
-        {
-            return false;
-        }
-
-        return null;
+        var ws = new Winsize();
+        _ = VariadicOnStack
+            ? ioctl_apple_arm64(terminal, Tiocgwinsz, 0, 0, 0, 0, 0, 0, ref ws)
+            : ioctl(terminal, Tiocgwinsz, ref ws);
+        return ws is { ws_col: > 0, ws_row: > 0 } ? (ws.ws_col, ws.ws_row) : (80, 24);
     }
 
     private static void Zero(IntPtr p, int n)
@@ -253,17 +327,16 @@ internal static class NativeUnixPty
         }
     }
 
-    private static IntPtr BuildArgv(string file, string[] args)
+    /// <summary>A C array of texts, with a null after the last.</summary>
+    private static IntPtr BuildTexts(string[] texts)
     {
-        var n = 1 + args.Length + 1;
+        var n = texts.Length + 1;
         var ptrs = new IntPtr[n];
-        ptrs[0] = Marshal.StringToCoTaskMemUTF8(file);
-        for (var i = 0; i < args.Length; i++)
+        for (var i = 0; i < texts.Length; i++)
         {
-            ptrs[i + 1] = Marshal.StringToCoTaskMemUTF8(args[i]);
+            ptrs[i] = Marshal.StringToCoTaskMemUTF8(texts[i]);
         }
 
-        ptrs[n - 1] = IntPtr.Zero;
         var block = Marshal.AllocCoTaskMem(IntPtr.Size * n);
         for (var i = 0; i < n; i++)
         {
@@ -273,7 +346,7 @@ internal static class NativeUnixPty
         return block;
     }
 
-    private static void FreeArgv(IntPtr argv, int stringCount)
+    private static void FreeTexts(IntPtr argv, int stringCount)
     {
         if (argv == IntPtr.Zero)
         {
@@ -291,82 +364,101 @@ internal static class NativeUnixPty
 
         Marshal.FreeCoTaskMem(argv);
     }
-
-    [DllImport("libc")]
-    private static extern IntPtr _NSGetEnviron(); // Darwin
-
-    private static IntPtr GetEnviron()
-    {
-        try
-        {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            {
-                var p = _NSGetEnviron();
-                if (p != IntPtr.Zero)
-                {
-                    return Marshal.ReadIntPtr(p);
-                }
-            }
-        }
-        catch
-        {
-            // fall through
-        }
-
-        // Linux / fallback: minimal env block.
-        return BuildMinimalEnv();
-    }
-
-    private static IntPtr BuildMinimalEnv()
-    {
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
-        var term = Environment.GetEnvironmentVariable("TERM") ?? "xterm";
-        var entries = new[]
-        {
-            "PATH=" + path,
-            "TERM=" + term,
-            "HOME=" + (Environment.GetEnvironmentVariable("HOME") ?? "/tmp"),
-        };
-        var ptrs = new IntPtr[entries.Length + 1];
-        for (var i = 0; i < entries.Length; i++)
-        {
-            ptrs[i] = Marshal.StringToCoTaskMemUTF8(entries[i]);
-        }
-
-        ptrs[entries.Length] = IntPtr.Zero;
-        var block = Marshal.AllocCoTaskMem(IntPtr.Size * ptrs.Length);
-        for (var i = 0; i < ptrs.Length; i++)
-        {
-            Marshal.WriteIntPtr(block, i * IntPtr.Size, ptrs[i]);
-        }
-
-        return block;
-    }
 }
 
-/// <summary>Read/write stream over a Unix file descriptor (PTY master).</summary>
-internal sealed class SafeUnixFdStream : Stream
+/// <summary>A program that could not be started.</summary>
+internal sealed class ProgramStartException(string file, string reason, int error = 0) : Exception($"cannot start {file}: {reason}")
 {
-    private readonly int _fd;
-    private bool _disposed;
+    internal string File { get; } = file;
 
-    private static int ONonblock =>
-        RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 0x0004 : 0x0800;
+    internal string Reason { get; } = reason;
+    internal int Error { get; } = error;
+}
 
-    private const int FGetFl = 3;
-    private const int FSetFl = 4;
+/// <summary>
+/// A program that this process started and has to wait for. Its number, which is that of its
+/// group too, may be another program's once it has been waited for. So that is done last,
+/// when nothing is sent there any more; until then it is only looked at.
+/// </summary>
+internal sealed class UnixChild(int pid)
+{
+    internal const int HangUp = 1;
+    internal const int Killed = 9;
 
-    public SafeUnixFdStream(int fd)
+    private const int Wnohang = 1;
+    private const int Wexited = 4;
+    private const int ByNumber = 1; // P_PID
+
+    private readonly object _lock = new();
+    private bool _ended;
+    private bool _waitedFor;
+
+    private static int Wnowait => OperatingSystem.IsMacOS() ? 0x20 : 0x01000000;
+
+    internal bool HasEnded()
     {
-        _fd = fd;
-        var flags = fcntl(fd, FGetFl, 0);
-        if (flags >= 0)
+        lock (_lock)
         {
-            _ = fcntl(fd, FSetFl, flags | ONonblock);
+            if (_ended) return true;
+            // What it says begins with the signal, or with 0 if there is nothing to say.
+            var said = new int[64];
+            // It fails when somebody else has waited for the program.
+            if (waitid(ByNumber, pid, said, Wnohang | Wexited | Wnowait) != 0) _waitedFor = _ended = true;
+            else _ended = said[0] != 0;
+            return _ended;
         }
     }
 
-    public int Fd => _fd;
+    /// <summary>Send a signal to the program, or to all of its group.</summary>
+    internal void Send(int signal, bool toAll)
+    {
+        lock (_lock)
+        {
+            if (!_waitedFor) _ = kill(toAll ? -pid : pid, signal);
+        }
+    }
+
+    /// <summary>Whether it has ended, and nothing is left of it.</summary>
+    internal bool IsWaitedFor()
+    {
+        lock (_lock) return _waitedFor = _waitedFor || waitpid(pid, out _, Wnohang) != 0;
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int kill(int pid, int sig);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int waitpid(int pid, out int status, int options);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int waitid(int kind, int id, [Out] int[] said, int options);
+}
+
+/// <summary>
+/// Our end of a terminal and the program on the other. The program's end is open here too
+/// for as long as the program is there: macOS throws away the last output of a program
+/// 0.6 s after its end when nobody has read it and nobody else has the terminal open.
+/// </summary>
+internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) : Stream
+{
+    /// <summary>How often, and how many times, a program that was told to go is looked for.</summary>
+    private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(50);
+
+    private const int Looks = 20;
+
+    private static readonly TimeSpan LongestEnd = TimeSpan.FromSeconds(5);
+
+    // What another try may answer: EAGAIN, on Linux and on Darwin.
+    private const int NotNow = -1;
+
+    private readonly object _lock = new();
+    private int _slave = slave;
+    private long? _drainUntil;
+    private int _hungUp;
+    private bool _disposed;
+
+    /// <summary>Whether everything the program said has been read, and it has gone.</summary>
+    internal bool AtEnd { get; private set; }
 
     public override bool CanRead => true;
     public override bool CanSeek => false;
@@ -378,145 +470,196 @@ internal sealed class SafeUnixFdStream : Stream
         set => throw new NotSupportedException();
     }
 
+    internal void Resize(int cols, int rows)
+    {
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            NativeUnixPty.SetSize(master, cols, rows);
+        }
+    }
+
     public override void Flush()
     {
     }
 
     public override int Read(byte[] buffer, int offset, int count) =>
-        Read(buffer.AsSpan(offset, count));
-
-    public override int Read(Span<byte> buffer)
-    {
-        if (_disposed)
-        {
-            throw new ObjectDisposedException(nameof(SafeUnixFdStream));
-        }
-
-        var n = ReadOnce(buffer);
-        return n < 0 ? 0 : n;
-    }
+        ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        if (_disposed)
-        {
-            throw new ObjectDisposedException(nameof(SafeUnixFdStream));
-        }
-
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var n = ReadOnce(buffer.Span);
-            if (n >= 0)
-            {
-                return n;
-            }
-
-            try
-            {
-                await Task.Delay(15, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return 0;
-            }
+            if (n != NotNow) return n;
+            await Task.Delay(15, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private int ReadOnce(Span<byte> buffer)
+    internal int ReadOnce(Span<byte> buffer)
     {
-        var tmp = new byte[buffer.Length];
-        var handle = GCHandle.Alloc(tmp, GCHandleType.Pinned);
-        try
+        lock (_lock)
         {
-            var n = read(_fd, handle.AddrOfPinnedObject(), (IntPtr)tmp.Length);
-            if (n >= 0)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (AtEnd || Environment.TickCount64 >= _drainUntil)
             {
-                if (n > 0)
+                AtEnd = true;
+                return 0;
+            }
+            var n = ReadAvailable(buffer);
+            if (n == NotNow && _slave >= 0 && child.HasEnded())
+            {
+                // Pick up anything written between our first read and the exit.
+                n = ReadAvailable(buffer);
+                if (n == NotNow)
                 {
-                    tmp.AsSpan(0, (int)n).CopyTo(buffer);
+                    CloseSlave();
+                    // Another writer can keep the slave open. Bound the wait for
+                    // final output even if that writer never closes its descriptor.
+                    _drainUntil = Environment.TickCount64 + 2000;
+                    n = ReadAvailable(buffer);
                 }
-
-                return (int)n;
             }
 
-            var err = Marshal.GetLastPInvokeError();
-            if (err is 11 or 35)
-            {
-                return -1;
-            }
-
-            throw new IOException("read failed: " + err);
+            AtEnd = n == 0 && buffer.Length > 0;
+            return n;
         }
-        finally
+    }
+
+    private int ReadAvailable(Span<byte> buffer)
+    {
+        var n = (int)read(master, ref MemoryMarshal.GetReference(buffer), buffer.Length);
+        if (n >= 0) return n;
+        return Marshal.GetLastPInvokeError() switch
         {
-            handle.Free();
-        }
+            11 or 35 => NotNow,
+            5 => 0, // EIO, by which Linux says that nobody has the other end open.
+            var error => throw new IOException("read failed: " + error),
+        };
     }
 
     public override void Write(byte[] buffer, int offset, int count) =>
         Write(buffer.AsSpan(offset, count));
 
+    /// <summary>Write all of it, however late the program reads: a terminal holds a few KB.</summary>
     public override void Write(ReadOnlySpan<byte> buffer)
     {
-        if (_disposed)
+        while (buffer.Length > 0)
         {
-            throw new ObjectDisposedException(nameof(SafeUnixFdStream));
+            var n = WriteOnce(buffer);
+            if (n == NotNow) Thread.Sleep(5);
+            else buffer = buffer[n..];
         }
+    }
 
-        var tmp = buffer.ToArray();
-        var off = 0;
-        while (off < tmp.Length)
+    internal int WriteOnce(ReadOnlySpan<byte> buffer)
+    {
+        lock (_lock)
         {
-            var handle = GCHandle.Alloc(tmp, GCHandleType.Pinned);
-            try
-            {
-                var ptr = IntPtr.Add(handle.AddrOfPinnedObject(), off);
-                var n = write(_fd, ptr, (IntPtr)(tmp.Length - off));
-                if (n < 0)
-                {
-                    var err = Marshal.GetLastPInvokeError();
-                    if (err is 11 or 35)
-                    {
-                        Thread.Sleep(5);
-                        continue;
-                    }
-
-                    throw new IOException("write failed: " + err);
-                }
-
-                off += (int)n;
-            }
-            finally
-            {
-                handle.Free();
-            }
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (child.HasEnded()) throw new IOException("write failed: the program has ended");
+            var n = (int)write(master, ref MemoryMarshal.GetReference(buffer), buffer.Length);
+            if (n > 0) return n;
+            var error = n == 0 ? 11 : Marshal.GetLastPInvokeError();
+            return error is 11 or 35 ? NotNow : throw new IOException("write failed: " + error);
         }
+    }
+
+    /// <summary>
+    /// Write all of it, unless that is given up: a program may read nothing for as long as it likes.
+    /// </summary>
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        while (buffer.Length > 0)
+        {
+            var n = WriteOnce(buffer.Span);
+            if (n == NotNow) await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            else buffer = buffer[n..];
+        }
+    }
+
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    /// <summary>Tell the program that its terminal goes away. What it still says can be read.</summary>
+    internal void HangUp()
+    {
+        // The share command can already have requested the final output.
+        if (Interlocked.Exchange(ref _hungUp, 1) == 0) child.Send(UnixChild.HangUp, toAll: false);
     }
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
 
+    private void CloseSlave()
+    {
+        if (_slave >= 0) _ = close(_slave);
+        _slave = -1;
+    }
+
+    /// <summary>Give one caller exclusive use of the descriptors for shutdown.</summary>
+    private bool BeginShutdown()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return false;
+            _disposed = true;
+            return true;
+        }
+    }
+
+    private void FinishShutdown()
+    {
+        child.Send(UnixChild.Killed, toAll: true);
+        _ = close(master);
+        CloseSlave();
+    }
+
+    /// <summary>
+    /// Send the program a hangup and let it finish before closing the master.
+    /// Closing it earlier can deliver a second hangup during cleanup.
+    /// </summary>
+    public async Task EndAsync()
+    {
+        if (!BeginShutdown()) return;
+        try
+        {
+            HangUp();
+            var discard = new byte[4096];
+            for (var looked = 0; looked < Looks && !child.HasEnded(); looked++)
+            {
+                // Unread output can delay exit on macOS. The master is nonblocking.
+                _ = read(master, ref discard[0], discard.Length);
+                await Task.Delay(Look).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            FinishShutdown();
+        }
+
+        for (var until = DateTime.UtcNow + LongestEnd; !child.IsWaitedFor() && DateTime.UtcNow < until;) await Task.Delay(5).ConfigureAwait(false);
+    }
+
+    /// <summary>End the program, all of its group and the terminal at once.</summary>
     protected override void Dispose(bool disposing)
     {
-        if (!_disposed)
+        if (BeginShutdown())
         {
-            _disposed = true;
-            _ = close(_fd);
+            FinishShutdown();
+            SpinWait.SpinUntil(child.IsWaitedFor, LongestEnd);
         }
 
         base.Dispose(disposing);
     }
 
     [DllImport("libc", SetLastError = true)]
-    private static extern IntPtr read(int fd, IntPtr buf, IntPtr count);
+    private static extern nint read(int fd, ref byte buf, nint count);
 
     [DllImport("libc", SetLastError = true)]
-    private static extern IntPtr write(int fd, IntPtr buf, IntPtr count);
+    private static extern nint write(int fd, ref readonly byte buf, nint count);
 
     [DllImport("libc", SetLastError = true)]
     private static extern int close(int fd);
-
-    [DllImport("libc", SetLastError = true)]
-    private static extern int fcntl(int fd, int cmd, int arg);
 }

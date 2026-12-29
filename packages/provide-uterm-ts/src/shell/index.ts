@@ -4,13 +4,21 @@
 //
 
 /**
- * The interactive shell.
+ * `ushell`: a small command shell that needs no other process.
  *
- * What it writes to a terminal is here. Its Python evaluation sandbox is
- * deliberately not ported — restricting Python builtins has no counterpart on
- * this runtime, and inventing an evaluation sandbox rather than porting one
- * would be a new security surface wearing a port's clothes.
+ * It evaluates no code. What it asks of the web goes through a {@link Send} of
+ * whoever runs it, and nothing here needs a module of Node's.
  */
 
+export * from "./cast.ts";
+export * from "./commands.ts";
+export * from "./connector.ts";
 export * from "./dispatcher.ts";
+export * from "./fetch.ts";
+export * from "./flags.ts";
+export * from "./help.ts";
+export * from "./kept-screen.ts";
+export * from "./line-buffer.ts";
 export * from "./output.ts";
+export * from "./render.ts";
+export * from "./web.ts";

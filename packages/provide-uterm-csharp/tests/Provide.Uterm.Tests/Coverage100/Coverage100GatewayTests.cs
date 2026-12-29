@@ -9,6 +9,7 @@ using System.Net.WebSockets;
 using System.Text;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Gateway;
+using Provide.Uterm.Tests.Gateway;
 
 namespace Provide.Uterm.Tests.Coverage100;
 
@@ -40,7 +41,7 @@ public sealed class Coverage100GatewayTests
         local.EnqueueRead("hi"u8.ToArray());
         await WithSocketAsync(ws, async () =>
         {
-            var run = GatewayDrive.RunAsync(local, "ws://scripted/ws");
+            var run = GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once);
             // The terminal bytes reach the socket before EOF ends the session.
             await WaitForAsync(() => ws.Sent.Count >= 2);
             local.EnqueueEof();
@@ -60,7 +61,7 @@ public sealed class Coverage100GatewayTests
         var ws = new ScriptedWebSocket { CloseError = new WebSocketException("gone") };
         var local = new ScriptedDuplexStream();
         local.EnqueueEof();
-        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws").WaitAsync(TimeSpan.FromSeconds(10)));
+        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once).WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(1, ws.CloseCalls);
     }
 
@@ -76,17 +77,15 @@ public sealed class Coverage100GatewayTests
             ["type"] = "session_token",
             ["token"] = "t",
         }) + ControlChannelCodec.EncodeTerminalData("x\n"));
-        // Undecodable control frame: written through raw.
+        // Undecodable control frame: dropped, not shown to the client.
         var bad = ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?> { ["k"] = 1 });
         ws.EnqueueText(bad[..^2] + "!}");
         ws.EnqueueClose();
 
-        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws").WaitAsync(TimeSpan.FromSeconds(10)));
+        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once).WaitAsync(TimeSpan.FromSeconds(10)));
 
         var written = Encoding.Latin1.GetString(local.Written);
-        Assert.StartsWith("B\x7f", written, StringComparison.Ordinal); // binary passes untransformed
-        Assert.Contains("x\r\n", written, StringComparison.Ordinal);
-        Assert.EndsWith("!}", written, StringComparison.Ordinal);
+        Assert.Equal("B\x7fx\r\n", written);
     }
 
     [Fact]
@@ -95,19 +94,8 @@ public sealed class Coverage100GatewayTests
         var ws = new ScriptedWebSocket();
         var local = new ScriptedDuplexStream { WriteError = new IOException("local gone") };
         ws.Enqueue(WebSocketMessageType.Binary, "B"u8.ToArray());
-        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws").WaitAsync(TimeSpan.FromSeconds(10)));
+        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once).WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Empty(local.Written);
-    }
-
-    [Fact]
-    public async Task Connect_failure_to_a_closed_port_propagates()
-    {
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        await Assert.ThrowsAnyAsync<Exception>(() =>
-            GatewayDrive.RunAsync(new ScriptedDuplexStream(), $"ws://127.0.0.1:{port}/ws"));
     }
 
     [Fact]
@@ -147,28 +135,46 @@ public sealed class Coverage100GatewayTests
         await telnet.StopAsync();
         await telnet.StopAsync(); // idempotent
 
-        await using var ssh = new SshGateway();
-        await ssh.StopAsync(); // never started
-        await ssh.StartAsync("127.0.0.1", FreePort());
-        await AssertClosedByServerAsync(ssh.Port);
+        await using var second = new TelnetGateway();
+        await second.StopAsync(); // never started
+        await second.StartAsync("127.0.0.1", FreePort());
         var ok = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ssh.OnAccept = (c, _) =>
+        second.OnAccept = (c, _) =>
         {
             c.Dispose();
             ok.TrySetResult();
             return Task.CompletedTask;
         };
-        await AssertClosedByServerAsync(ssh.Port);
+        await AssertClosedByServerAsync(second.Port);
         await ok.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    private static int FreePort()
+    /// <summary>Stopped just when it has taken a client and is about to wait for the next.</summary>
+    [Fact]
+    public async Task An_accept_loop_between_two_clients_can_be_stopped()
     {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
+        var loop = new TcpAcceptLoop();
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var goOn = new ManualResetEventSlim();
+        var port = loop.Start(
+            "127.0.0.1",
+            0,
+            () =>
+            {
+                taken.TrySetResult();
+                goOn.Wait();
+                return null;
+            },
+            CancellationToken.None);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        await taken.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var stopped = loop.StopAsync();
+        goOn.Set();
+        await stopped;
+        using var late = new TcpClient();
+        await Assert.ThrowsAsync<SocketException>(() => late.ConnectAsync(IPAddress.Loopback, port));
     }
 
     private static async Task AssertClosedByServerAsync(int port)

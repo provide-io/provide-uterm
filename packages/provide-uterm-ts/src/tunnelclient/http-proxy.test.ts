@@ -5,7 +5,15 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { BINARY_CONTENT_TYPES, BODY_MAX_BYTES, encodeBody, formatLogLine } from "./index.ts";
+import {
+  BINARY_CONTENT_TYPES,
+  BODY_MAX_BYTES,
+  encodeBody,
+  formatLogLine,
+  forwardedRequestHeaders,
+  forwardedResponseHeaders,
+  requestPath,
+} from "./index.ts";
 
 interface ProxyGolden {
   body_max_bytes: number;
@@ -193,5 +201,39 @@ describe("one line for an exchange", () => {
     expect(line).toContain("DELETE");
     expect(line).toContain("https://example.test/a/b?c=d");
     expect(line).toContain("204");
+  });
+});
+
+describe("what crosses the proxy, and what a terminal is shown of it", () => {
+  type Line = [string, string];
+  const inspect = loadGolden<{
+    log_lines: { name: string; method: string; url: string; line: string }[];
+    request_paths: { name: string; path: string; raw: string | null; forwarded: string }[];
+    request_headers: { name: string; headers: Record<string, string>; forwarded: Record<string, string> }[];
+    response_headers: { name: string; headers: Line[]; forwarded: Line[] }[];
+  }>("security_inspect_golden.json");
+
+  it("replays every row", () => {
+    expect(Object.values(inspect).map((rows) => rows.length)).toEqual([10, 4, 11, 6]);
+  });
+
+  it.each(inspect.log_lines)("logs $name", ({ method, url, line }) => {
+    expect(formatLogLine(method, url, 200, 1, 0)).toBe(line);
+  });
+
+  it("logs a request without letting it speak to the terminal", () => {
+    expect(formatLogLine("GET\u001b[2J", "/\u0007\ud800", undefined, undefined, 0)).toBe("→ GET%1B[2J /%07? (0B)");
+  });
+
+  it.each(inspect.request_paths)("forwards the path of $name", ({ path, raw, forwarded }) => {
+    expect(requestPath(path, raw === null ? undefined : Buffer.from(raw, "latin1"))).toBe(forwarded);
+  });
+
+  it.each(inspect.request_headers)("passes on the request headers of $name", ({ headers, forwarded }) => {
+    expect(forwardedRequestHeaders(headers)).toEqual(forwarded);
+  });
+
+  it.each(inspect.response_headers)("passes back the response headers of $name", ({ headers, forwarded }) => {
+    expect(forwardedResponseHeaders(headers)).toEqual(forwarded);
   });
 });

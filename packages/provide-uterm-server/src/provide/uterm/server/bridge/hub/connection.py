@@ -49,17 +49,25 @@ keeps serialising against the same object the rest of the hub uses.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import itertools
+import secrets
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_logger, get_tracer
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
+from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub import connection_hijack
 from provide.uterm.server.bridge.hub.ext import (
     EVENT_RATE_LIMIT_TRIGGERED,
     EVENT_SESSION_DISCONNECTED,
     EVENT_SESSION_REGISTERED,
 )
+from provide.uterm.server.bridge.hub.lease import tell_to_pause
+from provide.uterm.server.bridge.hub.resume import holder_of
+from provide.uterm.server.bridge.hub.screen_for_one import forget_who_waits
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:
@@ -67,9 +75,66 @@ if TYPE_CHECKING:
 
     from provide.uterm.bridge.contracts import InputMode
     from provide.uterm.server.bridge.hub.core import TermHub
+    from provide.uterm.server.bridge.models import HijackLease
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
+
+#: The order in which the connections of workers arrive. A route takes a number
+#: before it answers the upgrade, for the answer may take longer than the worker
+#: waits: it comes back, and its older connection is registered after the newer.
+worker_arrivals = itertools.count(1)
+
+
+class WorkerReplacedError(Exception):
+    """A newer connection of the worker stands; the older one is not to displace it."""
+
+
+async def close_replaced(ws: WebSocket) -> None:
+    """Tell a worker that a later connection of its id stands. It may be gone already."""
+    with contextlib.suppress(Exception):
+        await ws.close(code=WORKER_REPLACED_CLOSE_CODE, reason=WORKER_REPLACED_REASON)
+
+
+async def close_inactive(hub: TermHub, worker_id: str, ws: WebSocket) -> None:
+    """Close a connection that is not the worker's any more; it may be gone already.
+
+    It is told that another stands only if one does: a worker does not come back
+    after that.
+    """
+    state = hub.registry.get(worker_id)
+    if state is not None and state.worker_ws is not None:
+        await close_replaced(ws)
+        return
+    with contextlib.suppress(Exception):
+        await ws.close()
+
+
+def _let_stand(st: WorkerTermState, ws: WebSocket, arrival: int, *, is_tunnel_worker: bool) -> WebSocket | None:
+    """Make *ws* the connection of the worker, and return another that it replaces."""
+    replaced = st.worker_ws
+    if replaced is not ws and (is_tunnel_worker or st.is_tunnel_worker):
+        st.last_snapshot = None
+    st.worker_ws = ws
+    st.worker_arrival = arrival
+    st.is_tunnel_worker = is_tunnel_worker
+    # It is asked for a screen for everybody.
+    forget_who_waits(st)
+    if replaced is ws:
+        return None
+    st.ownership_generation += 1
+    return replaced
+
+
+async def _tell_whose_it_is(worker_id: str, ws: WebSocket, lease: HijackLease) -> None:
+    """Tell a worker that has just connected to pause. One that is gone already ends soon."""
+    held_by: dict[str, Any] = {"owner": "dashboard", "lease_s": 0}
+    if lease.session is not None:
+        held_by = {"owner": lease.session.owner, "hijack_id": lease.session.hijack_id}
+    try:
+        await tell_to_pause(ws, held_by)
+    except Exception as exc:
+        logger.debug("pause_worker_failed worker_id=%s: %s", worker_id, type(exc).__name__)
 
 
 class ConnectionManager:
@@ -126,16 +191,46 @@ class ConnectionManager:
         """Return the configured worker bearer token (read-only)."""
         return self._hub._worker_token
 
+    def is_worker_token(self, provided: str) -> bool:
+        """Whether *provided* is the worker bearer token; never when there is none."""
+        token = self._hub._worker_token
+        if token is None or not token.strip():
+            return False
+        # As bytes: a header may hold characters compare_digest refuses in a str.
+        return secrets.compare_digest(provided.encode(), token.encode())
+
+    def admits_worker(self, provided: str) -> bool:
+        """Whether a peer that presents *provided* may register a worker.
+
+        Without a token anybody who reaches the hub could, and a worker answers
+        for its session, so the program that builds the hub has to ask for that.
+        """
+        if (self._hub._worker_token or "").strip():
+            return self.is_worker_token(provided)
+        return self._hub.allow_workers_without_token
+
     # -- Worker connection lifecycle ------------------------------------
 
-    async def register_worker(self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False) -> bool:
+    async def register_worker(
+        self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False, arrival: int | None = None
+    ) -> bool:
         """Register *ws* as the active worker for *worker_id*.
 
-        Clears any stale hijack state from a previous crashed worker session.
-        Returns ``True`` if a previous hijack was active (caller should broadcast
-        a cleared-hijack notification), ``False`` otherwise.
+        A lease lives on until it expires, whoever comes and goes: a worker that
+        connects meanwhile is told to pause before anything else reaches it. A
+        tunnel has no agent that could, so it is told nothing.
+
+        Returns ``True`` if the session had a lease that has expired and has none
+        now (the caller tells the browsers), ``False`` otherwise.
+
+        *arrival* is the number that the connection took from
+        :data:`worker_arrivals`; without one it arrives now. Raises
+        :class:`WorkerReplacedError` when one that arrived later stands.
         """
         hub = self._hub
+        if arrival is None:
+            arrival = next(worker_arrivals)
+        replaced: WebSocket | None = None
         with tracer.start_as_current_span("uterm.worker.register", attributes={"worker_id": worker_id}):
             while True:
                 async with hub._lock:
@@ -145,11 +240,11 @@ class ConnectionManager:
                             from fastapi import WebSocketException
 
                             raise WebSocketException(code=1008, reason="worker capacity exceeded")
-                        state = WorkerTermState(worker_ws=ws, is_tunnel_worker=is_tunnel_worker)
+                        state = WorkerTermState(worker_ws=ws, is_tunnel_worker=is_tunnel_worker, worker_arrival=arrival)
                         state.events = deque(state.events, maxlen=hub._event_deque_maxlen)
                         state.ownership_generation = 1
                         hub.registry._workers[worker_id] = state
-                        prev_was_hijacked = False
+                        lease_ended = False
                         break
                     fence = state.owned_input_fence
                 async with fence:
@@ -157,23 +252,32 @@ class ConnectionManager:
                         st = hub.registry.get(worker_id)
                         if st is not state:
                             continue
+                        if st.worker_ws is not None and arrival < st.worker_arrival:
+                            raise WorkerReplacedError(worker_id)
                         st.events = deque(st.events, maxlen=hub._event_deque_maxlen)
-                        _now_mono = time.monotonic()
-                        _expired = st.hijack_session is not None and st.hijack_session.lease_expires_at <= _now_mono
-                        prev_was_hijacked = _expired or (st.hijack_session is None and st.hijack_owner is not None)
-                        changed_epoch = st.worker_ws is not ws or prev_was_hijacked
-                        if _expired:
-                            st.hijack_session = None
-                        if prev_was_hijacked:
-                            st.hijack_owner = None
-                            st.hijack_owner_expires_at = None
-                        st.worker_ws = ws
-                        st.is_tunnel_worker = is_tunnel_worker
-                        if changed_epoch:
+                        lease = st.lease
+                        expired = any(lease.expire(time.monotonic()))
+                        if expired:
+                            st.apply_lease(lease)
                             st.ownership_generation += 1
-                        break
-            logger.info(EVENT_SESSION_REGISTERED, worker_id=worker_id, session_type="worker")
-            return prev_was_hijacked
+                        lease_ended = expired and lease.is_idle
+                        to_pause = not lease.is_idle and not is_tunnel_worker
+                        if not to_pause:
+                            replaced = _let_stand(st, ws, arrival, is_tunnel_worker=is_tunnel_worker)
+                    if to_pause:
+                        # Not under the hub's lock, for it may take a while. The lease
+                        # keeps the state, and nobody ends a lease without the fence.
+                        await _tell_whose_it_is(worker_id, ws, lease)
+                        async with hub._lock:
+                            replaced = _let_stand(st, ws, arrival, is_tunnel_worker=False)
+                    break
+            if replaced is not None:
+                # Not awaited: a peer that is gone answers no close.
+                task = asyncio.create_task(close_replaced(replaced))
+                hub._background_tasks.add(task)
+                task.add_done_callback(hub._background_tasks.discard)
+            logger.info(EVENT_SESSION_REGISTERED, session_type="worker")
+            return lease_ended
 
     async def is_active_worker(self, worker_id: str, ws: WebSocket) -> bool:
         """Return True if *ws* is still the registered worker for *worker_id*."""
@@ -293,7 +397,7 @@ class ConnectionManager:
                     if st is not state or st.worker_ws is not ws:
                         return False, False
                     was_hijacked = st.hijack_session is not None or st.hijack_owner is not None
-                    st.worker_ws = None
+                    st.detach_worker()
                     st.hijack_session = None
                     st.hijack_owner = None
                     st.hijack_owner_expires_at = None
@@ -303,8 +407,8 @@ class ConnectionManager:
     # -- Browser connection lifecycle ------------------------------------
 
     @staticmethod
-    def _browser_principal_subject_id(ws: Any) -> str | None:
-        """Return the principal subject_id for quota tracking, or ``None`` if exempt.
+    def _counted_person(ws: Any) -> str | None:
+        """Who the browser's connection counts for (``identity_of``), or ``None`` if exempt.
 
         Returns ``None`` (exempt — no count) for:
         * WebSockets with no ``state.uterm_principal`` attribute.
@@ -317,7 +421,7 @@ class ConnectionManager:
         subject_id = getattr(principal, "subject_id", None)
         if not isinstance(subject_id, str) or subject_id == "anonymous" or not subject_id:
             return None
-        return subject_id
+        return identity_of(principal)
 
     async def register_browser(
         self, worker_id: str, ws: WebSocket, role: str, *, defer_broadcast: bool = False
@@ -341,9 +445,9 @@ class ConnectionManager:
                 # The quota gate runs BEFORE minting the resume token so a
                 # rejected connection never orphans a token in the resume store
                 # (which would otherwise linger until TTL/retention).
-                subject_id = self._browser_principal_subject_id(ws)
-                if subject_id is not None:
-                    current = hub._principal_browser_counts.get(subject_id, 0)
+                person = self._counted_person(ws)
+                if person is not None:
+                    current = hub._principal_browser_counts.get(person, 0)
                     if current >= hub.max_connections_per_principal:
                         from fastapi import WebSocketException
 
@@ -351,8 +455,8 @@ class ConnectionManager:
                             code=1008,
                             reason="too many connections",
                         )
-                    hub._principal_browser_counts[subject_id] = current + 1
-                    hub._ws_principal[ws] = subject_id
+                    hub._principal_browser_counts[person] = current + 1
+                    hub._ws_principal[ws] = person
                 # -----------------------------------------------------------
                 # Everything past the increment is wrapped so a raise here
                 # (e.g. ``resume_store.create()`` throwing an sqlite IO error or
@@ -366,7 +470,9 @@ class ConnectionManager:
                 try:
                     # Mint the resume token only once the quota gate has passed.
                     if hub._resume_store is not None:
-                        resume_token = await hub._resume_store.create(worker_id, role, hub._resume_ttl_s)
+                        resume_token = await hub._resume_store.create(
+                            worker_id, role, hub._resume_ttl_s, holder=holder_of(ws)
+                        )
                         # Binding arms the token's detach latch so a browser that
                         # reconnects with it can order itself behind THIS socket's
                         # disconnect bookkeeping (see wait_resume_token_ready).
@@ -400,17 +506,16 @@ class ConnectionManager:
                     cast("dict[str, Any]", _snapshot),  # ty: ignore[redundant-cast]
                     ws,
                 )
-            logger.info(EVENT_SESSION_REGISTERED, worker_id=worker_id, session_type="browser", role=role)
+            logger.info(EVENT_SESSION_REGISTERED, session_type="browser", role=role)
             return initial_state
 
     async def activate_browser_broadcasts(self, worker_id: str, ws: WebSocket) -> None:
         """Allow broadcasts to a browser after its startup frames have been sent.
 
         Delegated whole: releasing the socket is inseparable from delivering
-        what it missed while it was held, and the buffering half already lives
-        in ``router_broadcast`` next to the broadcast that fills it.
+        what it missed while it was held; see ``startup_backlog``.
         """
-        from provide.uterm.server.bridge.hub.router_broadcast import activate_browser_broadcasts
+        from provide.uterm.server.bridge.hub.startup_backlog import activate_browser_broadcasts
 
         await activate_browser_broadcasts(self._hub, worker_id, ws)
 
@@ -433,13 +538,13 @@ class ConnectionManager:
         # socket, so any waiter must be released here or it would block for the
         # full wait_resume_token_ready bound.
         hub._detach_resume_token_locked(hub._ws_to_resume_token.pop(ws, None))
-        subject_id = hub._ws_principal.pop(ws, None)
-        if subject_id is not None:
-            remaining = hub._principal_browser_counts.get(subject_id, 0) - 1
+        person = hub._ws_principal.pop(ws, None)
+        if person is not None:
+            remaining = hub._principal_browser_counts.get(person, 0) - 1
             if remaining <= 0:
-                hub._principal_browser_counts.pop(subject_id, None)
+                hub._principal_browser_counts.pop(person, None)
             else:
-                hub._principal_browser_counts[subject_id] = remaining
+                hub._principal_browser_counts[person] = remaining
 
     @staticmethod
     def _scan_events_for_resume(st: Any) -> bool:
@@ -469,15 +574,15 @@ class ConnectionManager:
         was_owner = hub.is_dashboard_hijack_active(st) and st.hijack_owner is ws
         rest_still_active = False
         resume_without_owner = False
-        st.browsers.pop(ws, None)
+        st.remove_browser(ws)
         # Decrement per-principal browser count if this ws was counted.
-        subject_id = hub._ws_principal.pop(ws, None)
-        if subject_id is not None:
-            remaining = hub._principal_browser_counts.get(subject_id, 0) - 1
+        person = hub._ws_principal.pop(ws, None)
+        if person is not None:
+            remaining = hub._principal_browser_counts.get(person, 0) - 1
             if remaining <= 0:
-                hub._principal_browser_counts.pop(subject_id, None)
+                hub._principal_browser_counts.pop(person, None)
             else:
-                hub._principal_browser_counts[subject_id] = remaining
+                hub._principal_browser_counts[person] = remaining
         if was_owner:
             st.hijack_owner = None
             st.hijack_owner_expires_at = None
@@ -559,7 +664,7 @@ class ConnectionManager:
                 task = asyncio.create_task(on_empty(worker_id))
                 hub._background_tasks.add(task)
                 task.add_done_callback(hub._background_tasks.discard)
-            logger.info(EVENT_SESSION_DISCONNECTED, worker_id=worker_id, session_type="browser")
+            logger.info(EVENT_SESSION_DISCONNECTED, session_type="browser")
             return {
                 "was_owner": was_owner,
                 "rest_still_active": rest_still_active,

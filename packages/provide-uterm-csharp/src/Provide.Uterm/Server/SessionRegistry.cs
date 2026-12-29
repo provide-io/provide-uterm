@@ -36,9 +36,7 @@ public static class SessionLifecycleState
     /// A failed run attempt, between retries. The reference assigns this in
     /// <c>server/runtime.py: _run</c> and then leaves it again on the next pass
     /// — <c>starting</c> when it retries, <c>stopped</c> when it gives up — so
-    /// no session comes to rest here. It is listed because it is the
-    /// reference's vocabulary and a client may be handed it by a reference
-    /// server; this port, having no retry loop, never assigns it.
+    /// no session comes to rest here.
     /// </summary>
     public const string Error = "error";
 
@@ -76,6 +74,9 @@ public sealed class SessionStatus
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Owner { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public string? TenantId { get; set; }
+
     public required string Visibility { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -105,6 +106,30 @@ public sealed class SessionStatus
     /// </summary>
     [JsonIgnore]
     public long RecordingGeneration { get; set; }
+
+    internal SessionStatus Clone() => new()
+    {
+        SessionId = SessionId,
+        DisplayName = DisplayName,
+        CreatedAt = CreatedAt,
+        ConnectorType = ConnectorType,
+        LifecycleState = LifecycleState,
+        InputMode = InputMode,
+        Connected = Connected,
+        AutoStart = AutoStart,
+        Tags = Tags.ToList(),
+        RecordingEnabled = RecordingEnabled,
+        RecordingAvailable = RecordingAvailable,
+        RecordingGeneration = RecordingGeneration,
+        Owner = Owner,
+        TenantId = TenantId,
+        Visibility = Visibility,
+        StoppedAt = StoppedAt,
+        LastError = LastError,
+        IsHijacked = IsHijacked,
+        ConnectorConfig = new Dictionary<string, object?>(ConnectorConfig),
+        ConfigPendingRestart = ConfigPendingRestart,
+    };
 }
 
 /// <summary>
@@ -138,26 +163,18 @@ public interface ISessionRegistry
     IReadOnlyList<SessionItem> ListWithDefinitions();
     SessionDefinition Upsert(SessionDefinition def);
     bool Delete(string sessionId);
-    /// <summary>Lifecycle: stopped → running.</summary>
-    SessionStatus? StartSession(string sessionId);
+    /// <summary>Change what a session's status says of how it runs.</summary>
+    SessionStatus? Report(string sessionId, Action<SessionStatus> change);
     /// <summary>Lifecycle: running → stopped.</summary>
     SessionStatus? StopSession(string sessionId);
-    SessionStatus? RestartSession(string sessionId);
     SessionStatus? ClearSession(string sessionId);
     SessionStatus? SetMode(string sessionId, string inputMode);
-    /// <summary>Partial update of definition + status display fields.</summary>
-    SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags);
-}
-
-/// <summary>Optional support for changing all mutable session fields as a unit.</summary>
-public interface IAtomicSessionRegistry : ISessionRegistry
-{
-    /// <summary>Apply a validated change to the same session that was authorized, under the registry lock.</summary>
-    SessionStatus? PatchSession(SessionDefinition expected, Action<SessionDefinition> change);
+    /// <summary>Apply the change to the current definition and project its status under the same lock.</summary>
+    SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change);
 }
 
 /// <summary>In-memory session registry seeded from config sessions.</summary>
-public sealed class InMemorySessionRegistry : IAtomicSessionRegistry
+public sealed class InMemorySessionRegistry : ISessionRegistry
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, SessionDefinition> _defs = new(StringComparer.Ordinal);
@@ -223,15 +240,13 @@ public sealed class InMemorySessionRegistry : IAtomicSessionRegistry
         }
     }
 
-    public SessionStatus? StartSession(string sessionId)
+    public SessionStatus? Report(string sessionId, Action<SessionStatus> change)
     {
         lock (_gate)
         {
             if (!_status.TryGetValue(sessionId, out var st)) return null;
-            st.LifecycleState = SessionLifecycleState.Running;
-            st.Connected = true;
-            st.StoppedAt = null;
-            return CloneStatus(st);
+            change(st);
+            return st.Clone();
         }
     }
 
@@ -242,24 +257,10 @@ public sealed class InMemorySessionRegistry : IAtomicSessionRegistry
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             st.LifecycleState = SessionLifecycleState.Stopped;
             st.Connected = false;
-            st.ConfigPendingRestart = false;
+            st.ConfigPendingRestart = false; // The next connector is built from the stored definition.
             st.IsHijacked = false;
             st.StoppedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-            return CloneStatus(st);
-        }
-    }
-
-    public SessionStatus? RestartSession(string sessionId)
-    {
-        lock (_gate)
-        {
-            if (!_status.TryGetValue(sessionId, out var st)) return null;
-            st.LifecycleState = SessionLifecycleState.Running;
-            st.Connected = true;
-            st.ConfigPendingRestart = false;
-            st.IsHijacked = false;
-            st.StoppedAt = null;
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -270,7 +271,7 @@ public sealed class InMemorySessionRegistry : IAtomicSessionRegistry
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             // Clear does not stop the session; marks a soft reset.
             st.IsHijacked = false;
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
@@ -279,64 +280,46 @@ public sealed class InMemorySessionRegistry : IAtomicSessionRegistry
         lock (_gate)
         {
             if (!_status.TryGetValue(sessionId, out var st)) return null;
-            _defs[sessionId].InputMode = inputMode;
             st.InputMode = inputMode;
-            return CloneStatus(st);
+            if (_defs.TryGetValue(sessionId, out var def)) def.InputMode = inputMode;
+            return st.Clone();
         }
     }
 
-    public SessionStatus? PatchSession(
-        string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags)
-    {
-        if (!TryGetDefinition(sessionId, out var expected)) return null;
-        return PatchSession(expected, def =>
-        {
-            if (displayName is not null) def.DisplayName = displayName;
-            if (visibility is not null) def.Visibility = visibility;
-            if (tags is not null) def.Tags = tags.ToList();
-        });
-    }
-
-    public SessionStatus? PatchSession(SessionDefinition expected, Action<SessionDefinition> change)
+    public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change)
     {
         lock (_gate)
         {
-            var id = expected.SessionId;
-            if (!_defs.TryGetValue(id, out var def) || !ReferenceEquals(def, expected)
-                || !_status.TryGetValue(id, out var st)) return null;
+            if (!_defs.TryGetValue(sessionId, out var def) || !_status.TryGetValue(sessionId, out var st))
+            {
+                return null;
+            }
 
             var startedWith = def.ConnectorConfig;
             change(def);
-            // Reuse the projection used for normal updates, including the recording default.
-            Upsert(def);
+            Describe(st, def);
             st.InputMode = def.InputMode;
+            // A running capture may clear this after applying the new settings.
             st.ConfigPendingRestart |= st.Connected && !ReferenceEquals(startedWith, def.ConnectorConfig);
-            return CloneStatus(st);
+            return st.Clone();
         }
     }
 
-    private static SessionStatus CloneStatus(SessionStatus st) => new()
+    /// <summary>Say of a session what its definition says. The caller holds the lock.</summary>
+    private void Describe(SessionStatus st, SessionDefinition def)
     {
-        SessionId = st.SessionId,
-        DisplayName = st.DisplayName,
-        CreatedAt = st.CreatedAt,
-        ConnectorType = st.ConnectorType,
-        LifecycleState = st.LifecycleState,
-        InputMode = st.InputMode,
-        Connected = st.Connected,
-        AutoStart = st.AutoStart,
-        Tags = st.Tags.ToList(),
-        RecordingEnabled = st.RecordingEnabled,
-        RecordingAvailable = st.RecordingAvailable,
-        RecordingGeneration = st.RecordingGeneration,
-        ConfigPendingRestart = st.ConfigPendingRestart,
-        Owner = st.Owner,
-        Visibility = st.Visibility,
-        StoppedAt = st.StoppedAt,
-        LastError = st.LastError,
-        IsHijacked = st.IsHijacked,
-        ConnectorConfig = new Dictionary<string, object?>(st.ConnectorConfig),
-    };
+        var recording = def.RecordingEnabled ?? _recordingEnabledByDefault;
+        st.DisplayName = string.IsNullOrEmpty(def.DisplayName) ? def.SessionId : def.DisplayName;
+        st.ConnectorType = def.ConnectorType;
+        st.Visibility = def.Visibility;
+        st.Owner = def.Owner;
+        st.TenantId = def.TenantId;
+        st.Tags = def.Tags.ToList();
+        st.AutoStart = def.AutoStart;
+        if (recording && !st.RecordingEnabled) st.RecordingGeneration++;
+        st.RecordingEnabled = recording;
+        st.RecordingAvailable = recording;
+    }
 
     public SessionDefinition Upsert(SessionDefinition def)
     {
@@ -360,21 +343,14 @@ public sealed class InMemorySessionRegistry : IAtomicSessionRegistry
                     RecordingAvailable = recording,
                     RecordingGeneration = recording ? 1 : 0,
                     Owner = def.Owner,
+                    TenantId = def.TenantId,
                     Visibility = def.Visibility,
                 };
             }
             else
             {
                 var st = _status[def.SessionId];
-                st.DisplayName = string.IsNullOrEmpty(def.DisplayName) ? def.SessionId : def.DisplayName;
-                st.ConnectorType = def.ConnectorType;
-                st.Visibility = def.Visibility;
-                st.Owner = def.Owner;
-                st.Tags = def.Tags.ToList();
-                st.AutoStart = def.AutoStart;
-                if (recording && !st.RecordingEnabled) st.RecordingGeneration++;
-                st.RecordingEnabled = recording;
-                st.RecordingAvailable = recording;
+                Describe(st, def);
             }
 
             return def;

@@ -10,9 +10,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
+	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -60,7 +64,24 @@ func newRequestID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// requestLogging is the innermost-registered / access-log middleware. It sets
+// Only a single version-00 traceparent may contribute request context.
+// The SDK checks for all-zero IDs. Never give it untrusted baggage or
+// tracestate, which could otherwise be attached to logs or forwarded.
+var traceParent = regexp.MustCompile(`^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`)
+
+func requestTrace(ctx context.Context, headers http.Header) (context.Context, string) {
+	values := headers.Values("Traceparent")
+	if len(values) != 1 || !traceParent.MatchString(values[0]) {
+		return ctx, ""
+	}
+	trace := ptel.ExtractW3CContext(http.Header{"Traceparent": values})
+	if trace.TraceID == "" {
+		return ctx, ""
+	}
+	return ptel.BindPropagationContext(ctx, trace), trace.Traceparent[len(trace.Traceparent)-2:]
+}
+
+// requestLogging is the outermost access-log middleware. It sets
 // the X-Request-ID (echoing an inbound one), counts requests + 4xx/5xx, and
 // logs one line per request. Port of _request_logging_middleware.
 func (s *Server) requestLogging(next http.Handler) http.Handler {
@@ -74,16 +95,26 @@ func (s *Server) requestLogging(next http.Handler) http.Handler {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		s.metrics.Inc("http_requests_total", 1)
 		start := time.Now()
-		next.ServeHTTP(rec, r.WithContext(ctx))
+		ctx, flags := requestTrace(ctx, r.Header)
+		r = r.WithContext(ctx)
+		next.ServeHTTP(rec, r)
 		switch {
 		case rec.status >= 500:
 			s.metrics.Inc("http_requests_5xx_total", 1)
 		case rec.status >= 400:
 			s.metrics.Inc("http_requests_4xx_total", 1)
 		}
-		s.logger.Debug("http_request",
-			"method", r.Method, "path", r.URL.Path, "status", rec.status,
-			"duration_ms", time.Since(start).Milliseconds(), "request_id", reqID)
+		// Use only registered patterns. Redirects and misses may carry
+		// caller data, as may the echoed request ID.
+		route := "unmatched"
+		if s.routes.Registered(r.Pattern) {
+			route = r.Pattern
+		}
+		fields := []any{"route", diagnostics.RegisteredRoute(route), "status", rec.status, "duration_ms", time.Since(start).Milliseconds()}
+		if flags != "" {
+			fields = append(fields, "trace_flags", flags)
+		}
+		s.logger.DebugContext(ctx, "http_request", fields...)
 	})
 }
 
@@ -175,26 +206,27 @@ func authRequest(r *http.Request) *serverauth.Request {
 			headers[k] = v[0]
 		}
 	}
-	cookies := make(map[string]string)
-	for _, c := range r.Cookies() {
-		cookies[c.Name] = c.Value
-	}
-	return &serverauth.Request{Headers: headers, Cookies: cookies, SourceIP: sourceIP(r)}
+	return &serverauth.Request{Headers: headers, Cookies: cookiesOf(r), SourceIP: sourceIP(r)}
 }
 
-// resolvePrincipal resolves the request principal. A tunnel-share cookie is
-// tried first (port of _require_authenticated running resolve_tunnel_share_
-// principal ahead of the configured resolver), then the configured
-// authenticator. A nil principal (webhook deny) is normalized to the anonymous
+// resolvePrincipal resolves the request principal: whom the configured
+// authenticator says it is, with the tunnel link that the session's cookie holds
+// beside it. A nil principal (webhook deny) is normalized to the anonymous
 // principal so callers only test isAnonymous.
 func (s *Server) resolvePrincipal(r *http.Request) *serverauth.Principal {
-	if share := s.resolveShareprincipal(r); share != nil {
-		return share
+	own := s.signedInPrincipal(r)
+	if link := s.resolveShareprincipal(r); link != nil {
+		return own.WithLink(link)
 	}
+	return own
+}
+
+func (s *Server) signedInPrincipal(r *http.Request) *serverauth.Principal {
 	p, err := s.deps.Auth.Authenticate(r.Context(), authRequest(r))
 	if err != nil || p == nil {
 		return serverauth.AnonymousPrincipal()
 	}
+	s.followSignIn(r, p)
 	return p
 }
 
@@ -204,6 +236,12 @@ func (s *Server) resolvePrincipal(r *http.Request) *serverauth.Principal {
 // per-router Depends(require_authenticated).
 func (s *Server) authenticated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.carriesPass(r) {
+			if login, ok := s.admit(w, r); ok {
+				next(w, r.WithContext(withLogin(r.Context(), login)))
+			}
+			return
+		}
 		p := s.resolvePrincipal(r)
 		if isAnonymous(p) {
 			s.metrics.Inc("auth_failures_http_total", 1)

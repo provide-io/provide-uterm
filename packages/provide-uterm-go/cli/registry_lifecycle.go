@@ -7,89 +7,30 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
+	"net/http"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
-// StartSession builds and starts the session's real connector (shell PTY / ssh /
-// telnet / websocket). Unknown id → 404.
+// StartSession has a session brought up, and kept up until it is stopped (see
+// registry_bringup.go). Unknown id → 404.
 //
-// The states follow HostedSessionRuntime: "starting" for as long as the dial is
-// in flight, then "running" — or, when the dial fails, "stopped" with the
-// reason in last_error and the instant in stopped_at.
-//
-// "stopped", not "error", is where the reference comes to rest. Its _run loop
-// (runtime.py, ~425-482) does assign _state = "error" on a failed run, but that
-// is a state *between retry attempts*: a permanent failure breaks out of the
-// loop and the line after it assigns "stopped" and _stopped_at, while a
-// transient one sleeps a backoff and sets "starting" again at the top. Nothing
-// ever rests at "error". A client tells a session that tried and failed apart
-// from one nobody asked to run by reading last_error, not the state — which is
-// why last_error and stopped_at are both written here.
-//
-// A dial failure is reported on the session rather than as a failed request, so
-// one unreachable target does not turn into an HTTP error for the operator who
-// asked for it — they get a session that says what went wrong.
+// It answers at once, as the reference does: a target that does not answer holds nobody
+// up, and what becomes of it is said by the session. One that runs, or is being brought
+// up, is left alone.
 func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	e, ok := r.entries[id]
 	if !ok {
-		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	if e.conn != nil && e.conn.IsConnected() {
-		st := r.snapshotStatus(e)
-		r.mu.Unlock()
-		return st, nil
-	}
-	def := e.def
-	connect := r.connect
-	// Published before the lock is dropped, so a concurrent GET during a slow
-	// dial sees "starting" rather than the state the session had before.
-	e.lifecycle = server.LifecycleStarting
-	r.mu.Unlock()
-
-	conn, err := connect(ctx, def)
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok = r.entries[id]
-	if !ok {
-		if conn != nil {
-			_ = conn.Stop(ctx)
-		}
-		return nil, server.ErrSessionNotFound
-	}
-	e.stoppedAt = nil
-	if err != nil {
-		msg := err.Error()
-		e.lastErr = &msg
-		// Where the reference's run loop lands when it gives up: stopped, with
-		// the reason and the instant. See the doc comment above for why this is
-		// not "error".
-		e.lifecycle = server.LifecycleStopped
-		now := float64(time.Now().UnixNano()) / 1e9
-		e.stoppedAt = &now
-		return r.snapshotStatus(e), nil
-	}
-	e.lastErr = nil
-	e.conn = conn // may be nil for "no live connector" types
-	e.lifecycle = server.LifecycleRunning
-	if keeper := r.keeperFor(e); keeper != nil {
-		keeper.attach(conn)
-		// Painted back by a connector that started; one that failed left it
-		// for the next start.
-		r.capture.RestoreDone(id)
-	}
-	// Attach the session to the hub, the second half of what the reference's
-	// HostedSessionRuntime does on start: without a worker socket the hub has
-	// nothing to pause, and every hijack acquire is refused "no_worker".
-	r.startWorkerBridge(e)
+	r.startLocked(ctx, e)
 	return r.snapshotStatus(e), nil
 }
 
@@ -99,9 +40,7 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 // never-started session to every client while still echoing auto_start: true on
 // the wire.
 //
-// Connector failures are recorded on each session by StartSession (stopped plus
-// last_error) rather than aborting the batch, so one bad session never blocks
-// the others.
+// Each comes up by itself, so one bad session never holds up the others.
 //
 // It runs once, when the server is listening — see server.Deps.OnStarted, which
 // is the single place both `uterm server` and the live-conformance server boot
@@ -109,16 +48,43 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 // them until this runs.
 func (r *SessionRegistryImpl) StartAutoStartSessions(ctx context.Context) {
 	r.mu.Lock()
-	ids := make([]string, 0, len(r.order))
+	defer r.mu.Unlock()
 	for _, id := range r.order {
-		if r.entries[id].def.AutoStart {
-			ids = append(ids, id)
+		if e := r.entries[id]; e.def.AutoStart {
+			r.startLocked(ctx, e)
 		}
 	}
+}
+
+// emptySessionGrace is how long an ephemeral session outlasts its last viewer,
+// who may be reloading the page. A function, as for reservedIDWait.
+var emptySessionGrace = defaultEmptySessionGrace()
+
+func defaultEmptySessionGrace() time.Duration { return 5 * time.Second }
+
+// RemoveIfDeserted deletes an ephemeral session whose last viewer has gone,
+// unless one is back within the grace or another session has the name by then.
+// It is what the hub calls (hub.TermHubConfig.OnWorkerEmpty). Port of
+// _on_worker_empty.
+func (r *SessionRegistryImpl) RemoveIfDeserted(ctx context.Context, id string) error {
+	r.mu.Lock()
+	e, watched := r.entries[id], r.hub
+	passing := e != nil && e.def.Ephemeral
 	r.mu.Unlock()
-	for _, id := range ids {
-		_, _ = r.StartSession(ctx, id)
+	if !passing {
+		return nil
 	}
+	grace := time.NewTimer(emptySessionGrace)
+	defer grace.Stop()
+	select {
+	case <-grace.C:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if watched.BrowserCount(ctx, id) > 0 {
+		return nil
+	}
+	return r.remove(ctx, id, e)
 }
 
 // StopSession tears down any live connector and marks the session stopped.
@@ -129,23 +95,68 @@ func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*serv
 		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	conn, rec, keeper := e.conn, e.recorder, e.keeper
-	br := takeBridge(e)
-	e.conn = nil
+	old := takeRunning(e)
+	markStopped(e)
+	st := r.snapshotStatus(e)
+	r.mu.Unlock()
+	old.stop(ctx)
+	return st, nil
+}
+
+// markStopped notes that a session has come to rest. Caller holds r.mu.
+func markStopped(e *sessionEntry) {
 	e.lifecycle = server.LifecycleStopped
 	now := float64(time.Now().UnixNano()) / 1e9
 	e.stoppedAt = &now
-	st := r.snapshotStatus(e)
-	r.mu.Unlock()
-	// Detach from the hub before the connector goes: a worker whose socket
-	// outlived its terminal would still look leasable.
-	stopBridge(br)
-	settleRecording(rec)
-	saveLastScreen(keeper)
-	if conn != nil {
-		_ = conn.Stop(ctx)
+}
+
+// runningSession is what a session holds while it runs, taken from its entry to be stopped.
+type runningSession struct {
+	bridge   *bridge.TermBridge
+	recorder *sessionRecorder
+	keeper   *captureKeeper
+	conn     connectors.Connector
+	starting *bringUp
+	// before and gone are the entry's gone, from before this and of it.
+	before, gone chan struct{}
+}
+
+// takeRunning detaches what runs of a session, and ends the attempts to bring it up. The
+// caller stops it once r.mu, which it holds, is released: stopping waits for the bridge,
+// which can be in the middle of a dial against this same server.
+func takeRunning(e *sessionEntry) runningSession {
+	old := runningSession{e.bridge, e.recorder, e.keeper, e.conn, e.starting, e.gone, make(chan struct{})}
+	if e.starting != nil {
+		e.starting.cancel()
 	}
-	return st, nil
+	e.bridge, e.linked, e.conn, e.starting, e.restartOwed, e.gone = nil, false, nil, nil, false, old.gone
+	return old
+}
+
+// stop detaches a session from the hub before its connector goes: a worker whose socket
+// outlived its terminal would still look leasable, and would keep reconnecting. A dial
+// that is under way is not waited for, only by who starts the session again.
+func (old runningSession) stop(ctx context.Context) {
+	if old.bridge != nil {
+		old.bridge.Stop()
+	}
+	settleRecording(old.recorder)
+	saveLastScreen(old.keeper)
+	if old.conn != nil {
+		_ = old.conn.Stop(ctx)
+	}
+	if old.gone == nil {
+		return
+	}
+	go func() {
+		defer close(old.gone)
+		if old.before != nil {
+			<-old.before
+		}
+		if old.starting != nil {
+			<-old.starting.done
+		}
+	}()
 }
 
 // settleRecording settles a recording the session's last connection could not
@@ -159,8 +170,9 @@ func settleRecording(rec *sessionRecorder) {
 
 // Shutdown stops every session, as the reference's registry shutdown stops
 // every runtime on the way out: each worker bridge detached, each recording
-// its last connection could not close settled, each connector released. Call
-// it once the server has stopped serving.
+// its last connection could not close settled, each connector released, also one
+// that is still starting if it comes up soon. Call it once the server has
+// stopped serving.
 func (r *SessionRegistryImpl) Shutdown(ctx context.Context) {
 	r.mu.Lock()
 	ids := append([]string(nil), r.order...)
@@ -168,6 +180,7 @@ func (r *SessionRegistryImpl) Shutdown(ctx context.Context) {
 	for _, id := range ids {
 		_, _ = r.StopSession(ctx, id)
 	}
+	r.letGo(ids, leavingTimeout())
 }
 
 // RestartSession stops then starts the session.
@@ -191,15 +204,11 @@ func (r *SessionRegistryImpl) SetMode(ctx context.Context, id, mode string) (*se
 		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	if mode != "hijack" && mode != "open" {
+	if !knownInputMode(mode) {
 		r.mu.Unlock()
-		return nil, &server.SessionValidationError{Msg: "invalid input_mode: " + mode}
+		return nil, unknownInputMode(id, mode)
 	}
-	e.inputMode = mode
-	e.def.InputMode = mode
-	if e.conn != nil {
-		_ = e.conn.SetMode(mode) // mode already validated above
-	}
+	setModeLocked(e, mode)
 	flush := r.setDefinitionLocked(e)
 	st := r.snapshotStatus(e)
 	r.mu.Unlock()
@@ -210,7 +219,20 @@ func (r *SessionRegistryImpl) SetMode(ctx context.Context, id, mode string) (*se
 	return st, nil
 }
 
-// ClearSession clears the emulated screen when a live connector exists.
+// setModeLocked puts a session, its connector and its worker bridge in mode, a
+// known one. The hub is the caller's, once r.mu, which it holds, is released.
+func setModeLocked(e *sessionEntry, mode string) {
+	e.inputMode, e.def.InputMode = mode, mode
+	if e.conn != nil {
+		_ = e.conn.SetMode(mode)
+	}
+	if e.bridge != nil {
+		e.bridge.SetInputMode(mode)
+	}
+}
+
+// ClearSession clears the emulated screen when a live connector exists, and has
+// the hub sent the empty one.
 func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -220,6 +242,9 @@ func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*serve
 	}
 	if e.conn != nil {
 		_ = e.conn.Clear()
+		if _, speaks := e.conn.(connectors.Speaker); !speaks && e.bridge != nil {
+			e.bridge.Repaint()
+		}
 	}
 	return r.snapshotStatus(e), nil
 }
@@ -232,10 +257,9 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	if !ok {
 		return nil, server.ErrSessionNotFound
 	}
-	connected := e.conn != nil && e.conn.IsConnected()
 	out := map[string]any{
 		"session_id":     id,
-		"connected":      connected,
+		"connected":      connectedLocked(e),
 		"connector_type": e.def.ConnectorType,
 		"lifecycle":      e.lifecycle,
 	}
@@ -245,171 +269,7 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	return out, nil
 }
 
-// LastSnapshot returns the latest emulator snapshot, or nil when no live
-// connector exists.
-func (r *SessionRegistryImpl) LastSnapshot(_ context.Context, id string) (map[string]any, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok := r.entries[id]
-	if !ok || e.conn == nil {
-		return nil, nil
-	}
-	snap := e.conn.Snapshot()
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		return nil, err
-	}
-	// raw is a marshaled struct, so always a JSON object: this cannot fail.
-	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
-	return out, nil
-}
-
-// Events returns up to limit recent raw-output events buffered by the live
-// connector (empty when no connector is running). Unknown id → 404.
-func (r *SessionRegistryImpl) Events(_ context.Context, id string, limit int) ([]map[string]any, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok := r.entries[id]
-	if !ok {
-		return nil, server.ErrSessionNotFound
-	}
-	if e.conn == nil {
-		return []map[string]any{}, nil
-	}
-	events := e.conn.Events()
-	if limit > 0 && len(events) > limit {
-		events = events[len(events)-limit:]
-	}
-	if events == nil {
-		events = []map[string]any{}
-	}
-	return events, nil
-}
-
-// watchUntil is time.Until, as a package variable only so a test can land a
-// loop iteration exactly on the deadline (otherwise reachable only when an
-// event arrives in the deadline's last instant).
-var watchUntil = time.Until
-
-// WatchSessionEvents long-polls the hub EventBus for session events (Python
-// watch_session_events / C# EventBus.WatchAsync). Without a bus, falls back to
-// the connector event ring (or empty) without waiting.
-func (r *SessionRegistryImpl) WatchSessionEvents(ctx context.Context, id string, p server.WatchParams) (map[string]any, error) {
-	r.mu.Lock()
-	e, ok := r.entries[id]
-	if !ok {
-		r.mu.Unlock()
-		return nil, server.ErrSessionNotFound
-	}
-	bus := r.eventBus
-	conn := e.conn
-	r.mu.Unlock()
-
-	timeoutMS := p.TimeoutMS
-	if timeoutMS <= 0 {
-		timeoutMS = 5000
-	}
-	if timeoutMS < 100 {
-		timeoutMS = 100
-	}
-	if timeoutMS > 30000 {
-		timeoutMS = 30000
-	}
-	maxEvents := p.MaxEvents
-	if maxEvents <= 0 {
-		maxEvents = 50
-	}
-	if maxEvents > 200 {
-		maxEvents = 200
-	}
-
-	if bus == nil {
-		// No EventBus: return recent connector ring immediately (no long-poll).
-		events := []map[string]any{}
-		if conn != nil {
-			events = conn.Events()
-			if len(events) > maxEvents {
-				events = events[len(events)-maxEvents:]
-			}
-		}
-		return map[string]any{
-			"session_id":    id,
-			"events":        events,
-			"dropped_count": 0,
-			"timed_out":     len(events) == 0,
-		}, nil
-	}
-
-	var pattern *string
-	if p.Pattern != "" {
-		pat := p.Pattern
-		pattern = &pat
-	}
-	sub, cancel, err := bus.Watch(id, p.EventTypes, pattern)
-	if err != nil {
-		return nil, err
-	}
-	defer cancel()
-
-	collected := make([]map[string]any, 0, maxEvents)
-	// Bootstrap from connector ring so a live shell without a WS worker still
-	// surfaces recent output on the first watch.
-	if conn != nil {
-		for _, ev := range conn.Events() {
-			collected = append(collected, ev)
-			if len(collected) >= maxEvents {
-				return map[string]any{
-					"session_id":    id,
-					"events":        collected,
-					"dropped_count": 0,
-					"timed_out":     false,
-				}, nil
-			}
-		}
-	}
-	timedOut := false
-	deadline := time.Now().Add(time.Duration(timeoutMS) * time.Millisecond)
-	for len(collected) < maxEvents {
-		remaining := watchUntil(deadline)
-		if remaining <= 0 {
-			timedOut = true
-			break
-		}
-		timer := time.NewTimer(remaining)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, ctx.Err()
-		case evt, open := <-sub.Queue:
-			timer.Stop()
-			if !open || evt == nil {
-				// worker-disconnected sentinel or closed queue
-				return map[string]any{
-					"session_id":    id,
-					"events":        collected,
-					"dropped_count": sub.Dropped(),
-					"timed_out":     false,
-				}, nil
-			}
-			collected = append(collected, evt)
-		case <-timer.C:
-			timedOut = true
-		}
-		if timedOut {
-			break
-		}
-	}
-	return map[string]any{
-		"session_id":    id,
-		"events":        collected,
-		"dropped_count": sub.Dropped(),
-		"timed_out":     timedOut,
-	}, nil
-}
-
-// AnnotateSession records an operator annotation, returning (ts, seq). A session
-// with no live runtime → ErrNoRuntime. While the session's recording is open
+// AnnotateSession records an operator annotation, returning (ts, seq). While the session's recording is open
 // the annotation is written into it, as the reference's annotate_session logs
 // annotation_data through the runtime's logger; a failed write is returned.
 func (r *SessionRegistryImpl) AnnotateSession(_ context.Context, id string, ann server.Annotation) (float64, int, error) {
@@ -418,10 +278,6 @@ func (r *SessionRegistryImpl) AnnotateSession(_ context.Context, id string, ann 
 	if !ok {
 		r.mu.Unlock()
 		return 0, 0, server.ErrSessionNotFound
-	}
-	if e.conn == nil {
-		r.mu.Unlock()
-		return 0, 0, server.ErrNoRuntime
 	}
 	e.annSeq++
 	seq, rec := e.annSeq, e.recorder
@@ -442,6 +298,9 @@ func defaultConnect(ctx context.Context, def serverconfig.SessionDefinition) (co
 	return connectPrepared(ctx, def, nil)
 }
 
+// isCapture reports whether def shows a terminal that is somebody else's.
+func isCapture(def serverconfig.SessionDefinition) bool { return def.ConnectorType == "pty_capture" }
+
 // withCaptureSocketMode is def with the server's capture socket mode in the
 // config a pty_capture connector is built from, over anything the stored
 // config says: who may connect to a socket this server binds is not a
@@ -449,7 +308,7 @@ func defaultConnect(ctx context.Context, def serverconfig.SessionDefinition) (co
 // never written to a kept session's file. Any other connector is given def
 // unchanged. Port of the reference runtime's _effective_connector_config.
 func withCaptureSocketMode(def serverconfig.SessionDefinition, mode int) serverconfig.SessionDefinition {
-	if def.ConnectorType != "pty_capture" {
+	if !isCapture(def) {
 		return def
 	}
 	config := maps.Clone(def.ConnectorConfig)
@@ -458,6 +317,16 @@ func withCaptureSocketMode(def serverconfig.SessionDefinition, mode int) serverc
 	}
 	config["socket_mode"] = mode
 	def.ConnectorConfig = config
+	return def
+}
+
+// withUshellWeb hands a ushell session's connector what makes its requests, over anything
+// that its stored config says.
+func withUshellWeb(def serverconfig.SessionDefinition, web http.RoundTripper) serverconfig.SessionDefinition {
+	if def.ConnectorType != "ushell" {
+		return def
+	}
+	def.ConnectorConfig = map[string]any{connectors.UshellWebKey: web, "input_mode": def.InputMode}
 	return def
 }
 

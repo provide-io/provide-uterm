@@ -138,76 +138,9 @@ public class TermSessionCliServerTests
     }
 
     [Fact]
-    public async Task Cli_EachSubcommand_Help()
-    {
-        foreach (var cmd in Root.Subcommands)
-        {
-            using var sw = new StringWriter();
-            using var err = new StringWriter();
-            var code = Root.Execute(new[] { cmd, "--help" }, sw, err);
-            Assert.Equal(0, code);
-            Assert.Contains(cmd, sw.ToString(), StringComparison.OrdinalIgnoreCase);
-        }
-
-        using var o = new StringWriter();
-        Assert.Equal(0, Root.Execute(new[] { "--version" }, o, o));
-        Assert.Contains(Root.Version, o.ToString(), StringComparison.Ordinal);
-
-        using var e = new StringWriter();
-        Assert.Equal(1, Root.Execute(new[] { "nope" }, new StringWriter(), e));
-        Assert.Contains("unknown", e.ToString(), StringComparison.Ordinal);
-
-        // Real subcommands with --once / help / required args (no long-running block).
-        using (var sw = new StringWriter())
-        {
-            Assert.Equal(0, Root.Execute(new[] { "proxy", "127.0.0.1", "23", "--port", "18700", "--once", "--bind", "127.0.0.1" }, sw, sw));
-            Assert.DoesNotContain("stub", sw.ToString(), StringComparison.OrdinalIgnoreCase);
-        }
-
-        using (var sw = new StringWriter())
-        {
-            Assert.Equal(0, Root.Execute(new[] { "listen", "ws://127.0.0.1:9/ws", "--once", "--host", "127.0.0.1", "--port", FreePort().ToString() }, sw, sw));
-        }
-
-        using (var sw = new StringWriter())
-        {
-            // Portable no-op process: Unix `true`, Windows `cmd /c exit 0`.
-            var noop = OperatingSystem.IsWindows() ? "cmd /c exit 0" : "true";
-            Assert.Equal(0, Root.Execute(new[] { "share", "--once", "--command", noop }, sw, sw));
-        }
-
-        using (var sw = new StringWriter())
-        {
-            // missing required --url → non-zero
-            Assert.Equal(1, Root.Execute(new[] { "tunnel" }, sw, sw));
-        }
-
-        using (var sw = new StringWriter())
-        {
-            Assert.Equal(1, Root.Execute(new[] { "inspect" }, sw, sw)); // missing --upstream
-        }
-
-        using (var sw = new StringWriter())
-        {
-            // watch against down server may fail; help is covered above
-            Assert.Equal(0, Root.Execute(new[] { "watch", "--help" }, sw, sw));
-        }
-
-        using (var sw = new StringWriter())
-        {
-            Assert.Equal(1, Root.Execute(new[] { "audit" }, sw, sw)); // needs verify PATH
-        }
-
-        Assert.Equal(0, await Root.ExecuteAsync(new[] { "--help" }));
-    }
-
-    [Fact]
     public async Task Server_CreateHandler_And_Factory_HealthSessions()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";
@@ -247,7 +180,6 @@ public class TermSessionCliServerTests
             Assert.Contains("s1", json, StringComparison.Ordinal);
         }
     }
-
 
     [Fact]
     public void Tunnel_AllChannels_RoundTrip()
@@ -289,15 +221,5 @@ public class TermSessionCliServerTests
         using var br2 = new BinaryReader(ms2);
         Provide.Uterm.Filters.InputFilters.ConsumeEscape(br2);
         Assert.Equal((byte)'Q', br2.ReadByte());
-    }
-
-
-    private static int FreePort()
-    {
-        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        var p = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return p;
     }
 }

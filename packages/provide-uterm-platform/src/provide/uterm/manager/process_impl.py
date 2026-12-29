@@ -18,7 +18,7 @@ Mutation-enforced at killed==100 (see [tool.mutmut].source_paths, which lists
 both this file and ``process_impl_spawn.py``). The 6 @staticmethod
 helpers are mutmut-skipped (decorator skip); the mutable surface is the undecorated
 instance methods. A manager-dir conftest.py autouse fixture blanket-mocks
-subprocess.Popen / os.killpg / os.getpgid during mutation runs (keyed on MUTANT_UNDER_TEST)
+subprocess.Popen / os.killpg during mutation runs (keyed on MUTANT_UNDER_TEST)
 so a guard-defeat mutant can never spawn a real child into mutmut's os.wait() reaper, and a
 zero-delay-yielding asyncio.sleep so spawn_swarm/monitor mutants fail fast (no busy-spin)
 instead of timing out. The dedicated kill-suite is split across
@@ -56,6 +56,7 @@ import yaml  # type: ignore[import-untyped]
 from provide.telemetry import get_logger
 
 from provide.uterm.manager.auth import derive_agent_token
+from provide.uterm.manager.constants import TERMINAL_STATES
 from provide.uterm.manager.ext import (
     EVENT_AGENT_KILLED,
     AgentSpawnPolicyGate,
@@ -63,7 +64,10 @@ from provide.uterm.manager.ext import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+
     from provide.uterm.manager.core import AgentManager
+    from provide.uterm.manager.models import AgentStatusBase
     from provide.uterm.manager.protocols import WorkerRegistryPlugin
 
 from provide.uterm.manager._monitor import (
@@ -142,6 +146,13 @@ class AgentProcessManager:
         self._worker_registry = worker_registry or {}
         self._log_dir = log_dir
         self._spawn_tasks: list[asyncio.Task[Any]] = []
+        #: The agents whose process is being started, each until it is entered.
+        self._starting: dict[str, asyncio.Task[str]] = {}
+        #: What waits for an agent to end, to start it again.
+        self._restarting: dict[str, asyncio.Task[None]] = {}
+        #: The look at the whole fleet that is being taken.
+        self._round: asyncio.Task[None] | None = None
+        self._closing = False
         self._queued_since: dict[str, float] = {}
         self._queued_launch_delay: float = 30.0
         self._next_agent_index: int = 0
@@ -217,12 +228,41 @@ class AgentProcessManager:
     async def cancel_spawn(self) -> bool:
         tasks = [t for t in self._spawn_tasks if not t.done()]
         self._spawn_tasks = []
-        if not tasks:
-            return False
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        return True
+        await self._settled(*self._starting)
+        # Nobody starts these any more. Left as they are, they would be started
+        # later all the same.
+        waiting = [agent.agent_id for agent in self.manager.agents.values() if self._is_queued(agent)]
+        for agent_id in waiting:
+            self._never_started(agent_id, state="stopped", exit_reason="launch_cancelled")
+        if waiting:
+            await self.manager.broadcast_status()
+        return bool(tasks)
+
+    @staticmethod
+    def _is_queued(agent: AgentStatusBase | None) -> bool:
+        """Whether an agent waits for this manager to start it. A worker may say it is queued as well."""
+        return agent is not None and agent.state == "queued" and agent.pid == 0
+
+    def _never_started(self, agent_id: str, **fields: Any) -> None:
+        """Note what became of an agent instead, unless somebody else has started or removed it meanwhile."""
+        agent = self.manager.agents.get(agent_id)
+        if agent is not None and self._is_queued(agent):
+            agent.stopped_at = time.time()
+            for name, value in fields.items():
+                setattr(agent, name, value)
+
+    async def _settled(self, *agent_ids: str) -> None:
+        """Wait until none of the agents is being started any more."""
+        starts = [self._starting[agent_id] for agent_id in agent_ids if agent_id in self._starting]
+        if starts:
+            await asyncio.wait(starts)
+
+    def is_coming(self, agent_id: str) -> bool:
+        """Whether an agent is being started, or will be once it has ended."""
+        return agent_id in self._starting or agent_id in self._restarting
 
     async def start_spawn_swarm(
         self,
@@ -259,7 +299,7 @@ class AgentProcessManager:
             # identical either way) that a loaded machine can spuriously "kill".
             worker_type = str(raw.get("worker_type") or "default")
         except Exception as exc:
-            logger.warning("worker_type_read_failed", config_path=config_path, error=str(exc))
+            logger.warning("worker_type_read_failed", error_type=type(exc).__name__)
             worker_type = "default"
         return worker_type, raw
 
@@ -345,8 +385,8 @@ class AgentProcessManager:
 
     @staticmethod
     def _signal_posix_process_group(pid: int, sig: signal.Signals) -> None:
-        pgid = os.getpgid(pid)
-        os.killpg(pgid, sig)
+        # A worker leads its group (start_new_session), also once it is reaped itself.
+        os.killpg(pid, sig)
 
     @staticmethod
     async def _taskkill_process_tree(pid: int) -> None:
@@ -361,31 +401,17 @@ class AgentProcessManager:
         )
         await proc.wait()
 
-    @staticmethod
-    def _resolve_stop_pid(process: subprocess.Popen[bytes] | None, pid: int | None) -> int:
-        if pid is not None:
-            raw_pid = pid
-        elif process is not None:
-            raw_pid = process.pid
-        else:
-            return 0
-        if type(raw_pid) is int:
-            return raw_pid
-        return 0
-
     async def _stop_process_tree(
         self,
         *,
         agent_id: str,
-        process: subprocess.Popen[bytes] | None = None,
-        pid: int | None = None,
+        process: subprocess.Popen[bytes] | None,
         timeout_s: float = _STOP_TIMEOUT_S,
     ) -> None:
         return await process_impl_spawn._stop_process_tree(
             self,
             agent_id=agent_id,
             process=process,
-            pid=pid,
             timeout_s=timeout_s,
         )
 
@@ -407,28 +433,33 @@ class AgentProcessManager:
         async with self.manager._state_lock:
             base_index = self.sync_next_agent_index()
             self._next_agent_index = base_index + total
-        for i, config in enumerate(config_paths):
-            agent_id = f"agent_{base_index + i:03d}"
-            if agent_id not in self.manager.agents:  # pragma: no branch
-                self.manager.agents[agent_id] = self.manager._agent_status_class(
-                    agent_id=agent_id,
-                    pid=0,
-                    config=config,
-                    state="queued",
-                )
+            # There may be room for the others by the time it is their turn.
+            queued = max(self.manager.free_places, 0)
+            for i, config in enumerate(config_paths[:queued]):
+                agent_id = f"agent_{base_index + i:03d}"
+                if agent_id not in self.manager.agents:  # pragma: no branch
+                    self.manager.agents[agent_id] = self.manager._agent_status_class(
+                        agent_id=agent_id,
+                        pid=0,
+                        config=config,
+                        state="queued",
+                    )
         await self.manager.broadcast_status()
 
         for group_start in range(0, total, group_size):
             group_end = min(group_start + group_size, total)
             group_configs = config_paths[group_start:group_end]
 
-            for i, config in enumerate(group_configs):
-                bid = f"agent_{base_index + group_start + i:03d}"
+            for i, config in enumerate(group_configs, start=group_start):
+                bid = f"agent_{base_index + i:03d}"
+                if i < queued and not self._is_queued(self.manager.agents.get(bid)):
+                    continue  # somebody else has started or removed it
                 try:
                     await self.spawn_agent(config, bid)
                     agent_ids.append(bid)
                 except Exception as e:
-                    logger.exception("agent_spawn_failed_in_group", agent_id=bid, config=config, error=str(e))
+                    logger.error("agent_spawn_failed_in_group", agent_id=bid, error_type=type(e).__name__)
+                    await self._launch_failed(bid, e)
 
             if group_end < total:
                 await asyncio.sleep(group_delay)
@@ -436,19 +467,40 @@ class AgentProcessManager:
         logger.info("swarm_spawn_complete", started=len(agent_ids), total=total)
         return agent_ids
 
+    def has_finished(self, agent: AgentStatusBase) -> bool:
+        """Whether an agent has finished for good."""
+        return agent.state in TERMINAL_STATES and not self.is_coming(agent.agent_id)
+
+    def restart_with(self, agent_id: str, start_again: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        """Have *start_again* wait for an agent to end and start it, unless something does already."""
+        if agent_id in self._restarting:
+            return
+        task = asyncio.create_task(start_again())
+        self._restarting[agent_id] = task
+        self.manager._background_tasks.add(task)
+
+        def over(_task: asyncio.Task[None]) -> None:
+            self.manager._background_tasks.discard(task)
+            if self._restarting.get(agent_id) is task:
+                del self._restarting[agent_id]
+
+        task.add_done_callback(over)
+
+    def cancel_restarts(self, *agent_ids: str) -> None:
+        """Have the agents given, or all of them, stay ended that were to be started again."""
+        for agent_id in agent_ids or tuple(self._restarting):
+            restart = self._restarting.pop(agent_id, None)
+            if restart is not None:
+                restart.cancel()
+
     async def kill_agent(self, agent_id: str) -> None:
         logger.info(EVENT_AGENT_KILLED, agent_id=agent_id)
+        self.cancel_restarts(agent_id)
+        await self._settled(agent_id)
         async with self.manager._state_lock:
             process = self.manager.processes.get(agent_id)
-            agent = self.manager.agents.get(agent_id)
-            fallback_pid = int(getattr(agent, "pid", 0) or 0) if process is None else 0
 
-        await self._stop_process_tree(
-            agent_id=agent_id,
-            process=process,
-            pid=fallback_pid or None,
-            timeout_s=_STOP_TIMEOUT_S,
-        )
+        await self._stop_process_tree(agent_id=agent_id, process=process, timeout_s=_STOP_TIMEOUT_S)
 
         async with self.manager._state_lock:
             if agent_id in self.manager.agents:
@@ -457,6 +509,12 @@ class AgentProcessManager:
             self.manager.processes.pop(agent_id, None)
         self.release_agent_account(agent_id)
         await self.manager.broadcast_status()
+
+    async def end_process(self, agent_id: str) -> None:
+        """End what runs under an id, if anything does. The agent stays registered as it is."""
+        process = self.manager.processes.pop(agent_id, None)
+        if process is not None and process.poll() is None:
+            await self._stop_process_tree(agent_id=agent_id, process=process)
 
     def release_agent_account(self, agent_id: str) -> None:
         pool = self.manager.account_pool
@@ -467,29 +525,54 @@ class AgentProcessManager:
             if released:
                 logger.info("manager_released_account", agent_id=agent_id)
         except Exception as e:
-            logger.warning("account_release_failed", agent_id=agent_id, error=str(e))
+            logger.warning("account_release_failed", agent_id=agent_id, error=type(e).__name__)
 
     async def _launch_queued_agent(self, agent_id: str, config: str) -> None:
         try:
             await self.spawn_agent(config, agent_id)
         except Exception as e:
-            logger.exception("stale_queued_agent_launch_failed", agent_id=agent_id, error=str(e))
-            if agent_id in self.manager.agents:
-                self.manager.agents[agent_id].state = "error"
-                self.manager.agents[agent_id].error_message = f"Launch failed: {e}"
-                self.manager.agents[agent_id].exit_reason = "launch_failed"
-            await self.manager.broadcast_status()
+            logger.error("stale_queued_agent_launch_failed", agent_id=agent_id, error_type=type(e).__name__)
+            await self._launch_failed(agent_id, e)
+
+    async def _launch_failed(self, agent_id: str, error: Exception) -> None:
+        self._never_started(
+            agent_id, state="error", error_message=f"Launch failed: {error}", exit_reason="launch_failed"
+        )
+        await self.manager.broadcast_status()
+
+    async def close(self) -> None:
+        """Start nothing any more, and end every worker."""
+        self._closing = True
+        self.cancel_restarts()
+        await self.cancel_spawn()
+        if self._round is not None:
+            await asyncio.wait([self._round])
+
+        async def end(agent_id: str) -> None:
+            try:
+                await self.kill_agent(agent_id)
+            except Exception as e:
+                logger.error("failed_to_kill_agent", agent_id=agent_id, error=type(e).__name__)
+
+        await asyncio.gather(*map(end, tuple(self.manager.processes)))
+
+    async def _look_at_all(self) -> None:
+        """Look at the whole fleet once."""
+        await _handle_exited_processes(self)
+        self._spawn_tasks = [t for t in self._spawn_tasks if not t.done()]
+        await _handle_heartbeat_timeouts(self)
+        _handle_stale_queued(self)
+        await _handle_bust_respawn(self)
+        await _handle_desired_state(self)
 
     async def monitor_processes(self) -> None:
         """Monitor agent processes for crashes or completion."""
         _monitor_iter = 0
         while True:
-            await _handle_exited_processes(self)
-            self._spawn_tasks = [t for t in self._spawn_tasks if not t.done()]
-            await _handle_heartbeat_timeouts(self)
-            _handle_stale_queued(self)
-            await _handle_bust_respawn(self)
-            await _handle_desired_state(self)
+            # Gone through also when the manager stops meanwhile: it takes
+            # processes out of the books that it has yet to end.
+            self._round = asyncio.create_task(self._look_at_all())
+            await asyncio.shield(self._round)
             _monitor_iter += 1
             if _monitor_iter % 360 == 0:  # ~1 hour at 10s interval
                 with contextlib.suppress(Exception):

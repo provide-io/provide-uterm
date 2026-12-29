@@ -16,13 +16,3 @@ import "syscall"
 func newSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true}
 }
-
-// signalGroupByPID signals the whole process group of pid, mirroring
-// os.killpg(os.getpgid(pid), sig). Sending to -pgid targets the group.
-func signalGroupByPID(pid int, sig syscall.Signal) error {
-	pgid, err := syscall.Getpgid(pid)
-	if err != nil {
-		return err
-	}
-	return syscall.Kill(-pgid, sig)
-}

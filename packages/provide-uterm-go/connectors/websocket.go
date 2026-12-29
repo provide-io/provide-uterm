@@ -6,10 +6,14 @@
 package connectors
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // websocketConfigKeys mirrors WebSocketSessionConnector._VALID_CONFIG_KEYS.
@@ -22,13 +26,13 @@ func newWebSocket(sessionID, displayName string, config map[string]any) (*transp
 	if err := validateKeys(config, "websocket", websocketConfigKeys); err != nil {
 		return nil, err
 	}
-	raw := configStr(config, "url", "")
-	if raw == "" {
-		return nil, fmt.Errorf("websocket connector requires connector_config.url")
+	if config["url"] == nil {
+		return nil, errors.New("websocket connector requires connector_config.url")
 	}
+	raw := configStr(config, "url", "")
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("websocket connector_config.url is invalid: %w", err)
+		return nil, fmt.Errorf("websocket connector_config.url is invalid")
 	}
 	if parsed.Scheme != "ws" && parsed.Scheme != "wss" {
 		return nil, fmt.Errorf("websocket connector_config.url scheme must be ws or wss")
@@ -38,8 +42,14 @@ func newWebSocket(sessionID, displayName string, config map[string]any) (*transp
 	}
 	inputMode := configStr(config, "input_mode", "open")
 
+	// A text message is text and a binary one CP437, so the session is a stream of UTF-8.
+	var c *transportConnector
 	build := func() *termsession.TransportSession {
-		return termsession.NewWSSession(raw, termsession.WSOptions{})
+		return termsession.NewWSSession(raw, termsession.WSOptions{
+			ReceiveEncoding: emulator.UTF8, TextFrames: transports.TextUTF8, BinaryAsUTF8: true, Received: c.received,
+		})
 	}
-	return newTransportConnector(sessionID, displayName, "websocket", raw, inputMode, build), nil
+	c = newTransportConnector(sessionID, displayName, "websocket", []string{"url: " + egress.DisplayURL(raw)}, inputMode, build)
+	c.countsItself = true
+	return c, nil
 }

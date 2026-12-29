@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -207,26 +208,41 @@ func TestRevokeViewersWithNoLiveSocketsClosesNothing(t *testing.T) {
 	}
 }
 
-// TestRevokeRaceSocketRegisteredAfterTheScanIsClosed: the role was resolved
-// before the revoke, the socket registers after the revoke's scan. The check
-// right after registration must close it.
-func TestRevokeRaceSocketRegisteredAfterTheScanIsClosed(t *testing.T) {
+// revokingEngine revokes the links of the viewers whom it has just let in.
+type revokingEngine struct {
+	serverauth.AuthorizationProvider
+	revoke func(sessionID string)
+}
+
+func (e revokingEngine) CanReadSession(p *serverauth.Principal, session *serverconfig.SessionDefinition) bool {
+	defer e.revoke(session.SessionID)
+	return e.AuthorizationProvider.CanReadSession(p, session)
+}
+
+func revokingServer(t *testing.T) *testServer {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
+	ts.srv.deps.Authz = serverauth.NewAuthorizationServiceWith(revokingEngine{
+		&serverauth.LocalAuthorizationProvider{}, func(id string) {
+			_, _ = ts.srv.deps.Authz.RevokeShareViewers(id, ts.srv.deps.Clock.Wall())
+		},
+	})
+	ts.srv.watchOver()
+	return ts
+}
+
+// TestRevokeWhileASocketOpens: the links are revoked once it was decided who comes.
+func TestRevokeWhileASocketOpens(t *testing.T) {
+	ts := revokingServer(t)
 	base, closeFn := wsServer(t, ts)
 	defer closeFn()
-	prev := browserPreRegisterHook
-	browserPreRegisterHook = func(workerID string) {
-		_, _ = ts.srv.deps.Authz.RevokeShareViewers(workerID, ts.srv.deps.Clock.Wall())
-	}
-	defer func() { browserPreRegisterHook = prev }()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	watcher := dialWatcher(t, ctx, base+"/ws/browser/bb/term", headers("share:bb:blackbetty:7", "viewer", 100))
 	ce := watcher.waitClose(t)
-	if ce.Code != 4410 || ce.Reason != "viewer access revoked" {
-		t.Fatalf("closed with %d %q", ce.Code, ce.Reason)
+	if ce.Code != 4410 || ce.Reason != "viewer access revoked" || len(watcher.frames) != 0 {
+		t.Fatalf("closed with %d %q after %d frames", ce.Code, ce.Reason, len(watcher.frames))
 	}
 	// An admin registering after a revoke is not touched.
 	admin := dialWatcher(t, ctx, base+"/ws/browser/bb/term", headers("admin1", "admin", 100))
@@ -238,8 +254,8 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
 	ts.srv.MarkReady()
-	httpSrv := httptest.NewServer(ts.srv.Handler())
-	defer httpSrv.Close()
+	httpSrv := httptest.NewTestServer(t, ts.srv.Handler())
+	client := httpSrv.Client()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -248,7 +264,7 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 		for k, v := range headers(subject, role, 100) {
 			req.Header[k] = v
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil || resp.StatusCode != http.StatusOK {
 			t.Fatalf("open stream: %v %v", resp, err)
 		}
@@ -257,7 +273,15 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	}
 	watcher := open("share:bb:blackbetty:7", "viewer")
 	plain := open("alice", "viewer")
-	waitUntil(t, 5*time.Second, func() bool { return ts.srv.viewerStreams.count("bb") == 1 })
+	waitUntil(t, 5*time.Second, func() bool {
+		in := 0
+		for _, visit := range ts.srv.visits.Of("bb") {
+			if visit.Held() != nil {
+				in++
+			}
+		}
+		return in == 2
+	})
 
 	rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders())
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"closed":1`) {
@@ -273,9 +297,7 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	if _, err := watcher.ReadString('\n'); err == nil {
 		t.Fatal("the stream was not ended")
 	}
-	if ts.srv.viewerStreams.count("bb") != 0 {
-		t.Fatal("ended stream still registered")
-	}
+	waitUntil(t, 5*time.Second, func() bool { return len(ts.srv.visits.Of("bb")) == 1 })
 	// The plain viewer's stream is still open: the worker going away ends it.
 	ts.hub.EventBus().CloseWorker("bb")
 	if line, _ := plain.ReadString('\n'); !strings.Contains(line, "worker_disconnected") {
@@ -283,15 +305,13 @@ func TestRevokeEndsALiveShareViewerEventStream(t *testing.T) {
 	}
 }
 
-func TestShareViewerStreamOpenedAfterTheCutoffEndsAtOnce(t *testing.T) {
-	ts := newTestServer(t, nil)
-	ts.reg.add("bb", "owner1", "public")
-	prev := sseOpenHook
-	sseOpenHook = func(id string) { _, _ = ts.srv.deps.Authz.RevokeShareViewers(id, ts.srv.deps.Clock.Wall()) }
-	defer func() { sseOpenHook = prev }()
-	rec := ts.do("GET", "/api/sessions/bb/events/stream", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
-	if rec.Body.String() != "data: {\"type\":\"viewer_access_revoked\",\"reason\":\"viewer access revoked\"}\n\n" {
-		t.Fatalf("body %q", rec.Body.String())
+func TestRevokeWhileAReaderIsLetIn(t *testing.T) {
+	ts := revokingServer(t)
+	for _, path := range []string{"events/stream", "events/watch?timeout_ms=30000", "snapshot?wait_ms=10000"} {
+		rec := ts.do("GET", "/api/sessions/bb/"+path, "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
+		if rec.Code != http.StatusForbidden || rec.Body.String() != `{"detail":"insufficient privileges"}` {
+			t.Errorf("%s: %d %q", path, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -362,17 +382,36 @@ func TestRevokeLeavesTheOwnerAndTheHijackHolderConnected(t *testing.T) {
 	}
 }
 
-func TestDeletingASessionForgetsItsCutoff(t *testing.T) {
+// A revoked share viewer stays refused when the session is deleted and one of
+// the same name follows. The cutoffs of sessions still gone at the next
+// revocation go then: nothing is left for them to refuse.
+func TestACutoffOutlivesItsSession(t *testing.T) {
 	ts := newTestServer(t, nil)
+	revoke := func(id, body string) {
+		t.Helper()
+		ts.reg.add(id, "owner1", "public")
+		if rec := ts.do("POST", "/api/sessions/"+id+"/viewers/revoke", body, adminHeaders()); rec.Code != http.StatusOK {
+			t.Fatalf("revoke %s: %d %s", id, rec.Code, rec.Body)
+		}
+	}
+	revoke("bb", "")
+	revoke("cc", `{"subject":"share:cc:9"}`)
+	for _, id := range []string{"bb", "cc"} {
+		if rec := ts.do("DELETE", "/api/sessions/"+id, "", adminHeaders()); rec.Code != http.StatusOK {
+			t.Fatalf("delete %s: %d", id, rec.Code)
+		}
+	}
+	authz := ts.srv.deps.Authz
+	if _, ok := authz.ShareViewerRevocation("bb"); !ok {
+		t.Error("the cutoff went with the session")
+	}
+	if got := authz.ShareViewerRevokedSessions(); !slices.Equal(got, []string{"bb", "cc"}) {
+		t.Errorf("cutoffs held for %v", got)
+	}
 	ts.reg.add("bb", "owner1", "public")
-	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("revoke %d", rec.Code)
-	}
-	if rec := ts.do("DELETE", "/api/sessions/bb", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("delete %d", rec.Code)
-	}
-	if _, ok := ts.srv.deps.Authz.ShareViewerRevocation("bb"); ok {
-		t.Fatal("cutoff kept after delete")
+	revoke("dd", "")
+	if got := authz.ShareViewerRevokedSessions(); !slices.Equal(got, []string{"bb", "dd"}) {
+		t.Errorf("after the next revocation, cutoffs are held for %v", got)
 	}
 }
 
@@ -420,7 +459,9 @@ func TestAFullCutoffTableAnswers429(t *testing.T) {
 	ts.reg.add("bb", "owner1", "public")
 	now := ts.srv.deps.Clock.Wall()
 	for i := 0; i < serverauth.ShareViewerRevocationsMax; i++ {
-		_, _ = ts.srv.deps.Authz.RevokeShareViewers(fmt.Sprintf("other-%d", i), now)
+		id := fmt.Sprintf("other-%d", i)
+		ts.reg.add(id, "owner1", "public")
+		_, _ = ts.srv.deps.Authz.RevokeShareViewers(id, now)
 	}
 	rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders())
 	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "too many sessions with revoked viewers") {
@@ -431,12 +472,15 @@ func TestAFullCutoffTableAnswers429(t *testing.T) {
 func TestALongPollInFlightWhenItsViewerIsRevokedAnswers403(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
-	ts.reg.watchHook = func() { _, _ = ts.srv.deps.Authz.RevokeShareViewers("bb", ts.srv.deps.Clock.Wall()) }
-	rec := ts.do("GET", "/api/sessions/bb/events/watch", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
+	timer := time.AfterFunc(50*time.Millisecond, func() {
+		_ = ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders())
+	})
+	defer timer.Stop()
+	rec := ts.do("GET", "/api/sessions/bb/events/watch?timeout_ms=30000", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("revoked mid-poll: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := ts.do("GET", "/api/sessions/bb/events/watch", "", adminHeaders()); rec.Code != http.StatusOK {
+	if rec := ts.do("GET", "/api/sessions/bb/events/watch?timeout_ms=100", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("admin poll: %d", rec.Code)
 	}
 }
@@ -477,7 +521,9 @@ func TestAnOwnersRevokesAreCappedPerPrincipalButAGlobalAdminsAreNot(t *testing.T
 	now := ts.srv.deps.Clock.Wall()
 	authz := ts.srv.deps.Authz
 	for i := 0; i < serverauth.ShareViewerRevocationsPerPrincipalMax; i++ {
-		_, _, _ = authz.RevokeShareViewersBy(fmt.Sprintf("mine-%d", i), now, "owner1")
+		id := fmt.Sprintf("mine-%d", i)
+		ts.reg.add(id, "owner1", "public")
+		_, _, _ = authz.RevokeShareViewersBy(id, now, "/owner1")
 	}
 	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("admin revoke: %d", rec.Code)
@@ -504,7 +550,9 @@ func TestACutoffTheCapEvictsIsAuditedBySessionAndPrincipal(t *testing.T) {
 	ts.reg.add("bb", "owner1", "public")
 	now := ts.srv.deps.Clock.Wall()
 	for i := 0; i < serverauth.ShareViewerRevocationsPerPrincipalMax; i++ {
-		_, _, _ = ts.srv.deps.Authz.RevokeShareViewersBy(fmt.Sprintf("mine-%d", i), now, "owner1")
+		id := fmt.Sprintf("mine-%d", i)
+		ts.reg.add(id, "owner1", "public")
+		_, _, _ = ts.srv.deps.Authz.RevokeShareViewersBy(id, now, "/owner1")
 	}
 	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", flat(headers("owner1", "operator", 100))); rec.Code != http.StatusOK {
 		t.Fatalf("owner revoke: %d", rec.Code)
@@ -515,7 +563,7 @@ func TestACutoffTheCapEvictsIsAuditedBySessionAndPrincipal(t *testing.T) {
 			evicted = line
 		}
 	}
-	for _, want := range []string{"principal=owner1", "session_id:mine-0", "revoked_session_id:bb"} {
+	for _, want := range []string{"principal=owner1", "session_id=mine-0", "revoked_session_id:bb"} {
 		if !strings.Contains(evicted, want) {
 			t.Errorf("eviction audit %q lacks %q", evicted, want)
 		}

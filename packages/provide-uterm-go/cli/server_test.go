@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -64,11 +66,18 @@ func TestControlPlaneConfig(t *testing.T) {
 	}
 }
 
-func TestBuildAuthenticatorLocal(t *testing.T) {
+// jwtConfig is the default configuration with what auth.mode jwt needs.
+func jwtConfig() *serverconfig.UtermServerConfig {
 	cfg := serverconfig.DefaultServerConfig()
-	cfg.Auth.Mode = "jwt"
+	worker, key := strings.Repeat("w", 40), strings.Repeat("k", 40)
+	cfg.Auth.Mode, cfg.Auth.WorkerBearerToken, cfg.Auth.JWTPublicKeyPEM = "jwt", &worker, &key
+	return cfg
+}
+
+func TestBuildAuthenticatorLocal(t *testing.T) {
+	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "local"
-	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore())
+	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil)
 	if err != nil || auth == nil {
 		t.Fatalf("local: %v %v", auth, err)
 	}
@@ -82,7 +91,7 @@ func TestBuildAuthenticatorLocal(t *testing.T) {
 
 func TestBuildAuthenticatorDevToken(t *testing.T) {
 	cfg := serverconfig.DefaultServerConfig() // default mode is dev_token
-	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore())
+	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil)
 	if err != nil || auth == nil {
 		t.Fatalf("dev_token: %v %v", auth, err)
 	}
@@ -95,26 +104,19 @@ func TestBuildAuthenticatorDevToken(t *testing.T) {
 }
 
 func TestBuildAuthenticatorWebhook(t *testing.T) {
-	cfg := serverconfig.DefaultServerConfig()
-	cfg.Auth.Mode = "jwt"
+	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "webhook"
 	url := "https://idp.example.com/verify"
 	cfg.Auth.WebhookIDPURL = &url
 	cfg.Auth.WebhookIDPForwardHeaders = []string{"X-Extra"}
 	cfg.Auth.WebhookIDPForwardCookies = []string{"extra_cookie"}
 
-	auth, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore())
+	auth, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil)
 	if err != nil {
 		t.Fatalf("webhook: %v", err)
 	}
 	if _, ok := auth.(*serverauth.WebhookIdentityProvider); !ok {
 		t.Fatalf("want WebhookIdentityProvider, got %T", auth)
-	}
-
-	// Invalid on_failure → constructor error.
-	cfg.Auth.WebhookIDPOnFailure = "bogus"
-	if _, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore()); err == nil {
-		t.Fatal("expected webhook constructor error")
 	}
 }
 
@@ -213,6 +215,42 @@ func TestRunServerLifecycle(t *testing.T) {
 	}()
 	if err := runServer(ctx, path, "", 0, ""); err != nil {
 		t.Fatalf("runServer: %v", err)
+	}
+}
+
+// The dev token signs its holder in as an admin. Report only the setting
+// that locates its file, keeping both the path and the token private.
+func TestRunServerDoesNotLogTheDevToken(t *testing.T) {
+	// Use a short path that SDK redaction would leave intact.
+	t.Chdir(t.TempDir())
+	const tokenPath = "private-token"
+	t.Setenv("UTERM_DEV_TOKEN_PATH", tokenPath)
+	log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	stderr := os.Stderr
+	os.Stderr = log
+	t.Cleanup(func() { os.Stderr = stderr })
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if err := runServer(ctx, writeTempConfig(t), "", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(log.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := os.ReadFile(tokenPath)
+	if err != nil || len(token) == 0 {
+		t.Fatalf("token file: %q, %v", token, err)
+	}
+	// The logging library masks a "token" field, but only while its own
+	// sanitizing is on: the field must not be there to mask.
+	if !strings.Contains(string(logged), "UTERM_DEV_TOKEN_PATH") || strings.Contains(string(logged), tokenPath) || strings.Contains(string(logged), string(token)) ||
+		strings.Contains(string(logged), " token=") {
+		t.Error("expected the setting name without the private path or token")
 	}
 }
 

@@ -42,7 +42,12 @@ from unittest import mock
 
 from fastapi import WebSocketException
 
-from provide.uterm.server.bridge.hub.connection import ConnectionManager
+from provide.uterm.server.bridge.hub.connection import (
+    ConnectionManager,
+    WorkerReplacedError,
+    close_inactive,
+    close_replaced,
+)
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.hub.store import StateStore
 from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
@@ -118,8 +123,12 @@ class _WS:
 
     def __init__(self, name: str, principal: Any = None) -> None:
         self.name = name
+        self.closed: list[dict[str, Any]] = []
         if principal is not None:
             self.state = _WSState(principal)
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.closed.append({"code": code, "reason": reason})
 
     def __repr__(self) -> str:
         return self.name
@@ -215,6 +224,69 @@ async def _register_record() -> list[dict[str, Any]]:
     return records
 
 
+# (name, what happens in turn: a connection that is registered with the number
+# it took when it arrived, or one that ends)
+ARRIVAL_CASES: list[tuple[str, list[tuple[str, str, int | None]]]] = [
+    ("in the order they arrived", [("register", "a", 1), ("register", "b", 2)]),
+    ("the older one last", [("register", "b", 2), ("register", "a", 1)]),
+    ("the older one after the newer ended", [("register", "b", 2), ("end", "b", None), ("register", "a", 1)]),
+    ("three, the newest first", [("register", "c", 3), ("register", "a", 1), ("register", "b", 2)]),
+    ("three, the middle one first", [("register", "b", 2), ("register", "a", 1), ("register", "c", 3)]),
+    ("one registered twice", [("register", "a", 1), ("register", "a", 1)]),
+]
+
+
+async def _arrival_record() -> list[dict[str, Any]]:
+    """Which of several connections of one worker stands, and which are refused."""
+    records = []
+    for name, steps in ARRIVAL_CASES:
+        manager = ConnectionManager(hub := _FakeHub())  # type: ignore[arg-type]
+        sockets = {connection: _WS(connection) for _, connection, _ in steps}
+        refused = []
+        for action, connection, arrival in steps:
+            ws: Any = sockets[connection]
+            if action == "end":
+                await manager.deregister_worker("w1", ws)
+                continue
+            try:
+                await manager.register_worker("w1", ws, arrival=arrival)
+            except WorkerReplacedError:
+                refused.append(connection)
+                await close_replaced(ws)  # as both routes do
+            await asyncio.gather(*hub._background_tasks)
+        stands = hub.registry._workers["w1"].worker_ws
+        records.append(
+            {
+                "name": name,
+                "steps": [{"action": a, "connection": c, "arrival": n} for a, c, n in steps],
+                "refused": refused,
+                "stands": next(connection for connection, ws in sockets.items() if ws is stands),
+                "closed": {connection: ws.closed for connection, ws in sockets.items() if ws.closed},
+            }
+        )
+    return records
+
+
+# (name, whether the hub still knows the worker, the connection that stands now)
+INACTIVE_CASES: list[tuple[str, bool, str | None]] = [
+    ("another took its place", True, "b"),
+    ("it was disconnected", True, None),
+    ("it was forgotten", False, None),
+]
+
+
+async def _inactive_record() -> list[dict[str, Any]]:
+    """How a connection that still sends is closed once it is not the worker's any more."""
+    records = []
+    for name, known, stands in INACTIVE_CASES:
+        hub, ws = _FakeHub(), _WS("a")
+        if known:
+            hub.registry._workers["w1"] = WorkerTermState(worker_ws=stands and _WS(stands))  # type: ignore[arg-type]
+        await close_inactive(hub, "w1", ws)  # type: ignore[arg-type]
+        records.append({"name": name, "known": known, "stands": stands, "closed": ws.closed})
+    return records
+
+
 async def _cap_record() -> list[dict[str, Any]]:
     """Whether the worker cap admits a registration."""
     records = []
@@ -250,7 +322,7 @@ async def _quota_record() -> list[dict[str, Any]]:
     for name, current, cap in QUOTA_CASES:
         hub = _FakeHub(max_connections_per_principal=cap)
         manager = ConnectionManager(hub)  # type: ignore[arg-type]
-        hub._principal_browser_counts["alice"] = current
+        hub._principal_browser_counts["/alice"] = current
         ws = _WS("browser", _Principal("alice"))
         with mock.patch("time.monotonic", return_value=NOW):
             try:
@@ -266,7 +338,7 @@ async def _quota_record() -> list[dict[str, Any]]:
                 "admitted": admitted,
                 "reason": reason,
                 "code": code,
-                "after": hub._principal_browser_counts.get("alice", 0),
+                "after": hub._principal_browser_counts.get("/alice", 0),
             }
         )
     return records
@@ -298,7 +370,7 @@ async def _rollback_record() -> dict[str, Any]:
     """A failure after the increment must leave the count untouched."""
 
     class _ExplodingResumeStore:
-        async def create(self, worker_id: str, role: str, ttl_s: int) -> str:
+        async def create(self, worker_id: str, role: str, ttl_s: int, *, holder: object) -> str:
             raise RuntimeError("resume store unavailable")
 
     hub = _FakeHub(max_connections_per_principal=2)
@@ -313,7 +385,7 @@ async def _rollback_record() -> dict[str, Any]:
             raised = True
     return {
         "raised": raised,
-        "count_after": hub._principal_browser_counts.get("alice", 0),
+        "count_after": hub._principal_browser_counts.get("/alice", 0),
         "principal_tracked": ws in hub._ws_principal,
         "resume_token_tracked": ws in hub._ws_to_resume_token,
     }
@@ -349,7 +421,7 @@ async def _disconnect_record() -> list[dict[str, Any]]:
                 "rest_expiry": rest_expiry,
                 "owned_hijack": owned_hijack,
                 **outcome,
-                "count_after": hub._principal_browser_counts.get("alice", 0),
+                "count_after": hub._principal_browser_counts.get("/alice", 0),
                 "browsers_left": len(hub.registry._workers["w1"].browsers),
             }
         )
@@ -447,6 +519,8 @@ async def _build_payload() -> dict[str, Any]:
         "generator": "packages/provide-uterm-ts/testdata/gen_hub_connection_golden.py",
         "now": NOW,
         "registers": await _register_record(),
+        "arrivals": await _arrival_record(),
+        "inactive": await _inactive_record(),
         "worker_caps": await _cap_record(),
         "principal_quotas": await _quota_record(),
         "quota_exemptions": await _exempt_record(),

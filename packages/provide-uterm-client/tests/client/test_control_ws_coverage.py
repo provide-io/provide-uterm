@@ -20,6 +20,7 @@ from provide.uterm.client.control_ws import (
     _SyncTestWsConnection,
     connect_test_ws,
 )
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 
 
 class TestLogicalFrameDecoderFinish:
@@ -402,7 +403,12 @@ class TestConnectAsyncWs:
                 assert isinstance(client, AsyncInlineWebSocketClient)
                 # _role is stored on the decoder, not on the client directly
                 assert client._decoder._role == "browser"
-            mock_connect.assert_called_once_with("ws://example.com/ws/browser/x")
+            mock_connect.assert_called_once_with(
+                "ws://example.com/ws/browser/x",
+                create_connection=NoRedirectConnection,
+                max_size=1 << 20,
+                compression=None,
+            )
 
     async def test_the_socket_is_drained_while_it_closes(self) -> None:
         """A close that needs a concurrent reader must still complete.
@@ -532,3 +538,42 @@ class TestPendingBufferIsDeque:
         result = client.recv_frame()
         assert result == {"type": "cached"}
         ws.receive_text.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [True, 0, -1, 1.5, None, (1 << 24) + 1])
+async def test_message_limit_before_dial(value: int) -> None:
+    from provide.uterm.client.control_ws import connect_async_ws
+
+    with pytest.raises(ValueError, match="max_message_bytes"):
+        async with connect_async_ws("", max_message_bytes=value):
+            pytest.fail("unexpected connection")
+
+
+async def test_message_limit_has_one_source() -> None:
+    from provide.uterm.client.control_ws import connect_async_ws
+
+    with pytest.raises(ValueError, match="max_message_bytes"):
+        async with connect_async_ws("", max_size=None):
+            pytest.fail("unexpected connection")
+
+
+async def test_control_adapter_counts_utf8_bytes_and_stops_at_the_first_oversize_message() -> None:
+    ws = AsyncMock()
+    ws.recv.side_effect = ["é", "éé", "x"]
+    client = AsyncInlineWebSocketClient(ws, role="browser", max_message_bytes=2)
+    assert (await client.recv_frame())["type"] == "term"
+    for _ in range(2):
+        with pytest.raises(ValueError, match="message exceeds"):
+            await client.recv_frame()
+    assert ws.recv.await_count == 2
+
+
+def test_sync_adapter_applies_the_same_message_limit() -> None:
+    ws = MagicMock()
+    ws.receive_text.side_effect = ["é", "éé", "x"]
+    client = SyncInlineWebSocketClient(ws, role="browser", max_message_bytes=2)
+    assert client.recv_frame()["type"] == "term"
+    for _ in range(2):
+        with pytest.raises(ValueError, match="message exceeds"):
+            client.recv_frame()
+    assert ws.receive_text.call_count == 2

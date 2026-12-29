@@ -40,8 +40,8 @@ func TestFacadeThinDelegators(t *testing.T) {
 	if _, err := h.SetWorkerHello(bg(), "w1", InputModeHijack, nil); err != nil {
 		t.Fatal(err)
 	}
-	h.UpdateLastSnapshot(bg(), "w1", map[string]any{"screen": "s"})
-	h.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	h.CommitSnapshot("w1", worker, map[string]any{"screen": "s"})
+	_ = h.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	// Lease facades.
 	if got := h.TouchHijackOwner("w1", nil); got == nil {
@@ -57,7 +57,7 @@ func TestFacadeThinDelegators(t *testing.T) {
 func TestFacadeRestLeaseAccessors(t *testing.T) {
 	h, clk := newTestHub(t, nil)
 	registerWorkerState(h, "w1", &fakeWorkerWS{})
-	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic())
+	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic(), nil)
 	mustTrue(t, ok, "acquire")
 
 	if h.ExtendHijackLease("w1", "hj-1", "op", 120, clk.Monotonic()) == nil {
@@ -97,11 +97,11 @@ func TestLeaseHubInternalHelpers(t *testing.T) {
 	mustEqual(t, err, nil, "resolve err")
 	mustEqual(t, role, "viewer", "default role")
 	mustFalse(t, h.CanSendInput(st, newBrowserWS("y")), "CanSendInput leasehub")
-	// emitTelemetry nil-metadata branch (no sink -> returns early, but with a
+	// EmitTelemetry nil-metadata branch (no sink -> returns early, but with a
 	// sink and nil metadata the {} branch is taken).
 	sink := &recordingSink{}
 	h.telemetrySink = sink
-	h.emitTelemetry(bg(), "custom", "w1", nil, nil, nil)
+	h.EmitTelemetry(bg(), "custom", "w1", nil, nil, nil)
 	mustEqual(t, len(sink.events), 1, "telemetry with nil metadata")
 	if sink.events[0].Metadata == nil {
 		t.Fatal("nil metadata should be replaced with empty map")
@@ -230,7 +230,6 @@ func TestBroadcastHijackStateUnknownWorker(t *testing.T) {
 func TestBroadcastGateError(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{err: errors.New("gate boom")}
-		c.Redactor = upperRedactor
 	})
 	a := newBrowserWS("a")
 	st := NewWorkerTermState()
@@ -246,7 +245,6 @@ func TestPayloadsByRoleReuse(t *testing.T) {
 	// Two viewers share one role -> payloadsByRole computes once (continue path).
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		c.Redactor = upperRedactor
 	})
 	a := newBrowserWS("a")
 	b := newBrowserWS("b")
@@ -254,7 +252,7 @@ func TestPayloadsByRoleReuse(t *testing.T) {
 	st.Browsers[a] = "viewer"
 	st.Browsers[b] = "viewer"
 	h.registry.Put("w1", st)
-	mustEqual(t, h.Broadcast(bg(), "w1", map[string]any{"type": "snapshot", "screen": "s"}), nil, "err")
+	mustEqual(t, h.Broadcast(bg(), "w1", map[string]any{"type": "snapshot", "screen": "x"}), nil, "err")
 	mustEqual(t, decodeOneControl(t, a.last())["screen"], "[REDACTED]", "a redacted")
 	mustEqual(t, decodeOneControl(t, b.last())["screen"], "[REDACTED]", "b redacted")
 }

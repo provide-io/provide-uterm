@@ -116,17 +116,6 @@ class TestComputeSecurityPosture:
         posture = compute_security_posture(config)
         assert any("block_private_connector_targets" in entry for entry in posture["dev_opt_outs"])
 
-    def test_webhook_idp_viewer_in_opt_outs_and_warnings(self) -> None:
-        config = ServerConfig(auth=AuthConfig(mode="dev_token", webhook_idp_on_failure="viewer"))
-        posture = compute_security_posture(config)
-        assert "auth.webhook_idp_on_failure=viewer" in posture["dev_opt_outs"]
-        assert any("anonymous" in w.lower() for w in posture["warnings"])
-
-    def test_webhook_idp_deny_not_in_opt_outs(self) -> None:
-        config = ServerConfig(auth=AuthConfig(mode="dev_token", webhook_idp_on_failure="deny"))
-        posture = compute_security_posture(config)
-        assert "auth.webhook_idp_on_failure=viewer" not in posture["dev_opt_outs"]
-
     def test_security_dev_mode_on_non_loopback_not_secure(self) -> None:
         config, _ = _jwt_production_config(roles=["operator"])
         config.security = SecurityConfig(
@@ -305,7 +294,7 @@ class TestComputeSecurityPosture:
         assert json.loads(json.dumps(posture)) == posture
 
     def test_json_serializable(self) -> None:
-        config = ServerConfig(auth=AuthConfig(mode="dev_token", webhook_idp_on_failure="viewer"))
+        config = ServerConfig(auth=AuthConfig(mode="dev_token"))
         posture = compute_security_posture(config)
         # Must round-trip cleanly through json.
         assert json.loads(json.dumps(posture)) == posture
@@ -336,30 +325,8 @@ class TestComputeSecurityPosture:
 
 
 class TestValidateEnvironmentProfile:
-    def test_production_non_loopback_viewer_fallback_raises(self) -> None:
+    def test_production_non_loopback_allowed(self) -> None:
         config, _ = _jwt_production_config(roles=["operator"])
-        config.auth.webhook_idp_on_failure = "viewer"
-        with pytest.raises(ValueError, match="webhook_idp_on_failure"):
-            _validate_environment_profile(config)
-
-    def test_production_loopback_viewer_fallback_allowed(self) -> None:
-        config = ServerConfig(
-            auth=AuthConfig(mode="dev_token", webhook_idp_on_failure="viewer"),
-        )
-        # Loopback default host → allowed (no raise).
-        _validate_environment_profile(config)
-
-    def test_dev_environment_viewer_fallback_allowed(self) -> None:
-        config, _ = _jwt_production_config(roles=["operator"])
-        config.environment = "dev"
-        config.auth.webhook_idp_on_failure = "viewer"
-        # environment=dev bypasses the production assertion.
-        _validate_environment_profile(config)
-
-    def test_production_non_loopback_deny_fallback_allowed(self) -> None:
-        config, _ = _jwt_production_config(roles=["operator"])
-        config.auth.webhook_idp_on_failure = "deny"
-        # deny is the safe default → allowed even on a routable bind.
         _validate_environment_profile(config)
 
     def test_default_local_config_boots(self) -> None:
@@ -442,7 +409,6 @@ class TestSecurityPostureCoarseFallback:
 
     def test_missing_authz_service_returns_coarse(self) -> None:
         config, token = _jwt_production_config(roles=["operator"])
-        config.auth.webhook_idp_on_failure = "deny"
         app = create_server_app(config, api_only=True)
         with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
             # Drop the authz service so the privilege check fails closed.
@@ -460,8 +426,6 @@ class TestSecurityPostureEndpoint:
     def test_anonymous_denied(self) -> None:
         # jwt mode → no token → anonymous → 401.
         config, _ = _jwt_production_config(roles=["operator"])
-        # deny fallback so the production assertion permits the non-loopback bind.
-        config.auth.webhook_idp_on_failure = "deny"
         app = create_server_app(config, api_only=True)
         with TestClient(app) as client:
             r = client.get("/api/security-posture")
@@ -469,7 +433,6 @@ class TestSecurityPostureEndpoint:
 
     def test_authenticated_operator_gets_posture(self) -> None:
         config, token = _jwt_production_config(roles=["operator"])
-        config.auth.webhook_idp_on_failure = "deny"
         app = create_server_app(config, api_only=True)
         with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
             r = client.get("/api/security-posture")
@@ -491,7 +454,6 @@ class TestSecurityPostureEndpoint:
     def test_admin_gets_full_posture(self) -> None:
         # Admin (most privileged) gets the full reconnaissance map.
         config, token = _jwt_production_config(roles=["admin"])
-        config.auth.webhook_idp_on_failure = "deny"
         app = create_server_app(config, api_only=True)
         with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
             r = client.get("/api/security-posture")
@@ -505,7 +467,6 @@ class TestSecurityPostureEndpoint:
         # full dev_opt_outs / warnings reconnaissance map — only a coarse
         # environment + secure summary.
         config, token = _jwt_production_config(roles=["viewer"])
-        config.auth.webhook_idp_on_failure = "deny"
         app = create_server_app(config, api_only=True)
         with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
             r = client.get("/api/security-posture")

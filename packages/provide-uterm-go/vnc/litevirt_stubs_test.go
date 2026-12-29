@@ -3,11 +3,14 @@ package vnc
 import (
 	"bytes"
 	"io"
-	"net/http/httptest"
+	"net/http"
 	"testing"
 
-	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
+	"github.com/coder/websocket"
 	"google.golang.org/grpc"
+
+	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 type mockStream struct {
@@ -74,7 +77,7 @@ func TestFilterRFBInput_Basic(t *testing.T) {
 	in := bytes.NewBuffer([]byte("RFB 003.008\n")) // Handshake version
 	out := &bytes.Buffer{}
 
-	_ = filterRFBInput(out, in, nil, "s1", "l1", "p1", "admin")
+	_ = relayed(out, nil, "admin").run(in)
 
 	w := &grpcWriter{stream: &mockStream{}}
 	_, _ = w.Write([]byte("test"))
@@ -88,10 +91,18 @@ func TestLitevirtAIClient_ErrorPaths(t *testing.T) {
 	_ = client.RunHandshakeAndLoop()
 }
 
-func TestServeHumanRelay_Errors(t *testing.T) {
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/", nil)
-	ServeHumanRelay(w, r, nil, "vm1", nil, "s1", "l1", "p1", "admin")
+// serveRelay takes the viewer's socket as the server does, and relays it.
+func serveRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, right *withdrawal.Visit, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
+	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		return
+	}
+	console, err := OpenLitevirtConsole(r.Context(), cc, vmName)
+	if err != nil {
+		_ = viewer.Close(websocket.StatusTryAgainLater, err.Error())
+		return
+	}
+	ServeHumanRelay(r.Context(), viewer, over, right, console, policy, sessionID, leaseID, principalID, principalRole)
 }
 
 func TestFilterRFBInput_More(t *testing.T) {
@@ -118,6 +129,6 @@ func TestFilterRFBInput_More(t *testing.T) {
 		in.Write(payload)
 
 		out := &bytes.Buffer{}
-		_ = filterRFBInput(out, in, nil, "s1", "l1", "p1", "admin")
+		_ = relayed(out, nil, "admin").run(in)
 	}
 }

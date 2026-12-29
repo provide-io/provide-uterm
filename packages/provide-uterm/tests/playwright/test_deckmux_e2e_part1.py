@@ -31,6 +31,7 @@ from provide.uterm.server.bridge.hub import TermHub
 
 from ..conftest import WorkerController  # noqa: TID252
 from .backend_server import stop_uvicorn_thread
+from .ui_routes import wait_for_state
 
 SCREENSHOTS_DIR = Path("packages/provide-uterm/tests/playwright/screenshots")
 
@@ -117,7 +118,7 @@ ws.onmessage=function(ev){{parseFrames(ev.data).forEach(function(msg){{
   var ml=document.getElementById("messages");ml.appendChild(d);ml.scrollTop=ml.scrollHeight;
   if(msg.type==="presence_sync"){{window._users={{}};
     (msg.users||[]).forEach(function(u){{window._users[u.user_id]=u;}});
-    if(msg.users&&msg.users.length>0&&!window._myUserId)window._myUserId=msg.users[msg.users.length-1].user_id;
+    if(msg.your_id)window._myUserId=msg.your_id;
     window._presenceSynced=true;render();
   }}else if(msg.type==="presence_update"){{
     if(msg.user_id)window._users[msg.user_id]=msg;render();
@@ -146,7 +147,7 @@ def deckmux_server() -> Generator[tuple[str, object | None], None, None]:
             yield srv.base_url, None
         return
 
-    hub = DeckMuxTermHub(resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = DeckMuxTermHub(resolve_browser_role=lambda _ws, _worker_id: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
 
@@ -194,16 +195,14 @@ def _uid() -> str:
 
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
-    from .ui_routes import install_multi_backend_routes, multi_backend_env
+    from .ui_routes import open_fixture_page
 
-    if multi_backend_env():
-        install_multi_backend_routes(page)
-    page.goto(f"{base_url}/deckmux-test/{worker_id}", wait_until="domcontentloaded")
+    open_fixture_page(page, base_url, worker_id, surface="deckmux")
 
 
 def _wait_synced(page: Page, timeout: int = 10000) -> None:
     """Wait for the page to receive a presence_sync message."""
-    page.wait_for_function("window._presenceSynced === true", timeout=timeout)
+    wait_for_state(page, "window._presenceSynced === true", timeout=timeout)
 
 
 def _user_count(page: Page) -> int:
@@ -264,7 +263,7 @@ class TestTwoBrowsersSeeEachOther:
                 _wait_synced(page2)
 
                 # Page2 should see 2 users in its sync
-                page2.wait_for_function("Object.keys(window._users).length === 2", timeout=5000)
+                wait_for_state(page2, "Object.keys(window._users).length === 2", timeout=5000)
                 assert _user_count(page2) == 2
                 assert _avatar_count(page2) == 2
 
@@ -272,7 +271,7 @@ class TestTwoBrowsersSeeEachOther:
                 _announce_presence(page2)
 
                 # Page1 should also see 2 after receiving the broadcast
-                page.wait_for_function("Object.keys(window._users).length === 2", timeout=5000)
+                wait_for_state(page, "Object.keys(window._users).length === 2", timeout=5000)
                 assert _user_count(page) == 2
                 assert _avatar_count(page) == 2
 
@@ -309,7 +308,7 @@ class TestPresenceUpdateBroadcast:
                 _navigate(page2, base_url, worker_id)
                 _wait_synced(page2)
                 _announce_presence(page2)
-                page.wait_for_function("Object.keys(window._users).length === 2", timeout=5000)
+                wait_for_state(page, "Object.keys(window._users).length === 2", timeout=5000)
 
                 # Browser A sends a scroll presence update
                 page.evaluate("""
@@ -321,7 +320,8 @@ class TestPresenceUpdateBroadcast:
                 """)
 
                 # Browser B should receive the update and render an edge marker
-                page2.wait_for_function(
+                wait_for_state(
+                    page2,
                     """() => {
                         var users = Object.values(window._users);
                         return users.some(u => Number(u.scroll_line) === 42);
@@ -366,7 +366,7 @@ class TestPinVisibleToOther:
                 _navigate(page2, base_url, worker_id)
                 _wait_synced(page2)
                 _announce_presence(page2)
-                page.wait_for_function("Object.keys(window._users).length === 2", timeout=5000)
+                wait_for_state(page, "Object.keys(window._users).length === 2", timeout=5000)
 
                 # Browser A pins line 17
                 page.evaluate("""
@@ -377,7 +377,8 @@ class TestPinVisibleToOther:
                 """)
 
                 # Browser B should see the pin
-                page2.wait_for_function(
+                wait_for_state(
+                    page2,
                     """() => {
                         var users = Object.values(window._users);
                         return users.some(u => u.pin && u.pin.line === 17);

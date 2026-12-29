@@ -20,14 +20,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from cf_session_doubles import WORKER_BEARER, Edge, Fleet, Registry, bearer, request, signed_in
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.config import CloudflareConfig
+from provide.uterm.cloudflare.do._outbound import leads_inside
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
+from provide.uterm.cloudflare.entry import Default
 from provide.uterm.cloudflare.entry.registry import _extract_worker_id
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
 
-_KEY = "test-secret-key-32-bytes-minimum!"
 # 32 random-looking characters because the Worker's entropy floor is one of the
 # divergences under test here: a shorter or placeholder-shaped literal is
 # rejected by config, which is exactly what row 2 asserts.
@@ -50,15 +53,14 @@ def _make_ctx(worker_id: str = "divergence-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
 
 def _make_env(**extra: object) -> SimpleNamespace:
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -98,8 +100,7 @@ def _bearer_env(token: str, *, environment: str = "development") -> dict[str, st
     return {
         "AUTH_MODE": "jwt",
         "ENVIRONMENT": environment,
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": _KEY,
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": token,
     }
 
@@ -120,7 +121,7 @@ def _body(response: object) -> dict:
 
 async def _browser_hello(runtime: SessionRuntime) -> dict:
     ws = _AsyncWs(attachment=f"browser:admin:{runtime.worker_id}")
-    await runtime.webSocketOpen(ws)  # type: ignore[arg-type]
+    await runtime.join(ws, "browser", "admin")  # type: ignore[arg-type]
     hellos = [frame for frame in _decode_control_frames(ws.sent) if frame.get("type") == "hello"]
     assert len(hellos) == 1, ws.sent
     return hellos[0]
@@ -311,23 +312,21 @@ async def test_edge_durable_object_health_payload_is_minimal() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Row: tunnel transport has no multiplexed WebSocket route at the edge
+# Row: the control channel of a tunnel is read in part
 # ---------------------------------------------------------------------------
 
 
-def test_edge_tunnel_path_upgrades_as_a_plain_worker_socket() -> None:
-    """Matrix row "Tunnel transport": ``/tunnel/{id}`` is a worker term socket.
-
-    FastAPI's ``/tunnel/{worker_id}`` registers a *tunnel* worker
-    (``is_tunnel_worker=True``) that speaks the binary multiplexed channel
-    framing. The Worker routes the same path to the Durable Object and
-    classifies it as an ordinary worker socket, so the mux transport — and the
-    fragmentation semantics layered on it — is unserved at the edge.
-    """
+async def test_edge_tunnel_control_channel_sets_no_mode_and_no_screen() -> None:
+    """Matrix row "Tunnel transport": the hosted server takes both from the agent."""
     assert _extract_worker_id("/tunnel/tunnel-worker") == "tunnel-worker"
 
-    offenders = [path.name for path in _cf_source_files() if "is_tunnel_worker" in path.read_text(encoding="utf-8")]
-    assert offenders == []
+    edge = Edge()
+    agent = await edge.join("/tunnel/s1", bearer(WORKER_BEARER))
+    before = edge.runtime.input_mode
+    other = "open" if before == "hijack" else "hijack"
+    for control in ({"type": "open", "input_mode": other}, {"type": "snapshot", "screen": "here"}):
+        await edge.runtime.webSocketMessage(agent, b"\0\0" + json.dumps(control).encode())
+    assert (edge.runtime.input_mode, edge.runtime.last_snapshot) == (before, None)
 
 
 def test_edge_tunnel_fragmentation_is_declared_unserved_in_the_shared_contract() -> None:
@@ -366,3 +365,98 @@ def test_edge_lifecycle_refusals_match_the_shared_contract() -> None:
         assert cell["expected"]["status_code"] == 501, operation
     assert refusals["browser_quota"]["expected"]["error"] == "per_principal_browser_quota_unsupported"
     assert refusals["governed_input"]["expected"]["error"] == "unsupported_governance"
+
+
+# ---------------------------------------------------------------------------
+# Row: a name that leads inside
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("url", "refused"),
+    [
+        ("http://inside.example/", False),
+        ("http://10.0.0.5/", True),
+        ("http://intranet/", True),
+        ("http://metadata.google.internal/", True),
+    ],
+)
+def test_edge_does_not_know_where_a_name_leads(url: str, refused: bool) -> None:
+    """Matrix row "A name that leads inside": a Worker cannot resolve one."""
+    assert leads_inside(url) is refused
+
+
+# ---------------------------------------------------------------------------
+# Row: a session is not created here
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", ["admin", "viewer"])
+async def test_edge_refuses_to_create_a_session(role: str) -> None:
+    """It answered 200 with the list of sessions, which a client took for the new one."""
+    registry = Registry()
+    env = SimpleNamespace(
+        AUTH_MODE="jwt", JWT_JWKS_URL=JWKS_URL, WORKER_BEARER_TOKEN=_VALID_BEARER, SESSION_REGISTRY=registry
+    )
+    body = {"session_id": "s1", "connector_type": "ssh"}
+    response = await Default(None, env).fetch(
+        request("/api/sessions", method="POST", body=body, headers=signed_in(role))
+    )
+    assert (response.status, json.loads(response.body)) == (
+        501,
+        {"error": "session_create_unsupported", "supported": False},
+    )
+    assert registry.data == {}
+
+
+# ---------------------------------------------------------------------------
+# Rows: a shell, the pages and the terminal of a session, by tenant
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("tenant", "status"), [(None, 200), ("acme", 403)])
+async def test_edge_has_a_shell_for_an_admin_of_everything_only(tenant: str | None, status: int) -> None:
+    answer = await Fleet().ask("/api/connect", signed_in("admin", "ann", tenant), "POST", {"connector_type": "ushell"})
+    assert answer.status == status
+
+
+async def test_edge_has_the_same_page_for_every_session_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It asks no object, and tells nobody whether there is such a session."""
+    monkeypatch.setattr("provide.uterm.cloudflare.entry.handlers._spa_response", lambda _kind, **about: about)
+    fleet = Fleet()
+    fleet.registry.say("theirs", tenant_id="globex", visibility="private")
+    pages = [await fleet.ask(f"/app/session/{name}", signed_in("viewer", "bob", "acme")) for name in ("theirs", "none")]
+    assert pages[0] == {**pages[1], "session_id": "theirs"}
+    assert fleet.objects == {}
+
+
+async def test_edge_refuses_a_terminal_before_it_opens() -> None:
+    registry = Registry({"s1": {"session_id": "s1", "owner": "ann", "tenant_id": "acme", "visibility": "private"}})
+    edge = Edge(registry=registry)
+    for tenant, status in (("globex", 404), ("acme", 403)):
+        assert (await edge.knock("/ws/browser/s1/term", signed_in("viewer", "bob", tenant)))[0] == status
+    assert edge.sockets == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/gateway/key"),
+        ("GET", "/api/gateway/sessions"),
+        ("GET", "/api/ssh-keys"),
+        ("POST", "/api/ssh-keys"),
+        ("DELETE", "/api/ssh-keys/SHA256:abc"),
+        ("GET", "/app/ssh-keys"),
+    ],
+)
+async def test_edge_has_no_login_through_an_ssh_gateway(method: str, path: str) -> None:
+    """Matrix row 24: whatever the caller shows, it is a path that there is not."""
+    nowhere = "/app/no-such-page" if path.startswith("/app/") else "/api/no-such-thing"
+    for who in ({}, signed_in("admin"), {"Authorization": "UtermGateway x.y.z"}):
+        fleet = Fleet()
+        body = {} if method == "POST" else None
+        answers = [await fleet.ask(asked, who, method, body) for asked in (path, nowhere)]
+        assert [(answer.status, _body(answer)) for answer in answers] == [
+            (404, {"error": "not_found", "path": asked}) for asked in (path, nowhere)
+        ]
+        assert fleet.objects == {}

@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Data.Sqlite;
 using Provide.Uterm.Cli;
+using Provide.Uterm.Tests.Cli;
 
 namespace Provide.Uterm.Tests;
 
@@ -20,14 +21,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class CliServerControlPlaneTests
 {
-    private static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     private static string WriteConfig(string dir, string backend, string? dbPath)
     {
@@ -54,11 +47,7 @@ public sealed class CliServerControlPlaneTests
         var db = Path.Combine(dir, "cp.db");
         var cfg = WriteConfig(dir, "sqlite", db);
 
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            ["server", "--once", "--config", cfg, "--host", "127.0.0.1", "--port", FreePort().ToString()],
-            o, e);
+        var code = RunningCommand.Until("listening on", "server", "--config", cfg, "--host", "127.0.0.1", "--port", "0").Status;
 
         Assert.Equal(0, code);
         Assert.True(File.Exists(db), "the sqlite backend should have created a database");
@@ -92,15 +81,34 @@ public sealed class CliServerControlPlaneTests
         Directory.CreateDirectory(dir);
         var cfg = WriteConfig(dir, "memory", null);
 
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            ["server", "--once", "--config", cfg, "--host", "127.0.0.1", "--port", FreePort().ToString()],
-            o, e);
+        var code = RunningCommand.Until("listening on", "server", "--config", cfg, "--host", "127.0.0.1", "--port", "0").Status;
 
         Assert.Equal(0, code);
         Assert.Empty(Directory.GetFiles(dir, "*.db"));
 
+        Directory.Delete(dir, recursive: true);
+    }
+
+    /// <summary>A start that fails with the database open says why, ends, and leaves the database closed.</summary>
+    [Fact]
+    public async Task ServerCommand_ThatCannotStart_SaysWhyAndEnds()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cli-cp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var db = Path.Combine(dir, "cp.db");
+        using var taken = new TcpListener(IPAddress.Loopback, 0);
+        taken.Start();
+        using var o = new StringWriter();
+        using var e = new StringWriter();
+        var ended = Task.Run(() => Root.Execute(
+            ["server", "--config", WriteConfig(dir, "sqlite", db), "--host", "127.0.0.1", "--port", ((IPEndPoint)taken.LocalEndpoint).Port.ToString()],
+            o, e));
+
+        Assert.Equal(1, await ended.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Empty(o.ToString());
+        Assert.Contains("address already in use", e.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(db));
+        Assert.False(File.Exists(db + "-wal"));
         Directory.Delete(dir, recursive: true);
     }
 
@@ -116,13 +124,9 @@ public sealed class CliServerControlPlaneTests
         var db = Path.Combine(dir, "cp.db");
         var cfg = WriteConfig(dir, "sqlite", db);
 
-        using var o = new StringWriter();
-        using var e = new StringWriter();
         for (var run = 0; run < 2; run++)
         {
-            Assert.Equal(0, Root.Execute(
-                ["server", "--once", "--config", cfg, "--host", "127.0.0.1", "--port", FreePort().ToString()],
-                o, e));
+            Assert.Equal(0, RunningCommand.Until("listening on", "server", "--config", cfg, "--host", "127.0.0.1", "--port", "0").Status);
         }
 
         // Re-migrating an existing database is a no-op, so the version list is
@@ -140,7 +144,7 @@ public sealed class CliServerControlPlaneTests
             }
         }
 
-        Assert.Equal([1L, 2L, 3L], versions);
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], versions);
 
         Directory.Delete(dir, recursive: true);
     }

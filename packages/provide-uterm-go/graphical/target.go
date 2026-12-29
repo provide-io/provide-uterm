@@ -15,10 +15,7 @@
 package graphical
 
 import (
-	"fmt"
-	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -161,26 +158,24 @@ func (d *Definition) PublicCopy() *Definition {
 	return c
 }
 
-// Validate ports GraphicalTargetDefinition.Validate. It normalizes Protocol and
+// Validate ports GraphicalTargetDefinition.Validate. It normalizes
 // Endpoint in place and returns an *Error (CodeInvalid) on any violation.
 func (d *Definition) Validate() error {
 	if !namePattern.MatchString(d.TargetID) {
 		return newError(CodeInvalid, "target_id must be a safe identifier")
 	}
 
-	protocol := strings.ToLower(strings.TrimSpace(d.Protocol))
-	if _, ok := supportedProtocols[protocol]; !ok {
+	if _, ok := supportedProtocols[d.Protocol]; !ok {
 		return newError(CodeInvalid, "unsupported protocol")
 	}
-	d.Protocol = protocol
 
-	switch protocol {
+	switch d.Protocol {
 	case ProtocolRfb:
 		host, port, err := ParseRfbEndpoint(d.Endpoint)
 		if err != nil {
 			return err
 		}
-		ep := fmt.Sprintf("%s:%d", host, port)
+		ep := joinEndpoint(host, port)
 		d.Endpoint = &ep
 	case ProtocolLitevirt:
 		// A litevirt endpoint is a plain host:port gRPC target (no rfb:// scheme).
@@ -188,7 +183,7 @@ func (d *Definition) Validate() error {
 		if err != nil {
 			return err
 		}
-		ep := fmt.Sprintf("%s:%d", host, port)
+		ep := joinEndpoint(host, port)
 		d.Endpoint = &ep
 	}
 
@@ -209,80 +204,6 @@ func (d *Definition) Validate() error {
 		}
 	}
 	return nil
-}
-
-// ParseRfbEndpoint ports GraphicalTargetParsing.ParseRfbEndpoint: accept
-// host:port, rfb://host:port, or a dns:/// prefix; require a 1..65535 port.
-func ParseRfbEndpoint(rawEndpoint *string) (string, int, error) {
-	raw := ""
-	if rawEndpoint != nil {
-		raw = *rawEndpoint
-	}
-	if strings.TrimSpace(raw) == "" {
-		return "", 0, newError(CodeInvalid, "endpoint is required for protocol rfb")
-	}
-
-	endpoint := strings.TrimSpace(raw)
-	if strings.HasPrefix(strings.ToLower(endpoint), "dns:///") {
-		endpoint = endpoint[len("dns:///"):]
-	}
-
-	if !strings.HasPrefix(strings.ToLower(endpoint), "rfb://") {
-		if !strings.Contains(endpoint, ":") {
-			return "", 0, newError(CodeInvalid, "invalid endpoint; expected host:port or rfb://host:port")
-		}
-		endpoint = "rfb://" + endpoint
-	}
-
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Hostname() == "" {
-		return "", 0, newError(CodeInvalid, "invalid endpoint; expected host:port or rfb://host:port")
-	}
-
-	portStr := u.Port()
-	if portStr == "" {
-		return "", 0, newError(CodeInvalid, "invalid endpoint port")
-	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
-		return "", 0, newError(CodeInvalid, "invalid endpoint port")
-	}
-	return u.Hostname(), port, nil
-}
-
-// ParseLitevirtEndpoint ports GraphicalTargetParsing.ParseLitevirtEndpoint.
-// Unlike rfb, a litevirt gRPC endpoint carries no wire scheme — it is a plain
-// host:port target (optionally prefixed with dns:///). Require it non-empty and
-// shaped like host:port with a valid 1..65535 port; the scheme wrapper is used
-// only to lean on net/url's host:port parsing and is discarded.
-func ParseLitevirtEndpoint(rawEndpoint *string) (string, int, error) {
-	raw := ""
-	if rawEndpoint != nil {
-		raw = *rawEndpoint
-	}
-	if strings.TrimSpace(raw) == "" {
-		return "", 0, newError(CodeInvalid, "endpoint is required for protocol litevirt")
-	}
-
-	endpoint := strings.TrimSpace(raw)
-	if strings.HasPrefix(strings.ToLower(endpoint), "dns:///") {
-		endpoint = endpoint[len("dns:///"):]
-	}
-
-	u, err := url.Parse("grpc://" + endpoint)
-	if err != nil || u.Hostname() == "" {
-		return "", 0, newError(CodeInvalid, "invalid endpoint; expected host:port")
-	}
-
-	portStr := u.Port()
-	if portStr == "" {
-		return "", 0, newError(CodeInvalid, "invalid endpoint port")
-	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port < 1 || port > 65535 {
-		return "", 0, newError(CodeInvalid, "invalid endpoint port")
-	}
-	return u.Hostname(), port, nil
 }
 
 func clonePtr(s *string) *string {

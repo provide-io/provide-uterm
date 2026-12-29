@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+from cf_reader_double import Reader
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.config import CloudflareConfig
@@ -22,8 +26,7 @@ def _make_default(env_attrs: dict[str, object] | None = None) -> Default:
     # in-memory mode to ``dev`` to preserve the open-access path under test.
     attrs: dict[str, object] = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     if env_attrs:
@@ -46,7 +49,7 @@ def _html_text(resp: object) -> str:
     return str(body)
 
 
-class _CfRuntime:
+class _CfRuntime(Reader):
     def __init__(self) -> None:
         conn = sqlite3.connect(":memory:")
         self.store = SqliteStateStore(conn.execute)
@@ -65,6 +68,7 @@ class _CfRuntime:
         self.raw_sockets: dict[str, object] = {}
         self.hijack = HijackCoordinator()
         self._deleted_at = None
+        self._entry_lock = asyncio.Lock()
         self._role = "admin"
         self._subject = None
         self.last_snapshot = None
@@ -81,7 +85,7 @@ class _CfRuntime:
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return self._subject
 
     def persist_lease(self, session: object) -> None:
@@ -107,6 +111,7 @@ def _route_req(path: str, *, method: str = "GET") -> SimpleNamespace:
     return SimpleNamespace(url=f"https://example.invalid{path}", method=method, headers={}, _body="{}")
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_share_token_is_not_exposed_in_html_bootstrap() -> None:
     kv = SimpleNamespace(
         get=AsyncMock(

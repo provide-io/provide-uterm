@@ -10,10 +10,14 @@ Separated from test_hub.py to maintain file size limits (<500 LOC per file).
 from __future__ import annotations
 
 import asyncio
+import itertools
 import logging
 import re
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from provide.uterm.server.bridge.hub import TermHub, polling_service
 from provide.uterm.server.bridge.models import WorkerTermState
@@ -249,7 +253,7 @@ async def test_wait_for_guard_matches_during_poll() -> None:
     assert requests == 2
 
 
-async def test_wait_for_guard_no_new_snapshot_rerequests() -> None:
+async def test_wait_for_guard_no_new_snapshot_rerequests(monkeypatch: pytest.MonkeyPatch) -> None:
     """wait_for_guard re-requests snapshot when ts hasn't advanced."""
     hub = TermHub()
     await hub._get("bot1")
@@ -271,6 +275,9 @@ async def test_wait_for_guard_no_new_snapshot_rerequests() -> None:
         "ts": old_ts,
     }
 
+    # A clock of its own, for on a busy machine the time is up after one look.
+    clock = itertools.count(step=0.03)
+    monkeypatch.setattr(polling_service, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     await hub.wait_for_guard(
         "bot1",
         expect_prompt_id="nonexistent",
@@ -279,8 +286,8 @@ async def test_wait_for_guard_no_new_snapshot_rerequests() -> None:
         poll_interval_ms=20,
     )
 
-    # Should have requested multiple times (initial + re-requests)
-    assert request_count >= 2
+    # At first, and at each of three looks but the one that saw the snapshot for the first time.
+    assert request_count == 3
 
 
 async def test_wait_for_snapshot_with_fresh_snapshot() -> None:

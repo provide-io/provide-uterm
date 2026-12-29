@@ -18,8 +18,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
+from provide.uterm.control.plane.sqlite.connection import resolve_database_path
 from provide.uterm.server.app.factory_sweeps import _detect_multi_replica_environment
-from provide.uterm.server.audit_chain import GENESIS_HASH, AuditChain, verify_audit_log
+from provide.uterm.server.audit_chain import (
+    GENESIS_HASH,
+    AuditChain,
+    cut_torn_record,
+    end_last_line,
+    verify_audit_log,
+)
 from provide.uterm.server.auth import LocalIdentityProvider, WebhookIdentityProvider
 
 if TYPE_CHECKING:
@@ -92,10 +99,12 @@ def log_durability_posture(config: ServerConfig) -> None:
     """Emit the startup durability-warning lines for the active control plane."""
     if config.control_plane.backend == "memory":
         logger.warning(
-            "standalone_server_durability=process-local: the FastAPI reference server keeps live control-plane state "
-            "in memory only (tunnel tokens/share state, approvals, resume state, webhook registrations, and live "
-            "session arbitration state). It is not HA or persistent across restart/failover; run it as a single active "
-            "instance or use a durable backend for multi-node deployment."
+            "server.durability.memory",
+            standalone_server_durability="process-local",
+            guidance=(
+                "Tunnel tokens, shares, approvals, resume state, webhook registrations and session arbitration "
+                "are lost on restart or failover. Run a single active instance."
+            ),
         )
         # Escalate when common multi-replica orchestrators are detected.
         # Process-local control-plane state diverges across replicas: a
@@ -106,25 +115,33 @@ def log_durability_posture(config: ServerConfig) -> None:
         _replica_hints = _detect_multi_replica_environment()
         if _replica_hints:
             logger.error(
-                "standalone_server_durability=process-local in a multi-replica environment (%s). "
-                "Tunnel tokens, approvals, webhook registrations, and live runtime state are NOT replicated; "
-                "share/control URLs issued on one replica will NOT authenticate against another. "
-                "Pin to a single replica or move to a durable backend (control_plane.backend=sqlite/postgres).",
-                ", ".join(sorted(_replica_hints)),
+                "server.durability.replicas",
+                standalone_server_durability="process-local",
+                platforms=", ".join(sorted(_replica_hints)),
+                guidance=(
+                    "In a multi-replica environment, tunnel tokens, approvals, webhooks and live state are not "
+                    "replicated. Share and control URLs can fail on other replicas. Pin to a single replica."
+                ),
             )
     else:
+        # Keep startup validation separate from diagnostics. Paths are private.
+        resolve_database_path(config.control_plane.database_url or ":memory:")
         logger.info(
-            "standalone_server_durability=sqlite: the resume-token store is "
-            "persisted to %s. Session records, approvals, and hijack leases are in-memory and lost on restart; "
-            "tunnel tokens, webhook registrations, fan-out groups, and live runtime state also remain process-local; "
-            "see /api/durability/capabilities.",
-            config.control_plane.database_url,
+            "server.durability.sqlite",
+            standalone_server_durability="sqlite",
+            guidance=(
+                "Only the resume-token store persists. Session records, approvals, hijack leases, tunnel tokens, "
+                "webhook registrations, fan-out groups and live state remain process-local. "
+                "See /api/durability/capabilities."
+            ),
         )
 
 
 def build_identity_provider(config: ServerConfig, api_key_store: ApiKeyStore) -> IdentityProvider:
     """Select the configured identity provider (webhook IdP or local)."""
-    if config.auth.identity_provider == "webhook" and config.auth.webhook_idp_url:
+    if config.auth.identity_provider == "webhook":
+        # Startup refused one without a URL. No other provider stands in for it.
+        assert config.auth.webhook_idp_url is not None
         # 1d: curate the request headers/cookies forwarded to the external IdP —
         # the always-needed auth credentials plus any operator extensions. Header
         # keys are lower-cased (Starlette/httpx2 lower-case them); cookies match
@@ -144,13 +161,15 @@ def build_identity_provider(config: ServerConfig, api_key_store: ApiKeyStore) ->
             url=config.auth.webhook_idp_url,
             secret=config.auth.webhook_idp_secret,
             timeout_s=config.auth.webhook_idp_timeout_s,
-            on_failure=getattr(config.auth, "webhook_idp_on_failure", "deny"),
             require_signed_response=config.auth.webhook_idp_require_signed_response,
             forward_headers=frozenset(forward_headers),
             forward_cookies=frozenset(forward_cookies),
             require_response_nonce=config.auth.webhook_idp_require_response_nonce,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
-    return LocalIdentityProvider(config.auth, api_key_store=api_key_store)
+    return LocalIdentityProvider(
+        config.auth, api_key_store=api_key_store, egress_proxy_url=config.security.egress_proxy_url
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,11 +200,13 @@ def build_governance_gates(config: ServerConfig) -> GovernanceGates:
             url=config.governance.policy_webhook_url,
             secret=config.governance.policy_webhook_secret,
             timeout_s=config.governance.policy_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
         fanout_policy_gate = WebhookFanOutPolicyGate(
             url=config.governance.policy_webhook_url,
             secret=config.governance.policy_webhook_secret,
             timeout_s=config.governance.policy_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
 
     behavioral_audit_gate = None
@@ -194,6 +215,7 @@ def build_governance_gates(config: ServerConfig) -> GovernanceGates:
             url=config.governance.behavioral_audit_url,
             secret=config.governance.behavioral_audit_secret,
             fail_open=config.governance.behavioral_fail_open,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     behavioral_thresholds = BehavioralThresholds(
         max_cps=config.governance.behavioral_max_cps,
@@ -206,6 +228,7 @@ def build_governance_gates(config: ServerConfig) -> GovernanceGates:
             url=config.governance.telemetry_webhook_url,
             secret=config.governance.telemetry_webhook_secret,
             timeout_s=config.governance.telemetry_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
 
     return GovernanceGates(
@@ -229,6 +252,7 @@ def build_recording_store(
             url=config.recording.webhook_url,
             secret=config.recording.webhook_secret,
             timeout_s=config.recording.webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     if config.recording.store_type == "memory":
         return InMemoryRecordingStore()
@@ -249,22 +273,42 @@ async def resume_audit_chain(
     CRITICAL alarm + audit event on tamper/rollback (booting anyway so a
     corrupted log can't DoS startup), then resumes from the file's actual head,
     installs the chain via ``configure_audit_chain``, and re-checkpoints the
-    resumed head (monotonic).  ``audit_event`` is injected so a test-time patch
-    of ``factory_impl.audit_event`` is observed.
+    resumed head (monotonic).  A last record that a crash left half written is
+    cut off and named in an ``audit.torn_record_cut`` event, if the records
+    before it verify and go through the persisted head.  ``audit_event`` is
+    injected so a test-time patch of ``factory_impl.audit_event`` is observed.
     """
     from provide.uterm.server.audit import configure_audit_chain
 
     assert config.audit.chain_file is not None
     cp_head = await control_plane.get_audit_head()
-    # Startup integrity check: verify the on-disk log against the head.
-    result = verify_audit_log(config.audit.chain_file, expected_head=cp_head)
+    if cp_head is not None and cp_head[0] == 0:
+        # A head without records says nothing: a run that audited nothing leaves
+        # it behind, along with an empty log or none.
+        cp_head = None
+    # Startup integrity check. A record is on disk before its head is persisted,
+    # so after a crash the log goes on past the persisted head; it has to go
+    # through it, though, or records were cut off or rewritten.
+    chain_file = Path(config.audit.chain_file)
+    result = verify_audit_log(chain_file, checkpoint=cp_head)
+    torn: bytes | None = None
+    try:
+        if chain_file.exists():
+            if not result.ok:
+                torn = cut_torn_record(chain_file, checkpoint=cp_head)
+            # Whatever the last line is, the next record does not go on with it.
+            end_last_line(chain_file)
+    except OSError as exc:
+        logger.warning("audit_chain_not_mended error=%s", type(exc).__name__)
+    if torn is not None:
+        logger.warning("audit_chain_torn_record_cut bytes=%s: the last run did not shut down cleanly", len(torn))
+        result = verify_audit_log(chain_file, checkpoint=cp_head)
     # Alarm predicate: a brand-new deployment (no persisted head AND no file
     # yet) is the legitimate genesis case — verify reports ok=False only because
     # the file is absent, so don't false-alarm. Alarm when the control-plane
     # head exists (rollback/truncation possible) OR the file exists but is
     # internally broken.
-    file_exists = Path(config.audit.chain_file).exists()
-    if not result.ok and (cp_head is not None or file_exists):
+    if not result.ok and (cp_head is not None or chain_file.exists()):
         # LOUD alarm — tamper or end-truncation/rollback detected. Boot anyway
         # (refusing to boot would let an attacker DoS by corrupting the log),
         # but emit a CRITICAL log + an audit event so monitoring fires.
@@ -279,9 +323,18 @@ async def resume_audit_chain(
         )
     # Resume from the file's ACTUAL head so the forward chain stays valid.
     resume_seq = result.head_seq or 0
+    if result.ok and cp_head is not None and resume_seq > cp_head[0]:
+        # No proof of a crash: whoever can write the file can append to it too.
+        logger.warning(
+            "audit_chain_ahead_of_checkpoint checkpoint_seq=%s head_seq=%s: the last run did not shut down cleanly",
+            cp_head[0],
+            resume_seq,
+        )
     resume_hash = result.head_hash or GENESIS_HASH
-    audit_chain = AuditChain(config.audit.chain_file, seq=resume_seq, last_hash=resume_hash)
+    audit_chain = AuditChain(chain_file, seq=resume_seq, last_hash=resume_hash)
     configure_audit_chain(audit_chain)
+    if torn is not None:
+        audit_event("audit.torn_record_cut", detail={"text": torn.decode("utf-8", "replace")})
     # Re-checkpoint the resumed head (monotonic — a no-op if it's behind).
-    await control_plane.set_audit_head(resume_seq, resume_hash)
+    await control_plane.set_audit_head(audit_chain.seq, audit_chain.last_hash)
     return audit_chain

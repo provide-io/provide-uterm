@@ -13,12 +13,15 @@ line + branch coverage.
 
 from __future__ import annotations
 
+import traceback
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
 
+from provide.uterm.transports import ws_transport
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 from provide.uterm.transports.ws_transport import WebSocketTransport
 
 
@@ -56,7 +59,7 @@ class TestConnect:
         t = WebSocketTransport()
         await t.connect("ignored", 0, url="wss://example.com/ws")
 
-        connect_mock.assert_awaited_once_with("wss://example.com/ws")
+        connect_mock.assert_awaited_once_with("wss://example.com/ws", create_connection=NoRedirectConnection)
         assert t._url == "wss://example.com/ws"
         assert t._connected is True
         assert t._ws is ws
@@ -69,7 +72,7 @@ class TestConnect:
         t = WebSocketTransport()
         await t.connect("host.example", 8443)
 
-        connect_mock.assert_awaited_once_with("wss://host.example:8443")
+        connect_mock.assert_awaited_once_with("wss://host.example:8443", create_connection=NoRedirectConnection)
         assert t._connected is True
 
     async def test_connect_forwards_keepalive_kwargs(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -90,6 +93,7 @@ class TestConnect:
 
         connect_mock.assert_awaited_once_with(
             "wss://example.com/ws",
+            create_connection=NoRedirectConnection,
             ping_interval=17,
             ping_timeout=23,
             max_size=2_097_152,
@@ -112,6 +116,7 @@ class TestConnect:
 
         connect_mock.assert_awaited_once_with(
             "wss://example.com/ws",
+            create_connection=NoRedirectConnection,
             origin="https://warp.undef.games",
             additional_headers={"User-Agent": "bot"},
         )
@@ -124,7 +129,7 @@ class TestConnect:
         t = WebSocketTransport()
         await t.connect("h", 1, url="wss://example.com/ws")
 
-        connect_mock.assert_awaited_once_with("wss://example.com/ws")
+        connect_mock.assert_awaited_once_with("wss://example.com/ws", create_connection=NoRedirectConnection)
 
     async def test_connect_failure_wraps_in_connection_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         connect_mock = AsyncMock(side_effect=OSError("boom"))
@@ -365,3 +370,41 @@ class TestImportGuard:
         # Restore a clean, importable module for the rest of the suite.
         monkeypatch.undo()
         importlib.reload(mod)
+
+
+_LOGIN = "user:hunter2"
+
+
+@pytest.mark.parametrize(
+    ("url", "shown", "reason"),
+    [
+        (f"ws://{_LOGIN}@127.0.0.1:1/ws?token=hunter2", "ws://127.0.0.1:1/ws", None),
+        (
+            f"http://{_LOGIN}@h.example/ws?token=hunter2",
+            "http://h.example/ws",
+            "scheme isn't ws or wss",
+        ),
+        (
+            f"wss://{_LOGIN}@h.example/ws#hunter2",
+            "wss://h.example/ws",
+            "fragment identifier is meaningless",
+        ),
+        ("wss://user:12/hunter2@h.example/ws", "***", None),
+        (f"wss://{_LOGIN}/x@h.example/ws", "***", None),
+    ],
+)
+async def test_a_failed_connect_shows_no_credentials(url: str, shown: str, reason: str | None) -> None:
+    with pytest.raises(ConnectionError) as caught:
+        await WebSocketTransport().connect("ignored", 1, url=url)
+    assert str(caught.value) == f"Failed to connect to {shown}"
+    assert "hunter2" not in "".join(traceback.format_exception(caught.value))
+    if reason is not None:
+        assert str(caught.value.__cause__) == f"{shown} isn't a valid URI: {reason}"
+
+
+async def test_a_connection_is_logged_without_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = MagicMock()
+    monkeypatch.setattr(ws_transport, "logger", logger)
+    monkeypatch.setattr(ws_transport.websockets, "connect", AsyncMock())
+    await WebSocketTransport().connect("ignored", 1, url=f"wss://{_LOGIN}@h.example/ws?token=hunter2")
+    logger.debug.assert_called_once_with("WebSocketTransport connected to %s", "wss://h.example/ws")

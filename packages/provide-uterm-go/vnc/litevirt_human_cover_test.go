@@ -34,6 +34,13 @@ func rfbHandshake() []byte {
 	return b
 }
 
+// relayed passes to dst what policy lets role do with a lease.
+func relayed(dst io.Writer, policy PolicyEngine, role string) *relayInput {
+	return &relayInput{dst: dst, mayInject: func() bool {
+		return policy != nil && policy.CanInject("s", "l", "p", role) == nil
+	}}
+}
+
 func TestFilterRFBInputAllowsAllMessageTypes(t *testing.T) {
 	var in bytes.Buffer
 	in.Write(rfbHandshake())
@@ -77,7 +84,7 @@ func TestFilterRFBInputAllowsAllMessageTypes(t *testing.T) {
 	in.Write(make([]byte, 7))
 
 	var out bytes.Buffer
-	err := filterRFBInput(&out, &in, allowPolicy{}, "s", "l", "p", "operator")
+	err := relayed(&out, allowPolicy{}, "operator").run(&in)
 	if !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF at stream end, got %v", err)
 	}
@@ -108,7 +115,7 @@ func TestFilterRFBInputDeniedInputDropped(t *testing.T) {
 	in.Write([]byte("xyz"))
 
 	var out bytes.Buffer
-	err := filterRFBInput(&out, &in, denyPolicy{}, "s", "l", "p", "viewer")
+	err := relayed(&out, denyPolicy{}, "viewer").run(&in)
 	if !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF, got %v", err)
 	}
@@ -125,7 +132,7 @@ func TestFilterRFBInputNilPolicyDropsInput(t *testing.T) {
 	in.Write(make([]byte, 7))
 
 	var out bytes.Buffer
-	err := filterRFBInput(&out, &in, nil, "s", "l", "p", "viewer")
+	err := relayed(&out, nil, "viewer").run(&in)
 	if !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF, got %v", err)
 	}
@@ -139,7 +146,7 @@ func TestFilterRFBInputBadSecurityType(t *testing.T) {
 	in.Write([]byte("RFB 003.008\n"))
 	in.WriteByte(2) // unsupported security type
 	var out bytes.Buffer
-	if err := filterRFBInput(&out, &in, allowPolicy{}, "s", "l", "p", "op"); err == nil {
+	if err := relayed(&out, allowPolicy{}, "op").run(&in); err == nil {
 		t.Fatal("expected error for unsupported security type")
 	}
 }
@@ -149,21 +156,8 @@ func TestFilterRFBInputUnknownMessageType(t *testing.T) {
 	in.Write(rfbHandshake())
 	in.WriteByte(99) // unknown type
 	var out bytes.Buffer
-	if err := filterRFBInput(&out, &in, allowPolicy{}, "s", "l", "p", "op"); err == nil {
+	if err := relayed(&out, allowPolicy{}, "op").run(&in); err == nil {
 		t.Fatal("expected error for unknown message type")
-	}
-}
-
-func TestFilterRFBInputCutTextTooLarge(t *testing.T) {
-	var in bytes.Buffer
-	in.Write(rfbHandshake())
-	in.WriteByte(6)
-	cut := make([]byte, 7)
-	binary.BigEndian.PutUint32(cut[3:7], 1048577) // over 1 MiB cap
-	in.Write(cut)
-	var out bytes.Buffer
-	if err := filterRFBInput(&out, &in, allowPolicy{}, "s", "l", "p", "op"); err == nil {
-		t.Fatal("expected error for oversized cut text")
 	}
 }
 
@@ -171,7 +165,7 @@ func TestFilterRFBInputTruncatedHandshake(t *testing.T) {
 	var in bytes.Buffer
 	in.Write([]byte("RFB")) // fewer than 12 bytes
 	var out bytes.Buffer
-	if err := filterRFBInput(&out, &in, allowPolicy{}, "s", "l", "p", "op"); err == nil {
+	if err := relayed(&out, allowPolicy{}, "op").run(&in); err == nil {
 		t.Fatal("expected error on truncated version handshake")
 	}
 }
@@ -184,7 +178,7 @@ func (errWriter) Write(p []byte) (int, error) { return 0, errors.New("write fail
 func TestFilterRFBInputWriteError(t *testing.T) {
 	var in bytes.Buffer
 	in.Write(rfbHandshake())
-	if err := filterRFBInput(errWriter{}, &in, allowPolicy{}, "s", "l", "p", "op"); err == nil {
+	if err := relayed(errWriter{}, allowPolicy{}, "op").run(&in); err == nil {
 		t.Fatal("expected write error to propagate")
 	}
 }
@@ -207,6 +201,7 @@ func (c *countWriter) Write(p []byte) (int, error) {
 // each message type when the client stream ends mid-message.
 func TestFilterRFBInputTruncatedPayloads(t *testing.T) {
 	cases := map[string][]byte{
+		"clientinit":          rfbHandshake()[:13],
 		"setpixelformat body": append(rfbHandshake(), ClientSetPixelFormat, 0, 0), // needs 19, only 2
 		"setencodings header": append(rfbHandshake(), ClientSetEncodings, 0),      // needs 3 header, only 1
 		"setencodings body": func() []byte {
@@ -229,7 +224,7 @@ func TestFilterRFBInputTruncatedPayloads(t *testing.T) {
 	for name, data := range cases {
 		var out bytes.Buffer
 		src := bytes.NewReader(data)
-		if err := filterRFBInput(&out, src, allowPolicy{}, "s", "l", "p", "op"); err == nil {
+		if err := relayed(&out, allowPolicy{}, "op").run(src); err == nil {
 			t.Fatalf("%s: expected truncation error", name)
 		}
 	}
@@ -254,7 +249,7 @@ func TestFilterRFBInputWriteErrorsPerType(t *testing.T) {
 	}
 	for i, data := range cases {
 		w := &countWriter{failAt: 4}
-		if err := filterRFBInput(w, bytes.NewReader(data), allowPolicy{}, "s", "l", "p", "op"); err == nil {
+		if err := relayed(w, allowPolicy{}, "op").run(bytes.NewReader(data)); err == nil {
 			t.Fatalf("case %d: expected write error", i)
 		}
 	}
@@ -293,17 +288,15 @@ func TestFilterRFBInputWriteErrorBranches(t *testing.T) {
 	}{
 		{"security", msg(ClientSetPixelFormat, 0), 2},
 		{"clientinit", msg(ClientSetPixelFormat, 0), 3},
-		{"fbupdaterequest-msgtype", msg(ClientFramebufferUpdateRequest, 0, 0, 0, 0, 0, 0, 0, 0, 0), 4},
-		{"setencodings-msgtype", setEnc(), 4},
-		{"setencodings-header", setEnc(), 5},
-		{"keyevent-payload", keyEv, 5},
-		{"pointerevent-payload", ptrEv, 5},
-		{"cuttext-header", cutText(1), 5},
-		{"cuttext-payload", cutText(2), 6},
+		{"fbupdaterequest", msg(ClientFramebufferUpdateRequest, 0, 0, 0, 0, 0, 0, 0, 0, 0), 4},
+		{"setencodings", setEnc(), 4},
+		{"keyevent", keyEv, 4},
+		{"pointerevent", ptrEv, 4},
+		{"cuttext", cutText(2), 4},
 	}
 	for _, tc := range cases {
 		w := &countWriter{failAt: tc.failAt}
-		if err := filterRFBInput(w, bytes.NewReader(tc.data), allowPolicy{}, "s", "l", "p", "op"); err == nil {
+		if err := relayed(w, allowPolicy{}, "op").run(bytes.NewReader(tc.data)); err == nil {
 			t.Fatalf("%s: expected write error at write %d", tc.name, tc.failAt)
 		}
 	}

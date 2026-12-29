@@ -10,11 +10,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	_ "modernc.org/sqlite"
+
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane/bootstrap"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
-	_ "modernc.org/sqlite"
 )
 
 // openEngine builds an engine the way cli/server.go does — including Migrate,
@@ -164,5 +165,24 @@ func TestControlPlaneGraphicalTargetsSeedError(t *testing.T) {
 	}
 	if _, err := NewControlPlaneGraphicalTargets(cfg, engine); err == nil {
 		t.Fatal("expected an error for an unsupported protocol")
+	}
+}
+
+// An IPv6 console in the config file keeps its brackets, without which its
+// port could not be told from its address.
+func TestSeedGraphicalTargetsKeepsIPv6Brackets(t *testing.T) {
+	cfg := serverconfig.DefaultServerConfig()
+	cfg.GraphicalTargets = []serverconfig.GraphicalTargetConfig{
+		{TargetID: "r6", Protocol: "rfb", TargetAddress: "rfb://[2001:DB8::1]:5900", Enabled: true},
+		{TargetID: "l6", Protocol: "litevirt", TargetAddress: "[::1]:9000", Enabled: true},
+	}
+	registry, err := SeedGraphicalTargets(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"r6": "[2001:db8::1]:5900", "l6": "[::1]:9000"} {
+		if got, err := registry.Get(graphical.SystemScope(), id); err != nil || got == nil || *got.Endpoint != want {
+			t.Errorf("%s: %+v, %v", id, got, err)
+		}
 	}
 }

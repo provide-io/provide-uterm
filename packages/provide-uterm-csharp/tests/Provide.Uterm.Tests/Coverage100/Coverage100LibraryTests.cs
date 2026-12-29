@@ -9,6 +9,7 @@ using Provide.Uterm.Ansi;
 using Provide.Uterm.Auth;
 using Provide.Uterm.Bridge;
 using Provide.Uterm.Channels;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Colors;
 using Provide.Uterm.ControlChannel;
@@ -19,7 +20,7 @@ namespace Provide.Uterm.Tests.Coverage100;
 
 /// <summary>
 /// Pure-library arms the earlier coverage waves left unexercised: overflowing
-/// SGR digits, comment-less authorized_keys lines, protocol ranges carried as
+/// SGR digits, protocol ranges carried as
 /// doubles, malformed control frames and audit records.
 /// </summary>
 public sealed class Coverage100LibraryTests
@@ -30,28 +31,6 @@ public sealed class Coverage100LibraryTests
         // int.TryParse fails on overflow only (the regex admits digits alone),
         // and the parameter is passed through rather than mapped.
         Assert.Equal("\x1b[99999999999m", Upgrade.UpgradeTo256("\x1b[0099999999999m"));
-    }
-
-    [Fact]
-    public async Task Authorized_keys_line_without_comment_resolves_to_a_fingerprint_subject()
-    {
-        var blob = new byte[] { 0, 0, 0, 11, (byte)'s', (byte)'s', (byte)'h', (byte)'-', (byte)'e', (byte)'d', (byte)'2', (byte)'5', (byte)'5', (byte)'1', (byte)'9', 1, 2, 3 };
-        var b64 = Convert.ToBase64String(blob);
-        var path = Path.Combine(Path.GetTempPath(), "ak-" + Guid.NewGuid().ToString("N"));
-        // A single bare token (no whitespace) is skipped as malformed; the
-        // comment-less key below it still resolves.
-        await File.WriteAllLinesAsync(path, new[] { "garbage-without-space", "ssh-ed25519 " + b64 });
-        try
-        {
-            var fp = SshAuth.FingerprintFromOpenSshBlob(blob);
-            var id = await new SshAuth.AuthorizedKeysFileResolver(path).ResolveAsync(fp, blob, "u");
-            Assert.NotNull(id);
-            Assert.Equal("key:" + fp, id!.Subject);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
     }
 
     [Fact]
@@ -92,14 +71,17 @@ public sealed class Coverage100LibraryTests
     }
 
     [Fact]
-    public void Audit_verify_accepts_double_seq_and_rejects_an_unencodable_detail()
+    public void Audit_verify_takes_only_an_integer_seq_and_an_encodable_detail()
     {
         var rec = AuditChain.MakeRecord(1, AuditChain.GenesisHash);
-        rec["seq"] = 1.0;
+        rec["seq"] = 1; // an int, where a log read back holds a long
         rec["record_hash"] = AuditChain.ComputeRecordHash(AuditChain.CanonicalPayload(rec));
         var ok = AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { rec });
         Assert.True(ok.Ok);
         Assert.Equal(1, ok.HeadSeq);
+
+        rec["seq"] = 1.0;
+        Assert.Equal("malformed record", AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { rec }).Reason);
 
         var bad = AuditChain.MakeRecord(1, AuditChain.GenesisHash);
         bad["detail"] = new object();
@@ -153,7 +135,7 @@ public sealed class Coverage100LibraryTests
     }
 
     [Fact]
-    public void Presence_update_coerces_unknown_ints_to_zero_and_copies_read_only_dictionaries()
+    public void Presence_update_stores_values_as_sent_and_copies_dictionaries()
     {
         var store = new PresenceStore();
         store.Add("u1", "U", "#fff", "viewer", "UU");
@@ -164,7 +146,7 @@ public sealed class Coverage100LibraryTests
             ["selection"] = sel,
         });
         Assert.True(ok);
-        Assert.Equal(0, user!.ScrollLine);
+        Assert.Equal("not-a-number", user!.ScrollLine);
         Assert.Equal(1, user.Selection!["a"]);
     }
 }

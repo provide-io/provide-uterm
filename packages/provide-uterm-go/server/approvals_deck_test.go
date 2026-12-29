@@ -92,10 +92,11 @@ func newApprovalServer(t *testing.T) (*testServer, *hub.TermHub) {
 	var appHub *hub.TermHub
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		appHub = hub.NewTermHub(hub.TermHubConfig{
-			Clock:      deps.Clock,
-			PolicyGate: holdGate{},
-			OnMetric:   deps.Metrics.Inc,
-			Logger:     deps.Logger,
+			Clock:                    deps.Clock,
+			PolicyGate:               holdGate{},
+			AllowWorkersWithoutToken: true,
+			OnMetric:                 deps.Metrics.Inc,
+			Logger:                   deps.Logger,
 		})
 		deps.Hub = appHub
 	})
@@ -292,7 +293,7 @@ func TestBrowserInputDenyGate(t *testing.T) {
 	var appHub *hub.TermHub
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		appHub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, PolicyGate: denyGate{}, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+			Clock: deps.Clock, PolicyGate: denyGate{}, AllowWorkersWithoutToken: true, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
 		})
 		deps.Hub = appHub
 	})
@@ -323,7 +324,7 @@ func TestBrowserInputDenyGate(t *testing.T) {
 }
 
 // TestBrowserInputParkedBufferingAndTooLong covers the parked-browser branches:
-// a second input while parked is buffered (replayed on approve), and an
+// a second input while parked is buffered (put to the policy on approve), and an
 // over-limit hold buffer yields an error.
 func TestBrowserInputParkedBufferingAndTooLong(t *testing.T) {
 	ts, appHub := newApprovalServer(t)
@@ -357,9 +358,18 @@ func TestBrowserInputParkedBufferingAndTooLong(t *testing.T) {
 		return strings.Contains(msg, "Input too long")
 	})
 
-	// Approve → the original command and the buffered "more" both reach the worker.
+	// Approve → the command reaches the worker. The buffered "more" was not what was
+	// approved: this policy holds it in its turn, and it follows once approved.
 	if rec := ts.do("POST", "/api/approvals/"+reqID+"/approve", "", adminHeaders()); rec.Code != 200 {
 		t.Fatalf("approve = %d", rec.Code)
+	}
+	next := bc.waitFrame(t, "approval_pending", 5*time.Second)
+	if next["command"] != "more\n" || session.received("more") {
+		t.Fatalf("held next = %v, delivered = %v", next["command"], session.received("more"))
+	}
+	nextID, _ := next["request_id"].(string)
+	if rec := ts.do("POST", "/api/approvals/"+nextID+"/approve", "", adminHeaders()); rec.Code != 200 {
+		t.Fatalf("second approve = %d", rec.Code)
 	}
 	waitUntil(t, 5*time.Second, func() bool { return session.received("base") && session.received("more") })
 }
@@ -484,7 +494,7 @@ func TestBrowserInputGateError(t *testing.T) {
 	var appHub *hub.TermHub
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		appHub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, PolicyGate: errGate{}, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+			Clock: deps.Clock, PolicyGate: errGate{}, AllowWorkersWithoutToken: true, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
 		})
 		deps.Hub = appHub
 	})

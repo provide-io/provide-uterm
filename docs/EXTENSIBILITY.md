@@ -10,7 +10,7 @@ and [audit verification](worm-audit.md) for separate persistence controls.
 With `governance.discovery_provider = "webhook"` and `registry_webhook_url`
 set under `[governance]`, the [discovery provider](../packages/provide-uterm-server/src/provide/uterm/server/discovery.py)
 posts node status every `registry_webhook_interval_s` seconds (default 60).
-The optional `registry_webhook_secret` is sent as a bearer token.
+The optional `registry_webhook_secret` goes in the `Authorization: Bearer …` header. The heartbeat has no signature.
 
 **Payload:**
 ```json
@@ -25,21 +25,25 @@ The optional `registry_webhook_secret` is sent as a bearer token.
 ## 2. Terminal Input Gating (Policy Gate)
 
 If `governance.policy_webhook_url` is configured, the hub installs [input and fan-out policy gates](../packages/provide-uterm-server/src/provide/uterm/server/bridge/hub/ext.py).
-Input data passes through the built-in redactor before delivery. Fan-out
+The built-in redactor processes input and fan-out commands before delivery. Fan-out
 sends `command` and `group_id` in place of `action` and `data`. Return HTTP 200
 with an action of `allow`, `deny` or `hold`. Input also accepts a boolean
 `allow` field. Both gates deny on errors or non-200 responses.
+With `policy_webhook_secret` set, both require signed responses using
+`X-Uterm-Signature` and `X-Uterm-Timestamp`.
 
 **Payload:**
 ```json
 {
   "worker_id": "string",
-  "client_id": "string",
-  "role": "string",
+  "client_id": "operator-1",
+  "tenant_id": "team",
+  "session_tenant_id": "team",
+  "role": "operator",
   "action": "input",
   "data": "ls",
   "metadata": {
-    "principal": {}
+    "principal": {"subject_id": "operator-1", "roles": ["operator"]}
   }
 }
 ```
@@ -53,7 +57,8 @@ with an action of `allow`, `deny` or `hold`. Input also accepts a boolean
 
 ## 3. Agent Spawn Gating (Supervisor Tier)
 
-If `spawn_policy_webhook_url` in the manager configuration is configured, the Supervisor tier will consult the webhook before spawning any new bot process.
+When `spawn_policy_webhook_url` is set, the manager consults the webhook
+before spawning an agent.
 
 **Payload:**
 ```json
@@ -73,15 +78,16 @@ If `spawn_policy_webhook_url` in the manager configuration is configured, the Su
 
 The [spawn gate](../packages/provide-uterm-platform/src/provide/uterm/manager/ext.py)
 sends the raw configuration. Keep secrets out of its logs. A configured
-`spawn_policy_webhook_secret` signs the request in `X-Signature`. A timeout
-or non-200 response denies the spawn.
+`spawn_policy_webhook_secret` signs the request in `X-Signature`. The receiver
+must then sign its response using `X-Uterm-Signature` and `X-Uterm-Timestamp`.
+A timeout, non-200 response or invalid signature denies the spawn.
 
 ## 4. Pluggable Authorization
 
-If `governance.authz_webhook_url` is configured, the [authorization provider](../packages/provide-uterm-server/src/provide/uterm/server/authorization.py)
+If `governance.authz_webhook_url` is configured, the [authorization provider](../packages/provide-uterm-server/src/provide/uterm/server/authorization_webhook.py)
 delegates policy decisions. With `authz_webhook_secret` set, the provider
 signs requests and expects `X-Uterm-Signature` and `X-Uterm-Timestamp` on responses.
-Capability enumeration sends `subject_id` and `action: "capabilities"`
+Capability enumeration sends `subject_id`, `tenant_id` and `action: "capabilities"`
 and expects a `capabilities` array. A session read uses the following shape.
 
 **Payload:**
@@ -89,6 +95,7 @@ and expects a `capabilities` array. A session read uses the following shape.
 {
   "principal": {
     "subject_id": "string",
+    "tenant_id": "team",
     "roles": [],
     "scopes": [],
     "claims": {}
@@ -109,7 +116,10 @@ and expects a `capabilities` array. A session read uses the following shape.
 
 ## 5. Standardized Telemetry (DAS)
 
-The Python hub and manager use Domain-Action-Status (DAS) event names. Hub telemetry webhook names omit the `terminal.` prefix.
+The Python hub and manager use Domain-Action-Status (DAS) event names.
+The [hub telemetry webhook](../packages/provide-uterm-server/src/provide/uterm/server/bridge/hub/ext.py)
+sends event names such as `session.registered` without the `terminal.` prefix.
+Delivery is asynchronous and best effort. A full queue drops new events.
 
 **Standard Event List:**
 - `terminal.session.registered`

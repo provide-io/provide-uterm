@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, cast
 from fastapi import HTTPException
 from starlette.requests import HTTPConnection  # noqa: TC002
 
+from provide.uterm.server.bridge.routes.rest_gui import CAP_DRIVE
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
@@ -63,7 +65,7 @@ def build_require_hub_route_authz(
         required: str | None = None
         require_admin = False
         for pattern, cap in (
-            (HUB_WRITE_PATH, "session.control.hijack"),
+            (HUB_WRITE_PATH, CAP_DRIVE),
             (HUB_MODE_PATH, "session.control.mode"),
             (HUB_READ_PATH, "session.read"),
         ):
@@ -89,31 +91,37 @@ def build_require_hub_route_authz(
                 await _hub.emit_telemetry(
                     "auth.denied",
                     worker_id=session_id,
-                    principal=str(principal),
+                    principal=principal.subject_id,
                     metadata={"status": status, "reason": reason},
                 )
 
         authz_service = cast("AuthorizationService", connection.app.state.uterm_authz)
+        registry = registry_getter()
+        session = await registry.get_definition(session_id) if registry is not None else None
         if require_admin:
             if not await authz_service.is_admin(principal):
                 await _emit_denied(403, "admin_required")
                 raise HTTPException(status_code=403, detail="admin role required")
-            return
+            if principal.tenant_id is None:
+                return  # The hub knows workers that no session describes, and says which it does not.
+        if session is None or not await authz_service.can_know_of(principal, session):
+            await _emit_denied(404, "unknown_session")
+            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        if require_admin:
+            if await authz_service.belongs(principal, session):
+                return
+            await _emit_denied(403, "admin_required")
+            raise HTTPException(status_code=403, detail="admin role required")
         # ``required`` is bound by the matcher loop above whenever
         # ``require_admin`` is False and ``session_id`` is set; cast so mypy
         # can see the narrowing without an ``assert`` (which trips S101).
         cap_required = cast("str", required)
-        registry = registry_getter()
-        session = await registry.get_definition(session_id) if registry is not None else None
-        if session is None:
-            await _emit_denied(404, "unknown_session")
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         if cap_required == "session.read":
             if not await authz_service.can_read_session(principal, session):
                 await _emit_denied(403, "read_denied")
                 raise HTTPException(status_code=403, detail="insufficient privileges")
         else:
-            if not await authz_service.can_mutate_session(principal, session, cap_required):
+            if not await authz_service.can_drive_session(principal, session, cap_required):
                 await _emit_denied(403, "mutate_denied")
                 raise HTTPException(status_code=403, detail="insufficient privileges")
 

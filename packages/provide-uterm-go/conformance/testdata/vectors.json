@@ -41,14 +41,11 @@
     },
     {
       "payload": {
-        "claims": {
-          "n": 3,
-          "role": "oncall"
-        },
-        "subject": "user:bob",
-        "type": "identity"
+        "player_id": 3,
+        "token": "rtok",
+        "type": "resume"
       },
-      "wire_b64": "EAIwMDAwMDA0OTp7InR5cGUiOiJpZGVudGl0eSIsInN1YmplY3QiOiJ1c2VyOmJvYiIsImNsYWltcyI6eyJyb2xlIjoib25jYWxsIiwibiI6M319"
+      "wire_b64": "EAIwMDAwMDAyZTp7InR5cGUiOiJyZXN1bWUiLCJ0b2tlbiI6InJ0b2siLCJwbGF5ZXJfaWQiOjN9"
     }
   ],
   "cp437_roundtrip": [
@@ -105,72 +102,6 @@
     "screen": "Ready                                   \nprompt>                                 \n                                        \n                                        \n                                        \n                                        ",
     "screen_hash": "7d9f3b81d1d6bf2f69f828380a406b196a14a774845535308aa93fb687c56475"
   },
-  "identity_signature": [
-    {
-      "claims": {
-        "role": "oncall"
-      },
-      "frame": {
-        "claims": {
-          "role": "oncall"
-        },
-        "fingerprint": "",
-        "signature": "7db20acba31cfc49bab85ac755b940bc4d44224d2663885b824dfdb2600179ec",
-        "subject": "user:alice",
-        "transport": "ssh",
-        "type": "identity",
-        "version": 1
-      },
-      "secret": "hmac-secret-1",
-      "subject": "user:alice"
-    },
-    {
-      "claims": {
-        "nested": {
-          "a": [
-            1,
-            2.5,
-            "x"
-          ]
-        },
-        "u": "→😀"
-      },
-      "frame": {
-        "claims": {
-          "nested": {
-            "a": [
-              1,
-              2.5,
-              "x"
-            ]
-          },
-          "u": "→😀"
-        },
-        "fingerprint": "",
-        "signature": "037bc847324c9144765541d405aa40aafbdbda58161411e91e4f3c7e217ede46",
-        "subject": "player:42",
-        "transport": "ssh",
-        "type": "identity",
-        "version": 1
-      },
-      "secret": "s2",
-      "subject": "player:42"
-    },
-    {
-      "claims": {},
-      "frame": {
-        "claims": {},
-        "fingerprint": "",
-        "signature": "38eb803d7afb44c279adfae2b76e74575917b59b6d87ca2c8528ebc1eea5c5cc",
-        "subject": "svc:bot",
-        "transport": "ssh",
-        "type": "identity",
-        "version": 1
-      },
-      "secret": "s3",
-      "subject": "svc:bot"
-    }
-  ],
   "normalize_colors": [
     {
       "in": "{+r}red {-x}reset ~2white |04blue {F196}ext",

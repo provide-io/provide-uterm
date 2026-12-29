@@ -38,6 +38,7 @@ def make_app(
         resolve_browser_role=resolver,
         resume_store=resume_store,
         resume_ttl_s=resume_ttl_s,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())
@@ -282,7 +283,7 @@ class TestResumeHijackReclaim:
         What the test is named for is unchanged and still asserted: nothing
         reaches the socket before activation.
         """
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         ws = MagicMock()
         ws.send_text = AsyncMock()
 
@@ -308,7 +309,7 @@ class TestResumeHijackReclaim:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 
@@ -345,7 +346,7 @@ class TestResumeHijackReclaim:
         app, hub = make_app(role="admin", resume_store=store)
         client = TestClient(app)
 
-        with connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
+        with client, connect_test_ws(client, f"/ws/worker/{WID}/term") as worker:
             _read_worker_snapshot_req(worker)
             worker.send_json({"type": "snapshot", "screen": "ready", "ts": 1.0})
 

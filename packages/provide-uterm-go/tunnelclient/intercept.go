@@ -8,12 +8,12 @@ package tunnelclient
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // denylistedHeaders are headers an operator-controlled browser MUST NOT inject
@@ -91,7 +91,7 @@ func ParseActionMessage(msg map[string]any) InterceptDecision {
 	if rawHeaders, ok := msg["headers"].(map[string]any); ok {
 		src := make(map[string]string, len(rawHeaders))
 		for k, v := range rawHeaders {
-			src[k] = stringifyHeaderValue(v)
+			src[k] = screen.PyStr(v)
 		}
 		cleaned, _ := SanitizeHeaders(src)
 		d.Headers = cleaned
@@ -102,28 +102,6 @@ func ParseActionMessage(msg map[string]any) InterceptDecision {
 		}
 	}
 	return d
-}
-
-// stringifyHeaderValue coerces a JSON header value to string like Python's
-// str(v). JSON numbers arrive as float64; format an integral value without a
-// trailing ".0".
-func stringifyHeaderValue(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case float64:
-		if t == float64(int64(t)) {
-			return strconv.FormatInt(int64(t), 10)
-		}
-		return strconv.FormatFloat(t, 'g', -1, 64)
-	case bool:
-		if t {
-			return "True"
-		}
-		return "False"
-	default:
-		return fmt.Sprintf("%v", t)
-	}
 }
 
 // InterceptGate manages pending intercepted HTTP requests. It is the Go port of
@@ -202,8 +180,28 @@ func (g *InterceptGate) PendingCount() int {
 // expires, or ctx is cancelled. On timeout/cancel it returns the configured
 // timeout-action decision.
 func (g *InterceptGate) AwaitDecision(ctx context.Context, rid string) InterceptDecision {
-	ch := make(chan InterceptDecision, 1)
 	g.mu.Lock()
+	return g.awaitLocked(ctx, rid, func(bool) {})
+}
+
+// InspectRequest announces an inspected request with its interception state.
+// Register first so that even a decision made during announce can be delivered.
+func (g *InterceptGate) InspectRequest(ctx context.Context, rid string, announce func(bool)) InterceptDecision {
+	g.mu.Lock()
+	if g.inspectEnabled && g.enabled {
+		return g.awaitLocked(ctx, rid, announce)
+	}
+	inspect := g.inspectEnabled
+	g.mu.Unlock()
+	if inspect {
+		announce(false)
+	}
+	return defaultDecision("forward")
+}
+
+// awaitLocked releases mu before notifying the browser and waiting for its reply.
+func (g *InterceptGate) awaitLocked(ctx context.Context, rid string, announce func(bool)) InterceptDecision {
+	ch := make(chan InterceptDecision, 1)
 	g.pending[rid] = ch
 	g.mu.Unlock()
 	defer func() {
@@ -212,6 +210,7 @@ func (g *InterceptGate) AwaitDecision(ctx context.Context, rid string) Intercept
 		g.mu.Unlock()
 	}()
 
+	announce(true)
 	timer := time.NewTimer(time.Duration(g.timeoutS * float64(time.Second)))
 	defer timer.Stop()
 	select {

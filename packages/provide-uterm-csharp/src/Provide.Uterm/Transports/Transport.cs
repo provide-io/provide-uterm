@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Defaults;
+using Provide.Uterm.Emulator;
+
 namespace Provide.Uterm.Transports;
 
 public static class TransportDefaults
@@ -19,6 +22,21 @@ public sealed class WsOptions
     public string Origin { get; set; } = "";
     public Dictionary<string, string> Headers { get; set; } = new();
     public bool SendBinary { get; set; }
+    public TimeSpan OpenTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsOpenTimeout);
+    public TimeSpan PingInterval { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsPingInterval);
+    public TimeSpan PingTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsPingTimeout);
+    public TimeSpan CloseTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsCloseTimeout);
+
+    /// <summary>For text messages only. Sessions default to Latin-1, raw transports to UTF-8.</summary>
+    public ReceiveEncoding? TextFrameEncoding { get; set; }
+
+    internal WsOptions ForSession(string url)
+    {
+        var copy = (WsOptions)MemberwiseClone();
+        copy.Url = url;
+        copy.TextFrameEncoding ??= ReceiveEncoding.Latin1;
+        return copy;
+    }
 }
 
 public sealed class SshKeyAuth
@@ -30,8 +48,11 @@ public sealed class SshKeyAuth
 public sealed class SshOptions
 {
     public string User { get; set; } = "";
-    public string Password { get; set; } = "";
-    public SshKeyAuth Key { get; set; } = new();
+
+    /// <summary>The password, which may be empty; null is none.</summary>
+    public string? Password { get; set; }
+
+    public List<SshKeyAuth> Keys { get; set; } = new();
     public List<string> KnownHostsFiles { get; set; } = new();
     public bool InsecureSkipHostKeyVerify { get; set; }
 }
@@ -42,6 +63,13 @@ public sealed class ConnectOptions
     public int Rows { get; set; }
     public string Term { get; set; } = "";
     public TimeSpan Timeout { get; set; }
+
+    /// <summary>
+    /// Where the host is, for one whose addresses have been judged: only they are dialled, and
+    /// its name is not looked up again, for the second answer would be one that nobody judged.
+    /// </summary>
+    internal IReadOnlyList<System.Net.IPAddress>? Addresses { get; init; }
+
     public WsOptions Ws { get; set; } = new();
     public SshOptions Ssh { get; set; } = new();
 

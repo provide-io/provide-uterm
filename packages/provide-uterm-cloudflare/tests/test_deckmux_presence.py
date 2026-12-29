@@ -17,6 +17,7 @@ from __future__ import annotations
 import sqlite3
 from types import SimpleNamespace
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
@@ -43,7 +44,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,  # returns [] — falls back to in-memory dict
     )
 
@@ -52,8 +53,7 @@ def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     base = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     base.update(extra)
@@ -95,41 +95,41 @@ def _sent_types(ws: _MockWs) -> list[str]:
 
 
 async def test_hello_includes_presence_flag_when_enabled() -> None:
-    """webSocketOpen sends presence_enabled=True when meta has presence=True."""
+    """join sends presence_enabled=True when meta has presence=True."""
     rt = _make_runtime()
     rt.meta["presence"] = True
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     hellos = [_decode_sent(m) for m in ws.sent if _decode_sent(m).get("type") == "hello"]
     assert hellos, "hello frame not found"
     assert hellos[0].get("presence_enabled") is True
 
 
 async def test_hello_includes_presence_flag_when_disabled() -> None:
-    """webSocketOpen sends presence_enabled=False when meta has no presence key."""
+    """join sends presence_enabled=False when meta has no presence key."""
     rt = _make_runtime()
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     hellos = [_decode_sent(m) for m in ws.sent if _decode_sent(m).get("type") == "hello"]
     assert hellos, "hello frame not found"
     assert hellos[0].get("presence_enabled") is False
 
 
 async def test_hello_includes_presence_sync_when_enabled() -> None:
-    """webSocketOpen sends presence_sync after hello when presence is enabled."""
+    """join sends presence_sync after hello when presence is enabled."""
     rt = _make_runtime()
     rt.meta["presence"] = True
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     types = _sent_types(ws)
     assert "presence_sync" in types
 
 
 async def test_hello_no_presence_sync_when_disabled() -> None:
-    """webSocketOpen does NOT send presence_sync when presence is disabled."""
+    """join does NOT send presence_sync when presence is disabled."""
     rt = _make_runtime()
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     types = _sent_types(ws)
     assert "presence_sync" not in types
 
@@ -148,8 +148,8 @@ async def test_presence_update_relayed_to_other_browsers() -> None:
     ws_b = _browser_ws()
 
     # Register both sockets
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
 
     # Clear sent frames from connect
     ws_a.sent.clear()
@@ -165,15 +165,16 @@ async def test_presence_update_relayed_to_other_browsers() -> None:
     assert "presence_update" not in _sent_types(ws_a), "presence_update echoed to sender"
 
 
-async def test_queued_input_relayed_to_other_browsers() -> None:
-    """queued_input from one browser is relayed to all other browsers."""
+async def test_queued_input_is_private() -> None:
+    """Only the sender is told what has been queued."""
     rt = _make_runtime()
     rt.meta["presence"] = True
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
+    await rt.webSocketMessage(ws_b, encode_control_frame({"type": "control_request"}))
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -181,7 +182,8 @@ async def test_queued_input_relayed_to_other_browsers() -> None:
     await rt.webSocketMessage(ws_a, queued_msg)
 
     b_types = _sent_types(ws_b)
-    assert "queued_input" in b_types
+    assert not b_types
+    assert _decode_sent(ws_a.sent[-1])["queued_keys"] == "ls↵"
 
 
 # ---------------------------------------------------------------------------
@@ -196,8 +198,8 @@ async def test_presence_leave_broadcast_on_browser_close() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -215,7 +217,7 @@ async def test_no_presence_leave_for_worker_close() -> None:
     rt.meta["presence"] = True
 
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_b, "browser", "admin")
     ws_b.sent.clear()
 
     ws_worker = _MockWs(attachment="worker:admin:test-worker")
@@ -240,8 +242,8 @@ async def test_presence_update_dropped_when_disabled() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -258,8 +260,8 @@ async def test_presence_leave_not_sent_when_disabled() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -274,8 +276,8 @@ async def test_control_request_dropped_when_disabled() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -297,14 +299,16 @@ async def test_presence_sync_includes_already_connected_peers() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
+    await rt.join(ws_a, "browser", "admin")
     ws_b.sent.clear()
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_b, "browser", "admin")
 
     syncs = [_decode_sent(m) for m in ws_b.sent if _decode_sent(m).get("type") == "presence_sync"]
     assert syncs, "ws_b did not receive presence_sync"
     users = syncs[0].get("users", [])
     assert len(users) == 1, f"expected 1 peer in sync, got {users}"
+    assert syncs[0]["your_id"] == rt.ws_key(ws_b)
+    assert users[0]["user_id"] == rt.ws_key(ws_a)
 
 
 async def test_presence_sync_config_fields() -> None:
@@ -313,10 +317,146 @@ async def test_presence_sync_config_fields() -> None:
     rt.meta["presence"] = True
 
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
 
     syncs = [_decode_sent(m) for m in ws.sent if _decode_sent(m).get("type") == "presence_sync"]
     assert syncs
     config = syncs[0].get("config", {})
     assert "auto_transfer_idle_s" in config
     assert "keystroke_queue" in config
+
+
+async def test_overrides_and_idle_handoff(monkeypatch) -> None:
+    from cf_session_doubles import Edge, Registry
+    from provide.uterm.cloudflare import turns
+
+    now = 1.0
+    monkeypatch.setattr(turns, "clock", lambda: now)
+    options = {"auto_transfer_idle_s": 13, "keystroke_queue": "replay", "keystroke_replay_confirm": False}
+    edge = Edge(registry=Registry({"s1": {"visibility": "public", "presence": True, **options}}))
+    first = await edge.browser()
+    second = await edge.browser(subject="other")
+    await edge.say(first, {"type": "control_request"})
+    await edge.say(second, {"type": "queued_input", "keys": "ls\r"})
+    assert edge.runtime.turns.settings() == options
+    now += 3
+    await edge.runtime.turns.tick()
+    assert _decode_sent(first.sent[-1])["seconds_remaining"] == 10
+    now += 10
+    await edge.runtime.turns.tick()
+    assert _decode_sent(first.sent[-1])["queued_keys"] == ""
+    assert _decode_sent(second.sent[-1])["queued_keys"] == "ls\r"
+    assert not edge.wake().turns.owner
+    await edge.say(first, {"type": "queued_input", "keys": "discard"})
+    assert _decode_sent(first.sent[-1])["type"] == "presence_sync"
+
+
+async def test_connect_saves_per_session_options() -> None:
+    import json
+    from unittest.mock import AsyncMock
+
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
+    from provide.uterm.cloudflare.entry.handlers import _handle_connect
+
+    kv = AsyncMock()
+    options = {
+        "presence": True,
+        "auto_transfer_idle_s": 0,
+        "keystroke_queue": "replay",
+        "keystroke_replay_confirm": False,
+    }
+
+    async def create(body):
+        req = SimpleNamespace(method="POST", text=AsyncMock(return_value=json.dumps(body)))
+        return await _handle_connect(
+            req, SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig(jwt=JwtConfig(mode="dev"))
+        )
+
+    assert (await create(options)).status == 200
+    assert options.items() <= json.loads(kv.put.await_args.args[1]).items()
+    for name in options:
+        assert (await create({name: None})).status == 422
+
+
+def test_fresh_login_learns_turn_options_without_prior_registry_read() -> None:
+    rt = _make_runtime()
+    rt._learn_what_it_is({"visibility": "public", "presence": True, "keystroke_queue": "replay"})
+    assert rt.meta["presence"]
+    assert rt.turns.settings()["keystroke_queue"] == "replay"
+
+
+async def test_manual_turn_ignores_viewers_and_owner_queues() -> None:
+    from cf_session_doubles import Edge, for_everybody
+
+    edge = Edge(registry=for_everybody(presence=True, auto_transfer_idle_s=0))
+    owner = await edge.browser()
+    other = await edge.browser(subject="other")
+    viewer = await edge.browser(role="viewer", subject="viewer")
+    take = {"type": "control_request"}
+    await edge.say(viewer, take)
+    turns = edge.runtime.turns
+    assert not turns.owner
+    await edge.say(owner, take)
+    await edge.say(owner, {"type": "queued_input", "keys": "ignored"})
+    await edge.say(other, {"type": "queued_input", "keys": ""})
+    assert not turns.waiting
+    await edge.say(other, take)
+    await edge.say(other, {"type": "queued_input", "keys": "x\r"})
+    assert turns.timer is None
+    await edge.say(owner, take)
+    await edge.say(other, take)
+    assert _decode_sent(other.sent[-1])["queued_keys"] == "x↵"
+    assert _decode_sent(owner.sent[-1])["queued_keys"] == ""
+    await edge.hang_up(other)
+    assert not turns.owner
+
+
+async def test_timer_rechecks_activity_and_departing_sockets(monkeypatch) -> None:
+    from cf_session_doubles import Edge, for_everybody
+    from provide.uterm.cloudflare import turns
+
+    now = 1.0
+    monkeypatch.setattr(turns, "clock", lambda: now)
+    edge = Edge(registry=for_everybody(presence=True, auto_transfer_idle_s=10))
+    owner = await edge.browser()
+    waiting = await edge.browser(subject="waiting")
+    take = {"type": "control_request"}
+    await edge.say(owner, take)
+    await edge.say(waiting, take)
+    turn = edge.runtime.turns
+    assert turn.timer is not None
+    await turn.timer
+    assert _decode_sent(owner.sent[-1])["seconds_remaining"] == 10
+    now += 2
+    await turn.tick()
+    await edge.say(waiting, {"type": "presence_update", "typing": True})
+    assert turn.warned
+    await edge.say(owner, {"type": "presence_update", "typing": True})
+    assert not turn.warned and turn.started == now
+    waiting.close(1000, "gone")
+    await turn.tick()
+    assert not turn.waiting and not turn.timer
+    owner.close(1000, "gone")
+    await turn.tick()
+    assert not turn.owner
+
+
+async def test_failed_turn_delivery_cancels_the_obsolete_broadcast() -> None:
+    from cf_session_doubles import Edge, for_everybody
+
+    edge = Edge(registry=for_everybody(presence=True))
+    owner = await edge.browser()
+    next_browser = await edge.browser(subject="other")
+    next_browser.sent.clear()
+    owner.fails = True
+    await edge.say(owner, {"type": "control_request"})
+    assert not edge.runtime.turns.owner
+    assert not next_browser.sent
+
+
+def test_invalid_worker_queue_mode_is_rejected() -> None:
+    import pytest
+    from cf_session_doubles import Edge
+
+    with pytest.raises(ValueError, match="DECKMUX_KEYSTROKE_QUEUE"):
+        Edge(DECKMUX_KEYSTROKE_QUEUE="broadcast")

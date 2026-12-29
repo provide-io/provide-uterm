@@ -94,12 +94,12 @@ def app_client() -> TestClient:
 
 
 def test_telemetry_middleware_is_added(app_client: TestClient) -> None:
-    """TelemetryMiddleware should be present in the middleware stack."""
-    from provide.telemetry import TelemetryMiddleware
+    """Bind the validated parent in the middleware stack."""
+    from provide.uterm.server.app.middleware import RequestTelemetry
 
     # Starlette stores added middleware as a list of Middleware namedtuples.
     mw_types = [m.cls for m in getattr(app_client.app, "user_middleware", [])]
-    assert TelemetryMiddleware in mw_types
+    assert RequestTelemetry in mw_types
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +194,21 @@ def test_create_tunnel_creates_span(app_client: TestClient) -> None:
 
 
 _WORKER_BEARER = {"Authorization": "Bearer test-bearer-token-32-chars-long-x"}
+
+
+def test_bad_stream_diagnostics_omit_worker_and_terminal_data(
+    app_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    with app_client.websocket_connect("/ws/worker/private-fixture-worker/term", headers=_WORKER_BEARER) as ws:
+        ws.send_text("\x10\x02GGGGGGGG:private-fixture-data")
+        with pytest.raises(WebSocketDisconnect) as closed:
+            for _ in range(8):
+                ws.receive_text()
+        assert closed.value.code == 1003
+    assert "ws_worker_bad_stream" in caplog.text
+    assert "private-fixture" not in caplog.text
 
 
 def test_ws_worker_connection_creates_span(app_client: TestClient) -> None:

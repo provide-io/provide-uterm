@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pkgutil
 from importlib import import_module
+from typing import TYPE_CHECKING
 
 # Allow other installed packages to contribute sub-packages under provide.uterm
 # (e.g. provide-uterm-cloudflare contributes provide.uterm.cloudflare).
@@ -41,13 +42,7 @@ from provide.uterm.ansi import (
     upgrade_to_256,
     upgrade_to_truecolor,
 )
-from provide.uterm.auth import (
-    AuthorizedKeysFileResolver,
-    NullResolver,
-    ResolvedIdentity,
-    SSHKeyResolver,
-    fingerprint_from_openssh_blob,
-)
+from provide.uterm.auth import fingerprint_from_openssh_blob
 from provide.uterm.colors import (
     apply_color_mode,
     downgrade_to_16,
@@ -55,17 +50,7 @@ from provide.uterm.colors import (
     rgb_to_16_index,
     rgb_to_256,
 )
-from provide.uterm.control_channel_builders import (
-    make_identity,
-    make_link_patterns,
-    make_presence_update,
-    make_resume,
-    make_resume_failed,
-    make_resume_ok,
-    make_session_token,
-)
 from provide.uterm.control_channel_patterns import LinkPattern, LinkPatternRegistry
-from provide.uterm.file_io import load_ans, load_palette, load_txt
 from provide.uterm.line_editor import LineEditor
 from provide.uterm.render.segments import (
     SEGMENT_COLOR_NAMES,
@@ -138,7 +123,6 @@ __all__ = [
     "channel_str_to_bytes",
     "ws_frame_to_channel_str",
     # control_channel_builders — typed builders for ControlChannel protocol messages
-    "make_identity",
     "make_session_token",
     "make_resume",
     "make_resume_ok",
@@ -148,11 +132,6 @@ __all__ = [
     # control_channel_patterns — server-side link_patterns registry
     "LinkPattern",
     "LinkPatternRegistry",
-    # auth — pluggable SSH pubkey → identity
-    "AuthorizedKeysFileResolver",
-    "NullResolver",
-    "ResolvedIdentity",
-    "SSHKeyResolver",
     # terminal frame lifecycle
     "TerminalFrame",
     "TerminalFrameDisconnectedError",
@@ -167,8 +146,42 @@ __all__ = [
 from provide.uterm.control import channel as control_channel_namespace
 from provide.uterm.control import plane as control_plane_namespace
 
+if TYPE_CHECKING:
+    from provide.uterm.control_channel_builders import (
+        make_link_patterns,
+        make_presence_update,
+        make_resume,
+        make_resume_failed,
+        make_resume_ok,
+        make_session_token,
+    )
+    from provide.uterm.file_io import load_ans, load_palette, load_txt
+
+
+# A client importing a terminal helper need not initialize the bridge schemas
+# or the file logger. Keep the public functions discoverable before first use.
+_HELPERS = {
+    "load_ans": "file_io",
+    "load_palette": "file_io",
+    "load_txt": "file_io",
+    "make_link_patterns": "control_channel_builders",
+    "make_presence_update": "control_channel_builders",
+    "make_resume": "control_channel_builders",
+    "make_resume_failed": "control_channel_builders",
+    "make_resume_ok": "control_channel_builders",
+    "make_session_token": "control_channel_builders",
+}
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()).union(__all__))
+
 
 def __getattr__(name: str) -> object:
+    if name in _HELPERS:
+        helper = getattr(import_module(f"provide.uterm.{_HELPERS[name]}"), name)
+        globals()[name] = helper
+        return helper
     if name == "frames":
         return import_module("provide.uterm.frames")
     if name == "channels":

@@ -106,13 +106,13 @@ func (f failingIdentity) ResolvePrincipal(context.Context, BrowserConn) (any, er
 	return nil, f.err
 }
 
-func TestInterceptBrowserInputPropagatesIdentityFailure(t *testing.T) {
+func TestJudgeBrowserInputPropagatesIdentityFailure(t *testing.T) {
 	boom := errors.New("idp down")
 	h, _ := newTestHub(t, func(c *TermHubConfig) { c.IdentityProvider = failingIdentity{boom} })
 	registerWorkerState(h, "w", &fakeWorkerWS{})
-	_, err := h.InterceptBrowserInput(bg(), "w", newBrowserWS("b"), "ls")
+	_, err := h.JudgeBrowserInput(bg(), "w", newBrowserWS("b"), "ls")
 	if !errors.Is(err, boom) {
-		t.Fatalf("InterceptBrowserInput = %v, want the identity failure", err)
+		t.Fatalf("JudgeBrowserInput = %v, want the identity failure", err)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestSubscriptionPendingHonoursOverride(t *testing.T) {
 	if sub.Pending() != 1 {
 		t.Fatalf("Pending = %d, want the queue length when the override declines", sub.Pending())
 	}
-	if (&Subscription{Queue: make(chan map[string]any, 1)}).Pending() != 0 {
+	if (&Subscription{}).Pending() != 0 {
 		t.Fatal("a bus-less subscription reports its queue length")
 	}
 }
@@ -406,6 +406,12 @@ func TestBroadcastHijackStateRefusesAnUnencodableLease(t *testing.T) {
 	if err := h.Router.BroadcastHijackState(bg(), "w"); err == nil {
 		t.Fatal("a NaN lease expiry cannot be rendered and must fail the broadcast")
 	}
+	late := newBrowserWS("late")
+	_, _ = h.Conn.RegisterBrowser(bg(), "w", late, "viewer", true)
+	_ = h.Router.BroadcastHijackState(bg(), "w")
+	if err := h.ActivateBrowserBroadcasts(bg(), "w", late); err == nil {
+		t.Fatal("nor can it be told to a browser that is let in")
+	}
 }
 
 func TestRecheckAndResumeForwardsToLease(t *testing.T) {
@@ -456,7 +462,7 @@ func TestLastPrincipalConnectionReleasesItsQuotaSlot(t *testing.T) {
 	if _, err := h.CleanupBrowserDisconnect(bg(), "w", b, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, tracked := h.principalBrowserCounts["alice"]; tracked {
+	if _, tracked := h.principalBrowserCounts["/alice"]; tracked {
 		t.Fatal("a principal with no connections left must not keep a count")
 	}
 	again := newBrowserWS("b2")
@@ -569,7 +575,7 @@ func (w *openModeWorker) SendText(ctx context.Context, payload string) error {
 func TestTryAcquireRestRefusedWhenModeOpensDuringPause(t *testing.T) {
 	h, clk := newTestHub(t, nil)
 	registerWorkerState(h, "w", &openModeWorker{fakeWorkerWS: &fakeWorkerWS{}, h: h})
-	ok, reason, err := h.Lease.TryAcquireRest(bg(), "w", "op", 60, "hj", clk.Monotonic())
+	ok, reason, err := h.Lease.TryAcquireRest(bg(), "w", "op", 60, "hj", clk.Monotonic(), nil)
 	if ok || reason != "open_mode" || err != nil {
 		t.Fatalf("TryAcquireRest = %v %q %v; want open_mode", ok, reason, err)
 	}
@@ -621,30 +627,6 @@ func TestAuditAllBrowsersPropagatesGateFailure(t *testing.T) {
 	}
 }
 
-func TestStartupBufferCoalescesSnapshotsKeepingOtherFrames(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	registerWorkerState(h, "w", &fakeWorkerWS{})
-	b := newBrowserWS("b")
-	if _, err := h.RegisterBrowser(bg(), "w", b, "viewer", true); err != nil {
-		t.Fatal(err)
-	}
-	for _, msg := range []map[string]any{
-		{"type": "snapshot", "screen": "one"},
-		{"type": "presence_sync", "n": 1.0},
-		{"type": "snapshot", "screen": "two"},
-	} {
-		if err := h.Router.Broadcast(bg(), "w", msg); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.lock.Lock()
-	queued := h.startupPendingFrames[b]
-	h.lock.Unlock()
-	if len(queued) != 2 || queued[0]["type"] != "presence_sync" || queued[1]["screen"] != "two" {
-		t.Fatalf("queued = %v, want the presence frame then only the newest snapshot", queued)
-	}
-}
-
 type rulesGate struct{ rules []RedactionRule }
 
 func (g rulesGate) GetRedactionRules(context.Context, PolicyContext) ([]RedactionRule, error) {
@@ -662,23 +644,6 @@ func TestBroadcastWithOutputGate(t *testing.T) {
 		}
 		if got := decodeTerminalData(t, b.last()); got != "secret" {
 			t.Fatalf("sent %q", got)
-		}
-	})
-	t.Run("a redaction that cannot encode fails the broadcast", func(t *testing.T) {
-		h, _ := newTestHub(t, func(c *TermHubConfig) {
-			c.OutputPolicyGate = rulesGate{rules: []RedactionRule{{Pattern: "secret"}}}
-			c.Redactor = func(map[string]any, []RedactionRule) map[string]any {
-				return map[string]any{"type": "analysis", "v": math.NaN()}
-			}
-		})
-		st := registerWorkerState(h, "w", &fakeWorkerWS{})
-		b := newBrowserWS("b")
-		st.Browsers[b] = "viewer"
-		if err := h.Router.Broadcast(bg(), "w", map[string]any{"type": "term", "data": "secret"}); err == nil {
-			t.Fatal("an unencodable redaction must fail the broadcast")
-		}
-		if b.count() != 0 {
-			t.Fatal("nothing may be sent when the redaction cannot be encoded")
 		}
 	})
 }

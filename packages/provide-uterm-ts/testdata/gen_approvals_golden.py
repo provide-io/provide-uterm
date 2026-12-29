@@ -19,6 +19,13 @@ flaky test, and worse here: the fixtures expire at a fixed constant that real
 wall time is far past, so an unstubbed block would quietly record the timeout
 path in place of the behaviour it is named for.
 
+``decisions`` drives the routes themselves: ``decider`` is an admin asking to
+``approve`` or ``reject`` what ``submitter`` submitted. Nobody decides their own
+command, either way, and a refused decision leaves the request pending. A name
+means somebody within ``submitter_tenant`` or ``decider_tenant`` alone, so the
+namesake of who submitted it is somebody else. Where a tenant is named, the
+session is of ``acme``.
+
 Usage (from the repository root)::
 
     uv run python packages/provide-uterm-ts/testdata/gen_approvals_golden.py
@@ -28,15 +35,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from fastapi import FastAPI, Request, Response
+from starlette.testclient import TestClient
+
+from provide.uterm.server.authorization import AuthorizationService
 from provide.uterm.server.bridge.hub.approvals import (
     ApprovalRequest,
     ApprovalStatus,
     InMemoryApprovalStore,
 )
+from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.models import SessionDefinition
+from provide.uterm.server.routes.approvals import create_approvals_router
 
 OUT = Path(__file__).with_name("approvals_golden.json")
 
@@ -64,6 +79,7 @@ def _request(request_id: str, status: ApprovalStatus, expires_at: float) -> Appr
         id=request_id,
         worker_id="w1",
         submitter_id="s1",
+        submitter_tenant_id=None,
         command="ls",
         status=status,
         created_at=NOW - 120.0,
@@ -282,6 +298,58 @@ def _replacement_record() -> dict[str, Any]:
     return {"status": req.status.value, "expires_at": req.expires_at}
 
 
+# (tenant, name)
+Person = tuple[str | None, str]
+# (submitter, decider)
+PEOPLE: list[tuple[Person, Person]] = [
+    ((None, "alice"), (None, "bob")),
+    ((None, "alice"), (None, "alice")),
+    (("acme", "alice"), ("acme", "bob")),
+    (("acme", "alice"), ("acme", "alice")),
+    (("acme", "alice"), (None, "alice")),
+    ((None, "alice"), ("acme", "alice")),
+    (("globex", "alice"), ("acme", "alice")),
+    (("acme", "alice"), ("globex", "alice")),
+]
+
+
+def _decision_record(decision: str, submitter: Person, decider: Person) -> dict[str, Any]:
+    """One decision through the real route, and what it left the request as."""
+    store = InMemoryApprovalStore()
+    waiting = _request("r0", ApprovalStatus.PENDING, NOW + 60.0)
+    store.add(replace(waiting, submitter_tenant_id=submitter[0], submitter_id=submitter[1]))
+    app = FastAPI()
+    app.include_router(create_approvals_router())
+    app.state.uterm_hub = mock.Mock(approval_store=store, resolve_approval=mock.AsyncMock(return_value=(True, None)))
+    app.state.uterm_authz = AuthorizationService()
+    # A session that is not described is left to an admin of the whole server.
+    session = SessionDefinition(session_id="w1", tenant_id="acme") if submitter[0] or decider[0] else None
+    app.state.uterm_registry = mock.Mock(get_definition=mock.AsyncMock(return_value=session))
+
+    @app.middleware("http")
+    async def sign_in(request: Request, call_next: Any) -> Response:
+        request.state.uterm_principal = Principal(
+            subject_id=decider[1], roles=frozenset({"admin"}), scopes=frozenset(), tenant_id=decider[0]
+        )
+        answer: Response = await call_next(request)
+        return answer
+
+    with mock.patch("time.time", return_value=NOW):
+        response = TestClient(app).post(f"/api/approvals/r0/{decision}")
+    after = store.get("r0")
+    assert after is not None
+    return {
+        "decision": decision,
+        "submitter_tenant": submitter[0],
+        "submitter": submitter[1],
+        "decider_tenant": decider[0],
+        "decider": decider[1],
+        "http_status": response.status_code,
+        "body": response.json(),
+        "status_after": after.status.value,
+    }
+
+
 def main() -> int:
     """Write the golden corpus and report the case count."""
     payload = {
@@ -292,6 +360,7 @@ def main() -> int:
         "two_phase": _two_phase_record(),
         "notify": _notify_record(),
         "replacement": _replacement_record(),
+        "decisions": [_decision_record(verb, *people) for verb in ("approve", "reject") for people in PEOPLE],
     }
     OUT.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {OUT} ({len(CLEANUP_CASES)} cleanup cases)")

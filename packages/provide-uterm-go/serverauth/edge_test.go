@@ -8,7 +8,6 @@ package serverauth
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,6 +46,12 @@ func TestPrincipalNameAndHeader(t *testing.T) {
 	}
 }
 
+func TestSetFlags(t *testing.T) {
+	if flags := NewSet("admin", "viewer").Flags(); len(flags) != 2 || !flags["admin"] || !flags["viewer"] {
+		t.Errorf("Flags = %v", flags)
+	}
+}
+
 func TestAsStrDefault(t *testing.T) {
 	if asStr(123) != "123" || asStr(nil) != "" || asStr("x") != "x" {
 		t.Errorf("asStr wrong")
@@ -63,7 +68,7 @@ func TestSortedCopySwaps(t *testing.T) {
 func TestHeaderTrustedProxyLogsSortedList(t *testing.T) {
 	cfg := headerAuthConfig()
 	cfg.TrustedProxyIPs = []string{"z-host", "a-host"} // unsorted → exercises sortedCopy in the warn path
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 	p, err := idp.Authenticate(context.Background(), &Request{
 		Headers:  map[string]string{"x-uterm-principal": "x", "x-uterm-role": "admin"},
 		SourceIP: "untrusted",
@@ -117,29 +122,6 @@ func TestAuthorizationServiceWithCustomProvider(t *testing.T) {
 	}
 }
 
-func TestEmbeddedIPv4Decode(t *testing.T) {
-	// IPv4-mapped ::ffff:169.254.169.254 → nil (handled natively by net.IP.Equal)
-	if ip := decodeEmbeddedIPv4(net.ParseIP("::ffff:169.254.169.254")); ip != nil {
-		t.Errorf("mapped decode should be nil (native), got %v", ip)
-	}
-	// 6to4 2002:a9fe:a9fe::
-	if ip := decodeEmbeddedIPv4(net.ParseIP("2002:a9fe:a9fe::")); ip == nil || ip.String() != "169.254.169.254" {
-		t.Errorf("6to4 decode = %v", ip)
-	}
-	// plain IPv4 → nil (nothing embedded)
-	if decodeEmbeddedIPv4(net.ParseIP("10.0.0.1")) != nil {
-		t.Errorf("plain ipv4 should decode nil")
-	}
-	// loopback ::1 → nil (excluded compat form)
-	if decodeEmbeddedIPv4(net.ParseIP("::1")) != nil {
-		t.Errorf("::1 should decode nil")
-	}
-	// nil input
-	if decodeEmbeddedIPv4(nil) != nil {
-		t.Errorf("nil decode")
-	}
-}
-
 func TestWebhookResponseMissingSubject(t *testing.T) {
 	falseVal := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -175,19 +157,6 @@ func TestVerifyWebhookSignatureWallClock(t *testing.T) {
 	sig := BuildWebhookSignature(webhookSecret, body, ts)
 	if !VerifyWebhookSignature(webhookSecret, body, sig, ts, DefaultMaxAgeS, nil) {
 		t.Errorf("wall-clock verification rejected a fresh signature")
-	}
-}
-
-func TestAssertWebhookTargetParseErrorAndSkip(t *testing.T) {
-	// URL parse error → treated as noop (returns nil).
-	if err := AssertWebhookTargetAllowed(context.Background(), "http://a b/", nil); err != nil {
-		// url.Parse may or may not error on this; either way must not panic.
-		_ = err
-	}
-	// resolver returns a non-IP string → ParseIP nil → skipped, allowed.
-	weird := func(context.Context, string) ([]string, error) { return []string{"not-an-ip"}, nil }
-	if err := AssertWebhookTargetAllowed(context.Background(), "https://host.example/x", weird); err != nil {
-		t.Errorf("non-ip resolver result should be skipped: %v", err)
 	}
 }
 

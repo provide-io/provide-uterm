@@ -78,7 +78,7 @@ stdout — a **result** (`schema/result.schema.json`):
 
 A driver never decides whether a scenario passed. It performs each step and
 records what it saw. Every expectation in every scenario is evaluated by the
-harness, in one implementation, so four languages cannot disagree about what
+harness, in one implementation, so five languages cannot disagree about what
 an expectation *means* — only about what the server did.
 
 This is the whole reason the results are comparable. A driver that evaluated
@@ -132,7 +132,7 @@ harness is for.
 A driver therefore **observes the status underneath the library**, by
 injecting a recording transport (Python `httpx.AsyncBaseTransport`, TypeScript
 the `HijackClient` transport option, Go an `http.RoundTripper`, C# an
-`HttpMessageHandler`). The library still performs the call and still shapes
+`HttpMessageHandler`, Rust an `HttpTransport`). The library still performs the call and still shapes
 `ok` and `body`; the transport only writes down what came back.
 
 If a language genuinely cannot inject one, it records `status: null` and
@@ -179,7 +179,7 @@ the one place the "drivers observe, the harness judges" rule does not reach:
 the driver performs the request, so the driver must hold the value before
 anyone else could have seen it.
 
-Four implementations of one small thing is four chances to disagree, so the
+Five implementations of one small thing is five chances to disagree, so the
 risk is paid down directly: the resolver gets a scenario of its own, whose
 steps do nothing but refer to each other's answers. A driver whose resolver is
 wrong then fails a cell that has nothing to do with hijacking, and the failure
@@ -237,7 +237,7 @@ Expectations name the repetition they mean:
 { "step": "flood.30", "path": "status", "equals": 429 }
 ```
 
-Three rules, all refused at load rather than left to four drivers:
+Three rules, all refused at load rather than left to five drivers:
 
 * **there is no `repeat: 1`.** A step that runs once keeps its bare id. Two
   ways to write the same thing, where one of them renumbers every observation,
@@ -262,10 +262,12 @@ registered client has a static capability set, a server reports its set in the
 the static client set and announced server set before launching the client, then
 validates the returned client set again. When a required capability is missing,
 the harness records the cell as unsupported rather than failing it — and prints
-it, because a silently skipped cell is how a matrix comes to mean nothing.
+it, because a silently skipped cell is how a matrix comes to mean nothing. When
+that is so for every client, the server was asked nothing, and the run fails.
 
 ## Registration
 
 `harness/drivers.py` holds the table: language → how to start its driver. A
 language whose driver is not built yet is reported as such by
-`--list-drivers`, so an incomplete matrix is visible rather than implied.
+`--list-drivers`, and fails the run unless the language was left out by name, so
+an incomplete matrix is visible rather than implied.

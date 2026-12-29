@@ -3,8 +3,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Provide.Uterm.ControlPlane;
+using Provide.Uterm.Hub;
+using Provide.Uterm.Tests.Coverage100;
 
 namespace Provide.Uterm.Tests;
 
@@ -41,8 +45,45 @@ public sealed class SqliteControlPlaneTests
     [InlineData("sqlite:///tmp/cp.db", "/tmp/cp.db")]
     [InlineData("sqlite+aiosqlite:///tmp/cp.db", "/tmp/cp.db")]
     [InlineData("/var/lib/cp.db", "/var/lib/cp.db")]
+    [InlineData("sqlite://:memory:", ":memory:")]
+    [InlineData("sqlite:///:memory:", ":memory:")]
+    [InlineData("sqlite://", ":memory:")]
+    [InlineData("sqlite:", ":memory:")]
+    [InlineData("SQLite:///tmp/db", "/tmp/db")]
+    [InlineData("sqlite:///x/y.db?mode=ro#f", "/x/y.db")]
+    [InlineData("sqlite:///C:/Users/cp.db", "C:/Users/cp.db")]
+    [InlineData("sqlite:///C:", "C:")]
+    [InlineData("sqlite://C:/Users/cp.db", "C:/Users/cp.db")]
+    [InlineData("sqlite:///a%20b/%C3%A9.db", "/a b/\u00e9.db")]
+    [InlineData("sqlite:///%25zz", "/%zz")]
+    [InlineData("sqlite:///%2541", "/%41")]
+    [InlineData("sqlite:///%4", "/%4")]
     public void ResolveDatabasePath_NormalizesUrls(string input, string expected) =>
         Assert.Equal(expected, SqliteEngine.ResolveDatabasePath(input));
+
+    /// <summary>
+    /// Every way to write a database, against testdata/controlplane_golden.json, a
+    /// copy of the TypeScript corpus gen_controlplane_golden.py records from Python.
+    /// Another database's URL is a mistake, not a file: taken as a path it made
+    /// directories named after its password, and an empty database in them.
+    /// </summary>
+    [Fact]
+    public async Task A_database_url_names_the_path_it_does_in_the_reference_or_none()
+    {
+        foreach (var row in SecurityCorpus.Rows("controlplane_golden.json", "database_url", 30))
+        {
+            var url = SecurityCorpus.Text(row, "url")!;
+            if (SecurityCorpus.Text(row, "path") is { } path)
+            {
+                Assert.Equal((url, path), (url, SqliteEngine.ResolveDatabasePath(url)));
+                continue;
+            }
+
+            var error = await Assert.ThrowsAsync<SqliteConnectionException>(() => new SqliteEngine(url).OpenAsync());
+            Assert.Equal((url, SecurityCorpus.Text(row, "error")), (url, error.Message));
+            Assert.DoesNotContain("hunter2", error.ToString(), StringComparison.Ordinal);
+        }
+    }
 
     [Fact]
     public async Task Migrate_CreatesEveryTableAndRecordsVersions()
@@ -83,13 +124,13 @@ public sealed class SqliteControlPlaneTests
         foreach (var want in new[]
                  {
                      "cp_schema_version", "cp_sessions", "cp_session_tokens", "cp_resume_tokens",
-                     "cp_approvals", "cp_leases", "cp_audit_head", "cp_graphical_targets",
+                     "cp_approvals", "cp_leases", "cp_audit_head", "cp_graphical_targets", "cp_ssh_keys",
                  })
         {
             Assert.Contains(want, tables);
         }
 
-        Assert.Equal([1L, 2L, 3L], versions);
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], versions);
         Cleanup(path);
     }
 
@@ -433,6 +474,98 @@ public sealed class SqliteControlPlaneTests
         var got = await reopened.Sessions().GetAsync("s1");
         Assert.Equal("durable", got!.DisplayName);
         await reopened.CloseAsync();
+        Cleanup(path);
+    }
+
+    private static async Task FillAsync(IEngine engine)
+    {
+        const double old = 899, later = 1060;
+        var (leases, tokens) = (engine.Leases(), engine.Tokens());
+        LeaseRecord Lease(string id, double expires, double? deleted = null) =>
+            new() { SessionId = id, HijackId = id, Owner = "o", LeaseExpiresAt = expires, CreatedAt = 1, DeletedAt = deleted };
+        ResumeTokenRecord Resume(string value, double expires, double? revoked = null) =>
+            new() { TokenValue = value, SessionId = "s", Role = "operator", CreatedAt = 1, ExpiresAt = expires, RevokedAt = revoked };
+        SessionRecord Session(string id, double? deleted = null) => new()
+        {
+            SessionId = id, DisplayName = id, ConnectorType = "shell", Visibility = "public", LifecycleState = "running", CreatedAt = 1, UpdatedAt = 1, DeletedAt = deleted,
+        };
+        ApprovalRecord Approval(string id, double? resolved = null) =>
+            new() { ApprovalId = id, SessionId = "s", Command = "ls", State = "pending", CreatedAt = 1, ResolvedAt = resolved };
+        foreach (var lease in new[] { Lease("expired", old), Lease("on-the-cutoff", 900), Lease("live", later), Lease("soft-deleted", later, old) })
+        {
+            await leases.PutLeaseAsync(lease);
+        }
+
+        foreach (var token in new[] { Resume("old", old), Resume("fresh", later), Resume("revoked", later, old) }) await tokens.CreateResumeTokenAsync(token);
+        await tokens.PutSessionTokenAsync(new() { SessionId = "s", TokenKind = "never-expires", TokenValue = "t", CreatedAt = 1 });
+        foreach (var session in new[] { Session("gone", old), Session("here") }) await engine.Sessions().UpsertAsync(session);
+        foreach (var approval in new[] { Approval("settled", old), Approval("waiting") }) await engine.Approvals().PutApprovalAsync(approval);
+    }
+
+    /// <summary>What is left of the rows that <see cref="FillAsync"/> wrote.</summary>
+    private static async Task<Dictionary<string, List<string>>> LeftAsync(IEngine engine)
+    {
+        async Task<List<string>> Of(string[] ids, Func<string, Task<object?>> get)
+        {
+            var left = new List<string>();
+            foreach (var id in ids)
+            {
+                if (await get(id) is not null) left.Add(id);
+            }
+
+            return left;
+        }
+
+        return new()
+        {
+            ["approvals"] = await Of(["settled", "waiting"], async id => await engine.Approvals().GetApprovalAsync(id)),
+            ["leases"] = await Of(["expired", "live", "on-the-cutoff", "soft-deleted"], async id => await engine.Leases().GetLeaseAsync(id)),
+            ["resume_tokens"] = await Of(["fresh", "old", "revoked"], async id => await engine.Tokens().GetResumeTokenAsync(id)),
+            ["session_tokens"] = [.. (await Of(["never-expires"], async kind => await engine.Tokens().GetSessionTokenAsync("s", kind))).Select(kind => "s:" + kind)],
+            ["sessions"] = await Of(["gone", "here"], async id => await engine.Sessions().GetAsync(id)),
+        };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_old_enough_is_reaped_and_nothing_else(bool sqlite)
+    {
+        var golden = SecurityCorpus.Golden("controlplane_golden.json", "reap");
+        string? path = null;
+        IEngine engine = new MemoryEngine();
+        if (sqlite) (engine, path) = await OpenAsync();
+        await FillAsync(engine);
+        Assert.Equal(golden.GetProperty("removed").GetInt32(), await engine.ReapAsync(1000, (long)(1000 - golden.GetProperty("cutoff").GetDouble())));
+        var left = JsonSerializer.SerializeToElement(await LeftAsync(engine));
+        Assert.True(JsonElement.DeepEquals(golden.GetProperty("survivors"), left), left.ToString());
+        await engine.CloseAsync();
+        if (path is not null) Cleanup(path);
+    }
+
+    /// <summary>The server does so while it runs, by its configuration, and goes on after a failure.</summary>
+    [Fact]
+    public async Task The_server_reaps_while_it_runs()
+    {
+        var (engine, path) = await OpenAsync();
+        await FillAsync(engine);
+        await engine.CloseAsync();
+        var log = new ConcurrentQueue<string>();
+        await using (await C100Server.StartAsync(new C100Server.Options
+        {
+            Clock = new ManualClock(1000),
+            Configure = cfg => (cfg.ControlPlane.ReapIntervalS, cfg.ControlPlane.ReapRetentionS) = (1, 100),
+            Hub = hub => hub.OnLog = (level, message) => log.Enqueue($"{level} {message}"),
+            Deps = (cfg, hub) => C100Server.Default(cfg, hub, clock: hub.Clock, controlPlane: engine),
+        }))
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            while (!log.Any(line => line.StartsWith("error control_plane_reap_error error=", StringComparison.Ordinal))) await Task.Delay(20, limit.Token);
+            await engine.OpenAsync();
+            while (!log.Contains("info control_plane_reap deleted_rows=6")) await Task.Delay(20, limit.Token);
+        }
+
+        await engine.CloseAsync();
         Cleanup(path);
     }
 }

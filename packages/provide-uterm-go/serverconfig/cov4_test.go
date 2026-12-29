@@ -13,30 +13,6 @@ import (
 	"testing"
 )
 
-func TestDecodeSectionDefaultsMarshalError(t *testing.T) {
-	// A dst whose current value cannot be JSON-encoded surfaces structToMap's error.
-	dst := &struct {
-		F float64 `json:"f"`
-	}{F: math.NaN()}
-	if err := decodeSection(dst, map[string]any{"f": 1.0}); err == nil {
-		t.Fatal("expected marshal error from NaN default")
-	}
-}
-
-func TestDecodeSectionMergedMarshalError(t *testing.T) {
-	// A user value that cannot be JSON-encoded (TOML allows nan) fails the re-encode.
-	dst := &struct {
-		F float64 `json:"f"`
-	}{}
-	err := decodeSection(dst, map[string]any{"f": math.Inf(1)})
-	if err == nil {
-		t.Fatal("expected marshal error from +Inf user value")
-	}
-	if dst.F != 0 {
-		t.Fatalf("dst mutated on error: %v", dst.F)
-	}
-}
-
 func TestLoadServerConfigAbsError(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "server.toml")
@@ -144,5 +120,21 @@ func TestApplyCfAccessTeamDomainOnlySchemeAndPath(t *testing.T) {
 	applyCfAccessTeamDomain(a)
 	if a.JWTJWKSURL != nil || a.JWTIssuer != "" {
 		t.Fatalf("auth mutated: jwks=%v issuer=%q", a.JWTJWKSURL, a.JWTIssuer)
+	}
+}
+
+func TestAnInvalidProfileIsToldApartFromAFailingStore(t *testing.T) {
+	_, err := NewFileProfileStore(t.TempDir()).CreateProfile(ConnectionProfile{ConnectorType: "serial"})
+	var invalid *InvalidProfileError
+	if !errors.As(err, &invalid) || err.Error() != "Input should be 'ssh', 'telnet', 'websocket', 'ushell' or 'shell'" {
+		t.Errorf("invalid: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = NewFileProfileStore(file).CreateProfile(ConnectionProfile{ConnectorType: "ssh"})
+	if err == nil || errors.As(err, &invalid) {
+		t.Errorf("a store that cannot write: %v", err)
 	}
 }

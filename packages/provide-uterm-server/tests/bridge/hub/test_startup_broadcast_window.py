@@ -9,11 +9,10 @@ and presence_sync arrive before anything else. Until it is activated it is not
 in the broadcast set at all, and what is broadcast meanwhile used to be
 dropped on the floor.
 
-That is right for frames the startup sequence already carries — a ``term``
-chunk is superseded by the hello's ``initial_snapshot``, and replaying it would
-print the screen twice. It is wrong for the inspect channel, which has no
-replay: the browser builds that list from nothing and the store appends without
-dedupe, so a dropped ``http_req`` is a row missing for the rest of the session.
+Nothing restates it. The inspect channel has no replay: the browser builds that
+list from nothing and the store appends without dedupe, so a dropped ``http_req``
+is a row missing for the rest of the session. And the screen in the hello is as of
+the registration, so output that comes after it is on none.
 
 Measured as a Playwright flake before it was understood: multi-backend
 csharp failing "element(s) not found" on a row the worker demonstrably sent
@@ -26,8 +25,10 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.server.bridge.browser_outbox import MAX_WAITING_CHARS
 from provide.uterm.server.bridge.hub import TermHub
 
 _HTTP_REQ: dict[str, Any] = {
@@ -140,17 +141,49 @@ async def test_a_coalesced_snapshot_does_not_disturb_the_inspect_order() -> None
     ]
 
 
-@pytest.mark.asyncio
-async def test_terminal_output_from_the_window_is_not_replayed() -> None:
-    """The hello's initial_snapshot already covers it; replaying prints twice."""
+def _stream(ws: AsyncMock) -> str:
+    """What a terminal shows of all that was sent, with each screen in brackets."""
+    decoder = ControlFrameDecoder()
+    events = [event for call in ws.send_text.call_args_list for event in decoder.feed(call.args[0])]
+    return "".join(event.data if hasattr(event, "data") else f"[{event.control['screen']}]" for event in events)
+
+
+async def test_output_from_the_window_is_delivered_on_activation() -> None:
+    """The screen of the hello is the one at the registration, so what comes after is not on it."""
     hub = await _hub_with_worker("w-term")
     browser = AsyncMock()
     await hub.register_browser("w-term", browser, "viewer", defer_broadcast=True)
 
-    await hub.broadcast("w-term", {"type": "term", "data": "ls -la\r\n", "ts": 1.0})
+    await hub.broadcast("w-term", {"type": "term", "data": "ls ", "ts": 1.0})
+    await hub.broadcast("w-term", {"type": "term", "data": "-la\r\n", "ts": 1.0})
+    assert _stream(browser) == ""
     await hub.activate_browser_broadcasts("w-term", browser)
+    await hub.broadcast("w-term", {"type": "term", "data": "total 0", "ts": 1.0})
 
-    assert browser.send_text.call_args_list == []
+    assert _stream(browser) == "ls -la\r\ntotal 0"
+
+
+async def test_a_screen_from_the_window_stands_for_the_output_before_it() -> None:
+    hub = await _hub_with_worker("w-screen")
+    browser = AsyncMock()
+    await hub.register_browser("w-screen", browser, "viewer", defer_broadcast=True)
+
+    await hub.broadcast("w-screen", {"type": "term", "data": "before", "ts": 1.0})
+    await hub.broadcast("w-screen", {"type": "snapshot", "screen": "before", "ts": 1.0})
+    await hub.broadcast("w-screen", {"type": "term", "data": ", after", "ts": 1.0})
+    await hub.activate_browser_broadcasts("w-screen", browser)
+
+    assert _stream(browser) == "[before], after"
+
+
+@pytest.mark.parametrize("told", ["analysis", "status"])
+async def test_what_the_worker_says_in_the_window_is_delivered_on_activation(told: str) -> None:
+    hub = await _hub_with_worker("w-told")
+    browser = AsyncMock()
+    await hub.register_browser("w-told", browser, "viewer", defer_broadcast=True)
+    await hub.broadcast("w-told", {"type": told, "formatted": "said"})
+    await hub.activate_browser_broadcasts("w-told", browser)
+    assert [frame["type"] for frame in _decoded(browser)] == [told]
 
 
 @pytest.mark.asyncio
@@ -244,19 +277,60 @@ async def test_an_activated_browser_receives_inspect_frames_directly() -> None:
     assert browser not in hub._startup_pending_frames
 
 
-@pytest.mark.asyncio
-async def test_the_buffer_is_capped_rather_than_unbounded() -> None:
-    """A browser that never activates must not be able to grow this forever."""
-    from provide.uterm.server.bridge.hub.router_broadcast import _STARTUP_BUFFER_MAX_FRAMES
-
+async def test_output_beyond_the_bound_gives_way_to_the_last_screen() -> None:
     hub = await _hub_with_worker("w-cap")
-    browser = AsyncMock()
+    browser, worker = AsyncMock(), hub.registry.get("w-cap").worker_ws
     await hub.register_browser("w-cap", browser, "viewer", defer_broadcast=True)
+    hub.registry.get("w-cap").last_snapshot = {"screen": "the last screen", "ts": 1.0}
 
-    for index in range(_STARTUP_BUFFER_MAX_FRAMES + 25):
-        await hub.broadcast("w-cap", {**_HTTP_REQ, "id": f"r{index}"})
+    await hub.broadcast("w-cap", {"type": "term", "data": "x" * MAX_WAITING_CHARS})
+    await hub.broadcast("w-cap", dict(_HTTP_REQ))
+    await hub.broadcast("w-cap", {"type": "term", "data": "y"})
+    worker.send_text.reset_mock()
+    await hub.activate_browser_broadcasts("w-cap", browser)
 
-    assert len(hub._startup_pending_frames[browser]) == _STARTUP_BUFFER_MAX_FRAMES
+    assert [frame.get("screen") or frame.get("url") for frame in _decoded(browser)] == ["the last screen", "/api/users"]
+    # And a new one is asked for: the last may be older than what was dropped.
+    assert [frame["type"] for frame in _decoded(worker)] == ["snapshot_req"]
+    await hub.broadcast("w-cap", {"type": "term", "data": "z"})
+    assert browser.send_text.call_args.args == ("z",)
+
+
+async def test_output_up_to_the_bound_is_kept() -> None:
+    hub = await _hub_with_worker("w-full")
+    browser = AsyncMock()
+    await hub.register_browser("w-full", browser, "viewer", defer_broadcast=True)
+    await hub.broadcast("w-full", {"type": "term", "data": "x" * MAX_WAITING_CHARS})
+    await hub.activate_browser_broadcasts("w-full", browser)
+    assert _stream(browser) == "x" * MAX_WAITING_CHARS
+
+
+async def test_dropped_output_of_a_session_without_a_screen() -> None:
+    hub = await _hub_with_worker("w-blind")
+    browser, worker = AsyncMock(), hub.registry.get("w-blind").worker_ws
+    await hub.register_browser("w-blind", browser, "viewer", defer_broadcast=True)
+    await hub.broadcast("w-blind", {"type": "term", "data": "x" * (MAX_WAITING_CHARS + 1)})
+    worker.send_text.reset_mock()
+    await hub.activate_browser_broadcasts("w-blind", browser)
+    browser.send_text.assert_not_called()
+    assert [frame["type"] for frame in _decoded(worker)] == ["snapshot_req"]
+
+
+async def test_a_browser_that_may_not_miss_so_much_is_closed() -> None:
+    """Nothing makes up for a row that is dropped, so it is to begin anew."""
+    hub = await _hub_with_worker("w-long")
+    browser = AsyncMock()
+    await hub.register_browser("w-long", browser, "viewer", defer_broadcast=True)
+    for _ in range(2):
+        await hub.broadcast("w-long", {**_HTTP_REQ, "body": "x" * (MAX_WAITING_CHARS // 2)})
+
+    with pytest.raises(WebSocketDisconnect) as closed:
+        await hub.activate_browser_broadcasts("w-long", browser)
+
+    assert (closed.value.code, closed.value.reason) == (1013, "reading too slowly")
+    browser.close.assert_awaited_once_with(1013, "reading too slowly")
+    browser.send_text.assert_not_called()
+    assert browser in hub._startup_pending_browsers
 
 
 @pytest.mark.asyncio
@@ -291,3 +365,74 @@ async def test_a_socket_that_cannot_take_its_backlog_drops_it() -> None:
 
     assert browser not in hub._startup_pending_frames
     assert browser in hub._startup_pending_browsers
+
+
+@pytest.mark.asyncio
+async def test_a_hijack_from_the_window_is_delivered_on_activation() -> None:
+    """The state sent at the start was read before; the next one comes when the hijack changes again."""
+    hub = await _hub_with_worker("w-hijack")
+    owner, other, late = AsyncMock(), AsyncMock(), AsyncMock()
+    await hub.register_browser("w-hijack", owner, "admin")
+    for browser in (other, late):
+        await hub.register_browser("w-hijack", browser, "viewer", defer_broadcast=True)
+
+    assert (await hub.try_acquire_ws_hijack("w-hijack", owner))[0]
+    await hub.broadcast_hijack_state("w-hijack")
+    assert _decoded(late) == [], "a browser mid-startup must not be written to yet"
+    await hub.activate_browser_broadcasts("w-hijack", late)
+
+    (state,) = _decoded(late)
+    assert (state["type"], state["hijacked"], state["owner"]) == ("hijack_state", True, "other")
+    assert _decoded(owner)[-1]["owner"] == "me"
+
+
+@pytest.mark.asyncio
+async def test_only_the_last_hijack_state_of_the_window_is_delivered() -> None:
+    hub = await _hub_with_worker("w-last")
+    owner, late = AsyncMock(), AsyncMock()
+    await hub.register_browser("w-last", owner, "admin")
+    await hub.register_browser("w-last", late, "viewer", defer_broadcast=True)
+
+    await hub.try_acquire_ws_hijack("w-last", owner)
+    await hub.broadcast_hijack_state("w-last")
+    await hub.broadcast("w-last", dict(_HTTP_REQ))
+    await hub.try_release_ws_hijack("w-last", owner)
+    await hub.broadcast_hijack_state("w-last")
+    await hub.activate_browser_broadcasts("w-last", late)
+
+    row, state = _decoded(late)
+    assert row["type"] == "http_req"
+    assert (state["type"], state["hijacked"], state["owner"]) == ("hijack_state", False, None)
+
+
+@pytest.mark.asyncio
+async def test_a_hijack_that_a_dead_browser_ends_is_told_to_the_one_starting_up() -> None:
+    hub = await _hub_with_worker("w-ends")
+    owner, late = AsyncMock(), AsyncMock()
+    await hub.register_browser("w-ends", owner, "admin")
+    await hub.try_acquire_ws_hijack("w-ends", owner)
+    owner.send_text.side_effect = RuntimeError("socket gone")
+
+    async def join(_payload: str) -> None:
+        await hub.register_browser("w-ends", late, "viewer", defer_broadcast=True)
+        raise RuntimeError("socket gone")
+
+    owner.send_text.side_effect = join
+    await hub.broadcast_hijack_state("w-ends")
+    await hub.activate_browser_broadcasts("w-ends", late)
+
+    assert [(frame["type"], frame["hijacked"]) for frame in _decoded(late)] == [("hijack_state", False)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("told", ["worker_connected", "worker_disconnected", "input_mode_changed"])
+async def test_a_state_of_the_session_from_the_window_is_delivered_on_activation(told: str) -> None:
+    """The hello said how it was when the browser was registered, and nothing says it again."""
+    hub = await _hub_with_worker("w-state")
+    browser = AsyncMock()
+    await hub.register_browser("w-state", browser, "viewer", defer_broadcast=True)
+
+    await hub.broadcast("w-state", {"type": told})
+    await hub.activate_browser_broadcasts("w-state", browser)
+
+    assert [frame["type"] for frame in _decoded(browser)] == [told]

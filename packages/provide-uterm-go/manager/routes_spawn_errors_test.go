@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // spawnErrorServer is a manager whose log is recorded, so a test can assert
@@ -23,7 +25,7 @@ func spawnErrorServer(t *testing.T, spawnCmd SpawnCommandFunc) (*Server, *AgentM
 	t.Helper()
 	m := testManager(t, spawnCmd)
 	var logs bytes.Buffer
-	m.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	m.logger = diagnostics.Protect(slog.New(slog.NewTextHandler(&logs, nil)))
 	return &Server{M: m, getenv: func(string) string { return "" }}, m, &logs
 }
 
@@ -91,14 +93,12 @@ func TestSpawnFailureIsLoggedNotReturned(t *testing.T) {
 	code, body := postBody(h, "/swarm/spawn?config_path="+url.QueryEscape(cfg)+"&agent_id=agent_007", "")
 	assertOnlyError(t, code, body, "agent spawn failed; the manager log has the cause",
 		"no-such-worker-binary", m.Config.SpawnConfigDir, "Failed to spawn")
-	if !strings.Contains(logs.String(), "swarm_spawn_failed") || !strings.Contains(logs.String(), "agent_007") {
+	if !strings.Contains(logs.String(), "swarm_spawn_failed") || strings.Contains(logs.String(), "agent_007") || strings.Contains(logs.String(), missing) || !strings.Contains(logs.String(), "reason=launch_failed") {
 		t.Fatalf("spawn failure not logged: %s", logs.String())
 	}
 
 	// A config that passes the sandbox check but is gone by spawn time.
-	// Resolved first: a missing leaf is not symlink-resolved, and on macOS the
-	// temp dir sits behind /var -> /private/var.
-	gone := filepath.Join(realpath(m.Config.SpawnConfigDir), "gone.yaml")
+	gone := filepath.Join(m.Config.SpawnConfigDir, "gone.yaml")
 	code, body = postBody(h, "/swarm/spawn?config_path="+url.QueryEscape(gone), "")
 	assertOnlyError(t, code, body, "agent spawn failed; the manager log has the cause", "gone.yaml", "Config not found")
 
@@ -106,7 +106,7 @@ func TestSpawnFailureIsLoggedNotReturned(t *testing.T) {
 	m.MaxAgents = 0
 	code, body = postBody(h, "/swarm/spawn?config_path="+url.QueryEscape(cfg), "")
 	assertOnlyError(t, code, body, "agent spawn failed; the manager log has the cause", "Max agents")
-	if !strings.Contains(logs.String(), "Max agents (0) reached") {
+	if !strings.Contains(logs.String(), "reason=max_agents") || !strings.Contains(logs.String(), "reason=config_missing") || strings.Contains(logs.String(), "gone.yaml") {
 		t.Fatalf("max-agents refusal not logged: %s", logs.String())
 	}
 }

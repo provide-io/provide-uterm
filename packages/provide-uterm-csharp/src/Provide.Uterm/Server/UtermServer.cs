@@ -38,6 +38,10 @@ public sealed class ServerDeps
     public IProfileStore? Profiles { get; init; }
     /// <summary>Server metrics counters.</summary>
     public ServerMetrics Metrics { get; init; } = new();
+    /// <summary>Where audited actions go.</summary>
+    public Audit.AuditTrail Audit { get; init; } = new();
+    /// <summary>Keeps the head of the audit chain across restarts. It has to be open.</summary>
+    public ControlPlane.IEngine ControlPlane { get; init; } = new ControlPlane.MemoryEngine();
     /// <summary>API key registry (admin /api/keys).</summary>
     public ApiKeyStore? ApiKeys { get; init; }
     /// <summary>Optional path to built frontend assets (SPA hosting).</summary>
@@ -48,6 +52,9 @@ public sealed class ServerDeps
     /// rather than to be configured in production.
     /// </summary>
     internal TimeSpan? ApprovalSweepInterval { get; init; }
+
+    /// <summary>How often old recordings are looked for. Null is the 300 s of the reference.</summary>
+    internal TimeSpan? RecordingSweepInterval { get; init; }
 
     /// <summary>Internal deterministic seam for post-registration setup-failure tests.</summary>
     internal Func<Task>? BrowserSetupHook { get; init; }
@@ -60,12 +67,15 @@ public sealed class ServerDeps
 /// </summary>
 public sealed partial class UtermServer : IAsyncDisposable
 {
-    private static readonly Regex SafeId = new(@"^[A-Za-z0-9._-]+$", RegexOptions.Compiled);
-    private static readonly Regex HijackIdPattern = new(@"^[A-Za-z0-9._-]{1,128}$", RegexOptions.Compiled);
+    private static readonly Regex SafeId = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.Compiled);
+    private static readonly Regex HijackIdPattern = new(@"^[0-9a-f-]{1,64}\z", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+
+        // What came from outside may stand a few levels further in, in an answer.
+        MaxDepth = 2 * ControlChannel.JsonNesting.MaxDepth,
     };
 
     private readonly ServerDeps _deps;
@@ -78,8 +88,12 @@ public sealed partial class UtermServer : IAsyncDisposable
 
     private readonly ResumeTokenStore _resumeTokens;
     private readonly object _resumeGate = new();
+
+    // When each session of the configuration was made, which this server did as it began.
+    private readonly Dictionary<string, string> _configuredAt;
     private readonly Dictionary<object, string> _browserResumeTokens = new();
     private readonly DeckMuxPresence _deckMux;
+    private readonly HttpClient? _ushellWeb;
     private readonly Action<int, bool>? _browserFragmentObserved;
     private readonly Action<int, bool>? _workerFragmentObserved;
     private readonly Action<int, bool>? _tunnelFragmentObserved;
@@ -90,8 +104,33 @@ public sealed partial class UtermServer : IAsyncDisposable
         _clock = deps.Clock ?? new RealClock();
         _recording = deps.Recording ?? new NullStore();
         _startTime = _clock.Wall();
-        _resumeTokens = new ResumeTokenStore(_clock);
-        _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
+        _resumeTokens = new ResumeTokenStore(_clock, kept: deps.ControlPlane.Capabilities().Durable ? deps.ControlPlane : null);
+        var configured = deps.Config.Sessions.Select(session => session.SessionId).ToHashSet(StringComparer.Ordinal);
+        _configuredAt = deps.Registry.ListWithDefinitions().Select(item => item.Status!).Where(status => configured.Contains(status.SessionId))
+            .ToDictionary(status => status.SessionId, status => status.CreatedAt, StringComparer.Ordinal);
+        _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub))
+        {
+            Options = id =>
+            {
+                _deps.Registry.TryGetDefinition(id, out var session);
+                var options = new Dictionary<string, object?>
+                {
+                    ["auto_transfer_idle_s"] = session?.AutoTransferIdleS ?? 30,
+                    ["keystroke_queue"] = session?.KeystrokeQueue ?? "display",
+                };
+                if (session != null) options["keystroke_replay_confirm"] = session.KeystrokeReplayConfirm;
+                return options;
+            },
+        };
+        _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
+        _visits = WatchOver();
+        if (deps.Config.Auth.Gateways.Count > 0)
+        {
+            _gateways = new GatewayLogins(deps.Config, deps.ControlPlane, _clock, deps.Audit, TenantOf, deps.Hub.Log);
+        }
+
+        deps.Hub.DecidesApproval = DecidesApproval;
+        deps.Hub.TenantOf = TenantOf;
         if (deps.WebSocketFragmentObserved is { } fragmentObserved)
         {
             _browserFragmentObserved = (count, final) => fragmentObserved("browser", count, final);
@@ -101,11 +140,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         _lazyFanout = new Lazy<Fanout.Controller>(
             CreateDefaultFanout,
             System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
-        if (deps.Registry is InMemorySessionRegistry memoryRegistry)
-        {
-            deps.Hub.Conn.ConfigureWorkerOfflineMarker(workerId =>
-                memoryRegistry.MarkWorker(workerId, false, false));
-        }
+        deps.Hub.Conn.ConfigureWorkerOfflineMarker(workerId => MarkWorker(workerId, isOnline: false));
     }
 
     private sealed class HubDeckMuxBroadcaster : IDeckMuxBroadcaster
@@ -116,16 +151,17 @@ public sealed partial class UtermServer : IAsyncDisposable
             _hub.Conn.BroadcastToBrowsersAsync(workerId, msg, ct);
     }
 
-    private string MintResumeToken(string workerId, string role, object connection)
+    /// <summary>Make <paramref name="token"/> the one that brings a connection back, and end the one before.</summary>
+    private async Task BindResumeTokenAsync(object connection, string token)
     {
-        var token = _resumeTokens.Mint(workerId, role);
+        string? previous;
         lock (_resumeGate)
         {
-            if (_browserResumeTokens.Remove(connection, out var previous)) _resumeTokens.Revoke(previous);
+            _browserResumeTokens.Remove(connection, out previous);
             _browserResumeTokens[connection] = token;
         }
 
-        return token;
+        if (previous is not null) await _resumeTokens.RevokeAsync(previous).ConfigureAwait(false);
     }
 
     private string? CurrentResumeToken(object connection)
@@ -136,7 +172,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
     }
 
-    private void FinishResumeToken(object connection, long? ownershipVersion)
+    private async Task FinishResumeTokenAsync(object connection, long? ownershipVersion)
     {
         string? token;
         lock (_resumeGate)
@@ -145,7 +181,15 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
 
         if (token is null) return;
-        _resumeTokens.MarkDisconnected(token, ownershipVersion);
+        try
+        {
+            await _resumeTokens.MarkDisconnectedAsync(token, ownershipVersion).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            // It holds until the next restart, and whoever left is to be cleaned up after in any case.
+            _deps.Hub.Log("error", $"resume_token_not_kept error={error.Message}");
+        }
     }
 
     /// <summary>The graphical-target registry this server was built with.
@@ -157,28 +201,25 @@ public sealed partial class UtermServer : IAsyncDisposable
     /// the factory forgets is invisible from outside.</summary>
     internal TermHub HubForTests => _deps.Hub;
 
+    /// <summary>Test introspection for the definition of a session, which no route answers with.</summary>
+    internal ISessionRegistry RegistryForTests => _deps.Registry;
+    internal ApiKeyStore ApiKeysForTests => EnsureApiKeys();
+
     /// <summary>The metric sink this server was built with, for the same reason.</summary>
 
     private void MapRoutes(WebApplication app)
     {
-        app.MapGet("/api/health", HandleHealth);
-        app.MapGet("/healthz", () => Results.Json(new { status = "ok" }));
+        app.MapGet("/api/health", HandleHealth).AllowAnonymous();
+        app.MapGet("/api/durability/capabilities", (Delegate)HandleDurability);
+        app.MapGet("/healthz", () => Results.Json(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/readyz", () => _ready
             ? Results.Json(new { status = "ready" })
-            : Results.Json(new { status = "not_ready" }, statusCode: 503));
+            : Results.Json(new { status = "not_ready" }, statusCode: 503)).AllowAnonymous();
 
-        app.MapGet("/api/metrics", async (HttpContext ctx) =>
-        {
-            var (_, authError) = await RequireMetricsAuth(ctx).ConfigureAwait(false);
-            if (authError is not null) return authError;
-            return Results.Json(new { metrics = _deps.Metrics.GetSnapshot() }, JsonOpts);
-        });
+        app.MapGet("/api/metrics", () => Results.Json(new { metrics = _deps.Metrics.GetSnapshot() }, JsonOpts));
 
-        app.MapGet("/api/metrics/prometheus", async (HttpContext ctx) =>
+        app.MapGet("/api/metrics/prometheus", () =>
         {
-            var (_, authError) = await RequireMetricsAuth(ctx).ConfigureAwait(false);
-            if (authError is not null) return authError;
-            
             var lines = new List<string>();
             var snap = _deps.Metrics.GetSnapshot();
             foreach (var kv in snap.OrderBy(x => x.Key))
@@ -190,25 +231,12 @@ public sealed partial class UtermServer : IAsyncDisposable
             return Results.Text(body, "text/plain; version=0.0.4; charset=utf-8");
         });
 
-        app.MapGet("/api/sessions", async (HttpContext ctx) =>
-        {
-            var (p, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (err is not null) return err;
-            var items = _deps.Registry.ListWithDefinitions()
-                .Where(it => it.Definition is not null && it.Status is not null && _deps.Authz.CanReadSession(p, it.Definition!))
-                .Select(it => EnrichStatus(it.Status!))
-                .ToList();
-            return Results.Json(items, JsonOpts);
-        });
+        app.MapGet("/api/sessions", (Delegate)HandleListSessions);
 
         app.MapGet("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
-            var (p, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (err is not null) return err;
-            if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-            {
-                return DetailError(404, "unknown session: " + sessionId);
-            }
+            var p = await Authenticate(ctx).ConfigureAwait(false);
+            if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
             if (!_deps.Authz.CanReadSession(p, def))
             {
@@ -216,79 +244,23 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             var item = _deps.Registry.ListWithDefinitions().FirstOrDefault(i => i.Definition?.SessionId == sessionId);
-            return Results.Json(EnrichStatus(item?.Status ?? new SessionStatus
+            return Results.Json(RecordFor(p, def, item?.Status ?? new SessionStatus
             {
                 SessionId = def.SessionId,
                 DisplayName = def.DisplayName,
                 ConnectorType = def.ConnectorType,
                 Visibility = def.Visibility,
                 Owner = def.Owner,
+                TenantId = def.TenantId,
             }), JsonOpts);
         });
 
-        app.MapPost("/api/sessions", async (HttpContext ctx) =>
-        {
-            var p = await Authenticate(ctx).ConfigureAwait(false);
-            if (!_deps.Authz.CanCreateSession(p))
-            {
-                return DetailError(403, "insufficient privileges");
-            }
-
-            var body = await ReadJson(ctx).ConfigureAwait(false);
-            var id = Str(body, "session_id");
-            if (string.IsNullOrEmpty(id)) id = "sess-" + Guid.NewGuid().ToString("N")[..12];
-            if (!SafeId.IsMatch(id) || SessionIdError(id) is not null)
-            {
-                return DetailError(422, "invalid session_id: " + (SessionIdError(id) ?? "unsafe characters"));
-            }
-
-            // A live id is the live session's: creating over it would hand its
-            // recording (and the session) to a new owner. As the reference: 409.
-            if (_deps.Registry.TryGetDefinition(id, out _))
-            {
-                return DetailError(409, "session already exists: " + id);
-            }
-
-            if (await ReserveForCreateAsync(id).ConfigureAwait(false) is { } conflict)
-            {
-                return DetailError(409, conflict);
-            }
-
-            try
-            {
-                // A recording left under the id is not this new session's. The
-                // id is reserved, so nothing else can create it meanwhile.
-                await RetireSessionRecordingAsync(id).ConfigureAwait(false);
-                CreateDefinition(id, body, p.SubjectId);
-            }
-            finally
-            {
-                ReleaseId(id);
-            }
-
-            return Results.Json(new { ok = true, session_id = id }, JsonOpts);
-        });
-
-        void CreateDefinition(string id, Dictionary<string, JsonElement> body, string owner)
-        {
-            var def = new SessionDefinition
-            {
-                SessionId = id,
-                DisplayName = Str(body, "display_name", id),
-                ConnectorType = Str(body, "connector_type", "shell"),
-                Visibility = Str(body, "visibility", _deps.Config.Security.DefaultSessionVisibility),
-                Owner = owner,
-            };
-            _deps.Registry.Upsert(def);
-        }
+        app.MapPost("/api/sessions", (Delegate)HandleCreateSession);
 
         app.MapDelete("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
             var p = await Authenticate(ctx).ConfigureAwait(false);
-            if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-            {
-                return DetailError(404, "unknown session: " + sessionId);
-            }
+            if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
             if (!_deps.Authz.CanMutateSession(p, def, "session.control.delete"))
             {
@@ -296,8 +268,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             await DeleteSessionAsync(sessionId).ConfigureAwait(false);
-            // The session is gone, so is its share-viewer cutoff.
-            _deps.Authz.ForgetShareViewers(sessionId);
+            Audit(ctx, "session.delete", p, sessionId, def.TenantId);
             return Results.Json(new { ok = true }, JsonOpts);
         });
 
@@ -311,6 +282,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         MapSessionControlRoutes(app);
         // Share-viewer revocation (Go routes_viewers)
         MapViewerRoutes(app);
+        MapPreviousSessionRoutes(app);
+        MapGatewayRoutes(app);
         // Session webhooks (Go routes_webhooks)
         MapWebhookRoutes(app);
         // Fan-out groups (Go routes_fanout)
@@ -326,7 +299,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         app.MapPost("/worker/{workerId}/hijack/{hijackId}/send", HandleHijackSend);
         app.MapPost("/worker/{workerId}/hijack/{hijackId}/step", HandleHijackStep);
         app.MapPost("/worker/{workerId}/hijack/{hijackId}/release", HandleHijackRelease);
-        app.MapGet("/worker/{workerId}/hijack/{hijackId}/snapshot", HandleHijackSnapshot);
+        app.MapGet("/worker/{workerId}/hijack/{hijackId}/snapshot", HandleHijackSnapshot)
+            .WithMetadata(new OpenDoor(Door.Reader)).AddEndpointFilter(WhileLetInAsync);
         app.MapGet("/worker/{workerId}/hijack/{hijackId}/events", HandleHijackEvents);
         app.MapPost("/worker/{workerId}/input_mode", HandleInputMode);
         app.MapPost("/worker/{workerId}/disconnect_worker", HandleDisconnectWorker);
@@ -351,8 +325,8 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         // Browser / worker WebSockets with DLE/STX control channel
         // Path shape matches Python/Go: terminal channel is /term on the worker id.
-        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs);
-        app.Map("/ws/worker/{workerId}/term", HandleWorkerWs);
+        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs).AllowAnonymous().WithMetadata(new OpenDoor(Door.Terminal));
+        app.Map("/ws/worker/{workerId}/term", HandleWorkerWs).AllowAnonymous();
         // Binary tunnel + inspect page (Python register_tunnel_routes + inspect_page_html).
         MapTunnelRoutes(app);
     }
@@ -362,8 +336,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         var hubSt = _deps.Hub.Registry.Get(st.SessionId);
         if (hubSt is not null)
         {
-            // Keep registry WorkerOnline for REST-activated shell sessions without a WS.
-            st.Connected = st.Connected || hubSt.WorkerWs is not null;
+            // One that runs here says so itself; any other is as connected as its worker.
+            st.Connected = st.Connected || (hubSt.WorkerWs is not null && !_hosted.ContainsKey(st.SessionId));
             st.IsHijacked = _deps.Hub.State.IsHijacked(hubSt);
             st.InputMode = hubSt.InputMode;
         }
@@ -374,41 +348,5 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
 
         return st;
-    }
-
-    private static Dictionary<string, object?> ExtractConnectorConfig(Dictionary<string, JsonElement> body)
-    {
-        var cfg = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var key in new[] { "host", "username", "password", "shell", "url", "command" })
-        {
-            if (body.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.String)
-            {
-                var s = el.GetString();
-                if (!string.IsNullOrEmpty(s)) cfg[key] = s;
-            }
-        }
-
-        if (body.TryGetValue("port", out var portEl) && portEl.ValueKind == JsonValueKind.Number)
-        {
-            cfg["port"] = portEl.GetInt32();
-        }
-
-        // Nested connector_config object (Go-shaped clients)
-        if (body.TryGetValue("connector_config", out var nested) && nested.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var prop in nested.EnumerateObject())
-            {
-                cfg[prop.Name] = prop.Value.ValueKind switch
-                {
-                    JsonValueKind.String => prop.Value.GetString(),
-                    JsonValueKind.Number => prop.Value.TryGetInt32(out var i) ? i : prop.Value.GetDouble(),
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    _ => prop.Value.ToString(),
-                };
-            }
-        }
-
-        return cfg;
     }
 }

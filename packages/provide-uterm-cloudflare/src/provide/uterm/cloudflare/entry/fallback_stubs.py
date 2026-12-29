@@ -25,7 +25,6 @@ submodules.  Suppression density is centralized here via the file-level
 from __future__ import annotations
 
 import sys
-import traceback as _tb
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -91,7 +90,7 @@ try:
         get_kv_session,
         list_kv_sessions,
     )
-    from provide.uterm.cloudflare.ui.assets import read_asset_text, serve_asset
+    from provide.uterm.cloudflare.ui.assets import application_files, read_asset_text, serve_asset
 except ImportError:  # pragma: no cover — Pyodide flat-layout / validation phase only
     try:
         from auth.jwt import (  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
@@ -112,14 +111,15 @@ except ImportError:  # pragma: no cover — Pyodide flat-layout / validation pha
             list_kv_sessions,
         )
         from ui.assets import (  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
+            application_files,
             read_asset_text,
             serve_asset,
         )
-    except Exception as _exc2:  # pragma: no cover — Pyodide validation phase only
+    except Exception as exc:
         # Last resort for Pyodide validation phase — stubs for non-handler imports.
         # WorkerEntrypoint / Response / DurableObject came from `workers` above,
         # so handler registration always succeeds.
-        _import_error = _tb.format_exc()
+        _import_error = type(exc).__name__
         JwtValidationError = Exception
 
         def decode_jwt(*_a: object, **_k: object) -> None:
@@ -162,6 +162,9 @@ except ImportError:  # pragma: no cover — Pyodide flat-layout / validation pha
         def list_kv_sessions(*_a: object, **_k: object) -> None:
             return None
 
+        def application_files(*_a: object, **_k: object) -> None:
+            return None
+
         def read_asset_text(*_a: object, **_k: object) -> None:
             return None
 
@@ -177,6 +180,7 @@ __all__ = [
     "WorkerEntrypoint",
     "_DurableObject",
     "_import_error",
+    "application_files",
     "decode_jwt",
     "delete_kv_session",
     "extract_bearer_or_cookie",

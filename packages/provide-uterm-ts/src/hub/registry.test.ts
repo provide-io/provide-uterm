@@ -78,6 +78,19 @@ describe("WorkerRegistry mutation", () => {
     expect(new WorkerRegistry<State>().pop("nope")).toBeUndefined();
   });
 
+  it("tells once of a worker that is removed, and not of one that was not there", () => {
+    const registry = new WorkerRegistry<State>();
+    const told: string[] = [];
+    registry.onRemoved.push((workerId) => told.push(`${workerId} ${registry.contains(workerId)}`));
+    registry.put("w1", a);
+    registry.put("w2", a);
+    registry.pop("w1");
+    registry.pop("w1");
+    registry.discard("w2");
+    registry.discard("w2");
+    expect(told).toEqual(["w1 false", "w2 false"]);
+  });
+
   it("reports whether discard removed anything", () => {
     const registry = new WorkerRegistry<State>();
     registry.put("w1", a);

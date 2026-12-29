@@ -41,6 +41,24 @@ internal sealed class DenyGate : IInputPolicyGate
         Task.FromResult(new PolicyDecision { Action = PolicyActions.Deny, TimeoutS = 60 });
 }
 
+/// <summary>The policy of the corpus: denies a command with <c>rm</c> in it, holds one with <c>sudo</c>, allows the rest.</summary>
+internal sealed class WordGate : IInputPolicyGate
+{
+    public string? RequestId { get; init; }
+
+    public Task<PolicyDecision> InterceptInputAsync(
+        string data,
+        PolicyContext context,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new PolicyDecision
+        {
+            Action = data.Contains("rm", StringComparison.Ordinal) ? PolicyActions.Deny
+                : data.Contains("sudo", StringComparison.Ordinal) ? PolicyActions.Hold
+                : PolicyActions.Allow,
+            RequestId = RequestId,
+        });
+}
+
 /// <summary>Records every payload the hub forwarded to the worker.</summary>
 internal class RecordingWorker : IWorkerWs
 {
@@ -56,6 +74,30 @@ internal class RecordingWorker : IWorkerWs
         get
         {
             lock (_sent) return _sent.Where(p => !ControlChannelCodec.IsControlFrame(p)).ToArray();
+        }
+    }
+
+    /// <summary>How often it was asked for its screen.</summary>
+    public int Requests
+    {
+        get
+        {
+            lock (_sent) return _sent.Count(p => p.Contains("\"snapshot_req\"", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>What it was told to do: pause, resume, step.</summary>
+    public IReadOnlyList<string> Actions
+    {
+        get
+        {
+            lock (_sent)
+            {
+                return [.. _sent.Where(ControlChannelCodec.IsControlFrame)
+                    .SelectMany(p => new ControlFrameDecoder().Feed(p)).OfType<ControlChunk>()
+                    .Where(chunk => chunk.Control.GetValueOrDefault("type") as string == "control")
+                    .Select(chunk => (string)chunk.Control["action"]!)];
+            }
         }
     }
 
@@ -108,14 +150,27 @@ internal sealed class ReplayFailingWorker : RecordingWorker
 }
 
 /// <summary>A browser connection that records the control frames broadcast to it.</summary>
-internal sealed class RecordingBrowser : IWorkerWs
+internal class RecordingBrowser : IWorkerWs
 {
     private readonly List<string> _payloads = new();
 
+    /// <summary>Set to fail every further send.</summary>
+    public bool Gone { get; set; }
+
     public Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
     {
+        if (Gone) return Task.FromException(new IOException("gone"));
         lock (_payloads) _payloads.Add(payload);
         return Task.CompletedTask;
+    }
+
+    /// <summary>What this browser was sent, as it was sent.</summary>
+    public IReadOnlyList<string> Payloads
+    {
+        get
+        {
+            lock (_payloads) return _payloads.ToArray();
+        }
     }
 
     /// <summary>Every decoded control frame this browser received, in order.</summary>
@@ -129,7 +184,9 @@ internal sealed class RecordingBrowser : IWorkerWs
             var decoder = new ControlFrameDecoder();
             foreach (var chunk in decoder.Feed(payload))
             {
-                if (chunk is ControlChunk ctrl) frames.Add(ctrl.Control);
+                frames.Add(chunk is ControlChunk ctrl
+                    ? ctrl.Control
+                    : new Dictionary<string, object?> { ["type"] = "term", ["data"] = ((DataChunk)chunk).Data });
             }
         }
 
@@ -170,7 +227,7 @@ internal sealed class ApprovalHarness
         var workerWs = worker ?? new RecordingWorker();
         Assert.True(hub.Conn.RegisterWorker(WorkerId, workerWs));
         var browser = new RecordingBrowser();
-        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principalSubjectId: "submitter");
+        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principal: "submitter");
         // Sync harness factory. The browser above registers without
         // deferBroadcast, so there is no backlog to flush and this only
         // takes the lock — blocking here cannot wait on real I/O.

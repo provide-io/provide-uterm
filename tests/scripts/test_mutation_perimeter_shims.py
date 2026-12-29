@@ -19,7 +19,7 @@ whole of 2026 while being exactly this:
 The router had been split for the 777-LOC limit and the documented rule for
 that -- "the extracted sibling module is added to ``source_paths`` so its
 mutants stay enforced" -- was not applied. So the perimeter listed the router
-service, CLAUDE.md described the router service as enforced, and 1402 lines of
+service, AGENTS.md described the router service as enforced, and 1402 lines of
 router had never had a single mutant generated against them. It surfaced only
 because a fix touched ``router_broadcast.py`` and the changed-only gate selected
 nothing (``docs/engineering/mutmut-survivors-triage.md`` Wave 10).

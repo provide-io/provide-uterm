@@ -6,39 +6,92 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"maps"
+	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // registerSessionRoutes wires the /api/sessions routes. Port of sessions.py.
-func (s *Server) registerSessionRoutes(mux *http.ServeMux) {
+func (s *Server) registerSessionRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions", s.authenticated(s.handleListSessions))
 	mux.HandleFunc("DELETE /api/sessions", s.authenticated(s.handleBulkDeleteSessions))
-	mux.HandleFunc("POST /api/sessions", s.authenticated(s.handleCreateSession))
-	mux.HandleFunc("GET /api/sessions/{session_id}", s.authenticated(s.handleGetSession))
-	mux.HandleFunc("PATCH /api/sessions/{session_id}", s.authenticated(s.handlePatchSession))
-	mux.HandleFunc("DELETE /api/sessions/{session_id}", s.authenticated(s.handleDeleteSession))
+	mux.HandleFunc("POST /api/sessions", s.authenticated(timedOperation("session.create", s.handleCreateSession)))
+	mux.HandleFunc("GET /api/sessions/{session_id}", s.shared(s.handleGetSession))
+	mux.HandleFunc("PATCH /api/sessions/{session_id}", s.shared(s.handlePatchSession))
+	mux.HandleFunc("DELETE /api/sessions/{session_id}", s.shared(timedOperation("session.delete", s.handleDeleteSession)))
 	s.registerSessionControlRoutes(mux)
 	s.registerViewerRoutes(mux)
 	s.registerPreviousSessionRoutes(mux)
 }
 
-// definitionOr404 loads a session definition, writing 404 when unknown.
+// definitionOr404 loads a session definition, writing 404 when unknown. One that the
+// caller may not know of is answered as one that is not there.
 func (s *Server) definitionOr404(w http.ResponseWriter, r *http.Request, id string) (*serverconfig.SessionDefinition, bool) {
 	def, ok := s.deps.Registry.GetDefinition(r.Context(), id)
-	if !ok {
+	if !ok || !s.deps.Authz.CanKnowOf(principalOf(r), def) {
 		detailError(w, http.StatusNotFound, "unknown session: "+id)
 		return nil, false
 	}
 	return def, true
 }
 
+// sessionTenant is the tenant that the session of that id is of, and nil when it has
+// none or is not there.
+func (s *Server) sessionTenant(id string) *string {
+	def, ok := s.deps.Registry.GetDefinition(context.Background(), id)
+	if !ok {
+		return nil
+	}
+	return def.TenantID
+}
+
+// readerOf is the caller of r as a reader of what the session of that id says.
+func (s *Server) readerOf(r *http.Request, id string) *browserConn {
+	p := principalOf(r)
+	def, ok := s.deps.Registry.GetDefinition(r.Context(), id)
+	return &browserConn{principal: p, onlyWatches: ok && !s.deps.Authz.Reaches(p, def)}
+}
+
+// shownTo is st as an answer to p shows it. Whose the session is, is for those of its
+// tenant.
+func (s *Server) shownTo(p *serverauth.Principal, def *serverconfig.SessionDefinition, st *SessionStatus) *SessionStatus {
+	if s.deps.Authz.Reaches(p, def) {
+		return st
+	}
+	shown := *st
+	shown.Owner, shown.TenantID = nil, nil
+	return &shown
+}
+
+// refusesTenant answers a request that says whose something is, which the server says
+// by who makes it, and reports whether it did.
+func refusesTenant(w http.ResponseWriter, body map[string]any) bool {
+	_, given := body["tenant_id"]
+	if given {
+		detailError(w, http.StatusUnprocessableEntity, "tenant_id is server-assigned and cannot be supplied")
+	}
+	return given
+}
+
 // handleListSessions lists readable sessions with query filtering + paging.
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	a := asked{r: r}
+	a.text("q", 200)
+	limit, offset := a.number("limit", 50, 1, 200), a.number("offset", 0, 0, math.MaxInt)
+	if a.refused(w) {
+		return
+	}
 	p := principalOf(r)
 	q := r.URL.Query()
 	items := s.deps.Registry.ListWithDefinitions(r.Context())
@@ -50,12 +103,10 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		if !s.deps.Authz.CanReadSession(p, it.Definition) {
 			continue
 		}
-		out = append(out, it.Status)
+		out = append(out, s.shownTo(p, it.Definition, it.Status))
 	}
 	out = filterSessions(out, q)
 	sortSessions(out, q.Get("sort"), q.Get("order"))
-	limit := queryInt(r, "limit", 50, 1, 200)
-	offset := queryInt(r, "offset", 0, 0, 1<<30)
 	out = pageSessions(out, offset, limit)
 	writeJSON(w, http.StatusOK, out)
 }
@@ -164,9 +215,6 @@ func pageSessions(in []*SessionStatus, offset, limit int) []*SessionStatus {
 // handleGetSession returns one session's status.
 func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return
@@ -180,7 +228,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusNotFound, "unknown session: "+id)
 		return
 	}
-	writeJSON(w, http.StatusOK, st)
+	writeJSON(w, http.StatusOK, s.shownTo(principalOf(r), def, st))
 }
 
 // handleCreateSession creates a session, enforcing owner scoping for non-admins.
@@ -190,11 +238,21 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
+	if !s.deps.Authz.CanUseConnector(p, stringField(body, "connector_type")) {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
+		return
+	}
+	if !s.mayRunPrograms(w, p, stringField(body, "connector_type")) {
+		return
+	}
+	if refusesTenant(w, body) {
+		return
+	}
+	body["tenant_id"] = nullable(p.TenantID)
 	if !s.deps.Authz.IsAdmin(p) {
 		owner, hasOwner := body["owner"]
 		if hasOwner && owner != nil && owner != p.SubjectID {
@@ -208,8 +266,18 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		s.writeCreateError(w, err)
 		return
 	}
-	s.audit(r, "session.create", map[string]any{"session_id": st.SessionID})
+	s.audit(r, "session.create", st.SessionID, p.TenantID, nil)
 	writeJSON(w, http.StatusOK, st)
+}
+
+// mayRunPrograms reports whether p may set up a session of this kind, and answers the
+// request when not. It is asked before anybody looks at what the session is to run.
+func (s *Server) mayRunPrograms(w http.ResponseWriter, p *serverauth.Principal, connectorType string) bool {
+	may := s.deps.Authz.CanSetUpConnector(p, connectorType)
+	if !may {
+		detailError(w, http.StatusForbidden, "only an admin of the server may run programs on it")
+	}
+	return may
 }
 
 // writeCreateError maps a create/connect registry error to its status code.
@@ -232,9 +300,6 @@ func (s *Server) writeCreateError(w http.ResponseWriter, err error) {
 // handlePatchSession applies a partial update.
 func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return
@@ -243,11 +308,21 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
+	if _, given := body["connector_config"]; given && !s.mayRunPrograms(w, principalOf(r), def.ConnectorType) {
+		return
+	}
+	if refusesTenant(w, body) {
+		return
+	}
+	if _, given := body["owner"]; given && !s.deps.Authz.IsAdmin(principalOf(r)) {
+		detailError(w, http.StatusForbidden, "admin privileges required to reassign owner")
+		return
+	}
+	before := nullable(def.Owner)
 	st, err := s.deps.Registry.UpdateSession(r.Context(), id, body)
 	if err != nil {
 		var ve *SessionValidationError
@@ -258,15 +333,25 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusNotFound, "unknown session: "+id)
 		return
 	}
+	if _, given := body["owner"]; given {
+		if owner := nullable(st.Owner); owner != before {
+			s.audit(r, "session.owner_change", id, def.TenantID, map[string]any{"from": before, "to": owner})
+		}
+	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// nullable is a text that may be missing, as JSON has it.
+func nullable(text *string) any {
+	if text == nil {
+		return nil
+	}
+	return *text
 }
 
 // handleDeleteSession deletes a session (idempotent) and returns {"ok":true}.
 func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return
@@ -276,9 +361,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.deps.Registry.DeleteSession(r.Context(), id)
-	// The session is gone, so is its share-viewer cutoff.
-	s.deps.Authz.ForgetShareViewers(id)
-	s.audit(r, "session.delete", map[string]any{"session_id": id})
+	s.audit(r, "session.delete", id, def.TenantID, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -289,19 +372,18 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		detailError(w, http.StatusForbidden, "admin privileges required for bulk delete")
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
-	filter, _ := body["filter"].(map[string]any)
-	stateFilter := SessionLifecycleState("")
-	if sv, ok := filter["state"].(string); ok {
-		stateFilter = SessionLifecycleState(strings.TrimSpace(sv))
+	filter, stateFilter, olderThan, err := bulkDeleteFilter(body)
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
-	olderThan, hasOlder := floatField(filter, "older_than_s")
 	now := s.clock.Wall()
 	deleted := 0
+	ofTenant := map[string][]string{} // by tenant, "" for none
 	for _, it := range s.deps.Registry.ListWithDefinitions(r.Context()) {
 		if it.Status == nil || it.Definition == nil {
 			continue
@@ -312,41 +394,61 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		if stateFilter != "" && it.Status.LifecycleState != stateFilter {
 			continue
 		}
-		if hasOlder {
-			if it.Status.StoppedAt == nil || now-*it.Status.StoppedAt < olderThan {
+		if olderThan != nil {
+			if it.Status.StoppedAt == nil || now-*it.Status.StoppedAt < *olderThan {
 				continue
 			}
 		}
 		_ = s.deps.Registry.DeleteSession(r.Context(), it.Status.SessionID)
 		deleted++
+		tenant := identity.Text(it.Definition.TenantID)
+		ofTenant[tenant] = append(ofTenant[tenant], it.Status.SessionID)
 	}
-	if deleted > 0 {
-		s.audit(r, "session.bulk_delete", map[string]any{"deleted": deleted})
+	for _, tenant := range slices.Sorted(maps.Keys(ofTenant)) {
+		ids := ofTenant[tenant]
+		s.audit(r, "session.bulk_delete", strings.Join(ids, ","), optString(tenant), map[string]any{"count": len(ids), "filter": filter})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }
 
-func floatField(m map[string]any, k string) (float64, bool) {
-	if m == nil {
-		return 0, false
+// bulkDeleteFilter reads which sessions a bulk delete is for: those in state, if that
+// is not "", which stopped longer ago than olderThan, if that is given. What it cannot
+// read must not widen the delete, so only a filter that is there and empty means all.
+func bulkDeleteFilter(body map[string]any) (filter map[string]any, state SessionLifecycleState, olderThan *float64, err error) {
+	filter, isObject := body["filter"].(map[string]any)
+	if !isObject {
+		return nil, "", nil, errors.New("filter must be an object")
 	}
-	switch v := m[k].(type) {
-	case float64:
-		return v, true
-	case int:
-		return float64(v), true
-	default:
-		return 0, false
+	if len(body) > 1 {
+		return nil, "", nil, errors.New("nothing but filter may be given")
 	}
+	for name, value := range filter {
+		switch name {
+		case "state":
+			text, _ := value.(string)
+			if state = SessionLifecycleState(text); !state.Valid() {
+				return nil, "", nil, errors.New("state must be one of error, running, starting, stopped")
+			}
+		case "older_than_s":
+			if olderThan, err = finiteNumber(filter, name); err != nil {
+				return nil, "", nil, err
+			}
+			if olderThan == nil {
+				return nil, "", nil, errors.New("older_than_s must be a finite number")
+			}
+		default:
+			return nil, "", nil, errors.New("sessions can only be filtered by state and older_than_s")
+		}
+	}
+	return filter, state, olderThan, nil
 }
 
-// audit emits a structured audit log line (the Go analogue of audit_event).
-func (s *Server) audit(r *http.Request, action string, detail map[string]any) {
+// audit records what the caller of r did, to sessionID of sessionTenant if it was to a
+// session.
+func (s *Server) audit(r *http.Request, action, sessionID string, sessionTenant *string, detail map[string]any) {
 	p := principalOf(r)
-	subject := ""
-	if p != nil {
-		subject = p.SubjectID
-	}
-	s.logger.Info("audit_event", "action", action, "principal", subject,
-		"source_ip", sourceIP(r), "detail", detail)
+	s.deps.Audit.Record(audit.Event{
+		Action: action, Principal: p.SubjectID, TenantID: p.TenantID,
+		SessionID: sessionID, SessionTenantID: sessionTenant, SourceIP: sourceIP(r), Detail: detail,
+	})
 }

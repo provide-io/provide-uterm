@@ -22,11 +22,15 @@ Exposes:
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import APIRouter, Body, HTTPException, Path, Request
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
+from provide.uterm.server.bridge.hub.refusals import refusals_answered
+from provide.uterm.server.connector_secrets import display_url
+from provide.uterm.server.routes._helpers import session_definition
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
 if TYPE_CHECKING:
@@ -76,7 +80,7 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
 
         Body fields:
             url (str): URL to POST events to.
-            event_types (list[str], optional): Filter to specific event types.
+            event_types (list[str], optional): Filter to specific event types; not empty.
             pattern (str, optional): Regex filter on snapshot screen text.
             secret (str, optional): HMAC-SHA256 signing key.
         """
@@ -84,9 +88,7 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
         authz = _authz(request)
         registry = _registry(request)
 
-        definition = await registry.get_definition(session_id)
-        if definition is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        definition = await session_definition(request, session_id)
         if not await authz.can_mutate_session(principal, definition, "session.control.update"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 
@@ -95,13 +97,19 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail="url is required")
         manager = _webhook_manager(request)
         try:
-            url = manager.validate_url(url)
+            # In a thread: the resolver it may wait for must not stop the server.
+            checked_url: str = await asyncio.to_thread(manager.validate_url, url)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         event_types = payload.get("event_types")
-        if event_types is not None and not isinstance(event_types, list):
-            raise HTTPException(status_code=422, detail="event_types must be a list")
+        # An empty list, too: no event would ever reach the webhook.
+        if event_types is not None and not (
+            event_types
+            and isinstance(event_types, list)
+            and all(kind and isinstance(kind, str) for kind in event_types)
+        ):
+            raise HTTPException(status_code=422, detail="event_types must be a list of event types")
 
         pattern = payload.get("pattern")
         try:
@@ -110,19 +118,31 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         secret = payload.get("secret")
 
-        event_bus = getattr(request.app.state.uterm_hub, "event_bus", None)
-        cfg = await manager.register(
-            session_id,
-            url,
-            event_types=event_types,
-            pattern=pattern,
-            secret=secret,
-            event_bus=event_bus,
-        )
+        hub = request.app.state.uterm_hub
+        event_bus = getattr(hub, "event_bus", None)
+        # The endpoint reads the session as whoever registered it may.
+        view = await hub.router.event_view(session_id, request, pattern)
+
+        async def still_there() -> bool:
+            return await registry.get_definition(session_id) is definition
+
+        with refusals_answered():
+            cfg = await manager.register(
+                session_id,
+                checked_url,
+                event_types=event_types,
+                pattern=pattern,
+                secret=secret,
+                event_bus=event_bus,
+                view=view,
+                still_wanted=still_there,
+            )
+        if cfg is None:
+            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         return {
             "webhook_id": cfg.webhook_id,
             "session_id": cfg.session_id,
-            "url": cfg.url,
+            "url": display_url(cfg.url),
             "event_types": list(cfg.event_types) if cfg.event_types is not None else None,
             "pattern": cfg.pattern,
         }
@@ -134,11 +154,8 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
         """List all registered webhooks for the session."""
         principal = _principal(request)
         authz = _authz(request)
-        registry = _registry(request)
 
-        definition = await registry.get_definition(session_id)
-        if definition is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        definition = await session_definition(request, session_id)
         if not await authz.can_mutate_session(principal, definition, "session.control.update"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 
@@ -149,7 +166,7 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
                 {
                     "webhook_id": cfg.webhook_id,
                     "session_id": cfg.session_id,
-                    "url": cfg.url,
+                    "url": display_url(cfg.url),
                     "event_types": list(cfg.event_types) if cfg.event_types is not None else None,
                     "pattern": cfg.pattern,
                 }
@@ -165,11 +182,8 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
         """Unregister a webhook by ID."""
         principal = _principal(request)
         authz = _authz(request)
-        registry = _registry(request)
 
-        definition = await registry.get_definition(session_id)
-        if definition is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        definition = await session_definition(request, session_id)
         if not await authz.can_mutate_session(principal, definition, "session.control.update"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 

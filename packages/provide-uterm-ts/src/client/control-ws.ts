@@ -29,6 +29,7 @@ import {
   encodeControlFrame,
   encodeTerminalData,
 } from "../control-channel/index.ts";
+import { type MessageLimit, messageByteLimit } from "./message-limit.ts";
 
 /** Which end of the connection this is. */
 export type WsRole = "browser" | "worker";
@@ -99,10 +100,13 @@ function isFrame(value: unknown): value is LogicalFrame {
 /** A socket that speaks logical frames. */
 export class InlineWebSocketClient {
   readonly #socket: InlineSocket;
+  readonly #maxMessageBytes: number;
+  #oversized = false;
   readonly #decoder: LogicalFrameDecoder;
   #pending: LogicalFrame[] = [];
 
-  constructor(socket: InlineSocket, role: WsRole) {
+  constructor(socket: InlineSocket, role: WsRole, limit?: MessageLimit) {
+    this.#maxMessageBytes = messageByteLimit(limit);
     this.#socket = socket;
     this.#decoder = new LogicalFrameDecoder(role);
   }
@@ -172,6 +176,9 @@ export class InlineWebSocketClient {
    *   corrupt whatever it is.
    */
   async recvFrame(): Promise<LogicalFrame> {
+    if (this.#oversized) {
+      throw new RangeError("WebSocket message too large");
+    }
     for (;;) {
       const next = this.#pending.shift();
       if (next !== undefined) {
@@ -180,6 +187,11 @@ export class InlineWebSocketClient {
       const raw = await this.#socket.recv();
       if (typeof raw !== "string") {
         throw new TypeError(`expected text WebSocket payload, got ${describe(raw)}`);
+      }
+      if (Buffer.byteLength(raw) > this.#maxMessageBytes) {
+        // Resuming after dropping part of an inline frame could turn control data into terminal input.
+        this.#oversized = true;
+        throw new RangeError("WebSocket message too large");
       }
       // Assigned rather than appended: this is only reached once the queue has
       // been drained, so there is nothing to append to.

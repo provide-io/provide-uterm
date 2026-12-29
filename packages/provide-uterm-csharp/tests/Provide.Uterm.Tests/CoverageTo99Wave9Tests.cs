@@ -40,44 +40,6 @@ public class CoverageTo99Wave9Tests : IDisposable
 
     public void Dispose() => Root.WaitForCancel = _prevWait;
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
-
-    [Fact]
-    public void Cli_Root_KnownHosts_BadProtocol_TunnelNoOnce()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            new[]
-            {
-                "proxy", "127.0.0.1", "22", "--transport", "ssh", "--ssh-user", "u",
-                "--known-hosts", "/tmp/kh", "--known-hosts-list", "/tmp/a:/tmp/b",
-                "--once", "--bind", "127.0.0.1", "--port", FreePort().ToString(),
-            },
-            o, e);
-        Assert.True(code is 0 or 1);
-
-        Assert.Equal(1, Root.Execute(
-            new[] { "listen", "ws://127.0.0.1:9/ws", "--protocol", "ftp", "--once" }, o, e));
-        Assert.Contains("protocol", e.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        // listen ssh without --once hits WaitCancel then Stop (L373-374,380)
-        Assert.Equal(0, Root.Execute(
-            new[]
-            {
-                "listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh",
-                "--host", "127.0.0.1", "--port", FreePort().ToString(),
-            },
-            o, e));
-    }
-
     [Fact]
     public async Task Embed_Residual_DoubleDispose_ThrowingUpstream_DeferClient()
     {
@@ -191,45 +153,10 @@ public class CoverageTo99Wave9Tests : IDisposable
         Assert.True(keys.RevokeForTenant(rec.KeyId, "acme"));
         Assert.False(keys.RevokeForTenant(rec.KeyId, "  ")); // CanonicalTenantId empty → L157
 
-        // proxy without --once (WaitForCancel no-op)
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(0, Root.Execute(
-            new[] { "proxy", "127.0.0.1", "23", "--bind", "127.0.0.1", "--port", FreePort().ToString() },
-            o, e));
-
-        // LineBuffer FeedLegacy + unknown ESC intermediate
+        // LineBuffer with an unknown ESC intermediate
         var lb = new LineBuffer();
-        Assert.Equal("hi", lb.FeedLegacy("hi\r"));
-        Assert.Null(lb.FeedLegacy(""));
         lb.Feed("\x1bZx"); // ConsumeEscape unknown → L172
         _ = lb.TakeEcho();
-
-        // Audit ToLong int/double arms
-        var r0 = AuditChain.MakeRecord(0, "");
-        r0["seq"] = 0; // int
-        var r1 = AuditChain.MakeRecord(1, Convert.ToString(r0["record_hash"]) ?? "");
-        r1["seq"] = 1.0; // double
-        _ = AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { r0, r1 });
-
-        // Config ToInt string + float paths
-        var tmp = Path.Combine(Path.GetTempPath(), "w9cfg-" + Guid.NewGuid().ToString("N") + ".toml");
-        File.WriteAllText(tmp, """
-            [server]
-            port = "8777"
-            [auth]
-            mode = "jwt"
-            clock_skew_seconds = 1.5
-            """);
-        try
-        {
-            var cfgX = ConfigLoader.Load(tmp);
-            Assert.True(cfgX.Server.Port is 8777 or 8780); // string parse or fallback
-        }
-        finally
-        {
-            File.Delete(tmp);
-        }
 
         // JWT scopes claim + empty sub rejected as anonymous via Authenticate catch
         var auth = UtermServerConfig.Default().Auth;
@@ -269,29 +196,6 @@ public class CoverageTo99Wave9Tests : IDisposable
 
         // IsControlFrame oversized payload claim (Codec L201)
         Assert.False(ControlChannelCodec.IsControlFrame("\u0010\u000200100001:x"));
-        // Config ToInt fallback for non-numeric
-        var tmp2 = Path.Combine(Path.GetTempPath(), "w9cfg2-" + Guid.NewGuid().ToString("N") + ".toml");
-        File.WriteAllText(tmp2, """
-            [server]
-            port = true
-            [auth]
-            mode = "jwt"
-            clock_skew_seconds = "not-a-number"
-            """);
-        try
-        {
-            var cfgBad = ConfigLoader.Load(tmp2);
-            Assert.True(cfgBad.Server.Port > 0); // fallback defaults
-        }
-        finally
-        {
-            File.Delete(tmp2);
-        }
-
-        // Audit Convert.ToInt64 residual
-        var rBad = AuditChain.MakeRecord(0, "");
-        rBad["seq"] = "0";
-        _ = AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { rBad });
     }
 
     [Fact]
@@ -347,7 +251,7 @@ public class CoverageTo99Wave9Tests : IDisposable
             http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + adminTok);
 
             // ad-hoc session.read: snapshot uses AuthorizeHub(session.read) on missing def
-            var adhoc = await http.GetAsync("/worker/never-registered/hijack/h1/snapshot");
+            var adhoc = await http.GetAsync("/worker/never-registered/hijack/a1/snapshot");
             Assert.True((int)adhoc.StatusCode is 404 or 403 or 422);
 
             // acquire may fail without worker; still exercises Int(lease_s) default for bool
@@ -363,7 +267,7 @@ public class CoverageTo99Wave9Tests : IDisposable
             // viewer insufficient privileges on private session.read (snapshot) L1064-1065
             using var httpV = new HttpClient { BaseAddress = new Uri(baseUrl) };
             httpV.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + viewerTok);
-            var forb = await httpV.GetAsync("/worker/priv/hijack/hx/snapshot");
+            var forb = await httpV.GetAsync("/worker/priv/hijack/ac/snapshot");
             Assert.Equal(HttpStatusCode.Forbidden, forb.StatusCode);
 
             // invalid worker id on worker WS (L897-898)

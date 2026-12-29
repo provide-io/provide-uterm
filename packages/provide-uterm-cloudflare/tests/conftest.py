@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -21,8 +22,18 @@ import urllib.error
 import urllib.request
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+# --- Dev token: never the operator's own ------------------------------------
+# Before anything below can import a server: modules here build one while being
+# imported, which is too early for a fixture. See scripts/dev_token_isolation.py.
+_isolation = runpy.run_path(
+    str(next(p for d in Path(__file__).resolve().parents if (p := d / "scripts" / "dev_token_isolation.py").is_file()))
+)
+_isolation["isolate_dev_token"]()
+default_dev_token_untouched = pytest.fixture(autouse=True, scope="session")(_isolation["default_dev_token_untouched"])
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 _CF_VENDOR_MISSING = not (_PACKAGE_ROOT / "python_modules").exists()
@@ -47,6 +58,83 @@ _provide_mod = sys.modules.get("provide")
 if _provide_mod is not None and not any("provide-uterm" in str(p) for p in getattr(_provide_mod, "__path__", [])):
     for _name in [k for k in sys.modules if k == "provide" or k.startswith("provide.")]:
         del sys.modules[_name]
+
+
+@pytest.fixture(autouse=True)
+def _the_key_set_is_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the worker hold the key set that the tokens of ``cf_tokens`` are signed with."""
+    from cf_tokens import JWKS, JWKS_URL
+    from provide.uterm.cloudflare.auth import jwt as worker_jwt
+
+    monkeypatch.setitem(worker_jwt._JWKS_CACHE, JWKS_URL, (float("inf"), JWKS))
+
+
+@pytest.fixture
+def frontend_is_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Have a build of the frontend in the deployment, and no other. @returns its folder."""
+    from cf_frontend_build import write_build
+    from provide.uterm.cloudflare.ui import assets
+
+    folder = tmp_path / "frontend"
+    write_build(folder)
+    monkeypatch.setattr(assets, "_folders", lambda: iter([folder]))
+    return folder
+
+
+def _have_doubles_answer_as_the_edge_does() -> list[str]:
+    """Take down every key that a double of the registry answers with ``None``.
+
+    The edge gives JavaScript's ``null`` for a key that is not there, and never
+    ``None``. A double that did hid what the Worker made of the null. All of the
+    Worker reads through ``kv_text``, which is wrapped here before a module
+    takes it over by name.
+    """
+    from provide.uterm.cloudflare.state import registry
+
+    answered_none: list[str] = []
+    read = registry.kv_text
+
+    class Watched:
+        def __init__(self, kv: object) -> None:
+            self._kv = kv
+
+        async def get(self, key: str) -> object:
+            raw = await self._kv.get(key)
+            if raw is None:
+                answered_none.append(key)
+            return raw
+
+    async def kv_text(kv: object, key: str) -> str | None:
+        return await read(Watched(kv), key)
+
+    registry.kv_text = kv_text
+    return answered_none
+
+
+_ANSWERED_NONE = _have_doubles_answer_as_the_edge_does()
+
+
+@pytest.fixture(autouse=True)
+def _the_registry_answers_as_the_edge_does():
+    _ANSWERED_NONE.clear()
+    yield
+    assert _ANSWERED_NONE == [], "a double of the registry gave None for a missing key; use cf_js_values.JsNull()"
+
+
+@pytest.fixture(autouse=True)
+def _requests_are_made_as_at_the_edge(monkeypatch: pytest.MonkeyPatch, _the_key_set_is_known: None) -> None:
+    """Have classes of JavaScript, which are not to be called.
+
+    After the modules were imported that look for the rest of ``js`` then.
+    """
+    from cf_js_values import JsObject, JsProxy, JsReadableStream, JsRequest, JsTextEncoder, to_js
+
+    js = SimpleNamespace(Request=JsRequest, Object=JsObject, ReadableStream=JsReadableStream, TextEncoder=JsTextEncoder)
+    monkeypatch.setitem(sys.modules, "js", js)
+    monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=to_js, create_proxy=JsProxy))
+
+
 _E2E_PORT = 8989
 _E2E_BASE = f"http://127.0.0.1:{_E2E_PORT}"
 _STARTUP_TIMEOUT_S = 90
@@ -219,8 +307,10 @@ class _PywranglerManager:
         )
 
     def start(self) -> bool:
+        import dev_server
+
         self._stop_proc()
-        self._proc = subprocess.Popen(
+        self._proc = dev_server.start(
             [
                 self._pywrangler,
                 "dev",
@@ -252,13 +342,11 @@ class _PywranglerManager:
         return self.start()
 
     def _stop_proc(self) -> None:
+        import dev_server
+
         if self._proc is None:
             return
-        self._proc.terminate()
-        try:
-            self._proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self._proc.kill()
+        dev_server.stop(self._proc)
         self._proc = None
 
     def teardown(self) -> None:

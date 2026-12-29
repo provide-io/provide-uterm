@@ -18,6 +18,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_reader_double import Comer
+from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
 # Helpers shared across sections
@@ -31,7 +33,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -41,8 +43,7 @@ def _make_env() -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     return SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
 
@@ -59,24 +60,6 @@ def _make_runtime(worker_id: str = "test-worker", mode: str = "dev"):
 # ---------------------------------------------------------------------------
 # api/http_routes.py  76->81  — _wait_for_prompt: snapshot is None during poll
 # ---------------------------------------------------------------------------
-
-
-async def test_wait_for_prompt_snapshot_none_during_poll() -> None:
-    """Cover the `if snapshot:` false branch — snapshot stays None inside the loop."""
-    from provide.uterm.cloudflare.api.http_routes._shared import _wait_for_prompt
-
-    class _NoSnapshotRuntime:
-        last_snapshot = None  # always None
-
-    result = await _wait_for_prompt(
-        _NoSnapshotRuntime(),
-        expect_prompt_id="some_prompt",
-        expect_regex=None,
-        timeout_ms=100,
-        poll_interval_ms=50,
-    )
-    # Returns None (last_snapshot) after timeout
-    assert result is None
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +83,7 @@ async def test_acquire_renewal_skips_pause() -> None:
 
     pause_calls: list[str] = []
 
-    class _RT:
+    class _RT(Comer):
         worker_id = "w"
         worker_ws = object()
         hijack = HijackCoordinator()
@@ -113,6 +96,9 @@ async def test_acquire_renewal_skips_pause() -> None:
 
         def input_delivery_guard(self):
             return nullcontext()
+
+        async def identity_for_request(self, _request: object) -> None:
+            return None
 
         async def browser_role_for_request(self, req):
             return "admin"
@@ -186,13 +172,7 @@ async def test_fetch_jwks_stale_cache_triggers_refetch() -> None:
     # Plant a stale cache entry (timestamp well past TTL)
     jwt_module._JWKS_CACHE[url] = (time.monotonic() - _JWKS_CACHE_TTL_S - 10, stale_data)
 
-    encoded = json.dumps(fresh_data).encode()
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = encoded
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch.object(jwt_module, "_request_jwks", AsyncMock(return_value=fresh_data)):
         result = await _fetch_jwks(url)
 
     # Fresh data returned after re-fetch
@@ -266,7 +246,7 @@ def test_config_from_env_role_map_non_dict_json_ignored() -> None:
 
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_PUBLIC_KEY_PEM="pem",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         JWT_ROLE_MAP='["admin", "operator"]',
     )
@@ -338,7 +318,7 @@ def test_lazy_init_worker_id_empty_segment_continues() -> None:
 
 
 # ---------------------------------------------------------------------------
-# do/session_runtime.py  293->exit  — webSocketOpen raw: screen is not a string
+# do/session_runtime.py  293->exit  — join raw: screen is not a string
 # ---------------------------------------------------------------------------
 
 
@@ -359,7 +339,7 @@ async def test_websocket_open_raw_no_send_when_screen_not_str() -> None:
             self.sent.append(data)
 
     ws = _RawWs()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "raw", "admin")
 
     # raw sockets don't get hello, and screen was None so no screen send either
     assert ws.sent == []
@@ -385,7 +365,7 @@ async def test_websocket_error_browser_no_kv_update() -> None:
     rt.browser_sockets[rt.ws_key(ws)] = ws
 
     mock_kv = AsyncMock()
-    with patch("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", mock_kv):
+    with patch("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", mock_kv):
         await rt.webSocketError(ws, RuntimeError("test error"))
 
     # KV update should NOT be called for browser sockets

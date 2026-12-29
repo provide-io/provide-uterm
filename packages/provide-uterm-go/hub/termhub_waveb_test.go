@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -85,7 +86,7 @@ func TestTelemetryFailOpen(t *testing.T) {
 
 func TestNilSinkNoTelemetry(t *testing.T) {
 	h, _ := newTestHub(t, nil)
-	// No sink: emitTelemetry is a no-op (exercises the nil-guard).
+	// No sink: EmitTelemetry is a no-op (exercises the nil-guard).
 	_, _ = h.RegisterWorker(bg(), "w1", &fakeWorkerWS{})
 }
 
@@ -99,7 +100,8 @@ func TestDeregisterWorkerFacadeClosesEventBus(t *testing.T) {
 	should, _ := h.DeregisterWorker(bg(), "w1", ws)
 	mustTrue(t, should, "should broadcast disconnect")
 	select {
-	case ev := <-sub.Queue:
+	case <-sub.Ready():
+		ev := sub.Take()
 		if ev != nil {
 			t.Fatal("expected sentinel")
 		}
@@ -125,7 +127,7 @@ func TestLeaseFacadeAcquireRestTelemetry(t *testing.T) {
 	sink := &recordingSink{}
 	h, clk := newTestHub(t, func(c *TermHubConfig) { c.TelemetrySink = sink })
 	registerWorkerState(h, "w1", &fakeWorkerWS{})
-	ok, reason, err := h.TryAcquireRestHijack(bg(), "w1", "op-1", 60, "hj-1", clk.Monotonic())
+	ok, reason, err := h.TryAcquireRestHijack(bg(), "w1", "op-1", 60, "hj-1", clk.Monotonic(), nil)
 	mustEqual(t, err, nil, "no err")
 	mustTrue(t, ok, "rest acquired")
 	mustEqual(t, reason, "", "no reason")
@@ -174,7 +176,7 @@ func TestCleanupExpiredHijackTelemetry(t *testing.T) {
 func TestGetRestSessionCleansThenReturns(t *testing.T) {
 	h, clk := newTestHub(t, nil)
 	registerWorkerState(h, "w1", &fakeWorkerWS{})
-	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic())
+	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic(), nil)
 	mustTrue(t, ok, "acquired")
 	sess, err := h.GetRestSession(bg(), "w1", "hj-1")
 	mustEqual(t, err, nil, "no err")
@@ -194,7 +196,7 @@ func TestWaitForSnapshotViaPolling(t *testing.T) {
 	st := registerWorkerState(h, "w1", worker)
 	// A snapshot with ts newer than the request wall time is already present.
 	st.LastSnapshot = map[string]any{"ts": clk.Wall() + 10, "screen": "ready"}
-	snap, err := h.WaitForSnapshot(bg(), "w1", 1000)
+	snap, err := h.WaitForSnapshot(bg(), "w1", nil, 1000)
 	mustEqual(t, err, nil, "no err")
 	if snap == nil || snap["screen"] != "ready" {
 		t.Fatalf("expected snapshot, got %v", snap)
@@ -216,22 +218,9 @@ func (g staticOutputGate) GetRedactionRules(context.Context, PolicyContext) ([]R
 	return g.rules, g.err
 }
 
-// upperRedactor replaces the "screen" field with a constant marker.
-func upperRedactor(msg map[string]any, _ []RedactionRule) map[string]any {
-	out := map[string]any{}
-	for k, v := range msg {
-		out[k] = v
-	}
-	if _, ok := out["screen"]; ok {
-		out["screen"] = "[REDACTED]"
-	}
-	return out
-}
-
 func TestBroadcastAppliesRoleRedaction(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
-		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x", Replacement: "y"}}}
-		c.Redactor = upperRedactor
+		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "secret"}}}
 	})
 	a := newBrowserWS("a")
 	st := NewWorkerTermState()
@@ -246,8 +235,7 @@ func TestBroadcastAppliesRoleRedaction(t *testing.T) {
 
 func TestBroadcastGateInactiveWithoutContentType(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
-		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		c.Redactor = upperRedactor
+		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "secret"}}}
 	})
 	a := newBrowserWS("a")
 	st := NewWorkerTermState()
@@ -262,7 +250,6 @@ func TestBroadcastGateInactiveWithoutContentType(t *testing.T) {
 func TestRedactSnapshotForRecipientNoRules(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{rules: nil}
-		c.Redactor = upperRedactor
 	})
 	snap := map[string]any{"screen": "raw"}
 	out, err := h.Router.RedactSnapshotForRecipient(bg(), "w1", snap, newBrowserWS("r"))
@@ -272,8 +259,7 @@ func TestRedactSnapshotForRecipientNoRules(t *testing.T) {
 
 func TestGetLastSnapshotRedacted(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
-		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		c.Redactor = upperRedactor
+		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "secret"}}}
 	})
 	st := NewWorkerTermState()
 	st.LastSnapshot = map[string]any{"screen": "secret", "type": "snapshot"}
@@ -320,4 +306,40 @@ func TestCleanupBrowserDisconnectFacadeForgets(t *testing.T) {
 		}
 	}
 	mustTrue(t, found, "disconnect telemetry emitted")
+}
+
+// settledSink notes a transition that is still pending while it is told.
+type settledSink struct {
+	recordingSink
+	hub     *TermHub
+	pending bool
+}
+
+func (s *settledSink) Emit(ctx context.Context, event TelemetryEvent) error {
+	s.hub.lock.Lock()
+	st := s.hub.registry.Get(event.WorkerID)
+	s.pending = s.pending || st.LifecyclePending != nil
+	s.hub.lock.Unlock()
+	return s.recordingSink.Emit(ctx, event)
+}
+
+// A sink that takes its time keeps nobody else from the session.
+func TestDashboardHijackIsSettledBeforeItsTelemetry(t *testing.T) {
+	sink := &settledSink{}
+	h, _ := newTestHub(t, func(c *TermHubConfig) { c.TelemetrySink = sink })
+	sink.hub = h
+	if _, err := h.RegisterWorkerWithTransport(bg(), "w1", &fakeWorkerWS{}, false, h.NextArrival()); err != nil {
+		t.Fatal(err)
+	}
+	ws := newBrowserWS("b")
+	if ok, reason := h.AcquireWsHijackAndPause(bg(), "w1", ws); !ok {
+		t.Fatal(reason)
+	}
+	if released, _, err := h.ReleaseWsHijack(bg(), "w1", ws); !released || err != nil {
+		t.Fatal(released, err)
+	}
+	mustFalse(t, sink.pending, "told within a transition")
+	if got := strings.Join(sink.types(), " "); got != "session.registered hijack.acquired hijack.released" {
+		t.Errorf("told of %s", got)
+	}
 }

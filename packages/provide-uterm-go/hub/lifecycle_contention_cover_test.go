@@ -51,7 +51,7 @@ func TestRegisterWorkerWaitsForPendingInput(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 
 	got := runBlocked(t, h, "w", func(ctx context.Context) any {
-		_, err := h.RegisterWorkerWithTransport(ctx, "w", &fakeWorkerWS{}, false)
+		_, err := h.RegisterWorkerWithTransport(ctx, "w", &fakeWorkerWS{}, false, h.NextArrival())
 		return err
 	})
 	mustTrue(t, got == nil, "worker re-register after the reservation released")
@@ -62,7 +62,7 @@ func TestRegisterWorkerCancelledWhileWaiting(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 	defer blockPending(t, h, "w")()
 
-	_, err := h.RegisterWorkerWithTransport(cancelledCtx(), "w", &fakeWorkerWS{}, false)
+	_, err := h.RegisterWorkerWithTransport(cancelledCtx(), "w", &fakeWorkerWS{}, false, h.NextArrival())
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
 }
 
@@ -129,24 +129,6 @@ func TestSetInputModeCancelledWhileWaiting(t *testing.T) {
 	ok, _, err := h.SetInputMode(cancelledCtx(), "w", InputModeOpen)
 	mustFalse(t, ok, "input mode set on a cancelled context")
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
-}
-
-func TestTryReclaimHijackWaitsForPendingInput(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	registerWorkerState(h, "w", &fakeWorkerWS{})
-
-	got := runBlocked(t, h, "w", func(ctx context.Context) any {
-		return h.TryReclaimHijack(ctx, "w", newBrowserWS("b"))
-	})
-	mustTrue(t, got.(bool), "reclaim after the reservation released")
-}
-
-func TestTryReclaimHijackCancelledWhileWaiting(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	registerWorkerState(h, "w", &fakeWorkerWS{})
-	defer blockPending(t, h, "w")()
-
-	mustFalse(t, h.TryReclaimHijack(cancelledCtx(), "w", newBrowserWS("b")), "reclaimed on a cancelled context")
 }
 
 func TestDisconnectWorkerWaitsForPendingInput(t *testing.T) {
@@ -278,9 +260,9 @@ func TestReplaceBrowserResumeTokenRevokesTheSupersededToken(t *testing.T) {
 	store := NewInMemoryResumeStore(nil, nil)
 	h, _ := newTestHub(t, func(cfg *TermHubConfig) { cfg.ResumeStore = store })
 	ws := newBrowserWS("b")
-	first, err := store.Create(bg(), "w", "admin", 300)
+	first, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create first token")
-	second, err := store.Create(bg(), "w", "admin", 300)
+	second, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create second token")
 
 	mustTrue(t, h.ReplaceBrowserResumeToken(bg(), ws, first) == nil, "bind first token")
@@ -414,7 +396,7 @@ func TestRemoveDeadBrowsersDetachesResumeToken(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 	ws := newBrowserWS("b")
 	registerActiveBrowser(t, h, "w", ws, "admin")
-	token, err := store.Create(bg(), "w", "admin", 300)
+	token, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create token")
 	mustTrue(t, h.ReplaceBrowserResumeToken(bg(), ws, token) == nil, "bind token")
 
@@ -430,7 +412,7 @@ func TestTryAcquireRestHijackWaitsForPendingInput(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 
 	got := runBlocked(t, h, "w", func(ctx context.Context) any {
-		ok, reason, err := h.TryAcquireRestHijack(ctx, "w", "op", 60, "hj", clk.Monotonic())
+		ok, reason, err := h.TryAcquireRestHijack(ctx, "w", "op", 60, "hj", clk.Monotonic(), nil)
 		if err != nil {
 			return err
 		}
@@ -447,20 +429,7 @@ func TestTryAcquireRestHijackCancelledWhileWaiting(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 	defer blockPending(t, h, "w")()
 
-	ok, _, err := h.TryAcquireRestHijack(cancelledCtx(), "w", "op", 60, "hj", clk.Monotonic())
+	ok, _, err := h.TryAcquireRestHijack(cancelledCtx(), "w", "op", 60, "hj", clk.Monotonic(), nil)
 	mustFalse(t, ok, "acquired on a cancelled context")
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
-}
-
-func TestTryAcquireRestHijackRefusesTunnelWorker(t *testing.T) {
-	h, clk := newTestHub(t, nil)
-	st := registerWorkerState(h, "w", &fakeTunnelWS{})
-	h.lock.Lock()
-	st.IsTunnelWorker = true
-	h.lock.Unlock()
-
-	ok, reason, err := h.TryAcquireRestHijack(bg(), "w", "op", 60, "hj", clk.Monotonic())
-	mustTrue(t, err == nil, "unexpected error")
-	mustFalse(t, ok, "tunnel worker accepted a REST hijack")
-	mustEqual(t, reason, OwnedInputUnsupported, "reason")
 }

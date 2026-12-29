@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 # Ensure cf_types fallback classes (Response, WorkerEntrypoint, DurableObject) are
 # loaded before entry.py is imported — entry.py's module-level class definition
@@ -61,16 +61,16 @@ def test_has_cf_service_token_exception_handling() -> None:
 
 
 async def test_handle_connect_post_creates_session() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
-    async def _json():
-        return {"connector_type": "telnet", "display_name": "My Session", "input_mode": "open"}
+    async def _text() -> str:
+        return json.dumps({"connector_type": "telnet", "display_name": "My Session", "input_mode": "open"})
 
-    req = SimpleNamespace(method="POST", json=_json)
+    req = SimpleNamespace(method="POST", text=_text)
     kv = AsyncMock()
     env = SimpleNamespace(SESSION_REGISTRY=kv)
-    resp = await _handle_connect(req, env, CloudflareConfig())
+    resp = await _handle_connect(req, env, CloudflareConfig(jwt=JwtConfig(mode="dev")))
     assert resp.status == 200
     data = json.loads(resp.body)
     assert data["connector_type"] == "telnet"
@@ -88,128 +88,53 @@ async def test_handle_connect_non_post_returns_405() -> None:
     assert resp.status == 405
 
 
-async def test_handle_connect_ushell_prefix() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_connect
-
-    async def _json():
-        return {"connector_type": "ushell"}
-
-    kv = AsyncMock()
-    resp = await _handle_connect(
-        SimpleNamespace(method="POST", json=_json), SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig()
-    )
-    assert json.loads(resp.body)["session_id"].startswith("ushell-")
-
-
 async def test_handle_connect_no_kv_returns_500() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
-    async def _json():
-        return {}
+    async def _text() -> str:
+        return json.dumps({})
 
     resp = await _handle_connect(
-        SimpleNamespace(method="POST", json=_json), SimpleNamespace(SESSION_REGISTRY=None), CloudflareConfig()
+        SimpleNamespace(method="POST", text=_text),
+        SimpleNamespace(SESSION_REGISTRY=None),
+        CloudflareConfig(jwt=JwtConfig(mode="dev")),
     )
     assert resp.status == 500
 
 
-async def test_handle_connect_bad_json_uses_defaults() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
+async def test_handle_connect_refuses_bad_json() -> None:
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
-    async def _json():
-        raise ValueError("bad json")
+    async def _text() -> str:
+        return '{"connector_type": '
 
     kv = AsyncMock()
     resp = await _handle_connect(
-        SimpleNamespace(method="POST", json=_json), SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig()
+        SimpleNamespace(method="POST", text=_text),
+        SimpleNamespace(SESSION_REGISTRY=kv),
+        CloudflareConfig(jwt=JwtConfig(mode="dev")),
     )
-    assert json.loads(resp.body)["connector_type"] == "shell"
+    assert (resp.status, json.loads(resp.body)) == (422, {"error": "request body must be a JSON object"})
+    kv.put.assert_not_awaited()
 
 
 async def test_handle_connect_dev_mode_sets_public_no_owner() -> None:
     """In dev/none mode, quick-connect sessions must be public with no owner."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
-    async def _json():
-        return {}
+    async def _text() -> str:
+        return json.dumps({})
 
     kv = AsyncMock()
-    cfg = CloudflareConfig()  # defaults to dev/none
+    cfg = CloudflareConfig(jwt=JwtConfig(mode="dev"))
     resp = await _handle_connect(
-        SimpleNamespace(method="POST", json=_json, headers=SimpleNamespace(get=lambda k, d=None: None)),
+        SimpleNamespace(method="POST", text=_text, headers=SimpleNamespace(get=lambda k, d=None: None)),
         SimpleNamespace(SESSION_REGISTRY=kv),
         cfg,
     )
     data = json.loads(resp.body)
     assert data["owner"] is None
     assert data["visibility"] == "public"
-
-
-# ---------------------------------------------------------------------------
-# _handle_sessions DELETE (lines 227-238)
-# ---------------------------------------------------------------------------
-
-
-async def test_handle_sessions_delete_purges_kv() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    kv = AsyncMock()
-    kv.list.return_value = SimpleNamespace(keys=[SimpleNamespace(name="session:abc")])
-    resp = await _handle_sessions(
-        SimpleNamespace(method="DELETE"), SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig()
-    )
-    data = json.loads(resp.body)
-    assert data["ok"] is True and data["deleted"] == 1
-    # Must filter to session: prefix so profile keys are not deleted.
-    kv.list.assert_awaited_once_with(prefix="session:")
-
-
-async def test_handle_sessions_delete_preserves_profile_keys() -> None:
-    """Bulk delete must only remove session:* keys, not profile:* keys."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    deleted: list[str] = []
-
-    class _FakeKV:
-        async def list(self, *, prefix: str = "") -> object:
-            # Simulate registry containing both session and profile keys;
-            # only return keys matching the given prefix.
-            all_keys = ["session:s1", "session:s2", "profile:p1"]
-            return SimpleNamespace(keys=[SimpleNamespace(name=k) for k in all_keys if k.startswith(prefix)])
-
-        async def delete(self, key: str) -> None:
-            deleted.append(key)
-
-    await _handle_sessions(
-        SimpleNamespace(method="DELETE"), SimpleNamespace(SESSION_REGISTRY=_FakeKV()), CloudflareConfig()
-    )
-    assert sorted(deleted) == ["session:s1", "session:s2"]
-    assert "profile:p1" not in deleted
-
-
-async def test_handle_sessions_delete_no_kv_returns_500() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    resp = await _handle_sessions(SimpleNamespace(method="DELETE"), SimpleNamespace(), CloudflareConfig())
-    assert resp.status == 500
-
-
-async def test_handle_sessions_delete_non_admin_returns_403() -> None:
-    """Bulk DELETE requires admin role; non-admin principals receive 403."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_sessions
-
-    with patch(
-        "provide.uterm.cloudflare.entry.auth._decode_jwt_principal",
-        new=AsyncMock(return_value=SimpleNamespace(subject_id="bob", roles=("viewer",))),
-    ):
-        resp = await _handle_sessions(SimpleNamespace(method="DELETE"), SimpleNamespace(), CloudflareConfig())
-    assert resp.status == 403
-    assert "admin role required" in json.loads(resp.body)["error"]

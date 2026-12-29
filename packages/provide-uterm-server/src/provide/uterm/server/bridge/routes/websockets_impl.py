@@ -12,7 +12,6 @@ Registers:
 from __future__ import annotations
 
 import asyncio
-import secrets
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Annotated, Any, cast
@@ -22,7 +21,7 @@ from pydantic import ValidationError
 from provide.telemetry import get_logger, get_tracer
 
 try:
-    from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect, WebSocketException
+    from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect
 except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
@@ -39,15 +38,25 @@ from provide.uterm.control_channel import (
     DataChunk,
     encode_control_frame,
 )
+from provide.uterm.server.bridge.browser_outbox import BrowserOutbox, SessionPace
 from provide.uterm.server.bridge.frames import (
     make_hello_frame,
     make_term_frame,
     make_worker_connected_frame,
     make_worker_disconnected_frame,
 )
+from provide.uterm.server.bridge.hub.approval_announcements import show_pending_approvals
+from provide.uterm.server.bridge.hub.connection import (
+    WorkerReplacedError,
+    close_inactive,
+    close_replaced,
+    worker_arrivals,
+)
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.bridge.models import VALID_ROLES
 from provide.uterm.server.bridge.ratelimit import TokenBucket
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
+from provide.uterm.server.bridge.routes.departure import see_through
 from provide.uterm.server.bridge.routes.websockets_browser import (
     dispatch_browser_event,
     resume_worker_on_disconnect,
@@ -57,6 +66,7 @@ from provide.uterm.server.bridge.routes.websockets_worker import (
     _dispatch_worker_frame,
     _handle_worker_hello,
 )
+from provide.uterm.server.ws_denial import refuse_handshake
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import BrowserRoleResolutionError, TermHub
@@ -86,17 +96,12 @@ async def _periodic_hijack_cleanup(hub: TermHub, worker_id: str, interval_s: flo
 
 
 async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) -> None:
-    worker_token = hub.worker_token()
-    if worker_token is not None:
-        auth_header = websocket.headers.get("authorization", "")
-        provided = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else ""
-        if not secrets.compare_digest(provided, worker_token):
-            # Accept first so the close code is transmitted to the client.
-            # Calling close() before accept() silently drops the connection
-            # without sending the 1008 policy-violation code.
-            await websocket.accept()
-            await websocket.close(code=1008, reason="authentication required")
-            return
+    auth_header = websocket.headers.get("authorization", "")
+    provided = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else ""
+    if not hub.admits_worker(provided):
+        await refuse_handshake(websocket, 401, "authentication required")
+        return
+    arrival = next(worker_arrivals)
     await websocket.accept()
     # Register worker, atomically clearing any stale hijack state from a
     # crashed previous connection.  A crashed worker may reconnect before its
@@ -104,48 +109,47 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
     # in deregister_worker skips cleanup when a new connection has already
     # overwritten worker_ws, so stale REST clients cannot send keystrokes under
     # a dead session.
-    prev_was_hijacked = await hub.register_worker(worker_id, websocket)
-    await hub.touch_activity(worker_id)
-    with get_tracer(__name__).start_as_current_span("uterm.ws.worker.connect") as _w_span:
-        _set_ws_span_attrs(_w_span, worker_id=worker_id, operation="ws.worker.connect")
-    logger.info("term_worker_connected worker_id=%s", worker_id)
-    if prev_was_hijacked:
-        hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
-        await hub.broadcast_hijack_state(worker_id)
-    await hub.broadcast(worker_id, cast("dict[str, Any]", make_worker_connected_frame(worker_id)))
-    await hub.request_snapshot(worker_id)
-
-    cleanup_task = asyncio.create_task(_periodic_hijack_cleanup(hub, worker_id, _WORKER_HIJACK_CLEANUP_INTERVAL_S))
-    decoder = ControlFrameDecoder(max_control_payload_bytes=hub.max_ws_message_bytes)
     try:
+        prev_was_hijacked = await hub.register_worker(worker_id, websocket, arrival=arrival)
+    except WorkerReplacedError:
+        logger.info("worker_replaced_before_registration")
+        await close_replaced(websocket)
+        return
+    cleanup_task: asyncio.Task[None] | None = None
+    try:
+        await hub.touch_activity(worker_id)
+        with get_tracer(__name__).start_as_current_span("uterm.ws.worker.connect") as _w_span:
+            _set_ws_span_attrs(_w_span, worker_id=worker_id, operation="ws.worker.connect")
+        logger.info("term_worker_connected")
+        if prev_was_hijacked:
+            hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
+            await hub.broadcast_hijack_state(worker_id)
+        await hub.broadcast(worker_id, cast("dict[str, Any]", make_worker_connected_frame(worker_id)))
+        await hub.request_snapshot(worker_id)
+
+        cleanup_task = asyncio.create_task(_periodic_hijack_cleanup(hub, worker_id, _WORKER_HIJACK_CLEANUP_INTERVAL_S))
+        decoder = ControlFrameDecoder(max_control_payload_bytes=hub.max_ws_message_bytes)
         while True:
             try:
                 raw = await asyncio.wait_for(websocket.receive_text(), timeout=hub.ws_idle_timeout_s)
             except TimeoutError:
-                logger.info("ws_worker_idle_timeout worker_id=%s", worker_id)
+                logger.info("ws_worker_idle_timeout")
                 break
-            if len(raw.encode("utf-8")) > hub.max_ws_message_bytes:
-                logger.warning("ws_worker_oversized worker_id=%s size=%d", worker_id, len(raw))
+            size = len(raw.encode("utf-8"))
+            if size > hub.max_ws_message_bytes:
+                logger.warning("ws_worker_oversized size=%d", size)
                 continue
             if not await hub.is_active_worker(worker_id, websocket):
-                with suppress(Exception):
-                    await websocket.close()
-                    logger.debug("ws_worker_closed_inactive worker_id=%s", worker_id)
+                await close_inactive(hub, worker_id, websocket)
+                logger.debug("ws_worker_closed_inactive")
                 break
             try:
                 events = decoder.feed(raw)
             except ControlFrameProtocolError as exc:
-                preview = raw[:256]
-                logger.warning(
-                    "ws_worker_bad_stream worker_id=%s: %s raw_len=%d preview=%r",
-                    worker_id,
-                    exc,
-                    len(raw),
-                    preview,
-                )
+                logger.warning("ws_worker_bad_stream raw_len=%d", size)
                 with suppress(Exception):
                     await websocket.close(code=1003, reason=str(exc))
-                    logger.debug("ws_worker_closed_protocol_error worker_id=%s", worker_id)
+                    logger.debug("ws_worker_closed_protocol_error")
                 break
             for event in events:
                 if isinstance(event, DataChunk):
@@ -161,17 +165,18 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                     continue
                 msg = event.control
                 mtype = msg.get("type")
-                if mtype not in {"worker_hello", "snapshot", "analysis", "status"}:
-                    logger.debug("ws_worker_ignored worker_id=%s type=%r", worker_id, mtype)
+                # Not ``in {...}``: a type may be a list, which has no hash.
+                if mtype not in ("worker_hello", "snapshot", "analysis", "status"):
+                    logger.debug("ws_worker_ignored")
                     continue
                 if mtype == "worker_hello":
                     # ``worker_hello`` carries no validated frame builder —
                     # it negotiates protocol + applies the input mode, doing
-                    # its own I/O. It can ``break`` (protocol mismatch) or
-                    # ``continue``; handle it entirely here, OUTSIDE the
+                    # its own I/O. It can end the connection (protocol mismatch)
+                    # or not; handle it entirely here, OUTSIDE the
                     # builder guard below.
                     if await _handle_worker_hello(hub, websocket, worker_id, msg):
-                        break
+                        return
                     continue
 
                 # Finding #5d (narrowed): validate the control-frame BUILDER
@@ -205,76 +210,81 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                 # subclasses of the caught types, so they still propagate.
                 try:
                     built_frame = _build_worker_frame(mtype, msg)
-                except (ValidationError, ValueError, KeyError, TypeError) as exc:
+                except (ValidationError, ValueError, KeyError, TypeError):
                     # A malformed worker control frame failed type validation
                     # in a builder above. Isolate it per the configured
                     # policy so one bad frame cannot DoS the session +
                     # viewers.
                     hub.metric("ws_worker_frame_invalid_total")
                     if hub.worker_frame_on_invalid == "reject":
-                        logger.warning("ws_worker_frame_invalid_reject worker_id=%s error=%s", worker_id, exc)
+                        logger.warning("ws_worker_frame_invalid_reject")
                         with suppress(Exception):
                             await websocket.send_text(
                                 encode_control_frame({"type": "error", "reason": "invalid_frame"})
                             )
                             await websocket.close(code=1003, reason="invalid_frame")
-                        break
-                    logger.debug("ws_worker_frame_invalid_drop worker_id=%s error=%s", worker_id, exc)
+                        return
+                    logger.debug("ws_worker_frame_invalid_drop")
                     continue
 
                 # Builder succeeded → dispatch the I/O OUTSIDE the guard so a
                 # downstream failure propagates instead of being miscounted.
-                await _dispatch_worker_frame(hub, worker_id, mtype, built_frame, websocket)
+                await _dispatch_worker_frame(hub, worker_id, mtype, built_frame, websocket, msg.get("req_id"))
     except WebSocketDisconnect:
         # Normal worker disconnect; the finally block below performs cleanup.
         pass
-    except Exception as exc:  # pragma: no cover
-        logger.warning("term_worker_ws_error worker_id=%s error=%s", worker_id, exc)
+    except Exception:  # pragma: no cover
+        logger.warning("term_worker_ws_error")
     finally:
+        await see_through(hub, _worker_left(hub, websocket, worker_id, cleanup_task))
+
+
+async def _worker_left(
+    hub: TermHub, websocket: WebSocket, worker_id: str, cleanup_task: asyncio.Task[None] | None
+) -> None:
+    """Take a worker off the hub, and have the browsers told."""
+    # There is none if the worker left while the browsers were told that it came.
+    if cleanup_task is not None:
         cleanup_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await cleanup_task
-        should_broadcast, was_hijacked = await hub.deregister_worker(worker_id, websocket)
-        with get_tracer(__name__).start_as_current_span("uterm.ws.worker.disconnect") as _wd_span:
-            _set_ws_span_attrs(_wd_span, worker_id=worker_id, operation="ws.worker.disconnect")
-        if should_broadcast:
-            hub.metric("ws_disconnect_total")
-            hub.metric("ws_disconnect_worker_total")
-            logger.info("term_worker_disconnected worker_id=%s", worker_id)
-            _broadcast_task = asyncio.create_task(
-                hub.broadcast(
-                    worker_id,
-                    cast("dict[str, Any]", make_worker_disconnected_frame(worker_id)),
-                )
+        await asyncio.wait({cleanup_task})
+    should_broadcast, was_hijacked = await hub.deregister_worker(worker_id, websocket)
+    with get_tracer(__name__).start_as_current_span("uterm.ws.worker.disconnect") as _wd_span:
+        _set_ws_span_attrs(_wd_span, worker_id=worker_id, operation="ws.worker.disconnect")
+    if should_broadcast:
+        hub.metric("ws_disconnect_total")
+        hub.metric("ws_disconnect_worker_total")
+        logger.info("term_worker_disconnected")
+        _broadcast_task = asyncio.create_task(
+            hub.broadcast(
+                worker_id,
+                cast("dict[str, Any]", make_worker_disconnected_frame(worker_id)),
             )
-            hub._background_tasks.add(_broadcast_task)
-            _broadcast_task.add_done_callback(hub._background_tasks.discard)
-            _broadcast_task.add_done_callback(
+        )
+        hub._background_tasks.add(_broadcast_task)
+        _broadcast_task.add_done_callback(hub._background_tasks.discard)
+        _broadcast_task.add_done_callback(
+            lambda t: (
+                logger.warning("worker_disconnected_broadcast_failed")
+                if not t.cancelled() and t.exception() is not None
+                else None
+            )
+        )
+        if was_hijacked:
+            hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
+            _hijack_state_task = asyncio.create_task(hub.broadcast_hijack_state(worker_id))
+            hub._background_tasks.add(_hijack_state_task)
+            _hijack_state_task.add_done_callback(hub._background_tasks.discard)
+            _hijack_state_task.add_done_callback(
                 lambda t: (
-                    logger.warning(
-                        "worker_disconnected_broadcast_failed worker_id=%s error=%s", worker_id, t.exception()
-                    )
+                    logger.warning("broadcast_hijack_state_failed")
                     if not t.cancelled() and t.exception() is not None
                     else None
                 )
             )
-            if was_hijacked:
-                hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
-                _hijack_state_task = asyncio.create_task(hub.broadcast_hijack_state(worker_id))
-                hub._background_tasks.add(_hijack_state_task)
-                _hijack_state_task.add_done_callback(hub._background_tasks.discard)
-                _hijack_state_task.add_done_callback(
-                    lambda t: (
-                        logger.warning("broadcast_hijack_state_failed worker_id=%s error=%s", worker_id, t.exception())
-                        if not t.cancelled() and t.exception() is not None
-                        else None
-                    )
-                )
-        await hub.prune_if_idle(worker_id)
+    await hub.prune_if_idle(worker_id)
 
 
 async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -> None:
-    await websocket.accept()
     # Multi-backend Playwright e2e: UTERM_TEST_MODE=1 forces admin (never default-on).
     import os as _os
 
@@ -284,12 +294,12 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
         try:
             role = await hub.resolve_role_for_browser(websocket, worker_id)
         except BrowserRoleResolutionError:
-            await websocket.close(code=1008, reason="browser role resolution failed")
+            # Nobody said that they may not, so it is no 403: they may ask again.
+            await refuse_handshake(websocket, 503, "browser role resolution failed")
             return
-        except WebSocketException:
-            raise  # re-raise so FastAPI closes the already-accepted socket with the exception's code
         if role not in VALID_ROLES:  # pragma: no cover
             role = "viewer"
+    await websocket.accept()
     can_hijack = role == "admin"
     # True once this browser has owned a dashboard hijack this session.
     # Retained even after the hijack is released so the finally block can
@@ -345,12 +355,15 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
                 "server_max": MAX_PROTOCOL_VERSION,
             },
         }
-        if hasattr(hub, "deckmux_on_browser_connect"):
+        _dm_connect: Any = None if only_watches(websocket) else getattr(hub, "deckmux_on_browser_connect", None)
+        enabled = getattr(hub, "presence_enabled", None)
+        if enabled and not enabled(worker_id):
+            _dm_connect = None
+        if _dm_connect is not None:
             _hello_kwargs["presence_enabled"] = True
         await websocket.send_text(encode_control_frame(make_hello_frame(**_hello_kwargs)))
         await websocket.send_text(encode_control_frame(await hub.hijack_state_msg_for(worker_id, websocket)))
 
-        _dm_connect: Any = getattr(hub, "deckmux_on_browser_connect", None)
         if _dm_connect is not None:
             # UTERM_TEST_MODE=1: use connection-scoped DeckMux identity so
             # multi-tab Playwright sees distinct users (shared test admin).
@@ -368,9 +381,10 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
             # register_browser (role-scoped to this websocket). initial_snapshot
             # here is already a redacted copy when a policy is active (M5).
             await websocket.send_text(encode_control_frame(initial_snapshot))
-        else:
-            await hub.request_snapshot(worker_id)
+        # That one may be old, and there may be none.
+        await hub.request_screen_for(worker_id, websocket)
         await hub.activate_browser_broadcasts(worker_id, websocket)
+        await show_pending_approvals(hub, worker_id, websocket, role)
 
         cleanup_task = asyncio.create_task(_periodic_hijack_cleanup(hub, worker_id, _BROWSER_HIJACK_CLEANUP_INTERVAL_S))
         decoder = ControlFrameDecoder(max_control_payload_bytes=hub.max_ws_message_bytes)
@@ -383,18 +397,19 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
             try:
                 raw = await asyncio.wait_for(websocket.receive_text(), timeout=hub.ws_idle_timeout_s)
             except TimeoutError:
-                logger.info("ws_browser_idle_timeout worker_id=%s", worker_id)
+                logger.info("ws_browser_idle_timeout")
                 break
-            if len(raw.encode("utf-8")) > hub.max_ws_message_bytes:
-                logger.warning("ws_browser_oversized worker_id=%s size=%d", worker_id, len(raw))
+            size = len(raw.encode("utf-8"))
+            if size > hub.max_ws_message_bytes:
+                logger.warning("ws_browser_oversized size=%d", size)
                 continue
             try:
                 events = decoder.feed(raw)
             except ControlFrameProtocolError as exc:
-                logger.warning("ws_browser_bad_stream worker_id=%s: %s", worker_id, exc)
+                logger.warning("ws_browser_bad_stream")
                 with suppress(Exception):
                     await websocket.close(code=1003, reason=str(exc))
-                    logger.debug("ws_browser_closed_protocol_error worker_id=%s", worker_id)
+                    logger.debug("ws_browser_closed_protocol_error")
                 break
             for event in events:
                 # Per-frame rate-limit + resume/presence/fanout/generic
@@ -416,53 +431,77 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
     except WebSocketDisconnect:
         # Normal browser disconnect; the finally block below performs cleanup.
         pass
-    except Exception as exc:  # pragma: no cover
-        logger.warning("term_browser_ws_error worker_id=%s error=%s", worker_id, exc)
+    except Exception:  # pragma: no cover
+        logger.warning("term_browser_ws_error")
     finally:
-        hub.metric("ws_disconnect_total")
-        hub.metric("ws_disconnect_browser_total")
-        await hub.touch_activity(worker_id)
-        _dm_disconnect: Any = getattr(hub, "deckmux_on_browser_disconnect", None)
-        if _dm_disconnect is not None:
-            import os as _os
+        await see_through(hub, _browser_left(hub, websocket, worker_id, owned_hijack, cleanup_task))
 
-            _dm_disc_principal = None
-            if _os.environ.get("UTERM_TEST_MODE") != "1":
-                _dm_disc_principal = getattr(getattr(websocket, "state", None), "uterm_principal", None)
-            await _dm_disconnect(worker_id, websocket, principal=_dm_disc_principal)
-        # cleanup_task may be None if the handshake raised before it was
-        # created (e.g. a mid-handshake disconnect); guard both references.
-        if cleanup_task is not None:
-            cleanup_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await cleanup_task
-        # Atomically detect ownership, capture REST-session liveness, and clear
-        # the owner — all in one lock block to avoid the TOCTOU window where
-        # _is_owner() returns True but another coroutine steals hijack_owner
-        # (or vice-versa), and to avoid a second lock round-trip for
-        # has_valid_rest_lease after the owner has already been cleared.
-        disconnect_result = await hub.cleanup_browser_disconnect(worker_id, websocket, owned_hijack)
-        was_owner = disconnect_result["was_owner"]
-        rest_still_active = disconnect_result["rest_still_active"]
-        resume_without_owner = disconnect_result["resume_without_owner"]
+
+async def _browser_left(
+    hub: TermHub, websocket: WebSocket, worker_id: str, owned_hijack: bool, cleanup_task: asyncio.Task[None] | None
+) -> None:
+    """Give back what a browser held, and then tell the others of the session.
+
+    In this order: one of them may take nothing, and the worker is not to stay
+    paused meanwhile.
+    """
+    hub.metric("ws_disconnect_total")
+    hub.metric("ws_disconnect_browser_total")
+    # There is none if the browser left during the handshake.
+    if cleanup_task is not None:
+        cleanup_task.cancel()
+    await hub.touch_activity(worker_id)
+    # Atomically detect ownership, capture REST-session liveness, and clear
+    # the owner — all in one lock block to avoid the TOCTOU window where
+    # _is_owner() returns True but another coroutine steals hijack_owner
+    # (or vice-versa), and to avoid a second lock round-trip for
+    # has_valid_rest_lease after the owner has already been cleared.
+    held = await hub.cleanup_browser_disconnect(worker_id, websocket, owned_hijack)
+    was_owner = held["was_owner"]
+    resume = not held["rest_still_active"] if was_owner else held["resume_without_owner"]
+    # Checked again: a concurrent hijack_acquire may have written a new session
+    # since the lock was released.
+    if resume and not await hub.check_still_hijacked(worker_id):
+        resume_worker_on_disconnect(hub, worker_id)
         if was_owner:
-            _do_resume = not rest_still_active
-            # Re-check: a concurrent hijack_acquire may have written a new
-            # session between the lock release above and _send_worker below.
-            if _do_resume and await hub.check_still_hijacked(worker_id):
-                _do_resume = False
-            if _do_resume:
-                resume_worker_on_disconnect(hub, worker_id)
-            await hub.broadcast_hijack_state(worker_id)
-            if _do_resume:
-                hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
-            await hub.append_event(worker_id, "hijack_released", {"owner": "dashboard_ws_disconnect"})
-        elif resume_without_owner:
-            if await hub.check_still_hijacked(worker_id):
-                resume_without_owner = False
-            if resume_without_owner:
-                resume_worker_on_disconnect(hub, worker_id)
-        await hub.prune_if_idle(worker_id)
+            hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
+    if was_owner:
+        await hub.append_event(worker_id, "hijack_released", {"owner": "dashboard_ws_disconnect"})
+    _dm_disconnect: Any = getattr(hub, "deckmux_on_browser_disconnect", None)
+    if _dm_disconnect is not None:
+        await _dm_disconnect(worker_id, websocket)
+    if was_owner:
+        await hub.broadcast_hijack_state(worker_id)
+    if cleanup_task is not None:
+        await asyncio.wait({cleanup_task})
+    await hub.prune_if_idle(worker_id)
+
+
+async def _behind_an_outbox(hub: TermHub, websocket: WebSocket, worker_id: str) -> None:
+    """Serve a browser that may read as slowly as it likes without anybody else noticing."""
+
+    async def last_screen() -> str | None:
+        screen = await hub.get_last_snapshot(worker_id, outbox.socket)
+        return None if screen is None else encode_control_frame(screen)
+
+    pace = hub.browser_paces.setdefault(worker_id, SessionPace())
+    outbox = BrowserOutbox(
+        websocket,
+        pace,
+        idle_limit_s=hub.ws_idle_timeout_s,
+        last_screen=last_screen,
+        ask_for_screen=lambda: hub.request_screen_for(worker_id, outbox.socket),
+    )
+
+    async def put_away() -> None:
+        await outbox.stop()
+        if not pace.outboxes and hub.browser_paces.get(worker_id) is pace:
+            del hub.browser_paces[worker_id]
+
+    try:
+        await _ws_browser_term(hub, outbox.socket, worker_id)
+    finally:
+        await see_through(hub, put_away())
 
 
 def register_ws_routes(hub: TermHub, router: APIRouter) -> None:
@@ -478,4 +517,4 @@ def register_ws_routes(hub: TermHub, router: APIRouter) -> None:
         websocket: WebSocket,
         worker_id: Annotated[str, Path(pattern=r"^[\w\-]+$")],
     ) -> None:
-        await _ws_browser_term(hub, websocket, worker_id)
+        await _behind_an_outbox(hub, websocket, worker_id)

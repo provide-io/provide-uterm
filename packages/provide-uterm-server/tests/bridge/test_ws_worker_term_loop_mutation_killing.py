@@ -81,13 +81,13 @@ _CALL_TIMEOUT_S = 2.0
 
 WID = "ws-worker-term-1"
 
-_FMT_IGNORED = "ws_worker_ignored worker_id=%s type=%r"
-_FMT_REJECT = "ws_worker_frame_invalid_reject worker_id=%s error=%s"
-_FMT_DROP = "ws_worker_frame_invalid_drop worker_id=%s error=%s"
-_FMT_OUTER = "term_worker_ws_error worker_id=%s error=%s"
-_FMT_DISCONNECTED_INFO = "term_worker_disconnected worker_id=%s"
-_FMT_BROADCAST_FAILED = "worker_disconnected_broadcast_failed worker_id=%s error=%s"
-_FMT_HIJACK_FAILED = "broadcast_hijack_state_failed worker_id=%s error=%s"
+_FMT_IGNORED = "ws_worker_ignored"
+_FMT_REJECT = "ws_worker_frame_invalid_reject"
+_FMT_DROP = "ws_worker_frame_invalid_drop"
+_FMT_OUTER = "term_worker_ws_error"
+_FMT_DISCONNECTED_INFO = "term_worker_disconnected"
+_FMT_BROADCAST_FAILED = "worker_disconnected_broadcast_failed"
+_FMT_HIJACK_FAILED = "broadcast_hijack_state_failed"
 
 
 async def _run(hub: Any, ws: Any, worker_id: str = WID) -> None:
@@ -176,6 +176,9 @@ class _EagerAsyncioProxy:
         self._tasks.append(task)
         return task
 
+    async def wait(self, tasks: set[_FakeTask]) -> None:
+        """They are done from the start."""
+
     def __getattr__(self, name: str) -> Any:
         return getattr(asyncio, name)
 
@@ -257,10 +260,10 @@ class _FakeHub:
         self.deregister_calls: list[tuple[str, Any]] = []
         self.prune_calls: list[str] = []
 
-    def worker_token(self) -> str | None:
-        return None
+    def admits_worker(self, _provided: str) -> bool:
+        return True
 
-    async def register_worker(self, _worker_id: str, _ws: Any) -> bool:
+    async def register_worker(self, _worker_id: str, _ws: Any, *, arrival: int) -> bool:
         return False
 
     async def touch_activity(self, worker_id: str) -> None:
@@ -337,8 +340,10 @@ def _builder_fake(*, result: dict[str, Any] | None = None, raises: BaseException
 
 
 def _dispatch_fake(calls: list[Any], *, raises: BaseException | None = None) -> Any:
-    async def _fake(hub: Any, worker_id: str, mtype: str, frame: dict[str, Any], expected_worker: Any = None) -> None:
-        calls.append((hub, worker_id, mtype, frame, expected_worker))
+    async def _fake(
+        hub: Any, worker_id: str, mtype: str, frame: dict[str, Any], expected_worker: Any = None, req_id: Any = None
+    ) -> None:
+        calls.append((hub, worker_id, mtype, frame, expected_worker, req_id))
         if raises is not None:
             raise raises
 
@@ -386,7 +391,7 @@ async def test_ignored_control_type_logs_exact_debug_and_continues_to_next_event
 
     await _run(hub, ws)
 
-    assert fake_logger.debugs == [(_FMT_IGNORED, WID, "bogus")]
+    assert fake_logger.debugs == [(_FMT_IGNORED,)]
     assert hub.append_calls == [(WID, "term", {"data": "after-ignored"})]
 
 
@@ -395,13 +400,10 @@ async def test_ignored_control_type_logs_exact_debug_and_continues_to_next_event
 # ---------------------------------------------------------------------------
 
 
-async def test_worker_hello_mismatch_breaks_only_the_batch_not_the_whole_function(
+async def test_a_worker_whose_hello_was_refused_is_not_listened_to(
     monkeypatch: pytest.MonkeyPatch, fake_logger: _FakeLogger
 ) -> None:
-    """Kills mutmut_14 (``break`` -> ``return``): a bare ``return`` would
-    exit ``_ws_worker_term`` immediately, so the worker's next queued raw
-    message would never be read. Real code's ``break`` only exits the
-    ``for event in events`` loop; the outer ``while`` loop keeps receiving."""
+    """Its connection was closed: what it still sent is not for the viewers."""
     monkeypatch.setattr(websockets_impl, "_handle_worker_hello", _hello_fake(True))
     _install_decoder(
         monkeypatch,
@@ -415,7 +417,7 @@ async def test_worker_hello_mismatch_breaks_only_the_batch_not_the_whole_functio
 
     await _run(hub, ws)
 
-    assert hub.append_calls == [(WID, "term", {"data": "after-hello-chunk"})]
+    assert hub.append_calls == []
 
 
 async def test_worker_hello_success_continues_the_same_batch(
@@ -442,13 +444,10 @@ async def test_worker_hello_success_continues_the_same_batch(
 # ---------------------------------------------------------------------------
 
 
-async def test_frame_invalid_reject_logs_sends_closes_and_the_loop_continues(
+async def test_frame_invalid_reject_logs_sends_closes_and_ends(
     monkeypatch: pytest.MonkeyPatch, fake_logger: _FakeLogger
 ) -> None:
-    """Kills mutmut_16-18 (every argument of the reject warning log),
-    mutmut_20-23 (every argument of the ``websocket.close`` call, including
-    arity drops and literal-text mutations) and mutmut_24 (``break`` ->
-    ``return``, by the same reasoning as the hello-mismatch test above)."""
+    """Every argument of the warning and of the close, and no more is read."""
     hub = _FakeHub()
     hub.worker_frame_on_invalid = "reject"
     exc = ValueError("bad snapshot")
@@ -464,10 +463,10 @@ async def test_frame_invalid_reject_logs_sends_closes_and_the_loop_continues(
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [(_FMT_REJECT, WID, exc)]
+    assert fake_logger.warnings == [(_FMT_REJECT,)]
     assert ws.sent == [encode_control_frame({"type": "error", "reason": "invalid_frame"})]
     assert ws.closes == [(1003, "invalid_frame")]
-    assert hub.append_calls == [(WID, "term", {"data": "after-reject-chunk"})]
+    assert hub.append_calls == []
 
 
 async def test_frame_invalid_reject_swallows_a_failed_send_via_suppress(
@@ -490,7 +489,7 @@ async def test_frame_invalid_reject_swallows_a_failed_send_via_suppress(
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [(_FMT_REJECT, WID, build_exc)]
+    assert fake_logger.warnings == [(_FMT_REJECT,)]
     assert ws.closes == []
 
 
@@ -523,7 +522,7 @@ async def test_frame_invalid_drop_logs_exact_debug_and_the_loop_continues(
 
     await _run(hub, ws)
 
-    assert fake_logger.debugs == [(_FMT_DROP, WID, exc)]
+    assert fake_logger.debugs == [(_FMT_DROP,)]
     assert hub.append_calls == [(WID, "term", {"data": "after-drop-chunk"})]
 
 
@@ -545,12 +544,12 @@ async def test_dispatch_is_called_with_the_real_websocket_not_a_dropped_none(
     monkeypatch.setattr(websockets_impl, "_build_worker_frame", _builder_fake(result=built_frame))
     calls: list[Any] = []
     monkeypatch.setattr(websockets_impl, "_dispatch_worker_frame", _dispatch_fake(calls))
-    _install_decoder(monkeypatch, {"batch": [ControlChunk({"type": "status"})]})
+    _install_decoder(monkeypatch, {"batch": [ControlChunk({"type": "status", "req_id": "r1"})]})
     ws = _FakeWorkerWebSocket(["batch"])
 
     await _run(hub, ws)
 
-    assert calls == [(hub, WID, "status", built_frame, ws)]
+    assert calls == [(hub, WID, "status", built_frame, ws, "r1")]
 
 
 async def test_dispatch_failure_propagates_and_is_logged_by_the_outer_handler(
@@ -569,7 +568,7 @@ async def test_dispatch_failure_propagates_and_is_logged_by_the_outer_handler(
 
     await _run(hub, ws)
 
-    assert fake_logger.warnings == [(_FMT_OUTER, WID, dispatch_exc)]
+    assert fake_logger.warnings == [(_FMT_OUTER,)]
 
 
 # ---------------------------------------------------------------------------
@@ -648,7 +647,7 @@ async def test_should_broadcast_emits_exact_metrics_and_disconnect_log(
 
     assert hub.metric_calls == [("ws_disconnect_total", 1), ("ws_disconnect_worker_total", 1)]
     disconnect_infos = [c for c in fake_logger.infos if c[0] == _FMT_DISCONNECTED_INFO]
-    assert disconnect_infos == [(_FMT_DISCONNECTED_INFO, WID)]
+    assert disconnect_infos == [(_FMT_DISCONNECTED_INFO,)]
 
 
 # ---------------------------------------------------------------------------
@@ -681,12 +680,12 @@ async def test_disconnect_and_hijack_background_tasks_warn_only_on_real_failure(
     await _run(hub, ws)
 
     _cleanup_task, broadcast_task, hijack_task = eager_tasks
-    assert hub._background_tasks.added == [broadcast_task, hijack_task]
+    assert hub._background_tasks.added[1:] == [broadcast_task, hijack_task]  # after the departure itself
     assert hub._background_tasks == set()
     assert hub.hijack_notify_calls == [(WID, {"enabled": False, "owner": None})]
     assert fake_logger.warnings == [
-        (_FMT_BROADCAST_FAILED, WID, broadcast_exc),
-        (_FMT_HIJACK_FAILED, WID, hijack_exc),
+        (_FMT_BROADCAST_FAILED,),
+        (_FMT_HIJACK_FAILED,),
     ]
 
 

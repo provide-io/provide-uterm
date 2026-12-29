@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 
-from provide.uterm.manager.constants import ACTIVE_STATES, RUNNING_STATES, TERMINAL_STATES
+from provide.uterm.manager.constants import ACTIVE_STATES, RUNNING_STATES
 from provide.uterm.manager.ext import EVENT_AGENT_EXITED
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ async def _prune_terminal_agents(
 
     prune_stop_requests: list[tuple[str, subprocess.Popen[bytes]]] = []
     async with pm.manager._state_lock:
-        dead_agents = [b for b in pm.manager.agents.values() if b.state in TERMINAL_STATES]
+        dead_agents = [b for b in pm.manager.agents.values() if pm.has_finished(b)]
         for dead in dead_agents:
             with contextlib.suppress(OSError, RuntimeError):
                 pm.release_agent_account(dead.agent_id)
@@ -189,7 +189,7 @@ async def _handle_bust_respawn(pm: AgentProcessManager) -> None:
         return
     now = time.time()
 
-    bust_stop_requests: list[tuple[str, subprocess.Popen[bytes] | None, int | None]] = []
+    bust_stop_requests: list[tuple[str, subprocess.Popen[bytes] | None]] = []
     for agent in list(pm.manager.agents.values()):
         if agent.state != "running":
             continue
@@ -200,12 +200,10 @@ async def _handle_bust_respawn(pm: AgentProcessManager) -> None:
         agent.state = "stopped"
         agent.exit_reason = "bust_respawn"
         agent.stopped_at = now
-        proc = pm.manager.processes.pop(agent.agent_id, None)
-        pid = agent.pid if agent.pid and agent.pid > 0 else None
-        bust_stop_requests.append((agent.agent_id, proc, pid))
+        bust_stop_requests.append((agent.agent_id, pm.manager.processes.pop(agent.agent_id, None)))
         pm.release_agent_account(agent.agent_id)
-    for agent_id, proc, pid in bust_stop_requests:
-        await pm._stop_process_tree(agent_id=agent_id, process=proc, pid=pid, timeout_s=_STOP_TIMEOUT_S)
+    for agent_id, proc in bust_stop_requests:
+        await pm._stop_process_tree(agent_id=agent_id, process=proc, timeout_s=_STOP_TIMEOUT_S)
     await pm.manager.broadcast_status()
 
 
@@ -219,6 +217,11 @@ async def _spawn_to_desired(
     configs_available = _collect_spawn_configs(active_agents, dead_agents, pm._last_spawn_config)
     for _ in range(deficit):
         if not configs_available:
+            break
+        if pm.manager.free_places <= 0:
+            logger.warning(
+                "desired_state_at_max_agents", desired=pm.manager.desired_agents, max_agents=pm.manager.max_agents
+            )
             break
         config = configs_available[0]
         async with pm.manager._state_lock:
@@ -260,7 +263,7 @@ async def _handle_desired_state(pm: AgentProcessManager) -> None:
         return
     prune_stop_requests, dead_agents = await _prune_terminal_agents(pm)
     async with pm.manager._state_lock:
-        active_agents = [b for b in pm.manager.agents.values() if b.state in ACTIVE_STATES]
+        active_agents = [b for b in pm.manager.agents.values() if b.state in ACTIVE_STATES or pm.is_coming(b.agent_id)]
         deficit = pm.manager.desired_agents - len(active_agents)
 
     if deficit > 0:

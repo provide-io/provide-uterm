@@ -6,7 +6,7 @@
 /**
  * Where a registered webhook is allowed to deliver to.
  *
- * Port of `validate_webhook_url` / `_address_allowed` / `_delivery_url_allowed`
+ * Port of `validate_webhook_url` / `_address_allowed` / `_delivery_addresses`
  * in `provide.uterm.server.webhooks`, against the contract in
  * `conformance/EGRESS_GUARD.md`.
  *
@@ -42,7 +42,19 @@ import { ipAddress } from "../pycompat/index.ts";
 // exported constant, and going through the barrel would pull the configuration
 // loader — TOML parser and all — into the egress module's import graph.
 import { LOOPBACK_HOSTS } from "../serverconfig/validators.ts";
-import { classifyEgressAddress, cleanEgressHost, type Resolver, resolveThroughPlatform } from "./egress.ts";
+import {
+  addressesInHost,
+  classifyEgressAddress,
+  cleanEgressHost,
+  type EgressRoute,
+  LOCALHOST_ADDRESSES,
+  METADATA_NAME,
+  type Resolver,
+  resolveThroughPlatform,
+  routeThroughProxy,
+  withDeadline,
+  writtenHost,
+} from "./egress.ts";
 
 /**
  * Raised when a webhook URL is refused.
@@ -70,6 +82,9 @@ export class WebhookUrlError extends Error {
  */
 export const WEBHOOK_DNS_TIMEOUT_S = 2.0;
 
+/** The same bound for the check before each delivery, where nobody is waiting. */
+export const WEBHOOK_DELIVERY_DNS_TIMEOUT_S = 5.0;
+
 /** The counter a delivery refused for an unsafe destination increments. */
 export const WEBHOOK_DELIVERY_BLOCKED_TOTAL = "webhook_delivery_blocked_total";
 
@@ -85,15 +100,6 @@ export const WEBHOOK_DELIVERY_BLOCKED_TOTAL = "webhook_delivery_blocked_total";
  * `conformance/EGRESS_GUARD.md` §4 so the four ports cannot drift apart on it.
  */
 export const WEBHOOK_DELIVERY_BLOCKED_TUNNEL_TOTAL = "webhook_delivery_blocked_tunnel_total";
-
-/**
- * The name that is never allowed, whatever it resolves to.
- *
- * On GCE it answers `169.254.169.254`, so the address check would normally
- * catch it — but a resolver that answered otherwise, or a `/etc/hosts` entry,
- * would not, and the name is only ever used to reach the metadata service.
- */
-const METADATA_NAME = "metadata.google.internal";
 
 /**
  * The refusal messages, verbatim from the reference.
@@ -142,10 +148,19 @@ export interface ValidateWebhookUrlOptions {
   resolve?: Resolver | undefined;
   /** How long resolution may take. {@link WEBHOOK_DNS_TIMEOUT_S} unless given. */
   timeoutS?: number | undefined;
+  /**
+   * `security.egress_proxy_url`: the proxy every delivery but a loopback one
+   * goes through.
+   *
+   * An address written in the URL is checked all the same, but any other name
+   * is not resolved here: the proxy does that, and is responsible for refusing
+   * internal addresses.
+   */
+  egressProxyUrl?: string | undefined;
 }
 
 /** How a delivery-time destination is checked. */
-export interface WebhookDeliveryOptions extends ValidateWebhookUrlOptions {
+export interface WebhookDeliveryOptions extends Omit<ValidateWebhookUrlOptions, "timeoutS"> {
   /**
    * Whether the session this webhook belongs to holds a live tunnel share.
    *
@@ -166,9 +181,9 @@ export interface WebhookEgressConfig {
   server: Readonly<Record<string, unknown>>;
 }
 
-/** A destination that passed, and whether it is local to the server. */
+/** Where a destination that passed may be dialled, and whether that is local to the server. */
 interface WebhookTarget {
-  url: string;
+  addresses: readonly string[];
   loopback: boolean;
 }
 
@@ -223,11 +238,17 @@ export function effectiveAllowLoopbackDestinations(config: WebhookEgressConfig):
  *   host, the host is refused, or it cannot be resolved.
  */
 export async function validateWebhookUrl(url: string, options: ValidateWebhookUrlOptions = {}): Promise<string> {
-  return (await inspectWebhookUrl(url, options)).url;
+  await inspectWebhookUrl(url, options);
+  return url;
 }
 
 /**
- * Whether a webhook may be delivered to this URL *right now*.
+ * The route a delivery to this URL may take *right now*, or none.
+ *
+ * A delivery connects along it and nowhere else: a client that resolved the
+ * name again could be answered differently, and one that went through a proxy
+ * from the environment would leave the resolving to it. The `Host` header, TLS
+ * server name and certificate check stay those of the URL.
  *
  * Answers rather than throwing: delivery runs in a background task, where a
  * refusal is a counter and a log line and there is nobody to catch an
@@ -240,10 +261,13 @@ export async function validateWebhookUrl(url: string, options: ValidateWebhookUr
  * stops implying "only local callers exist" — and the share is issued long
  * after the configuration was loaded, so this cannot be decided any earlier.
  */
-export async function webhookDeliveryAllowed(url: string, options: WebhookDeliveryOptions = {}): Promise<boolean> {
+export async function webhookDeliveryRoute(
+  url: string,
+  options: WebhookDeliveryOptions = {},
+): Promise<EgressRoute | undefined> {
   let target: WebhookTarget;
   try {
-    target = await inspectWebhookUrl(url, options);
+    target = await inspectWebhookUrl(url, { ...options, timeoutS: WEBHOOK_DELIVERY_DNS_TIMEOUT_S });
   } catch {
     // Broad, as the reference is: a destination that cannot be *evaluated* is
     // one this must not deliver to, whatever went wrong evaluating it.
@@ -256,13 +280,15 @@ export async function webhookDeliveryAllowed(url: string, options: WebhookDelive
   if (target.loopback && options.tunnelShared === true) {
     return refuse(options, WEBHOOK_DELIVERY_BLOCKED_TUNNEL_TOTAL);
   }
-  return true;
+  // Loopback is this machine and not the proxy's, so it is dialled directly.
+  return options.egressProxyUrl === undefined || target.loopback
+    ? { addresses: target.addresses }
+    : routeThroughProxy(options.egressProxyUrl, options);
 }
 
 /** Count a refused delivery, if anyone is counting, and refuse it. */
-function refuse(options: WebhookDeliveryOptions, metric: string): false {
+function refuse(options: WebhookDeliveryOptions, metric: string): undefined {
   options.onMetric?.(metric, 1);
-  return false;
 }
 
 /**
@@ -286,12 +312,9 @@ async function inspectWebhookUrl(url: string, options: ValidateWebhookUrlOptions
     if (!allowLoopback) {
       throw new WebhookUrlError(NOT_ALLOWED);
     }
-    return { url, loopback: true };
+    return { addresses: LOCALHOST_ADDRESSES, loopback: true };
   }
-  const literal = ipAddress(host);
-  // A literal is not looked up: there is nothing to resolve, and a lookup
-  // would open a rebinding window between the check and the delivery.
-  const addresses = literal === undefined ? await resolveWebhookHost(host, options) : [host];
+  const addresses = await webhookHostAddresses(url, host, options);
 
   let loopback = false;
   for (const text of addresses) {
@@ -317,7 +340,30 @@ async function inspectWebhookUrl(url: string, options: ValidateWebhookUrlOptions
       throw new WebhookUrlError(NOT_ALLOWED);
     }
   }
-  return { url, loopback };
+  return { addresses, loopback };
+}
+
+/**
+ * The addresses to judge a host by: all it has, or, for a proxy to resolve,
+ * those written in it.
+ *
+ * @throws {WebhookUrlError} If it cannot be resolved, or hides an address.
+ */
+async function webhookHostAddresses(
+  url: string,
+  host: string,
+  options: ValidateWebhookUrlOptions,
+): Promise<readonly string[]> {
+  if (options.egressProxyUrl !== undefined) {
+    try {
+      return addressesInHost(cleanEgressHost(writtenHost(url)));
+    } catch {
+      throw new WebhookUrlError(NOT_ALLOWED);
+    }
+  }
+  // A literal is not looked up: there is nothing to resolve, and a lookup
+  // would open a rebinding window between the check and the delivery.
+  return ipAddress(host) === undefined ? resolveWebhookHost(host, options) : [host];
 }
 
 /**
@@ -369,7 +415,7 @@ async function resolveWebhookHost(host: string, options: ValidateWebhookUrlOptio
   const timeoutS = options.timeoutS ?? WEBHOOK_DNS_TIMEOUT_S;
   let addresses: string[];
   try {
-    addresses = await withDeadline(resolve(host), timeoutS, host);
+    addresses = await withDeadline(resolve(host), timeoutS);
   } catch {
     throw new WebhookUrlError(UNRESOLVED);
   }
@@ -377,25 +423,4 @@ async function resolveWebhookHost(host: string, options: ValidateWebhookUrlOptio
     throw new WebhookUrlError(UNRESOLVED);
   }
   return addresses;
-}
-
-/**
- * Await *work*, or give up.
- *
- * The reference bounds this with `socket.setdefaulttimeout`, which has no
- * equivalent for a promise: a resolver that never settles would otherwise hang
- * the caller for as long as it liked, which is a denial of service a hostile
- * resolver gets for free. The timer is always cleared, so a resolution that
- * beat the deadline does not hold the event loop open behind it.
- */
-async function withDeadline(work: Promise<string[]>, timeoutS: number, host: string): Promise<string[]> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_settle, reject) => {
-    timer = setTimeout(() => reject(new Error(`resolving webhook host '${host}' timed out`)), timeoutS * 1000);
-  });
-  try {
-    return await Promise.race([work, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
 }

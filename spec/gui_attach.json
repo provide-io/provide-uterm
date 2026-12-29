@@ -1,0 +1,8 @@
+{
+  "invalid_endpoint": {
+    "protocols": ["rfb", "litevirt"],
+    "endpoints": ["", "incomplete"],
+    "status": 403,
+    "error": "invalid endpoint: the target's host is not an allowed destination"
+  }
+}

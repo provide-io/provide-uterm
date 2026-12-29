@@ -43,18 +43,22 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT / "packages/provide-uterm/src"))
 sys.path.insert(0, str(_REPO_ROOT / "packages/provide-uterm-platform/src"))
 
 import uvicorn  # noqa: E402
+from demo_login import dev_headers, dev_token, start_edge_worker  # noqa: E402
 
 from provide.uterm.server import create_server_app, default_server_config  # noqa: E402
 
+if TYPE_CHECKING:
+    from provide.uterm.server.models import ServerConfig
+
 _PYWRANGLER_PORT = 8991
-_PYWRANGLER_BASE = f"http://127.0.0.1:{_PYWRANGLER_PORT}"
-_DEV_TOKEN = "dev-token"  # noqa: S105
+_SESSION_PREFIX = "pam-proof-user-"
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -108,7 +112,7 @@ def _http_post(base: str, path: str, body: dict, token: str) -> tuple[int, dict]
             return exc.code, {}
 
 
-def _http_get(base: str, path: str, token: str) -> tuple[int, dict]:
+def _http_get(base: str, path: str, token: str) -> tuple[int, Any]:
     url = f"{base}{path}"
     req = urllib.request.Request(  # noqa: S310
         url,
@@ -124,14 +128,20 @@ def _http_get(base: str, path: str, token: str) -> tuple[int, dict]:
             return exc.code, {}
 
 
-def _start_server(config: object) -> tuple[uvicorn.Server, str]:
+def _start_server(config: ServerConfig) -> tuple[uvicorn.Server, str]:
     """Start provide-uterm server in a daemon thread. Returns (server, base_url)."""
-    app = create_server_app(config)  # type: ignore[arg-type]
+    # The port has to be known before the app is built: its workers connect to it.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+    config.server.port = port
+    config.server.public_base_url = f"http://127.0.0.1:{port}"
+    app = create_server_app(config)
     srv = uvicorn.Server(
         uvicorn.Config(
             app,
             host="127.0.0.1",
-            port=0,
+            port=port,
             log_level="critical",
         )
     )
@@ -142,8 +152,7 @@ def _start_server(config: object) -> tuple[uvicorn.Server, str]:
         if time.monotonic() > deadline:
             _fail("provide-uterm server did not start within 10s")
         time.sleep(0.05)
-    port: int = srv.servers[0].sockets[0].getsockname()[1]
-    return srv, f"http://127.0.0.1:{port}"
+    return srv, config.server.public_base_url
 
 
 def _send_pam_notify(sock_path: str, payload: dict) -> None:
@@ -185,7 +194,7 @@ async def _drain_snapshot(ws_url: str, timeout: float = 8.0) -> str | None:
     decoder = ControlFrameDecoder()
     deadline = asyncio.get_event_loop().time() + timeout
     try:
-        async with websockets.connect(ws_url, open_timeout=5) as ws:
+        async with websockets.connect(ws_url, open_timeout=5, additional_headers=dev_headers()) as ws:
             while asyncio.get_event_loop().time() < deadline:
                 remaining = deadline - asyncio.get_event_loop().time()
                 try:
@@ -243,25 +252,8 @@ def main() -> None:
         # ── 1. Start pywrangler dev (CF DO) ───────────────────────────────────
         print()
         print("Step 1: Start CF DO (pywrangler dev)...")
-        cf_dir = _REPO_ROOT / "packages" / "provide-uterm-cloudflare"
-        pywrangler_proc = subprocess.Popen(
-            [
-                "uv",
-                "run",
-                "pywrangler",
-                "dev",
-                "--port",
-                str(_PYWRANGLER_PORT),
-                "--ip",
-                "127.0.0.1",
-                "--var",
-                "ENVIRONMENT:development",
-            ],
-            cwd=str(cf_dir),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        _wait_http(f"{_PYWRANGLER_BASE}/api/health", token=_DEV_TOKEN)
+        edge = start_edge_worker(_PYWRANGLER_PORT)
+        _wait_http(f"{edge.base_url}/api/health", timeout=120.0)
         _ok(f"pywrangler dev ready on port {_PYWRANGLER_PORT}")
 
         try:
@@ -271,12 +263,12 @@ def main() -> None:
             from provide.uterm.server.models import PamConfig
 
             config = default_server_config()
-            config.auth.mode = "dev"  # type: ignore[assignment]
+            config.auth.mode = "dev_token"
             config.pam = PamConfig(  # type: ignore[attr-defined]
                 notify_socket=notify_sock,
                 mode="capture",
-                relay_url=_PYWRANGLER_BASE,
-                relay_token=_DEV_TOKEN,
+                relay_url=edge.base_url,
+                relay_token=edge.user_token,
             )
 
             server, base_url = _start_server(config)
@@ -303,17 +295,15 @@ def main() -> None:
             # ── 4. Wait for pty_capture session to be created ─────────────────
             print()
             print("Step 4: Wait for pty_capture session to appear in FastAPI...")
-            session_id = "pam-proof-user-42"
+            session_id = ""
             deadline = time.monotonic() + 8.0
-            session_found = False
-            while time.monotonic() < deadline:
-                status, _ = _http_get(base_url, f"/api/sessions/{session_id}", _DEV_TOKEN)
-                if status == 200:
-                    session_found = True
-                    break
+            while not session_id and time.monotonic() < deadline:
+                # A login's id also names its process, so look for its user.
+                _, listed = _http_get(base_url, "/api/sessions", dev_token())
+                session_id = next((s["session_id"] for s in listed if s["session_id"].startswith(_SESSION_PREFIX)), "")
                 time.sleep(0.2)
-            if not session_found:
-                _fail(f"session '{session_id}' never appeared in FastAPI server")
+            if not session_id:
+                _fail(f"no session '{_SESSION_PREFIX}*' appeared in FastAPI server")
             _ok(f"session '{session_id}' created in FastAPI (connector_type=pty_capture)")
 
             # ── 5. Verify CF DO received the PAM open event ───────────────────
@@ -323,7 +313,7 @@ def main() -> None:
             # Give it a moment to complete, then verify by posting a close event.
             time.sleep(0.5)
             cf_status, cf_body = _http_post(
-                _PYWRANGLER_BASE,
+                edge.base_url,
                 "/api/pam-events",
                 {
                     "event": "close",
@@ -331,7 +321,7 @@ def main() -> None:
                     "tty": "/dev/pts/42",
                     "pid": 99999,
                 },
-                _DEV_TOKEN,
+                edge.user_token,
             )
             if cf_status == 200 and cf_body.get("action") in ("deleted", "not_found"):
                 if cf_body.get("action") == "deleted":
@@ -385,11 +375,7 @@ def main() -> None:
             print("Cleanup...")
             server.should_exit = True
             time.sleep(0.5)
-            pywrangler_proc.terminate()
-            try:
-                pywrangler_proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pywrangler_proc.kill()
+            edge.stop()
             _ok("servers stopped")
 
     # ── report ─────────────────────────────────────────────────────────────────
@@ -411,4 +397,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     main()

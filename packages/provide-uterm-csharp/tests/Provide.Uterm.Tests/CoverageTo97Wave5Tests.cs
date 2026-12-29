@@ -27,14 +27,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>Push gate coverage from ~95% toward Go's ~97% floor.</summary>
 public class CoverageTo97Wave5Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     [Fact]
     public void VtStream_C1_Escape_Osc_And_DispatchEscape()
@@ -273,9 +265,9 @@ public class CoverageTo97Wave5Tests
     [Fact]
     public async Task Gateway_OnAccept_Throw_And_NoHandler()
     {
-        // Telnet: no handler disposes client. Use FreePort — port 0 maps to fixed default.
+        // Telnet: no handler disposes client.
         await using var telnet = new TelnetGateway();
-        await telnet.StartAsync("127.0.0.1", FreePort());
+        await telnet.StartAsync("127.0.0.1", 0);
         using (var c = new TcpClient())
         {
             await c.ConnectAsync(IPAddress.Loopback, telnet.Port);
@@ -291,28 +283,6 @@ public class CoverageTo97Wave5Tests
         }
 
         await telnet.StopAsync();
-
-        await using var ssh = new SshGateway();
-        await ssh.StartAsync("127.0.0.1", FreePort());
-        ssh.OnAccept = async (client, ct) =>
-        {
-            await Task.Yield();
-            client.Dispose();
-        };
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(50);
-        }
-
-        ssh.OnAccept = (_, _) => throw new Exception("ssh boom");
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(50);
-        }
-
-        await ssh.StopAsync();
     }
 
     [Fact]
@@ -356,15 +326,13 @@ public class CoverageTo97Wave5Tests
         Assert.Equal("no_worker", noWorker.Reason);
 
         hub.Conn.RegisterWorker("w4", bad);
-        // Replacing the worker invalidates the old worker's lease. The replacement
-        // starts unowned rather than inheriting a lease whose pause it never saw.
         hub.Conn.RegisterWorker("w5", good);
         var (ok5, _) = await hub.TryAcquireRestHijackAsync("w5", "op", 60, "h5", 20);
         Assert.True(ok5);
         // replace worker with failing one while lease valid
         hub.Conn.RegisterWorker("w5", bad);
         var fail = await hub.Conn.SendRestInputAsync("w5", "h5", "x");
-        Assert.Equal("invalid_hijack", fail.Reason);
+        Assert.Equal("send_failed", fail.Reason);
     }
 
     private sealed class EchoWs : IWorkerWs
@@ -380,70 +348,16 @@ public class CoverageTo97Wave5Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_And_PythonCompactJsonEdges()
+    public void CanonicalJsonEdges()
     {
-        // IDictionary claims path (not Dictionary)
-        var claims = new DictOnlyClaims { ["role"] = "admin", ["n"] = 1.5, ["i"] = 2L, ["b"] = true };
-        var frame = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "alice",
-            ["claims"] = claims,
-            ["fingerprint"] = "fp",
-            ["transport"] = "ws",
-        };
-        var id = Identity.ParseIdentityFrame(frame);
-        Assert.NotNull(id);
-
-        // Dictionary claims + signature miss
-        var secret = Encoding.UTF8.GetBytes("sekrit");
-        var frame2 = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "bob",
-            ["claims"] = new Dictionary<string, object?> { ["a"] = 1 },
-            ["fingerprint"] = "f",
-            ["transport"] = "t",
-            ["signature"] = "",
-        };
-        Assert.Null(Identity.ParseIdentityFrame(frame2, secret));
-
-        // valid signature
-        var claimsDict = new Dictionary<string, object?>
-        {
-            ["z"] = 1,
-            ["a"] = "x",
-            ["list"] = new List<object?> { 1, "s", null },
-            ["nested"] = new Dictionary<string, object?> { ["k"] = 1.0 },
-            ["d"] = 1.5,
-            ["unk"] = new object(),
-        };
-        var claimsStr = Identity.PythonCompactJson(claimsDict);
-        var canonical = "1:carol:fp2:ws:" + claimsStr;
-        using var hmac = new HMACSHA256(secret);
-        var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
-        var frame3 = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "carol",
-            ["claims"] = claimsDict,
-            ["fingerprint"] = "fp2",
-            ["transport"] = "ws",
-            ["signature"] = sig,
-        };
-        Assert.NotNull(Identity.ParseIdentityFrame(frame3, secret));
-
-        // string escapes in PythonCompactJson
-        _ = Identity.PythonCompactJson("a\"b\\c\n\r\t\b\f\u0001中文");
-        _ = Identity.PythonCompactJson(new List<object?>());
-        _ = Identity.PythonCompactJson(null);
-        _ = Identity.PythonCompactJson(42);
-        _ = Identity.PythonCompactJson(42L);
-        _ = Identity.PythonCompactJson(3.0);
-        _ = Identity.PythonCompactJson(3.14);
+        // string escapes in CanonicalJson
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize("a\"b\\c\n\r\t\b\f\u0001中文");
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(new List<object?>());
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(null);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(42);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(42L);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(3.0);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(3.14);
     }
 
     private sealed class DictOnlyClaims : IDictionary<string, object?>
@@ -493,11 +407,9 @@ public class CoverageTo97Wave5Tests
             HeaderModeAcknowledged = true,
             TrustedProxyIps = new List<string> { "127.0.0.1" },
             IdentityProvider = "local",
-            DelegateRoles = false,
             WebhookIdpUrl = "https://idp",
             WebhookIdpSecret = "s",
             WebhookIdpTimeoutS = 1.5,
-            WebhookIdpOnFailure = "allow",
         };
         Assert.Equal("jwt", a.Mode);
 
@@ -516,19 +428,17 @@ public class CoverageTo97Wave5Tests
             RedactSensitive = false,
             StoreType = "memory",
         };
-        _ = new ControlPlaneConfig { Backend = "memory", DatabaseUrl = "x", ReapIntervalS = 1, ReapRetentionS = 2 };
+        _ = new ControlPlaneConfig { Backend = "memory", DatabaseUrl = "x" };
         _ = new SecurityConfig
         {
             Mode = "strict",
             DevModeAcknowledged = true,
-            MetricsRequireAuth = true,
             BlockPrivateConnectorTargets = true,
             DefaultSessionVisibility = "private",
         };
         _ = new TunnelConfig
         {
             TokenTtlS = 1,
-            TokenTransport = "header",
             CookieSecure = false,
             CookieSamesite = "strict",
             IpBinding = true,
@@ -545,14 +455,11 @@ public class CoverageTo97Wave5Tests
         };
         var cfg = new UtermServerConfig
         {
-            SessionIdleTimeoutS = 1,
-            SessionRetentionS = 2,
             BrowserRateLimitPerSec = 1,
-            WorkerFrameOnInvalid = "close",
             MaxConnectionsPerPrincipal = 1,
             MaxWorkers = 2,
         };
-        Assert.Equal(1, cfg.SessionIdleTimeoutS);
+        Assert.Equal(2, cfg.MaxWorkers);
     }
 
     [Fact]
@@ -566,7 +473,6 @@ public class CoverageTo97Wave5Tests
             Bind = "127.0.0.1",
             Port = port,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
         await ProxyCommand.RunAsync(opts, cts.Token);
@@ -580,7 +486,6 @@ public class CoverageTo97Wave5Tests
             Bind = "127.0.0.1",
             Port = proxyPort,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         await using var app = ProxyCommand.Build(popts, new[] { $"http://127.0.0.1:{proxyPort}" });
         await app.StartAsync();
@@ -632,7 +537,7 @@ public class CoverageTo97Wave5Tests
             Subject = "owner-a",
             Roles = new[] { "admin" },
         });
-        var hub = new TermHub();
+        var hub = new TermHub(new TermHubConfig { AllowWorkersWithoutToken = true });
         hub.Conn.RegisterWorker("pub", new EchoWs());
         await using var server = new UtermServer(new ServerDeps
         {
@@ -754,30 +659,5 @@ public class CoverageTo97Wave5Tests
         var code = await ManagerProgram.RunAsync(new[] { "--help" });
         Assert.Equal(0, code);
         // await using disposes server
-    }
-
-    [Fact]
-    public void Cli_Root_ParseFlags_And_ErrorBranches()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(1, Root.Execute(new[] { "proxy" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "proxy", "host", "nope" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "proxy", "h", "1", "--transport", "ftp" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "proxy", "-h" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "proxy", "127.0.0.1", "23", "--port", FreePort().ToString(), "--once" }, o, e));
-        var cL = Root.Execute(new[] { "listen", "ws://127.0.0.1:9/ws", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e);
-        if (cL != 0) throw new Exception("Listen failed: " + e.ToString());
-        Assert.Equal(0, cL);
-        Assert.Equal(0, Root.Execute(new[] { "listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "share", "--command", "true", "--once" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "tunnel" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "inspect" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "inspect", "--upstream", "http://127.0.0.1:9", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "audit", "-h" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "server", "-h" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "server", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "-V" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "nope" }, o, e));
     }
 }

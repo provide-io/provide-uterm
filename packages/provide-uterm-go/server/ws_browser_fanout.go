@@ -24,36 +24,35 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 	if p == nil {
 		p = serverauth.AnonymousPrincipal()
 	}
-	if !s.deps.Authz.IsAdmin(p) {
-		s.writeFrame(ctx, bc, frames.MakeErrorFrame("admin role required"))
+	// A gateway's pass is good for the session it names, not for a group.
+	if p.Gateway != "" || !s.deps.Authz.IsAdmin(p) {
+		s.writeFrame(ctx, bc, frames.MakeErrorFrame("global admin role required"))
 		return
 	}
-	subject := p.SubjectID
+	for _, field := range []string{"group_id", "data"} {
+		if value, given := msg[field]; given {
+			if _, isText := value.(string); !isText {
+				s.writeFrame(ctx, bc, frames.MakeErrorFrame(field+" must be a string"))
+				return
+			}
+		}
+	}
 	groupID, _ := msg["group_id"].(string)
 	data, _ := msg["data"].(string)
 
 	// Ownership / access check: nil == caller doesn't own or have access.
-	group := s.fanout.GetGroup(groupID, subject)
+	group := s.fanout.GetGroup(groupID, identityOf(p))
 	if group == nil {
 		return
 	}
-	if s.fanoutGovernanceUnsupported() {
-		s.writeFrame(ctx, bc, frames.MakeErrorFrame(unsupportedFanoutGovernance))
-		return
-	}
-	result, err := s.fanout.Send(ctx, groupID, data, p, 0, 0)
+	result, err := s.fanout.Send(ctx, groupID, data, p, nil, nil)
 	if err != nil {
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame(err.Error()))
 		return
 	}
-	frame := map[string]any{
-		"type":               "fanout_result",
-		"group_id":           result.GroupID,
-		"send_id":            result.SendID,
-		"results":            result.ResultMaps(),
-		"divergent_sessions": result.DivergentSessions,
-		"failed_sessions":    result.FailedSessions,
-	}
+	s.recordFanoutSend(p, bc.sourceIP, data, result)
+	frame := result.Map()
+	frame["type"] = "fanout_result"
 	// Strings, ints, bools and string slices only: the encode cannot fail.
 	payload, _ := encodeControlMap(frame)
 	_ = bc.SendText(ctx, payload)

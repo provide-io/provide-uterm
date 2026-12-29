@@ -6,12 +6,17 @@
 package tunnelclient
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 
 	"github.com/creack/pty"
 	"golang.org/x/term"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 )
 
 // makeRaw is term.MakeRaw, swappable in tests: on a real terminal fd the
@@ -27,18 +32,19 @@ var makeRaw = term.MakeRaw
 type PTYSource interface {
 	Read(p []byte) (int, error)
 	Write(p []byte) (int, error)
+	// HangUp asks a program to end, and says whether there is one. What it shows until then
+	// can still be read, and Close follows in any case.
+	HangUp() bool
 	Close() error
 }
 
 // SpawnedPty is a child process running in a freshly-allocated PTY. It is the Go
-// port of pty_capture.py's SpawnedPty, backed by github.com/creack/pty — the
-// de-facto standard Go PTY library — which handles the openpty/fork/setsid/
-// TIOCSCTTY dance portably across macOS and Linux (replacing Python's
-// pty.fork()). Read/Write target the PTY master; the OS serializes those, and
+// port of pty_capture.py's SpawnedPty, backed by the ptychild package. Read/Write target the PTY master; the OS serializes those, and
 // Close is guarded for idempotency.
 type SpawnedPty struct {
 	master *os.File
 	cmd    *exec.Cmd
+	ended  <-chan error
 
 	mu     sync.Mutex
 	closed bool
@@ -54,11 +60,11 @@ func SpawnPTY(command []string) (*SpawnedPty, error) {
 		command = []string{shell}
 	}
 	c := exec.Command(command[0], command[1:]...) //nolint:gosec // user-chosen command, by design (== Python execvp)
-	master, err := pty.Start(c)
+	master, ended, err := ptychild.Start(c, nil)
 	if err != nil {
 		return nil, err
 	}
-	return &SpawnedPty{master: master, cmd: c}, nil
+	return &SpawnedPty{master: master, cmd: c, ended: ended}, nil
 }
 
 // Read reads from the PTY master.
@@ -66,6 +72,13 @@ func (s *SpawnedPty) Read(p []byte) (int, error) { return s.master.Read(p) }
 
 // Write writes to the PTY master (delivered to the child's stdin).
 func (s *SpawnedPty) Write(p []byte) (int, error) { return s.master.Write(p) }
+
+// HangUp tells the program that its terminal goes away, as closing a window does.
+func (s *SpawnedPty) HangUp() bool {
+	// Signalling a program that already exited is harmless.
+	_ = s.cmd.Process.Signal(syscall.SIGHUP)
+	return true
+}
 
 // Closed reports whether Close has run.
 func (s *SpawnedPty) Closed() bool {
@@ -93,9 +106,8 @@ func (s *SpawnedPty) TermSize() (cols, rows int) {
 	return int(ws.Cols), int(ws.Rows)
 }
 
-// Close closes the master fd and reaps the child. Idempotent. It kills the child
-// (best-effort) then Waits so no zombie is left — the Go analogue of Python's
-// os.close + waitpid(WNOHANG), but deterministic for tests.
+// Close closes the master, stops the program if still running and waits
+// for ptychild to reap it. Repeated calls have no effect.
 func (s *SpawnedPty) Close() error {
 	s.mu.Lock()
 	if s.closed {
@@ -108,14 +120,14 @@ func (s *SpawnedPty) Close() error {
 	_ = s.master.Close()
 	if s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
-		_ = s.cmd.Wait()
+		<-s.ended
 	}
 	return nil
 }
 
 // TtyProxy puts the local TTY (stdin) into raw mode and proxies it. It is the Go
 // port of pty_capture.py's TtyProxy, using golang.org/x/term for raw mode and
-// size queries. Read yields local keystrokes; Write echoes remote bytes to
+// size queries. Read yields local keystrokes, and Ctrl+C ends it; Write echoes remote bytes to
 // stdout. Close restores the saved terminal state.
 type TtyProxy struct {
 	in  *os.File
@@ -124,6 +136,8 @@ type TtyProxy struct {
 	mu       sync.Mutex
 	oldState *term.State
 	active   bool
+
+	ended bool // the reader's: Ctrl+C was typed
 }
 
 // NewTtyProxy builds a proxy over os.Stdin/os.Stdout.
@@ -157,11 +171,28 @@ func (t *TtyProxy) Start() (cols, rows int, err error) {
 	return cols, rows, nil
 }
 
-// Read reads local keystrokes from stdin.
-func (t *TtyProxy) Read(p []byte) (int, error) { return t.in.Read(p) }
+// ctrlC is what the key sends in raw mode, where nobody else acts on it.
+const ctrlC = 0x03
+
+// Read reads local keystrokes from stdin, up to Ctrl+C: that ends it, and nothing after
+// it is read.
+func (t *TtyProxy) Read(p []byte) (int, error) {
+	if t.ended {
+		return 0, io.EOF
+	}
+	n, err := t.in.Read(p)
+	if typed := bytes.IndexByte(p[:n], ctrlC); typed >= 0 {
+		t.ended = true
+		return typed, io.EOF
+	}
+	return n, err
+}
 
 // Write echoes remote bytes to local stdout.
 func (t *TtyProxy) Write(p []byte) (int, error) { return t.out.Write(p) }
+
+// HangUp has nobody to ask: it is somebody here who types.
+func (t *TtyProxy) HangUp() bool { return false }
 
 // TermSize returns the local TTY (cols, rows), falling back to (80, 24).
 func (t *TtyProxy) TermSize() (cols, rows int) {

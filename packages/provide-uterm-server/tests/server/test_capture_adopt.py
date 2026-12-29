@@ -9,13 +9,13 @@ notifying, so uterm can adopt logins that opened while it was down. At startup,
 ``scan_login_records`` lists those records, validates each one, and routes the
 ones that pass through ``_on_open`` with ``adopted=True``.
 
-Each record is trusted no further than a PAM event: lstat (regular file, uid 0,
+Each record is trusted no further than a PAM event: fstat (regular file, uid 0,
 not group/world-writable, <=16 KiB), parse (event=open, mode=capture),
 capture_socket path and confinement, start_ticks against /proc, and id not
 already in the registry.
 
 These tests run in a tmp dir, faking /proc start ticks and (for the uid 0
-check) the lstat result, so no real /proc or root-owned files are needed.
+check) the fstat result, so no real /proc or root-owned files are needed.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import stat
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -96,45 +97,18 @@ def _write_record(
     return path
 
 
-def _root_stat(path: Path) -> os.stat_result:
-    """A stat_result like the real one but with uid=0 (root-owned).
-
-    Uses ``os.lstat`` directly (not ``path.lstat()``) to avoid recursing
-    through the patched ``Path.lstat`` that calls this helper.
-    """
-    real = os.lstat(str(path))
-    # stat_result takes (st_mode, st_ino, st_dev, st_nlink, st_uid, st_gid,
-    # st_size, st_atime, st_mtime, st_ctime)
-    return os.stat_result(
-        (
-            real.st_mode,
-            real.st_ino,
-            real.st_dev,
-            real.st_nlink,
-            0,  # uid=0 (root)
-            real.st_gid,
-            real.st_size,
-            real.st_atime,
-            real.st_mtime,
-            real.st_ctime,
-        )
-    )
-
-
 @contextlib.contextmanager
-def _root_owned_files(cap_dir: Path):
-    """Patch Path.lstat so files in cap_dir report uid=0 (root-owned)."""
-    real_lstat = Path.lstat
+def _root_owned_files():
+    """Patch os.fstat so every open regular file reports uid=0 (root-owned)."""
+    real_fstat = os.fstat
 
-    def patched(self: Path) -> os.stat_result:
-        try:
-            if self.resolve().is_relative_to(cap_dir.resolve()):
-                return _root_stat(self)
-        except Exception:
-            pass
-        return real_lstat(self)
+    def patched(fd: int) -> os.stat_result:
+        fields = list(real_fstat(fd))
+        if stat.S_ISREG(fields[0]):
+            fields[4] = 0
+        return os.stat_result(fields)
 
-    with patch.object(Path, "lstat", patched):
+    with patch.object(os, "fstat", patched):
         yield
 
 
@@ -232,14 +206,14 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,
             ),
             patch("provide.uterm.server.pam_integration._on_open", new_callable=AsyncMock) as mock_on_open,
         ):
-            adopted, skipped = await scan_login_records(cfg, registry)
+            adopted, skipped = await scan_login_records(cfg, registry, egress_proxy_url="http://proxy.example:3128")
 
         assert adopted == 1
         assert skipped == 0
@@ -247,6 +221,8 @@ class TestScanLoginRecords:
         # adopted=True is passed through
         call_kwargs = mock_on_open.call_args
         assert call_kwargs.kwargs.get("adopted") is True
+        # So does the proxy its hook and relay requests leave through.
+        assert call_kwargs.kwargs.get("egress_proxy_url") == "http://proxy.example:3128"
 
     async def test_skips_dead_login_at_debug(self, tmp_path: Path) -> None:
         cap_dir = tmp_path / _RECORD_CAP_DIR_NAME
@@ -255,7 +231,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=9999999,  # different ticks → login is dead
@@ -275,7 +251,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=None,  # /proc unreadable
@@ -297,7 +273,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch("provide.uterm.server.pam_integration._on_open", new_callable=AsyncMock) as mock_on_open,
         ):
             adopted, skipped = await scan_login_records(cfg, registry)
@@ -333,7 +309,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,
@@ -353,7 +329,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,
@@ -375,7 +351,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,
@@ -395,7 +371,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch("provide.uterm.server.pam_integration._on_open", new_callable=AsyncMock) as mock_on_open,
         ):
             adopted, skipped = await scan_login_records(cfg, registry)
@@ -412,7 +388,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch("provide.uterm.server.pam_integration._on_open", new_callable=AsyncMock) as mock_on_open,
         ):
             adopted, skipped = await scan_login_records(cfg, registry)
@@ -429,7 +405,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch("provide.uterm.server.pam_integration._on_open", new_callable=AsyncMock) as mock_on_open,
         ):
             adopted, skipped = await scan_login_records(cfg, registry)
@@ -449,7 +425,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,
@@ -469,7 +445,7 @@ class TestScanLoginRecords:
         registry = _mock_registry(session_exists=True)
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,
@@ -503,7 +479,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,
@@ -530,7 +506,7 @@ class TestScanLoginRecords:
         registry = _mock_registry()
 
         with (
-            _root_owned_files(cap_dir),
+            _root_owned_files(),
             patch(
                 "provide.uterm.server.pam_integration._process_start_ticks",
                 return_value=_RECORD_TICKS,

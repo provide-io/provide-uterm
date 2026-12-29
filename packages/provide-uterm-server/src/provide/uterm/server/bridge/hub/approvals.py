@@ -28,18 +28,25 @@ class ApprovalStatus(Enum):
 class ApprovalRequest:
     id: str
     worker_id: str
+    # A name means somebody within their tenant alone, so the two go together.
     submitter_id: str
+    submitter_tenant_id: str | None
     command: str
     status: ApprovalStatus
     created_at: float
     expires_at: float
     group_id: str | None = None
     is_fanout: bool = False
+    # The sessions a held fan-out would type in, where it is announced.
+    worker_ids: tuple[str, ...] = ()
     # Exact browser ownership epoch that submitted this held command. Fan-out
     # approvals intentionally leave these unset because they have no terminal
     # input owner.
     origin_browser: Any | None = None
     ownership_generation: int | None = None
+    # The REST lease that submitted it instead of a browser. Its id is unique, so
+    # a later lease on the same worker cannot receive the command.
+    rest_hijack_id: str | None = None
     # Store-assigned monotonic identity. Completion must present the revision it
     # claimed so a pruned/reused request ID cannot receive a stale status write.
     revision: int = 0

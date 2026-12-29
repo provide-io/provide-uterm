@@ -20,10 +20,22 @@
  *   probe for groups it has no part in.
  */
 
+import { identityIn, identityOf } from "../auth/tenancy.ts";
 import { PromptRegexError } from "../hub/index.ts";
+import { pyTake } from "../pycompat/index.ts";
+import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { FanOutGroupRejectedError } from "./controller.ts";
-import { type FanOutGroup, type FanOutMode, type FanOutResult, fanOutGroup } from "./models.ts";
+import { type FanOutGroup, type FanOutResult, fanOutGroup } from "./models.ts";
+import {
+  fieldsOf,
+  groupFields,
+  LONGEST_GRANTEE,
+  millisecondsField,
+  nameField,
+  textField,
+  UnusableBodyError,
+} from "./request-fields.ts";
 
 /** A request, as much of one as these handlers read. */
 export interface FanoutRequest {
@@ -81,6 +93,8 @@ export interface FanoutRoutesOptions {
     isAdmin(principal: AuthorizablePrincipal): Promise<boolean>;
     /** Whether the caller may read the session `definition` describes. */
     canReadSession(principal: AuthorizablePrincipal, definition: unknown): Promise<boolean>;
+    /** Whether the session is there for the caller at all, who is told otherwise that there is none of that id. */
+    canKnowOf(principal: AuthorizablePrincipal, definition: unknown): Promise<boolean>;
   };
   /** Where changes are recorded. Optional: a deployment may have no sink. */
   audit?: (event: string, record: { principal: string; detail: Record<string, unknown> }) => void;
@@ -116,68 +130,71 @@ export const FANOUT_ROUTE_PATHS: readonly string[] = [
 /** How much of a command reaches the audit record. */
 const AUDIT_COMMAND_CHARS = 120;
 
-/** How long a generated group identifier is. */
-const GROUP_ID_CHARS = 32;
+/** Every secret the server knows the look of, masked. */
+const REDACTOR = new StreamRedactor(defaultRedactionRules());
 
 /** Group defaults, applied when the body leaves a field out. */
 const DEFAULTS = {
-  mode: "parallel" as FanOutMode,
-  stopOnFirstError: false,
   quiesceMs: 500,
   maxResponseMs: 10_000,
   divergenceThreshold: 0.8,
 };
 
-/**
- * A body's field, when it is of the expected shape.
- *
- * A body that is not an object at all is a failure, not an empty one: the
- * reference reaches for `.get` on whatever arrives, so a list or a string
- * raises there. Quietly reading it as `{}` would accept a request the
- * reference rejects, and every default would silently apply.
- */
-function field<T>(body: unknown, name: string, guard: (value: unknown) => value is T): T | undefined {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    throw new TypeError("request body must be a JSON object");
-  }
-  const value = (body as Record<string, unknown>)[name];
-  return guard(value) ? value : undefined;
-}
-
-/** Whether a value is a string. */
-function isString(value: unknown): value is string {
-  return typeof value === "string";
-}
-
-/** Whether a value is a number. */
-function isNumber(value: unknown): value is number {
-  return typeof value === "number";
-}
-
-/** Whether a value is a boolean. */
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === "boolean";
-}
-
-/** Whether a value is an array of strings. */
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(isString);
-}
-
 /** A hex identifier, the shape the reference's `uuid4().hex` produces. */
 function randomId(): string {
-  let out = "";
-  while (out.length < GROUP_ID_CHARS) {
-    out += Math.floor(Math.random() * 0x10000)
-      .toString(16)
-      .padStart(4, "0");
-  }
-  return out.slice(0, GROUP_ID_CHARS);
+  return crypto.randomUUID().replaceAll("-", "");
 }
 
 /** A refusal, in the reference's shape. */
 function refusal(status: number, message: string): RouteResponse {
   return { status, body: { error: message } };
+}
+
+/** A handler whose caller is told, in the shape of the reference's framework, what is wrong with a body. */
+function namingUnusable<Args extends unknown[]>(
+  handler: (...args: Args) => Promise<RouteResponse>,
+): (...args: Args) => Promise<RouteResponse> {
+  return (...args) =>
+    handler(...args).catch((error: unknown) => {
+      if (error instanceof UnusableBodyError) {
+        return { status: error.status, body: { detail: error.message } };
+      }
+      throw error;
+    });
+}
+
+/** What the audit record holds of a send, over whichever way it came. */
+export function sentRecord(result: FanOutResult, data: string): Record<string, unknown> {
+  return {
+    group_id: result.groupId,
+    send_id: result.sendId,
+    // The audit trail is not a transcript: a pasted script would bury the
+    // events either side of it. Redacted whole: a cut could leave part of
+    // a secret that no rule knows.
+    command: pyTake(REDACTOR.redact(data), AUDIT_COMMAND_CHARS),
+  };
+}
+
+/** What came of a send, as whoever sent it is told. */
+export function resultFields(result: FanOutResult): Record<string, unknown> {
+  return {
+    group_id: result.groupId,
+    send_id: result.sendId,
+    command: result.command,
+    sent_at: result.sentAt,
+    results: result.results.map((session) => ({
+      worker_id: session.workerId,
+      ok: session.ok,
+      output_delta: session.outputDelta ?? null,
+      elapsed_ms: session.elapsedMs,
+      divergent: session.divergent,
+    })),
+    divergent_sessions: result.divergentSessions,
+    failed_sessions: result.failedSessions,
+    error: result.error,
+    approval_required: result.approvalRequired,
+    approval_id: result.approvalId,
+  };
 }
 
 /** Build the fan-out route handlers. */
@@ -223,7 +240,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
     (candidate as RouteResponse).status !== undefined;
 
   return {
-    async createGroup(request: FanoutRequest): Promise<RouteResponse> {
+    createGroup: namingUnusable(async (request: FanoutRequest): Promise<RouteResponse> => {
       const authorized = await authorize(request);
       if (isRefusal(authorized)) {
         return authorized;
@@ -232,10 +249,10 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
-      const body = request.body;
-      const workerIds = field(body, "worker_ids", isStringArray) ?? [];
-      const name = field(body, "name", isString) ?? "";
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
+      const asked = groupFields(fieldsOf(request.body));
+      const { workerIds, name, errorPattern } = asked;
 
       // A controller that cannot judge access does not get to admit members
       // on the strength of the checks that remain.
@@ -257,7 +274,9 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       // current read access, opt-in or not.
       for (const workerId of workerIds) {
         const definition = await options.registry.getDefinition(workerId);
-        if (definition === undefined || definition === null) {
+        // One of another tenant is not there, and a send refuses it.
+        const isThere = definition != null && (await options.authz.canKnowOf(authorized, definition));
+        if (!isThere) {
           if (!ctrl.allowUnknownMembers) {
             return refusal(400, `unknown fan-out session: ${workerId}`);
           }
@@ -268,24 +287,23 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         }
       }
 
-      const errorPattern = field(body, "error_pattern", isString);
       const group = fanOutGroup({
         groupId: newId(),
         name,
-        workerIds: [...workerIds],
-        createdBy: principal,
+        workerIds,
+        createdBy: person,
         createdAt: now(),
-        mode: (field(body, "mode", isString) ?? DEFAULTS.mode) as FanOutMode,
-        stopOnFirstError: field(body, "stop_on_first_error", isBoolean) ?? DEFAULTS.stopOnFirstError,
+        mode: asked.mode,
+        stopOnFirstError: asked.stopOnFirstError,
         ...(errorPattern === undefined ? {} : { errorPattern }),
-        quiesceMs: field(body, "quiesce_ms", isNumber) ?? DEFAULTS.quiesceMs,
-        maxResponseMs: field(body, "max_response_ms", isNumber) ?? DEFAULTS.maxResponseMs,
-        divergenceThreshold: field(body, "divergence_threshold", isNumber) ?? DEFAULTS.divergenceThreshold,
+        quiesceMs: asked.quiesceMs ?? DEFAULTS.quiesceMs,
+        maxResponseMs: asked.maxResponseMs ?? DEFAULTS.maxResponseMs,
+        divergenceThreshold: asked.divergenceThreshold ?? DEFAULTS.divergenceThreshold,
       });
 
       let groupId: string;
       try {
-        groupId = await ctrl.createGroup(group, principal);
+        groupId = await ctrl.createGroup(group, person);
       } catch (thrown) {
         // Only the two refusals written for the caller are a 400 carrying
         // their message, as in the reference. Anything else — a bug in the
@@ -299,7 +317,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       }
       record("fanout.create_group", principal, { group_id: groupId, name });
       return { status: 200, body: { group_id: groupId, name, session_count: workerIds.length } };
-    },
+    }),
 
     async listGroups(request: FanoutRequest): Promise<RouteResponse> {
       const authorized = await authorize(request);
@@ -310,7 +328,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const groups = await ctrl.listGroups(authorized.subject_id);
+      const groups = await ctrl.listGroups(identityOf(authorized));
       // Summary fields only: the full record carries grants and thresholds,
       // which a listing has no reason to hand out.
       return {
@@ -333,24 +351,25 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
       // Looked up *as the caller*: an access-aware controller hides a group
       // the caller has no part in, so it comes back absent and the 403 below
       // is never reached. Swapping the two checks here changes nothing on its
       // own — that lookup is what makes the 404 real.
-      const existing = await ctrl.getGroup(groupId, principal);
+      const existing = await ctrl.getGroup(groupId, person);
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
-      if (existing.createdBy !== principal) {
+      if (existing.createdBy !== person) {
         return refusal(403, "only the group creator can delete it");
       }
-      await ctrl.deleteGroup(groupId, principal);
+      await ctrl.deleteGroup(groupId, person);
       record("fanout.delete_group", principal, { group_id: groupId });
       return { status: 204, body: null };
     },
 
-    async sendToGroup(request: FanoutRequest, groupId: string): Promise<RouteResponse> {
+    sendToGroup: namingUnusable(async (request: FanoutRequest, groupId: string): Promise<RouteResponse> => {
       const authorized = await authorize(request);
       if (isRefusal(authorized)) {
         return authorized;
@@ -359,50 +378,28 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
-      const existing = await ctrl.getGroup(groupId, principal);
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
+      const existing = await ctrl.getGroup(groupId, person);
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
-      const body = request.body;
-      const data = field(body, "data", isString) ?? "";
+      const fields = fieldsOf(request.body);
+      const data = textField(fields, "data");
       // Left unset rather than defaulted: unset means "use the group's own",
       // which is not the same as zero.
       const result = await ctrl.send(groupId, data, authorized, {
-        quiesceMs: field(body, "quiesce_ms", isNumber),
-        maxResponseMs: field(body, "max_response_ms", isNumber),
+        quiesceMs: millisecondsField(fields, "quiesce_ms"),
+        maxResponseMs: millisecondsField(fields, "max_response_ms"),
       });
-      record("fanout.send", principal, {
-        group_id: groupId,
-        send_id: result.sendId,
-        // The audit trail is not a transcript: a pasted script would bury the
-        // events either side of it.
-        command: data.slice(0, AUDIT_COMMAND_CHARS),
-      });
+      record("fanout.send", principal, sentRecord(result, data));
       return {
         status: 200,
-        body: {
-          group_id: result.groupId,
-          send_id: result.sendId,
-          command: result.command,
-          sent_at: result.sentAt,
-          results: result.results.map((session) => ({
-            worker_id: session.workerId,
-            ok: session.ok,
-            output_delta: session.outputDelta ?? null,
-            elapsed_ms: session.elapsedMs,
-            divergent: session.divergent,
-          })),
-          divergent_sessions: result.divergentSessions,
-          failed_sessions: result.failedSessions,
-          error: result.error,
-          approval_required: result.approvalRequired,
-          approval_id: result.approvalId,
-        },
+        body: resultFields(result),
       };
-    },
+    }),
 
-    async grantAccess(request: FanoutRequest, groupId: string): Promise<RouteResponse> {
+    grantAccess: namingUnusable(async (request: FanoutRequest, groupId: string): Promise<RouteResponse> => {
       const authorized = await authorize(request);
       if (isRefusal(authorized)) {
         return authorized;
@@ -411,18 +408,20 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
-      const existing = await ctrl.getGroup(groupId, principal);
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
+      const existing = await ctrl.getGroup(groupId, person);
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
-      if (existing.createdBy !== principal) {
+      if (existing.createdBy !== person) {
         return refusal(403, "only the group creator can grant access");
       }
-      const grantee = field(request.body, "grantee", isString) ?? "";
-      await ctrl.grantAccess(groupId, grantee, principal);
+      const grantee = nameField(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
+      // Somebody of the creator's own tenant: a name says nothing about another's.
+      await ctrl.grantAccess(groupId, identityIn(authorized.tenant_id, grantee), person);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });
       return { status: 204, body: null };
-    },
+    }),
   };
 }

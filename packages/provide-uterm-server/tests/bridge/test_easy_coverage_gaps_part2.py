@@ -104,6 +104,7 @@ async def test_in_memory_approval_store_awaits_async_on_expired() -> None:
             id="r1",
             worker_id="w1",
             submitter_id="alice",
+            submitter_tenant_id=None,
             command="ls",
             status=ApprovalStatus.PENDING,
             created_at=_time.time() - 100,
@@ -123,7 +124,7 @@ async def test_in_memory_approval_store_awaits_async_on_expired() -> None:
 
 async def test_approvals_router_error_paths() -> None:
     import time as _time
-    from unittest.mock import MagicMock
+    from unittest.mock import AsyncMock, MagicMock
 
     from fastapi import HTTPException
 
@@ -157,7 +158,8 @@ async def test_approvals_router_error_paths() -> None:
     authz.is_admin = _is_admin
 
     req_admin = MagicMock()
-    req_admin.state.uterm_principal = MagicMock()
+    req_admin.state.uterm_principal = MagicMock(tenant_id=None)
+    req_admin.app.state.uterm_registry.get_definition = AsyncMock(return_value=None)
     req_admin.app.state.uterm_hub = hub
     req_admin.app.state.uterm_authz = authz
 
@@ -170,6 +172,7 @@ async def test_approvals_router_error_paths() -> None:
         id="r2",
         worker_id="w1",
         submitter_id="alice",
+        submitter_tenant_id=None,
         command="ls",
         status=ApprovalStatus.APPROVED,  # already terminal
         created_at=_time.time(),
@@ -230,7 +233,7 @@ async def test_webhook_fanout_gate_handles_200_non_200_and_exception() -> None:
     with http_mock.mock(assert_all_called=False) as r:
         gate = WebhookFanOutPolicyGate(url="http://hook.test/fanout", secret="s", timeout_s=1.0)
         route = r.post("http://hook.test/fanout").mock(
-            return_value=httpx2.Response(200, json={"action": "deny", "reason": "policy"})
+            return_value=http_mock.signed_response("s", {"action": "deny", "reason": "policy"})
         )
         d = await gate.intercept_fanout("ls", ctx, group_id="g1")
     assert d.action == "deny"
@@ -312,7 +315,7 @@ async def test_webhook_output_policy_gate_returns_rules_and_handles_failures() -
     payload = {"rules": [{"pattern": r"\d+", "replacement": "###"}]}
     with http_mock.mock(assert_all_called=False) as r:
         gate = WebhookOutputPolicyGate(url="http://hook.test/output", secret="s", timeout_s=1.0)
-        route = r.post("http://hook.test/output").mock(return_value=httpx2.Response(200, json=payload))
+        route = r.post("http://hook.test/output").mock(return_value=http_mock.signed_response("s", payload))
         rules = await gate.get_redaction_rules(ctx)
     assert len(rules) == 1
     assert rules[0].pattern == r"\d+"

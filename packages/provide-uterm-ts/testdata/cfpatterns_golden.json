@@ -1,0 +1,260 @@
+{
+  "max_length": 256,
+  "patterns": [
+    {
+      "pattern": ""
+    },
+    {
+      "pattern": "error"
+    },
+    {
+      "pattern": "error|failed"
+    },
+    {
+      "pattern": "err|fail|"
+    },
+    {
+      "pattern": "(?:^|\\s)\\berror\\b"
+    },
+    {
+      "pattern": "(error|fail(ed|s)?)\\s*:"
+    },
+    {
+      "pattern": "password:\\s*$"
+    },
+    {
+      "pattern": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}"
+    },
+    {
+      "pattern": "[0-9a-f]{40}"
+    },
+    {
+      "pattern": "user.*denied"
+    },
+    {
+      "pattern": "^\\$ |^# "
+    },
+    {
+      "pattern": "(\\w)\\1"
+    },
+    {
+      "pattern": "(?<!no )error"
+    },
+    {
+      "pattern": "\\(\\[\\]\\)\\|"
+    },
+    {
+      "pattern": "[)\\]|(]+x"
+    },
+    {
+      "pattern": "(a|b)+"
+    },
+    {
+      "pattern": "(ab|ac)+"
+    },
+    {
+      "pattern": "(ab|a)+"
+    },
+    {
+      "pattern": "(ab|ab)"
+    },
+    {
+      "pattern": "(a|ab|abc)"
+    },
+    {
+      "pattern": "(a|\\d|[xy])+"
+    },
+    {
+      "pattern": "(a|.)+"
+    },
+    {
+      "pattern": "(a|[^x])+"
+    },
+    {
+      "pattern": "(a|^)b"
+    },
+    {
+      "pattern": "(a|$)b"
+    },
+    {
+      "pattern": "(a|\\b)b"
+    },
+    {
+      "pattern": "(a|\\B)b"
+    },
+    {
+      "pattern": "(c)(a|\\1)+"
+    },
+    {
+      "pattern": "((a)|(a))"
+    },
+    {
+      "pattern": "(a?|a?)"
+    },
+    {
+      "pattern": "(aa|bb)"
+    },
+    {
+      "pattern": "(abc|abd|ab)"
+    },
+    {
+      "pattern": "(?:a|b)c|(?:a|b)d"
+    },
+    {
+      "pattern": "(?:a|b)c|(?:a|d)d"
+    },
+    {
+      "pattern": "(ab|ac|bd)"
+    },
+    {
+      "pattern": "(a?|a*)"
+    },
+    {
+      "pattern": "((?:a)|b)+"
+    },
+    {
+      "pattern": "((?:a|b)|c)+"
+    },
+    {
+      "pattern": "a?"
+    },
+    {
+      "pattern": "a??"
+    },
+    {
+      "pattern": "a*"
+    },
+    {
+      "pattern": "a+?"
+    },
+    {
+      "pattern": "a{3}"
+    },
+    {
+      "pattern": "a{2,}"
+    },
+    {
+      "pattern": "a{2,5}"
+    },
+    {
+      "pattern": "a{0}"
+    },
+    {
+      "pattern": "a{0,2000}"
+    },
+    {
+      "pattern": "(a?){3}"
+    },
+    {
+      "pattern": "(a?){0}"
+    },
+    {
+      "pattern": "(ab){3}c"
+    },
+    {
+      "pattern": "(?:ab){3}c"
+    },
+    {
+      "pattern": "(?:){7}"
+    },
+    {
+      "pattern": "(?=a*b)c"
+    },
+    {
+      "pattern": "(?!a*b)c"
+    },
+    {
+      "pattern": "a{x}"
+    },
+    {
+      "pattern": "\\x41{3}\\u0041{4}"
+    },
+    {
+      "pattern": ".*[ab]{0,9}"
+    },
+    {
+      "pattern": ".*[ab]{0,10}"
+    },
+    {
+      "pattern": "a{10000}"
+    },
+    {
+      "pattern": "a{10001}"
+    },
+    {
+      "pattern": "(?:a{100}){100}",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(a+)+$",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(a|a)+$",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(a|aa)*b",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)b",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "[^x]*[^x]*[^x]*x",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": ".*.*.*b",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(?=(a+))+b",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "((a?){9}){9}b",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(?:(?:){60000}){60000}",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(?:a{1,900}){1,9}b",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(a+)*?b",
+      "problem": "may take too long"
+    },
+    {
+      "pattern": "(",
+      "problem": "not a valid regex"
+    },
+    {
+      "pattern": "[a",
+      "problem": "not a valid regex"
+    },
+    {
+      "pattern": "a{2,1}",
+      "problem": "not a valid regex"
+    },
+    {
+      "pattern": "*",
+      "problem": "not a valid regex"
+    },
+    {
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "problem": "longer than 256 characters"
+    }
+  ]
+}

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.cf_types import Response
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.entry import Default
@@ -22,8 +23,7 @@ from provide.uterm.cloudflare.entry.security import (
 
 _VALID_JWT_ENV: dict[str, object] = {
     "AUTH_MODE": "jwt",
-    "JWT_ALGORITHMS": "HS256",
-    "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+    "JWT_JWKS_URL": JWKS_URL,
     "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
 }
 
@@ -289,7 +289,8 @@ async def test_default_fetch_101_response_no_security_headers() -> None:
     ns = SimpleNamespace(idFromName=lambda wid: "sid", get=lambda sid: stub)
 
     d = _make_default({"SESSION_RUNTIME": ns})
-    resp = await d.fetch(_req("/ws/browser/test-session/term"))
+    signed_in = {"Authorization": f"Bearer {signed({'sub': 'someone', 'exp': 4_102_444_800})}"}
+    resp = await d.fetch(SimpleNamespace(url="https://x/ws/browser/test-session/term", headers=signed_in))
     assert resp.status == 101
     # Security headers must NOT be injected on WebSocket upgrade responses
     assert "X-Frame-Options" not in (resp.headers or {})

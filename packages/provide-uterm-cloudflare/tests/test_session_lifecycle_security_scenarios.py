@@ -11,7 +11,6 @@ or failed runtime is a test failure, never a skip.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import http.server
 import importlib.metadata
 import json
@@ -30,6 +29,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import dev_server
 from cf_jwt_harness import AUDIENCE, ISSUER, build_keypair, mint
 from cf_lifecycle_ws import (
     WORKER_TOKEN,
@@ -45,6 +45,7 @@ from cf_lifecycle_ws import (
     send_control,
     ws_url,
 )
+from local_workerd import stage_telemetry
 
 from provide.uterm.control_channel import encode_control_frame
 
@@ -156,20 +157,7 @@ def _prepare_worker_vendor_tree() -> None:
         '"""Minimal package initializer for the Cloudflare Python runtime."""\n',
         encoding="utf-8",
     )
-    telemetry = vendor_provide / "telemetry"
-    telemetry.mkdir(parents=True, exist_ok=True)
-    telemetry.joinpath("__init__.py").write_text(
-        "class _Span:\n"
-        "    def __enter__(self): return self\n"
-        "    def __exit__(self, *_args): return False\n"
-        "class _Tracer:\n"
-        "    def start_as_current_span(self, _name): return _Span()\n"
-        "def get_tracer(_name): return _Tracer()\n"
-        "def get_logger(_name):\n"
-        "    import logging\n"
-        "    return logging.getLogger(_name)\n",
-        encoding="utf-8",
-    )
+    stage_telemetry(vendor_provide.parent)
     (PACKAGE_ROOT / ".venv-workers").mkdir(exist_ok=True)
     workers_py_version = importlib.metadata.version("workers-py")
     (PACKAGE_ROOT / ".venv-workers/.synced").write_text(workers_py_version, encoding="utf-8")
@@ -258,7 +246,7 @@ def _worker_server(jwks_url: str, *, resume_enabled: bool = True) -> Iterator[st
         # user/global bin directories where an arbitrary pywrangler could win.
         Path(tool_dir, "uv").symlink_to(uv)
         environment = {**os.environ, "PATH": os.pathsep.join((str(node_bin), tool_dir, "/usr/bin", "/bin"))}
-        process = subprocess.Popen(
+        process = dev_server.start(
             command,
             cwd=PACKAGE_ROOT,
             env=environment,
@@ -283,12 +271,7 @@ def _worker_server(jwks_url: str, *, resume_enabled: bool = True) -> Iterator[st
                     f"native Cloudflare lifecycle request failed: {exc!r}\nresponse body: {response_body!r}\n{tail}"
                 ) from exc
         finally:
-            process.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=10)
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
+            dev_server.stop(process)
 
 
 async def _fragments(
@@ -532,16 +515,11 @@ async def _public_rest_identity_proof(base: str, tokens: dict[str, str]) -> None
         assert status == 409 and refused["error"] == "owner_mismatch"
         for pattern in (
             "[",
-            "a{,}",
-            "a{,3}",
             "a*a*a*a*a*a*a*a*b",
-            "a?a?a?a?a?a?a?a?b",
-            "a|b",
-            "(?=a)",
-            "(?!a)",
-            "(?<=a)",
-            "(?<!a)",
-            r"(a)\1",
+            "(a+)+b",
+            "(a{1,9}){9}b",
+            "(a|a)" * 26 + "b",
+            "(",
         ):
             status, invalid = await asyncio.to_thread(
                 _http_json,

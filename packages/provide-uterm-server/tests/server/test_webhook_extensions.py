@@ -12,7 +12,8 @@ import pytest
 from httpx2 import Response
 from starlette.testclient import TestClient
 
-from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
+from provide.uterm.server.authorization import AuthorizationService
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub.ext import (
     PolicyContext,
     WebhookBehavioralAuditGate,
@@ -22,7 +23,8 @@ from provide.uterm.server.bridge.hub.ext import (
     WebhookTelemetrySink,
 )
 from provide.uterm.server.webhook_signing import verify_webhook_signature
-from tests.helpers import http_mock
+
+from ..helpers import http_mock  # noqa: TID252
 
 
 @pytest.mark.asyncio
@@ -31,7 +33,7 @@ async def test_webhook_policy_gate_allow() -> None:
     url = "https://fleet.example.com/policy"
     gate = WebhookPolicyGate(url=url, secret="shhh")
 
-    route = http_mock.post(url).mock(return_value=Response(200, json={"allow": True}))
+    route = http_mock.post(url).mock(return_value=http_mock.signed_response("shhh", {"allow": True}))
 
     ctx = PolicyContext(worker_id="w1", client_id="alice", role="admin", action="input")
     result = await gate.intercept_input("ls -la", ctx)
@@ -70,6 +72,19 @@ async def test_webhook_policy_gate_deny_or_error() -> None:
     assert result.action == "deny"
 
 
+@pytest.mark.parametrize("allow", ["false", "true", 1, 0, [False], {"x": 1}, None, "yes"])
+@http_mock.mock
+async def test_only_json_true_allows(allow: object) -> None:
+    """A truthy value is not a decision: ``"false"`` is a non-empty string."""
+    url = "https://fleet.example.com/decide"
+    http_mock.post(url).mock(return_value=Response(200, json={"allow": allow}))
+
+    principal = MagicMock(subject_id="alice", tenant_id=None, roles=["viewer"], scopes=[], claims={})
+    assert await WebhookAuthorizationProvider(url=url).is_admin(principal) is False
+    decision = await WebhookPolicyGate(url=url).intercept_input("ls", PolicyContext(worker_id="w1"))
+    assert decision.action == "deny"
+
+
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_webhook_authz_provider_checks() -> None:
@@ -77,13 +92,14 @@ async def test_webhook_authz_provider_checks() -> None:
     provider = WebhookAuthorizationProvider(url=url)
     authz = AuthorizationService(provider)
 
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
     principal.scopes = ["*"]
     principal.claims = {"iss": "test"}
+    principal.link, principal.is_only_a_link = None, False
 
-    session = MagicMock()
+    session = MagicMock(tenant_id=None)
     session.session_id = "sess1"
 
     # Test can_read_session
@@ -128,13 +144,13 @@ async def test_webhook_authz_provider_sends_configured_secret_header() -> None:
     # separately in test_idp_contract_harden.py, so disable it here.
     provider = WebhookAuthorizationProvider(url=url, secret="shhh", require_signed_response=False)
 
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
     principal.scopes = ["*"]
     principal.claims = {"iss": "test"}
 
-    session = MagicMock()
+    session = MagicMock(tenant_id=None)
     session.session_id = "sess1"
 
     route = http_mock.post(url).mock(return_value=Response(200, json={"allow": True}))
@@ -154,16 +170,16 @@ async def test_webhook_authz_provider_profile_and_role() -> None:
     url = "https://fleet.example.com/authz"
     provider = WebhookAuthorizationProvider(url=url)
 
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
     principal.scopes = ["*"]
     principal.claims = {"iss": "test"}
 
-    profile = MagicMock()
+    profile = MagicMock(tenant_id=None)
     profile.profile_id = "prof1"
 
-    session = MagicMock()
+    session = MagicMock(tenant_id=None)
     session.session_id = "sess1"
 
     # can_read_profile
@@ -193,7 +209,7 @@ async def test_webhook_authz_provider_capabilities() -> None:
     url = "https://fleet.example.com/authz"
     provider = WebhookAuthorizationProvider(url=url)
 
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
 
     # Success
@@ -225,13 +241,13 @@ async def test_webhook_authz_provider_reuses_single_client() -> None:
     url = "https://fleet.example.com/authz"
     provider = WebhookAuthorizationProvider(url=url)
 
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.subject_id = "alice"
     principal.roles = ["admin"]
     principal.scopes = ["*"]
     principal.claims = {"iss": "test"}
 
-    session = MagicMock()
+    session = MagicMock(tenant_id=None)
     session.session_id = "sess1"
 
     # The client is created exactly once, eagerly, in __init__.
@@ -373,7 +389,7 @@ async def test_authz_service_fallback_paths() -> None:
             return True
 
     authz = AuthorizationService(MinimalProvider())
-    principal = MagicMock()
+    principal = MagicMock(tenant_id=None)
     principal.roles = ["admin"]
     principal.subject_id = "alice"
     principal.scopes = ["*"]
@@ -381,8 +397,9 @@ async def test_authz_service_fallback_paths() -> None:
     # auto-attr would be truthy and the is_admin fallback would treat it as a
     # session-scoped (non-global) admin grant.
     principal.admin_session_scope = None
+    principal.link, principal.is_only_a_link = None, False
 
-    session = MagicMock()
+    session = MagicMock(tenant_id=None)
     session.owner = "alice"
     session.session_id = "s1"
     session.visibility = "operator"

@@ -22,6 +22,7 @@ from pathlib import Path
 
 import httpx2
 import uvicorn
+from demo_login import dev_cookies, dev_headers
 from playwright.sync_api import sync_playwright
 
 from provide.uterm.server import create_server_app, default_server_config
@@ -38,7 +39,7 @@ def _start_server() -> tuple[str, object]:
 
     base_url = f"http://127.0.0.1:{port}"
     config = default_server_config()
-    config.auth.mode = "dev"
+    config.auth.mode = "dev_token"
     config.server.host = "127.0.0.1"
     config.server.port = port
     config.server.public_base_url = base_url
@@ -58,7 +59,7 @@ def _start_server() -> tuple[str, object]:
 
 def _setup_demo_data(base_url: str) -> str:
     """Create sessions and fan-out group, return group_id."""
-    with httpx2.Client(base_url=base_url, timeout=30.0) as http:
+    with httpx2.Client(base_url=base_url, timeout=30.0, headers=dev_headers()) as http:
         # Create fleet sessions
         for i in range(3):
             http.post(
@@ -115,6 +116,7 @@ def record_browser(base_url: str) -> None:
             record_video_dir=str(DEMO_DIR),
             record_video_size={"width": 1280, "height": 720},
         )
+        context.add_cookies(dev_cookies(base_url))
         page = context.new_page()
 
         # 1. Dashboard
@@ -242,4 +244,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     main()

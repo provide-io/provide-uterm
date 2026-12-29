@@ -1,0 +1,828 @@
+{
+  "event_readers": {
+    "cases": [
+      {
+        "name": "a viewer",
+        "pattern": null,
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "viewer",
+        "seen": [
+          {
+            "data": {
+              "data": "code [hidden]"
+            },
+            "type": "term"
+          },
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "[hidden]",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code [hidden]",
+              "screen": "code [hidden]",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          },
+          {
+            "data": {
+              "formatted": "saw [hidden]",
+              "raw": {
+                "found": [
+                  "[hidden]"
+                ]
+              }
+            },
+            "type": "analysis"
+          },
+          {
+            "data": {
+              "level": 2,
+              "text": "[hidden] is shown"
+            },
+            "type": "annotation"
+          },
+          {
+            "data": {
+              "owner": "alice"
+            },
+            "type": "hijack_step"
+          }
+        ]
+      },
+      {
+        "name": "an operator",
+        "pattern": null,
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "operator",
+        "seen": [
+          {
+            "data": {
+              "data": "code SECRET-1"
+            },
+            "type": "term"
+          },
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "SECRET-1",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code SECRET-1",
+              "screen": "code SECRET-1",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          },
+          {
+            "data": {
+              "formatted": "saw SECRET-1",
+              "raw": {
+                "found": [
+                  "SECRET-1"
+                ]
+              }
+            },
+            "type": "analysis"
+          },
+          {
+            "data": {
+              "level": 2,
+              "text": "SECRET-1 is shown"
+            },
+            "type": "annotation"
+          },
+          {
+            "data": {
+              "owner": "alice"
+            },
+            "type": "hijack_step"
+          }
+        ]
+      },
+      {
+        "name": "no policy",
+        "pattern": null,
+        "policy": null,
+        "role": "viewer",
+        "seen": [
+          {
+            "data": {
+              "data": "code SECRET-1"
+            },
+            "type": "term"
+          },
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "SECRET-1",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code SECRET-1",
+              "screen": "code SECRET-1",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          },
+          {
+            "data": {
+              "formatted": "saw SECRET-1",
+              "raw": {
+                "found": [
+                  "SECRET-1"
+                ]
+              }
+            },
+            "type": "analysis"
+          },
+          {
+            "data": {
+              "level": 2,
+              "text": "SECRET-1 is shown"
+            },
+            "type": "annotation"
+          },
+          {
+            "data": {
+              "owner": "alice"
+            },
+            "type": "hijack_step"
+          }
+        ]
+      },
+      {
+        "name": "a viewer's pattern matches what is hidden",
+        "pattern": "SECRET",
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "viewer",
+        "seen": []
+      },
+      {
+        "name": "a viewer's pattern matches the replacement",
+        "pattern": "hidden",
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "viewer",
+        "seen": [
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "[hidden]",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code [hidden]",
+              "screen": "code [hidden]",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          }
+        ]
+      },
+      {
+        "name": "an operator's pattern matches what is shown",
+        "pattern": "SECRET",
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "operator",
+        "seen": [
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "SECRET-1",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code SECRET-1",
+              "screen": "code SECRET-1",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          }
+        ]
+      }
+    ],
+    "published": [
+      {
+        "data": {
+          "data": "code SECRET-1"
+        },
+        "type": "term"
+      },
+      {
+        "data": {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "prompt_id": "login"
+          },
+          "raw_tail": "code SECRET-1",
+          "screen": "code SECRET-1"
+        },
+        "type": "snapshot"
+      },
+      {
+        "data": {
+          "formatted": "saw SECRET-1",
+          "raw": {
+            "found": [
+              "SECRET-1"
+            ]
+          }
+        },
+        "type": "analysis"
+      },
+      {
+        "data": {
+          "level": 2,
+          "text": "SECRET-1 is shown"
+        },
+        "type": "annotation"
+      },
+      {
+        "data": {
+          "owner": "alice"
+        },
+        "type": "hijack_step"
+      }
+    ]
+  },
+  "hijack_snapshot": [
+    {
+      "name": "an operator under a policy",
+      "policy": {
+        "operator": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "prompt_id": "login",
+      "role": "operator",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "matched": "[hidden]",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1m[hidden]\u001b[0m",
+        "screen": "token [hidden]\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    },
+    {
+      "name": "a role the policy leaves alone",
+      "policy": {
+        "operator": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "prompt_id": "login",
+      "role": "admin",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    },
+    {
+      "name": "no policy",
+      "policy": null,
+      "prompt_id": "login",
+      "role": "operator",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    },
+    {
+      "name": "a prompt id that is itself hidden",
+      "policy": {
+        "operator": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "prompt_id": "[hidden]",
+      "role": "operator",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "prompt_id": "[hidden]"
+        },
+        "screen": "token [hidden]\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "prompt_id": "SECRET-1"
+        },
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    }
+  ],
+  "page_bootstrap": [
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"plain\"}</script>",
+      "title": "plain"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"\\u003c/script>\\u003cscript>x()\\u003c/script>\"}</script>",
+      "title": "</script><script>x()</script>"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"\\u003c!--\\u003cscript>\"}</script>",
+      "title": "<!--<script>"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"a \\u003c b & c > d\"}</script>",
+      "title": "a < b & c > d"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"\\u00e9 \\u2028 '\\\"\\\\\"}</script>",
+      "title": "\u00e9 \u2028 '\"\\"
+    }
+  ],
+  "recording_reads": [
+    {
+      "events": [
+        "log_start",
+        "note"
+      ],
+      "read": "entries"
+    },
+    {
+      "events": [
+        "log_start",
+        "note"
+      ],
+      "read": "download"
+    }
+  ],
+  "startup_states": [
+    {
+      "name": "nothing happens",
+      "released": [],
+      "steps": []
+    },
+    {
+      "name": "a hijack begins",
+      "released": [
+        {
+          "hijacked": true,
+          "input_mode": "hijack",
+          "lease_expires_at": "a time",
+          "owner": "other",
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "hijack"
+      ]
+    },
+    {
+      "name": "a hijack begins and ends",
+      "released": [
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "hijack",
+        "release"
+      ]
+    },
+    {
+      "name": "a hijack begins, then something else happens",
+      "released": [
+        {
+          "hijacked": true,
+          "input_mode": "hijack",
+          "lease_expires_at": "a time",
+          "owner": "other",
+          "type": "hijack_state"
+        },
+        {
+          "type": "http_req"
+        },
+        {
+          "type": "presence_sync"
+        }
+      ],
+      "steps": [
+        "hijack",
+        "http_req",
+        "presence_sync"
+      ]
+    },
+    {
+      "name": "the hijack changes behind something else",
+      "released": [
+        {
+          "type": "presence_sync"
+        },
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "hijack",
+        "presence_sync",
+        "release"
+      ]
+    },
+    {
+      "name": "the input mode changes",
+      "released": [
+        {
+          "input_mode": "open",
+          "type": "input_mode_changed"
+        },
+        {
+          "hijacked": false,
+          "input_mode": "open",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "open"
+      ]
+    },
+    {
+      "name": "the input mode changes twice",
+      "released": [
+        {
+          "input_mode": "open",
+          "type": "input_mode_changed"
+        },
+        {
+          "input_mode": "hijack",
+          "type": "input_mode_changed"
+        },
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "open",
+        "hijack mode"
+      ]
+    },
+    {
+      "name": "the worker goes",
+      "released": [
+        {
+          "type": "worker_disconnected"
+        }
+      ],
+      "steps": [
+        "worker_disconnected"
+      ]
+    },
+    {
+      "name": "the worker goes and comes back",
+      "released": [
+        {
+          "type": "worker_disconnected"
+        },
+        {
+          "type": "worker_connected"
+        }
+      ],
+      "steps": [
+        "worker_disconnected",
+        "worker_connected"
+      ]
+    },
+    {
+      "name": "what the worker says, but not where a cursor is",
+      "released": [
+        {
+          "type": "status"
+        },
+        {
+          "type": "analysis"
+        }
+      ],
+      "steps": [
+        "presence_update",
+        "status",
+        "analysis"
+      ]
+    }
+  ],
+  "startup_window": [
+    {
+      "broadcast": [
+        {
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "a viewer under a policy",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "every field of a screen that carries text",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "prompt_detected": {
+            "matched": "[hidden]",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1m[hidden]\u001b[0m",
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "a role the policy leaves alone",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "admin"
+    },
+    {
+      "broadcast": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "no policy",
+      "policy": null,
+      "released": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "screen": "SECRET-0",
+          "ts": 1.0,
+          "type": "snapshot"
+        },
+        {
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "only the newest screen",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "_channel": "http",
+          "id": "r1",
+          "type": "http_req",
+          "url": "/SECRET-1"
+        },
+        {
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        },
+        {
+          "type": "presence_leave",
+          "user_id": "SECRET-1"
+        }
+      ],
+      "name": "a screen among other frames",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "_channel": "http",
+          "id": "r1",
+          "type": "http_req",
+          "url": "/SECRET-1"
+        },
+        {
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        },
+        {
+          "type": "presence_leave",
+          "user_id": "SECRET-1"
+        }
+      ],
+      "role": "viewer"
+    }
+  ]
+}

@@ -10,7 +10,6 @@ import {
   broadcastHijackState,
   hijackStateFrame,
   MAX_INFLIGHT_WEBHOOKS,
-  MAX_REQUEST_BODY,
   monoToWall,
   requestJson,
   wallToMono,
@@ -41,7 +40,6 @@ interface StateCase {
 interface IoGolden {
   fixed_ts: number;
   fixed_mono: number;
-  max_request_body: number;
   max_inflight_webhooks: number;
   requests: RequestCase[];
   hijack_state: StateCase[];
@@ -71,8 +69,6 @@ const BODIES: Record<string, string> = {
   "a JSON null": "null",
   "a JSON number": "42",
   "a nested object": '{"a":{"b":[1,2]}}',
-  "a body at the cap": `{"a":"${"x".repeat(65_536 - 8)}"}`,
-  "a body over the cap": `{"a":"${"x".repeat(65_536 - 7)}"}`,
 };
 
 function stateFor(record: StateCase["case"], wsId: string) {
@@ -118,14 +114,6 @@ describe("what a request body has to look like", () => {
     // none of them contains this one — so a compound type reaching here has
     // already survived a preflight.
     expect(requestJson("text/plain+application/json", '{"a":1}')).toEqual({ a: 1 });
-  });
-
-  it("stops at the size the reference stops at", () => {
-    expect(MAX_REQUEST_BODY).toBe(golden.max_request_body);
-    const atCap = `{"a":"${"x".repeat(MAX_REQUEST_BODY - 8)}"}`;
-    expect(atCap.length).toBe(MAX_REQUEST_BODY);
-    expect(requestJson("application/json", atCap)).not.toEqual({});
-    expect(requestJson("application/json", `${atCap}x`)).toEqual({});
   });
 
   it("takes only an object, not the other things JSON can be", () => {

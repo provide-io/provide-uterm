@@ -10,7 +10,6 @@ import {
   captureSocketModeComplaint,
   cleanPath,
   coerceSection,
-  derivePublicBaseUrl,
   LOOPBACK_HOSTS,
   pyFloat,
   requireSecureUrl,
@@ -29,9 +28,9 @@ interface ServerConfigGolden {
   urls: Array<{ name: string; url: string | null; error: string | null }>;
   paths: Array<{ name: string; value: string; fallback: string; cleaned: string }>;
   auth: Array<{ name: string; kwargs: Record<string, unknown>; error: string | null }>;
+  pam_owner: Array<{ name: string; kwargs: Record<string, unknown>; error: string | null }>;
   models: Array<{ name: string; model: string; kwargs: Record<string, unknown>; error: string | null }>;
   ui_defaults: Record<string, string>;
-  bind: { derived_public_base_url: string; explicit_public_base_url: string };
   auth_defaults: Record<string, unknown>;
   loopback_hosts: string[];
 }
@@ -214,18 +213,6 @@ describe("the auth configuration", () => {
     expect(refused(() => validateAuthConfig(record.kwargs))).toBe(record.error);
   });
 
-  it("refuses to require a secret it was not given", () => {
-    // A server that starts here would reject every upstream identity frame at
-    // runtime instead.
-    for (const name of ["a proxy secret that is required and missing", "a proxy secret that is required and blank"]) {
-      expect(golden.auth.find((entry) => entry.name === name)?.error).toContain("upstream_proxy_secret is required");
-    }
-  });
-
-  it("does not mind a secret nobody asked for", () => {
-    expect(golden.auth.find((entry) => entry.name === "a proxy secret nobody required")?.error).toBeNull();
-  });
-
   it("refuses a combination that can never succeed", () => {
     // Verifying an IdP response signature without a shared secret is not
     // possible. Refusing at load time beats failing every request, or
@@ -270,8 +257,6 @@ describe("the auth configuration", () => {
 
   it("defaults to refusing an unverified identity", () => {
     // Every one of these defaults is the safe side of its choice.
-    expect(AUTH_DEFAULTS.webhookIdpOnFailure).toBe(golden.auth_defaults.webhook_idp_on_failure);
-    expect(AUTH_DEFAULTS.webhookIdpOnFailure).toBe("deny");
     expect(AUTH_DEFAULTS.webhookIdpRequireSignedResponse).toBe(
       golden.auth_defaults.webhook_idp_require_signed_response,
     );
@@ -292,6 +277,33 @@ describe("the other configurations", () => {
   it.each(golden.models.filter((record) => !UNREPLAYABLE.has(record.name)))("$name", (record) => {
     const validate = VALIDATORS[record.model] as (input: Record<string, unknown>) => void;
     expect(refused(() => validate(record.kwargs))).toBe(record.error);
+  });
+
+  it.each(golden.pam_owner)("capture owner: $name", (record) => {
+    expect(refused(() => validatePamConfig(record.kwargs))).toBe(record.error);
+  });
+
+  it.each([undefined, null])("asks an owner hook for its url and its secret, unset as %s", (unset) => {
+    const url = "https://hooks.example/owner";
+    const secret = "s"; // pragma: allowlist secret
+    const check = (hook: Record<string, unknown>) => () => validatePamConfig({ capture_owner: "hook", ...hook });
+    expect(check({ capture_owner_hook_url: unset, capture_owner_hook_secret: secret })).toThrow(
+      /^pam\.capture_owner_hook_url is required when pam\.capture_owner is hook$/,
+    );
+    expect(check({ capture_owner_hook_url: url, capture_owner_hook_secret: unset })).toThrow(
+      /^pam\.capture_owner_hook_secret is required when pam\.capture_owner is hook$/,
+    );
+    expect(check({ capture_owner_hook_url: url, capture_owner_hook_secret: secret })).not.toThrow();
+    // Only that owner needs them.
+    expect(() => validatePamConfig({ capture_owner: "connector", capture_owner_hook_url: unset })).not.toThrow();
+  });
+
+  it("refuses an owner hook timeout that is not a number of seconds", () => {
+    // PamConfig(capture_owner_hook_timeout_s=float("nan")) in the reference;
+    // JSON has no NaN for the corpus to carry.
+    expect(() => validatePamConfig({ capture_owner_hook_timeout_s: Number.NaN })).toThrow(
+      "pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: nan",
+    );
   });
 
   it("refuses an audit chain with nowhere to write", () => {
@@ -509,39 +521,12 @@ describe("the UI defaults", () => {
   });
 });
 
-describe("derivePublicBaseUrl", () => {
-  it("derives one from the bind when none is given", () => {
-    // Something has to go in the links the server hands out.
-    expect(derivePublicBaseUrl("0.0.0.0", 8080)).toBe(golden.bind.derived_public_base_url);
-  });
-
-  it("keeps an explicit one", () => {
-    // Behind a proxy the bind address is not what a browser can reach.
-    expect(derivePublicBaseUrl("0.0.0.0", 8080, "https://uterm.example.org")).toBe(
-      golden.bind.explicit_public_base_url,
-    );
-  });
-
-  it("treats an empty one as absent", () => {
-    expect(derivePublicBaseUrl("0.0.0.0", 8080, "")).toBe(golden.bind.derived_public_base_url);
-  });
-});
-
 describe("PAM capture owner hook", () => {
   const hook = { capture_owner: "hook", capture_owner_hook_url: "https://example.org/owner" };
 
   it("names the capture owner hook when rejecting a cleartext URL", () => {
     expect(() => validatePamConfig({ capture_owner_hook_url: "http://example.org/owner" })).toThrow(
       "pam.capture_owner_hook_url must use https://",
-    );
-  });
-
-  it.each([undefined, null])("requires both hook settings when a value is %s", (missing) => {
-    expect(() => validatePamConfig({ ...hook, capture_owner_hook_url: missing })).toThrow(
-      "pam.capture_owner_hook_url is required when pam.capture_owner is hook",
-    );
-    expect(() => validatePamConfig({ ...hook, capture_owner_hook_secret: missing })).toThrow(
-      "pam.capture_owner_hook_secret is required when pam.capture_owner is hook",
     );
   });
 

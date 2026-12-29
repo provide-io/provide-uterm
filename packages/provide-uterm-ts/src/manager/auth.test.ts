@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   type AsgiScope,
+  assertMayServe,
   authorizeScope,
   deriveAgentToken,
   extractRequestToken,
@@ -33,6 +34,13 @@ interface ManagerAuthGolden {
     method: string;
     path: string;
     authorized: boolean;
+  }>;
+  starts: Array<{
+    name: string;
+    host: string;
+    token: string | null;
+    allow_unauthenticated: string | null;
+    start: "open" | "refused" | "authenticated";
   }>;
   no_fleet_token: Array<{ token: string; authorized: boolean }>;
   extracted: Array<{
@@ -80,6 +88,7 @@ function tokenNamed(name: string): string {
     "the operator token in capitals": golden.operator_token.toUpperCase(),
     nothing: "",
     "a derived token": deriveAgentToken(golden.secret, "agent-1"),
+    "a token that is not ASCII": "r\u00e9sum\u00e9",
   };
   return tokens[name] as string;
 }
@@ -422,6 +431,11 @@ describe("what a request is allowed to do", () => {
     expect(isPublicPath(config, "/agent/a/health")).toBe(false);
   });
 
+  it("takes a request with no path as one for the empty path", () => {
+    const config = { token: "t", publicPaths: new Set([""]) };
+    expect(authorizeScope(config, { type: "http", method: "GET" })).toEqual({ allow: true });
+  });
+
   it("exempts nothing when nothing is configured public", () => {
     expect(isPublicPath({ token: golden.operator_token }, "/health")).toBe(false);
   });
@@ -431,5 +445,24 @@ describe("what a request is allowed to do", () => {
     // told what to try next.
     expect(UNAUTHORIZED_STATUS).toBe(401);
     expect(JSON.parse(UNAUTHORIZED_BODY)).toEqual({ error: "Unauthorized" });
+  });
+});
+
+describe("whether a manager may serve", () => {
+  it.each(golden.starts)("$name", ({ host, token, allow_unauthenticated: optOut, start }) => {
+    const serve = () => assertMayServe(host, token ?? "", optOut ?? "", "THE_TOKEN");
+    if (start === "refused") {
+      expect(serve).toThrow(/^Manager API token is required .* Set the THE_TOKEN environment variable/);
+    } else {
+      expect(serve).not.toThrow();
+    }
+  });
+
+  it("says which host it is about", () => {
+    expect(() => assertMayServe("0.0.0.0", "", "", "T")).toThrow(
+      "Manager API token is required when binding to a non-loopback host ('0.0.0.0'). Set the T environment " +
+        "variable, bind to 127.0.0.1/localhost/::1, or set UTERM_MANAGER_ALLOW_UNAUTHENTICATED=1 to explicitly " +
+        "run unauthenticated.",
+    );
   });
 });

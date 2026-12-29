@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // inspectOptions carries the resolved `uterm inspect` arguments.
@@ -48,7 +49,7 @@ func newInspectCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, err := strconv.Atoi(args[0])
 			if err != nil {
-				return fmt.Errorf("PORT must be an integer: %q", args[0])
+				return usageErrorf("PORT must be an integer: %q", args[0])
 			}
 			f := cmd.Flags()
 			opts := inspectOptions{Port: port}
@@ -60,6 +61,9 @@ func newInspectCmd() *cobra.Command {
 			opts.Intercept, _ = f.GetBool("intercept")
 			opts.InterceptTimeout, _ = f.GetFloat64("intercept-timeout")
 			opts.InterceptTimeoutAction, _ = f.GetString("intercept-timeout-action")
+			if opts.InterceptTimeoutAction != "forward" && opts.InterceptTimeoutAction != "drop" {
+				return usageErrorf("--intercept-timeout-action must be forward or drop, got %q", opts.InterceptTimeoutAction)
+			}
 			return runInspect(cmd.Context(), opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
@@ -111,6 +115,7 @@ func runInspect(ctx context.Context, opts inspectOptions, out, errw io.Writer) e
 	_, _ = fmt.Fprintf(out, "Inspecting HTTP traffic on localhost:%d\n", opts.Port)
 	if info.ShareURL != "" {
 		_, _ = fmt.Fprintf(out, "  Share: %s\n", info.ShareURL)
+		sayHowLong(out, info)
 	}
 	if opts.Intercept {
 		_, _ = fmt.Fprintf(out, "  Intercept: ON (timeout: %gs, action: %s)\n",
@@ -123,7 +128,7 @@ func runInspect(ctx context.Context, opts inspectOptions, out, errw io.Writer) e
 
 	client := tunnelclient.NewClient(wsEndpoint, info.WorkerTok)
 	if err := client.Connect(sigCtx); err != nil {
-		return fmt.Errorf("cannot connect to tunnel: %w", err)
+		return notOpened(err)
 	}
 	defer func() { _ = client.Close() }()
 	if err := openTunnelChannel(sigCtx, client, tunnelclient.OpenHTTPFrame(opts.Port)); err != nil {
@@ -171,14 +176,20 @@ func (s *inspectSession) nextRID() string {
 	return "r" + strconv.Itoa(s.reqCounter)
 }
 
-// sendHTTP frames a JSON object on ChannelHTTP (best-effort, like Python's
-// suppressed sends).
+// sendHTTP frames a JSON object on ChannelHTTP.
 func (s *inspectSession) sendHTTP(ctx context.Context, obj map[string]any) {
 	payload, err := json.Marshal(obj)
 	if err != nil {
 		return
 	}
-	_ = s.client.SendData(ctx, payload, tunnelclient.ChannelHTTP)
+	s.send(ctx, payload, tunnelclient.ChannelHTTP)
+}
+
+// send is best-effort, like Python's suppressed sends. What it sends is sent to its end,
+// also when whoever made the request that it is about has given up: half of it would end
+// the tunnel.
+func (s *inspectSession) send(ctx context.Context, payload []byte, channel byte) {
+	_ = s.client.SendData(context.WithoutCancel(ctx), payload, channel)
 }
 
 // broadcastState emits the current intercept state on ChannelHTTP.
@@ -192,28 +203,27 @@ func (s *inspectSession) broadcastState(ctx context.Context) {
 	})
 }
 
-// serve starts the action receiver and runs the reverse-proxy HTTP server on ln
-// until ctx is cancelled, then drains gracefully. Exposed for tests binding :0.
+// serve starts the action receiver and runs the reverse-proxy HTTP server on ln until ctx
+// is cancelled, or the server ends the tunnel, which is an error: whoever looks at the
+// traffic is there no more, and this is for them. When ctx is cancelled, the requests that
+// are open have lastWordTimeout to be told of, and then the tunnel is closed: a server that
+// takes nothing would hold them up. Exposed for tests binding :0.
 func (s *inspectSession) serve(ctx context.Context, ln net.Listener) error {
-	recvDone := make(chan struct{})
+	watched, end := context.WithCancel(ctx)
+	defer end()
+	tunnelEnded := make(chan error, 1)
 	go func() {
-		defer close(recvDone)
-		s.receiveActions(ctx)
+		defer end()
+		tunnelEnded <- s.receiveActions(context.WithoutCancel(ctx))
 	}()
-
-	srv := &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 30 * time.Second}
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Serve(ln) }()
-
-	select {
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return srv.Shutdown(shutdownCtx)
-	case err := <-errCh:
-		// Never http.ErrServerClosed: only the ctx arm above shuts srv down,
-		// and it returns without reading errCh. Serve stopping on its own is
-		// always a real failure.
+	defer context.AfterFunc(ctx, func() {
+		s.gate.CancelAll("forward")
+		time.Sleep(lastWordTimeout)
+		_ = s.client.Close()
+	})()
+	server := &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 30 * time.Second}
+	if err := webserver.Serve(watched, server, ln); err != nil || ctx.Err() != nil {
 		return err
 	}
+	return endedByServer(<-tunnelEnded)
 }

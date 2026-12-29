@@ -13,10 +13,10 @@ session goes wrong, and none of them needs a real terminal to check:
   a missing command, a bad username, an environment key with an `=` in it or
   an input mode nobody defined all refuse construction, so a half-configured
   connector never exists.
-* **Two pauses that must not interfere.** A hijack pause stops output *and*
-  input; backpressure stops only reading, and says nothing while it does —
-  a snapshot during congestion is traffic added to the congestion it is
-  relieving.
+* **Two pauses, of which one stops nothing.** During a hijack the program goes
+  on: the holder types to it and reads what it answers. Backpressure stops
+  reading, and says nothing while it does — a snapshot during congestion is
+  traffic added to the congestion it is relieving.
 * **The buffer is capped from the end**, so a session that has scrolled for a
   week still costs the same and still shows the newest output.
 * **Decoding is incremental.** A 4096-byte read can split a multibyte
@@ -24,6 +24,9 @@ session goes wrong, and none of them needs a real terminal to check:
   replacement characters and corrupt it permanently. `clear` deliberately
   does not reset the decoder, so a character straddling a clear still
   completes.
+* **The program learns none of the server's secrets.** Whoever may type in the
+  session can read its environment, so of the server's it gets an allowlist,
+  and the home and shell of the user it runs as.
 * **The end of the child is noticed both ways it arrives**: an error on Linux,
   an empty read on macOS.
 
@@ -47,6 +50,8 @@ from pathlib import Path
 from typing import Any
 
 from provide.uterm.pty.connector import PTYConnector
+from provide.uterm.pty.environment import child_environment
+from provide.uterm.pty.uid_map import ResolvedUser
 
 OUT = Path(__file__).resolve().parent / "ptyconnector_golden.json"
 
@@ -184,7 +189,7 @@ SESSIONS: list[tuple[str, dict[str, Any], list[str | None], list[Any]]] = [
     ("output arriving twice", BASE, ["one", "two"], [["poll"], ["poll"]]),
     ("the child going away", BASE, [None], [["poll"], ["poll"]]),
     (
-        "a hijack pause stopping output",
+        "a hijack letting output through",
         BASE,
         ["hello", "more"],
         [["poll"], ["control", "pause"], ["poll"], ["control", "resume"], ["poll"]],
@@ -250,7 +255,7 @@ async def _input_cases() -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
     for name, paused, writes_fail, data in (
         ("ordinary input", False, False, "ls\n"),
-        ("input while paused", True, False, "ls\n"),
+        ("input of who holds the hijack", True, False, "ls\n"),
         ("input after the child has gone", False, True, "ls\n"),
         ("input outside ASCII", False, False, "héllo ☃"),
         ("nothing at all", False, False, ""),
@@ -289,11 +294,117 @@ async def _input_cases() -> list[dict[str, Any]]:
     return cases
 
 
+FAILED_WRITES: list[tuple[str, bool, list[str]]] = [
+    # What it is called, whether the flow is paused, and what the terminal still holds.
+    ("nothing left", False, []),
+    ("the last words left", False, ["last words\r\n"]),
+    ("more than one read left", False, ["one ", "h\u00c3", "\u00a9 two\r\n"]),
+    ("the last words left while the flow is paused", True, ["last words\r\n"]),
+]
+
+
+async def _failed_write(name: str, flow_paused: bool, left: list[str]) -> dict[str, Any]:
+    """What a write that finds the child gone hands out: the screen with all that still waited, then the end."""
+    import os as _os
+
+    connector = _started(BASE, [*left])
+    if flow_paused:
+        await connector.handle_control("flow_pause")
+
+    def gone(fd: int, payload: bytes) -> int:
+        raise OSError(5, "input/output error")
+
+    real_write = _os.write
+    _os.write = gone  # type: ignore[assignment]
+    try:
+        messages = await connector.handle_input("x")
+    finally:
+        _os.write = real_write  # type: ignore[assignment]
+    return {
+        "name": name,
+        "flow_paused": flow_paused,
+        "left": left,
+        "messages": _strip(messages),
+        "connected": connector.is_connected(),
+        "polled_after": _strip(await connector.poll_messages()),
+    }
+
+
+SERVER_ENVIRONMENT = {
+    "PATH": "/usr/bin:/bin",
+    "LANG": "en_US.UTF-8",
+    "LC_ALL": "C",
+    "LC_TIME": "C",
+    "TZ": "UTC",
+    "TERM": "xterm",
+    "TMPDIR": "/tmp/server",
+    "TMP": "/tmp/server",
+    "TEMP": "/tmp/server",
+    "HOME": "/srv/uterm",
+    "SHELL": "/usr/sbin/nologin",
+    "USER": "uterm",
+    "LOGNAME": "uterm",
+    "SYSTEMROOT": "C:\\Windows",
+    "SYSTEMDRIVE": "C:",
+    "COMSPEC": "cmd.exe",
+    "WINDIR": "C:\\Windows",
+    "APPDATA": "roaming",
+    "LOCALAPPDATA": "local",
+    "USERPROFILE": "C:\\Users\\uterm",
+    # None of these reaches a program.
+    "UTERM_WORKER_BEARER_TOKEN": "x",
+    "UTERM_LC_ALL": "x",
+    "UTERM_CAPTURE_SOCKET": "x",
+    "XLC_ALL": "x",
+    "AWS_SECRET_ACCESS_KEY": "x",
+    "OPENAI_API_KEY": "x",
+    "DATABASE_URL": "x",
+    "SSH_AUTH_SOCK": "x",
+    "LD_PRELOAD": "x",
+    "DYLD_INSERT_LIBRARIES": "x",
+    "PYTHONPATH": "x",
+    "VIRTUAL_ENV": "x",
+    "LANGUAGE": "x",
+}
+ADA = ResolvedUser(uid=1001, gid=1001, home="/home/ada", shell="/bin/bash", name="ada")
+PAM_ENVIRONMENT = {"KRB5CCNAME": "/run/ada", "TZ": "CET", "HOME": "/pam", "LANG": "de_DE.UTF-8"}
+
+ENVIRONMENTS: list[tuple[str, dict[str, Any]]] = [
+    ("the server's own user", {}),
+    ("another user", {"user": ADA}),
+    ("another user, by a PAM login", {"user": ADA, "pam": PAM_ENVIRONMENT}),
+    ("a PAM login of the server's own user", {"pam": PAM_ENVIRONMENT}),
+    ("an env of the session", {"configured": {"UTERM_WORKER_BEARER_TOKEN": "mine", "TERM": "vt100", "HOME": "/mine"}}),
+    ("all of it", {"user": ADA, "pam": PAM_ENVIRONMENT, "configured": {"LANG": "C", "SHELL": "/bin/zsh"}}),
+    ("a server with next to nothing", {"server": {"PATH": "/bin"}}),
+    ("a server with next to nothing, another user", {"server": {"PATH": "/bin"}, "user": ADA}),
+    ("a capture without a library", {"capture_socket": "/run/cap.sock"}),
+    ("a capture on Linux", {"capture_socket": "/run/cap.sock", "capture_library": "/lib/cap.so"}),
+    ("a capture on macOS", {"capture_socket": "/c.sock", "capture_library": "/c.dylib", "platform": "darwin"}),
+    (
+        "a capture that the session's env names too",
+        {"capture_socket": "/c", "configured": {"UTERM_CAPTURE_SOCKET": "x"}},
+    ),
+]
+
+
+def _environment_case(name: str, changes: dict[str, Any]) -> dict[str, Any]:
+    """What a session's program gets of the environments that there are."""
+    nothing = {"pam": {}, "user": None, "configured": {}, "capture_socket": None, "capture_library": None}
+    given = {"server": SERVER_ENVIRONMENT, **nothing, "platform": "linux", **changes}
+    server = given.pop("server")
+    user = given["user"]
+    named = None if user is None else {"home": user.home, "shell": user.shell, "name": user.name}
+    return {"name": name, "server": server, **given, "user": named, "child": child_environment(server, **given)}
+
+
 async def main_async() -> None:
     corpus = {
         "configs": [_construct(name, config) for name, config in CONFIGS],
         "sessions": [await _drive(*case) for case in SESSIONS],
         "inputs": await _input_cases(),
+        "failed_writes": [await _failed_write(*case) for case in FAILED_WRITES],
+        "environments": [_environment_case(*case) for case in ENVIRONMENTS],
         "buffer_cap": 32768,
         "read_size": 4096,
     }

@@ -290,3 +290,78 @@ def test_the_real_repository_agrees_with_its_own_version_file() -> None:
     version = (_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
     assert check_version_consistency.version_file_drift(_ROOT, version, fix=False) == []
+
+
+def _cargo(root: Path, manifest: str, lock: str, fuzz: str) -> tuple[Path, ...]:
+    """Write the crate's manifest and both locks, each beside a decoy version."""
+    paths = tuple(root / p for p in (check_version_consistency.RUST_MANIFEST, *check_version_consistency.RUST_LOCKS))
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    paths[0].write_text(
+        f'[package]\nname = "provide-uterm"\nversion = "{manifest}"\nedition = "2021"\n\n'
+        '[dependencies.other]\nversion = "0.5.5"\n',
+        encoding="utf-8",
+    )
+    for path, version in zip(paths[1:], (lock, fuzz), strict=True):
+        path.write_text(
+            'version = 4\n\n[[package]]\nname = "other"\nversion = "0.5.5"\n\n'
+            f'[[package]]\nname = "provide-uterm"\nversion = "{version}"\ndependencies = [\n]\n\n'
+            '[[package]]\nname = "provide-uterm-fuzz"\nversion = "0.0.0"\n',
+            encoding="utf-8",
+        )
+    return paths
+
+
+def _cargo_drift(root: Path, version: str = "0.5.6", *, fix: bool = False) -> list[str]:
+    return check_version_consistency.cargo_version_drift(root, version, fix=fix)
+
+
+def test_each_rust_version_reference_is_reported(tmp_path: Path) -> None:
+    _cargo(tmp_path, "0.5.5", "0.5.4", "0.5.7")
+
+    drifted = _cargo_drift(tmp_path)
+
+    assert drifted == [
+        'packages/provide-uterm-rust/Cargo.toml:3: version = "0.5.5" — expected 0.5.6',
+        'packages/provide-uterm-rust/Cargo.lock:9: version = "0.5.4" — expected 0.5.6',
+        'packages/provide-uterm-rust/fuzz/Cargo.lock:9: version = "0.5.7" — expected 0.5.6',
+    ]
+
+
+def test_matching_rust_versions_are_silent(tmp_path: Path) -> None:
+    """The dependency and the fuzz crate beside them have versions of their own."""
+    _cargo(tmp_path, "0.5.6", "0.5.6", "0.5.6")
+
+    assert _cargo_drift(tmp_path) == []
+
+
+def test_fix_repins_the_crate_and_nothing_beside_it(tmp_path: Path) -> None:
+    paths = _cargo(tmp_path, "0.5.5", "0.5.5", "0.5.5")
+    before = [path.read_text(encoding="utf-8") for path in paths]
+
+    assert len(_cargo_drift(tmp_path, fix=True)) == 3
+
+    assert _cargo_drift(tmp_path) == []
+    for path, text in zip(paths, before, strict=True):
+        after = path.read_text(encoding="utf-8")
+        changed = [new for old, new in zip(text.splitlines(), after.splitlines(), strict=True) if old != new]
+        assert changed == ['version = "0.5.6"']
+        assert after.count('version = "0.5.5"') == 1
+
+
+def test_a_missing_or_renamed_rust_crate_is_reported_not_skipped(tmp_path: Path) -> None:
+    manifest, lock, _fuzz = _cargo(tmp_path, "0.5.6", "0.5.6", "0.5.6")
+    manifest.unlink()
+    lock.write_text('[[package]]\nname = "renamed"\nversion = "0.5.6"\n', encoding="utf-8")
+
+    drifted = _cargo_drift(tmp_path)
+
+    assert len(drifted) == 2
+    assert "the file is missing" in drifted[0]
+    assert "has it been renamed?" in drifted[1]
+
+
+def test_the_real_repository_agrees_with_its_rust_crate() -> None:
+    version = (_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+    assert check_version_consistency.cargo_version_drift(_ROOT, version, fix=False) == []

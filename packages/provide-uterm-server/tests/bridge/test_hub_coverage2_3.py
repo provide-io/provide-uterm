@@ -20,7 +20,7 @@ from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
 
 def _make_app(**hub_kwargs: Any) -> tuple[TermHub, FastAPI, TestClient]:
-    hub = TermHub(**hub_kwargs)
+    hub = TermHub(**hub_kwargs, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     client = TestClient(app, raise_server_exceptions=True)
@@ -97,6 +97,7 @@ class TestWorkerHelloModeNotApplied:
             hub.broadcast_hijack_state = _capture_broadcast  # type: ignore[method-assign]
 
             with (
+                client,
                 connect_test_ws(client, "/ws/worker/w1/term") as worker,
                 connect_test_ws(client, "/ws/browser/w1/term") as browser,
             ):
@@ -131,6 +132,7 @@ class TestWorkerHelloNoInputMode:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "admin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -186,6 +188,7 @@ class TestBrowserRoleInvalidFallsToViewer:
         hub, app, client = _make_app(resolve_browser_role=lambda ws, wid: "superadmin")
 
         with (
+            client,
             connect_test_ws(client, "/ws/worker/w1/term") as _worker,
             connect_test_ws(client, "/ws/browser/w1/term") as browser,
         ):
@@ -211,7 +214,7 @@ class TestBrowserWasOwnerRecheckFindsHijack:
                     return msg
             raise AssertionError(f"Did not receive action={action!r}")
 
-        with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+        with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
             worker.receive_json()  # snapshot_req
 
             with connect_test_ws(client, "/ws/browser/w1/term") as browser:
@@ -245,6 +248,7 @@ class TestBrowserWasOwnerRecheckHijackedPatched:
             raise AssertionError(f"Did not receive action={action!r}")
 
         with (
+            client,
             patch.object(TermHub, "check_still_hijacked", new=AsyncMock(return_value=True)),
             connect_test_ws(client, "/ws/worker/w1/term") as worker,
         ):
@@ -307,7 +311,7 @@ class TestResumeWithoutOwnerRecheckTrue:
                         return msg
                 raise AssertionError(f"Did not receive action={action!r}")
 
-            with connect_test_ws(client, "/ws/worker/w1/term") as worker:
+            with client, connect_test_ws(client, "/ws/worker/w1/term") as worker:
                 worker.receive_json()  # snapshot_req
 
                 with connect_test_ws(client, "/ws/browser/w1/term") as browser:

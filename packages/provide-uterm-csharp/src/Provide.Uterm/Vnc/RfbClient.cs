@@ -11,7 +11,7 @@ using Provide.Uterm.Gui;
 namespace Provide.Uterm.Vnc;
 
 /// <summary>
-/// Minimal RFB 3.3/3.8 client supporting security type None and Raw encoding.
+/// Minimal RFB 3.3/3.8 client supporting security type None and the Raw and CopyRect encodings.
 /// Implements <see cref="IGraphicalSession"/> for GUI REST attach (mode=rfb).
 /// </summary>
 public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
@@ -19,11 +19,14 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
     public const int EncodingRaw = 0;
     public const int EncodingCopyRect = 1;
     public const byte SecurityNone = 1;
+    private const byte MessageSetColourMapEntries = 1;
+    private const byte MessageBell = 2;
+    private const byte MessageServerCutText = 3;
 
     public const int MaxDimension = RgbaImage.MaxDimension;
 
     private TcpClient? _tcp;
-    private NetworkStream? _stream;
+    private Stream? _stream;
     private FramebufferTracker? _tracker;
     private readonly object _lock = new();
     private CancellationTokenSource? _loopCts;
@@ -46,12 +49,33 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         get { lock (_lock) return _stream is not null; }
     }
 
-    /// <summary>Connect, handshake (None security), parse ServerInit, start update loop.</summary>
-    public async Task ConnectAsync(string host, int port, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Handshake (None security) over a connection that is already open, then start
+    /// the update loop. Dialling is the caller's, so that it can go to the address
+    /// the egress guard checked. The connection belongs to this client from here on: a handshake that
+    /// fails closes it.
+    /// </summary>
+    public async Task StartAsync(TcpClient tcp, CancellationToken cancellationToken = default)
     {
-        var tcp = new TcpClient();
-        await tcp.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
-        var stream = tcp.GetStream();
+        try
+        {
+            await HandshakeAsync(tcp.GetStream(), tcp, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
+    }
+
+    internal async Task StartAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        try { await HandshakeAsync(stream, null, cancellationToken).ConfigureAwait(false); }
+        catch { await stream.DisposeAsync().ConfigureAwait(false); throw; }
+    }
+
+    private async Task HandshakeAsync(Stream stream, TcpClient? tcp, CancellationToken cancellationToken)
+    {
 
         // ProtocolVersion
         var verBuf = new byte[12];
@@ -161,7 +185,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
 
     public void InjectPointer(int x, int y, byte buttonMask)
     {
-        NetworkStream? stream;
+        Stream? stream;
         lock (_lock) stream = _stream;
         if (stream is null)
         {
@@ -181,7 +205,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
 
     public void InjectKey(uint keySym, bool down)
     {
-        NetworkStream? stream;
+        Stream? stream;
         lock (_lock) stream = _stream;
         if (stream is null)
         {
@@ -262,7 +286,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         get { lock (_lock) return _loop; }
     }
 
-    private async Task ReadLoopAsync(NetworkStream stream, CancellationToken ct)
+    private async Task ReadLoopAsync(Stream stream, CancellationToken ct)
     {
 
         try
@@ -271,9 +295,39 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
             {
                 var typeBuf = new byte[1];
                 await ReadExactAsync(stream, typeBuf, ct).ConfigureAwait(false);
+                if (typeBuf[0] == MessageBell)
+                {
+                    continue;
+                }
+
+                if (typeBuf[0] == MessageSetColourMapEntries)
+                {
+                    // A byte of padding, the first colour, a count, and three 16-bit values for each.
+                    var map = new byte[5];
+                    await ReadExactAsync(stream, map, ct).ConfigureAwait(false);
+                    await ReadExactAsync(stream, new byte[BinaryPrimitives.ReadUInt16BigEndian(map.AsSpan(3)) * 6], ct)
+                        .ConfigureAwait(false);
+                    continue;
+                }
+
+                if (typeBuf[0] == MessageServerCutText)
+                {
+                    // Three bytes of padding, a length, and that much text.
+                    var cut = new byte[7];
+                    await ReadExactAsync(stream, cut, ct).ConfigureAwait(false);
+                    var length = BinaryPrimitives.ReadUInt32BigEndian(cut.AsSpan(3));
+                    if (length > RfbInputFilter.MaxCutText)
+                    {
+                        throw new InvalidOperationException("RFB cut text too large");
+                    }
+
+                    await ReadExactAsync(stream, new byte[length], ct).ConfigureAwait(false);
+                    continue;
+                }
+
                 if (typeBuf[0] != 0)
                 {
-                    // Skip unknown server messages conservatively by stopping.
+                    // The length of an unknown message is unknown too: stop.
                     break;
                 }
 
@@ -295,9 +349,9 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                     var w = BinaryPrimitives.ReadUInt16BigEndian(rh.AsSpan(4, 2));
                     var h = BinaryPrimitives.ReadUInt16BigEndian(rh.AsSpan(6, 2));
                     var enc = BinaryPrimitives.ReadInt32BigEndian(rh.AsSpan(8, 4));
-                    if (w > MaxDimension || h > MaxDimension)
+                    if (w > 0 && h > 0 && (x + w > Width || y + h > Height))
                     {
-                        throw new InvalidOperationException("RFB rect dimensions too large");
+                        throw new InvalidOperationException($"RFB rect out of bounds: {x},{y} {w}x{h}");
                     }
 
                     if (enc == EncodingRaw)
@@ -305,6 +359,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                         var nbytes = checked(w * h * 4);
                         var pixels = new byte[nbytes];
                         await ReadExactAsync(stream, pixels, ct).ConfigureAwait(false);
+                        BgraToRgba(pixels);
                         lock (_lock)
                         {
                             _tracker?.ApplyRawUpdate(x, y, w, h, pixels);
@@ -314,7 +369,18 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                     {
                         var src = new byte[4];
                         await ReadExactAsync(stream, src, ct).ConfigureAwait(false);
-                        // Best-effort: ignore copyrect for tracker (optional).
+                        if (w == 0 || h == 0)
+                        {
+                            continue; // A copy of nothing still names a source, and any will do.
+                        }
+
+                        lock (_lock)
+                        {
+                            _tracker?.CopyRect(
+                                BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(0, 2)),
+                                BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(2, 2)),
+                                x, y, w, h);
+                        }
                     }
                     else
                     {
@@ -343,7 +409,19 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         }
     }
 
-    private static async Task SendSetPixelFormatAsync(NetworkStream stream, CancellationToken ct)
+    /// <summary>
+    /// Swap the pixel format this client asks for into the framebuffer's, and
+    /// make it opaque: RFB carries no alpha, and zero is invisible in a PNG.
+    /// </summary>
+    private static void BgraToRgba(Span<byte> pixels)
+    {
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            (pixels[i], pixels[i + 2], pixels[i + 3]) = (pixels[i + 2], pixels[i], 255);
+        }
+    }
+
+    private static async Task SendSetPixelFormatAsync(Stream stream, CancellationToken ct)
     {
         // 32bpp little-endian true color, 8-8-8
         var msg = new byte[20];
@@ -362,7 +440,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         await stream.WriteAsync(msg, ct).ConfigureAwait(false);
     }
 
-    private static async Task SendSetEncodingsAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task SendSetEncodingsAsync(Stream stream, CancellationToken ct)
     {
         var msg = new byte[4 + 8];
         msg[0] = 2;
@@ -372,8 +450,8 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         await stream.WriteAsync(msg, ct).ConfigureAwait(false);
     }
 
-    private static async Task SendFramebufferUpdateRequestAsync(
-        NetworkStream stream, int width, int height, bool incremental, CancellationToken ct)
+    internal static async Task SendFramebufferUpdateRequestAsync(
+        Stream stream, int width, int height, bool incremental, CancellationToken ct)
     {
         var msg = new byte[10];
         msg[0] = 3;

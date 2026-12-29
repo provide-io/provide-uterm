@@ -6,9 +6,47 @@
 package pty
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
+
+// TestGuardsCorpus replays ptyguards_golden.json: what may name a command, a user,
+// a PAM service or a socket.
+func TestGuardsCorpus(t *testing.T) {
+	type row struct {
+		Name, Value string
+		Error       *string
+	}
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/ptyguards_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Commands, Usernames, Services []row
+		SocketPaths                   []row `json:"socket_paths"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range []struct {
+		rows     []row
+		validate func(string) error
+	}{
+		{corpus.Commands, ValidateCommand}, {corpus.Usernames, ValidateUsername},
+		{corpus.Services, ValidateServiceName}, {corpus.SocketPaths, ValidateSocketPath},
+	} {
+		if len(section.rows) == 0 {
+			t.Fatal("no rows")
+		}
+		for _, row := range section.rows {
+			if err := section.validate(row.Value); (err == nil) != (row.Error == nil) {
+				t.Errorf("%s: %v, want %v", row.Name, err, row.Error)
+			}
+		}
+	}
+}
 
 func TestValidateCommand(t *testing.T) {
 	cases := []struct {
@@ -112,4 +150,13 @@ func itoa(i int) string {
 		b = append([]byte{'-'}, b...)
 	}
 	return string(b)
+}
+
+func TestLengthsAreInCharacters(t *testing.T) {
+	if err := ValidateCommand("/" + strings.Repeat("é", maxPathLen-1)); err != nil {
+		t.Error(err)
+	}
+	if err := ValidateEnv(map[string]string{"A": strings.Repeat("é", maxEnvValueLen)}); err != nil {
+		t.Error(err)
+	}
 }

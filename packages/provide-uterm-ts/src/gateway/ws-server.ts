@@ -19,6 +19,9 @@
 import { createServer, type Server as HttpServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { BIND_ALL } from "../defaults/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
+import { keepAlive } from "../transports/keep-alive.ts";
+import { listenOn } from "../transports/listen.ts";
 
 /** The largest message a connection may send, matching the Worker's own cap. */
 export const DEFAULT_MAX_PAYLOAD_BYTES = 1_048_576;
@@ -126,6 +129,9 @@ interface RawSocket {
   close(code?: number, reason?: string): void;
 }
 
+/** What a close frame has room for: its 125 bytes, less the two of the code. */
+const CLOSE_REASON_BYTES = 123;
+
 /** Adapt a socket to the pull-based shape the rest of the port reads. */
 function connectionFor(
   socket: RawSocket,
@@ -156,7 +162,10 @@ function connectionFor(
       socket.send(data);
     },
     close(code?: number, reason?: string): void {
-      socket.close(code, reason);
+      // A longer reason is not sent at all, and leaves the connection open.
+      // Cut between two characters.
+      const { read } = new TextEncoder().encodeInto(reason ?? "", new Uint8Array(CLOSE_REASON_BYTES));
+      socket.close(code, reason?.slice(0, read));
     },
     async receive(): Promise<string | Uint8Array | undefined> {
       while (pending.length === 0 && !ended) {
@@ -188,7 +197,8 @@ export async function startWebSocketServer(
 
   http.on("upgrade", (request, socket, head) => {
     if (!servesPath(options.paths, request.url)) {
-      report("upgrade_refused", { path: request.url });
+      // Not the whole target: a query is where a share token travels.
+      report("upgrade_refused", { path: pathOf(request.url) });
       // Refused at the HTTP layer: a client that asked for a route this
       // server does not serve never becomes a WebSocket at all.
       socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
@@ -196,22 +206,17 @@ export async function startWebSocketServer(
       return;
     }
     sockets.handleUpgrade(request, socket, head, (raw) => {
+      keepAlive(raw);
       const connection = connectionFor(raw as unknown as RawSocket, pathOf(request.url), peerOf(request.socket));
       void handler(connection).catch((error: unknown) => {
         // One connection's failure ends that connection and nothing else.
-        report("connection_failed", { error: (error as Error).message, path: connection.path });
+        report("connection_failed", { error: diagnosticCode(error), path: connection.path });
         connection.close(1011, "handler failed");
       });
     });
   });
 
-  const port = await new Promise<number>((resolve, reject) => {
-    http.once("error", reject);
-    http.listen(wantedPort, host, () => {
-      http.off("error", reject);
-      resolve((http.address() as { port: number }).port);
-    });
-  });
+  const { port } = await listenOn(http, wantedPort, host);
   report("server_started", { host, port });
 
   return {

@@ -209,7 +209,7 @@ func invoke(t *testing.T, st serverTool, args map[string]any) map[string]any {
 	t.Helper()
 	req := mcpgo.CallToolRequest{}
 	req.Params.Name = st.Tool.Name
-	req.Params.Arguments = args
+	req.Params.Arguments = plain(t, args) // as they come over the wire
 	res, err := st.Handler(context.Background(), req)
 	if err != nil {
 		t.Fatalf("handler %q returned error: %v", st.Tool.Name, err)

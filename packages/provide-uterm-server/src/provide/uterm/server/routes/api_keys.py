@@ -15,8 +15,10 @@ from provide.uterm.server.audit import audit_event
 from provide.uterm.server.routes._helpers import authz as _authz
 from provide.uterm.server.routes._helpers import principal as _principal
 from provide.uterm.server.routes._helpers import source_ip as _source_ip
+from provide.uterm.server.routes._helpers import whole_number
 
 _ALLOWED_ROLE_SCOPES = frozenset({"viewer", "operator", "admin"})
+_NO_TENANT = "an API key belongs to the tenant of whoever creates it, and this login has no tenant"
 
 
 def create_api_keys_router() -> APIRouter:
@@ -44,7 +46,7 @@ def create_api_keys_router() -> APIRouter:
         scopes_raw = payload.get("scopes")
         if not isinstance(scopes_raw, list):
             raise HTTPException(status_code=422, detail="scopes must be a list of role scopes")
-        scopes = frozenset(str(s).strip() for s in scopes_raw if str(s).strip())
+        scopes = frozenset(str(s) for s in scopes_raw)
         if not scopes:
             raise HTTPException(status_code=422, detail="scopes must include at least one role scope")
         invalid_scopes = sorted(scope for scope in scopes if scope not in _ALLOWED_ROLE_SCOPES)
@@ -55,22 +57,19 @@ def create_api_keys_router() -> APIRouter:
             )
         if "tenant_id" in payload:
             raise HTTPException(status_code=422, detail="tenant_id is server-assigned and cannot be supplied")
-        expires_in_s = payload.get("expires_in_s")
-        if expires_in_s is not None:
-            expires_in_s = int(expires_in_s)
-            if expires_in_s < 60:
-                raise HTTPException(status_code=422, detail="expires_in_s must be >= 60")
-        # Tenant is derived from the authenticated principal, never client input:
-        # a tenant-scoped admin mints keys bound to their own tenant (isolated);
-        # a system admin (no tenant) mints tenant-less system keys.
+        expires_in_s = whole_number(payload, "expires_in_s")
+        if expires_in_s is not None and expires_in_s < 60:
+            raise HTTPException(status_code=422, detail="expires_in_s must be >= 60")
+        # The tenant is the authenticated principal's, never client input. A key
+        # without one would log in nowhere.
         tenant = principal.tenant_id
-        if tenant:
-            raw_key, record = store.create_for_tenant(tenant, name, scopes=scopes, expires_in_s=expires_in_s)
-        else:
-            raw_key, record = store.create(name, scopes=scopes, expires_in_s=expires_in_s)
+        if not tenant:
+            raise HTTPException(status_code=403, detail=_NO_TENANT)
+        raw_key, record = store.create_for_tenant(tenant, name, scopes=scopes, expires_in_s=expires_in_s)
         audit_event(
             "api_key.create",
             principal=principal.subject_id,
+            tenant_id=principal.tenant_id,
             source_ip=_source_ip(request),
             detail={"key_id": record.key_id, "name": name, "tenant_id": record.tenant_id},
         )
@@ -128,11 +127,13 @@ def create_api_keys_router() -> APIRouter:
         revoked = store.revoke_for_tenant(key_id, tenant) if tenant else store.revoke(key_id)
         if not revoked:
             raise HTTPException(status_code=404, detail=f"unknown key: {key_id}")
+        request.app.state.uterm_visits.right_withdrawn()
         audit_event(
             "api_key.revoke",
             principal=principal.subject_id,
+            tenant_id=principal.tenant_id,
             source_ip=_source_ip(request),
-            detail={"key_id": key_id},
+            detail={"key_id": key_id, "tenant_id": store.tenant_of(key_id)},
         )
         return {"ok": True, "key_id": key_id}
 

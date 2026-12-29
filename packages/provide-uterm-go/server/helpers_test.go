@@ -31,9 +31,6 @@ func TestSmallHelpers(t *testing.T) {
 	if clampInt(5, 1, 3) != 3 || clampInt(0, 1, 3) != 1 || clampInt(2, 1, 3) != 2 {
 		t.Fatal("clampInt")
 	}
-	if truncate("abcdef", 3) != "abc" || truncate("ab", 5) != "ab" {
-		t.Fatal("truncate")
-	}
 	if strDefault("", "d") != "d" || strDefault("x", "d") != "x" {
 		t.Fatal("strDefault")
 	}
@@ -79,21 +76,9 @@ func TestBridgeHelpers(t *testing.T) {
 			t.Fatalf("wsHijackErrorMessage(%q)=%q", c.in, got)
 		}
 	}
-	if extractPromptID(nil) != nil {
-		t.Fatal("extractPromptID nil")
-	}
-	if extractPromptID(map[string]any{"prompt_detected": map[string]any{"prompt_id": "p1"}}) != "p1" {
-		t.Fatal("extractPromptID value")
-	}
-	if extractPromptID(map[string]any{"prompt_detected": "nope"}) != nil {
-		t.Fatal("extractPromptID non-map")
-	}
-	if intField(map[string]any{"x": 3}, "x", 0) != 3 || intField(nil, "x", 9) != 9 {
-		t.Fatal("intField")
-	}
 }
 
-func TestSourceIPAndQueryInt(t *testing.T) {
+func TestSourceIP(t *testing.T) {
 	r := httptest.NewRequest("GET", "/x?n=250", http.NoBody)
 	r.RemoteAddr = "10.0.0.5:1234"
 	if sourceIP(r) != "10.0.0.5" {
@@ -103,30 +88,9 @@ func TestSourceIPAndQueryInt(t *testing.T) {
 	if sourceIP(r) != "unknown" {
 		t.Fatal("sourceIP empty")
 	}
-	if queryInt(r, "n", 10, 1, 100) != 100 { // clamped to max
-		t.Fatal("queryInt clamp max")
-	}
-	if queryInt(r, "missing", 7, 1, 100) != 7 {
-		t.Fatal("queryInt default")
-	}
-	r2 := httptest.NewRequest("GET", "/x?n=bad", http.NoBody)
-	if queryInt(r2, "n", 5, 1, 100) != 5 {
-		t.Fatal("queryInt unparseable")
-	}
-	r3 := httptest.NewRequest("GET", "/x?n=0", http.NoBody)
-	if queryInt(r3, "n", 5, 2, 100) != 2 {
-		t.Fatal("queryInt clamp min")
-	}
 }
 
-func TestDecodeJSONBodyAndFrames(t *testing.T) {
-	if m, ok := decodeJSONBody(httptest.NewRequest("POST", "/", http.NoBody)); !ok || len(m) != 0 {
-		t.Fatal("empty body")
-	}
-	bad := httptest.NewRequest("POST", "/", strings.NewReader("{bad"))
-	if _, ok := decodeJSONBody(bad); ok {
-		t.Fatal("malformed body should fail")
-	}
+func TestEncodeControlFrames(t *testing.T) {
 	// encodeControlMap / encodeFrameControl produce a decodable control frame.
 	payload, err := encodeControlMap(map[string]any{"type": "ping"})
 	if err != nil || !strings.Contains(payload, "ping") {

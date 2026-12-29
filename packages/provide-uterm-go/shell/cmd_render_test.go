@@ -13,8 +13,6 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,12 +55,11 @@ func makeGIF(t *testing.T, n int) []byte {
 
 func serveBytes(t *testing.T, data []byte) (*CommandDispatcher, string) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(data)
 	}))
-	t.Cleanup(srv.Close)
 	d := newDispatcher(nil)
-	d.client = srv.Client()
+	d.web = srv.Client().Transport
 	return d, srv.URL
 }
 
@@ -136,17 +133,6 @@ func TestRenderFPSOverride(t *testing.T) {
 	}
 }
 
-func TestRenderFileURL(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "test.png")
-	if err := os.WriteFile(p, makePNG(t), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	d := newDispatcher(nil)
-	if got := dispatchText(t, d, "render file://"+p); !strings.Contains(got, "▄") {
-		t.Fatalf("= %q", got)
-	}
-}
-
 func TestRenderBadScheme(t *testing.T) {
 	d := newDispatcher(nil)
 	if got := dispatchText(t, d, "render ftp://example.com/x.png"); !strings.Contains(got, "unsupported URL scheme") {
@@ -157,10 +143,10 @@ func TestRenderBadScheme(t *testing.T) {
 func TestRenderNetworkError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := srv.URL
-	client := srv.Client()
+	web := srv.Client().Transport
 	srv.Close()
 	d := newDispatcher(nil)
-	d.client = client
+	d.web = web
 	if got := dispatchText(t, d, "render "+url); !strings.Contains(got, "cannot fetch") {
 		t.Fatalf("= %q", got)
 	}
@@ -176,13 +162,6 @@ func TestRenderInvalidImage(t *testing.T) {
 func TestRenderUnknownMode(t *testing.T) {
 	d := newDispatcher(nil)
 	if got := dispatchText(t, d, "render --mode rainbow http://x/y.png"); !strings.Contains(got, "unknown mode") {
-		t.Fatalf("= %q", got)
-	}
-}
-
-func TestRenderFileNotFound(t *testing.T) {
-	d := newDispatcher(nil)
-	if got := dispatchText(t, d, "render file:///nonexistent/path/image.png"); !strings.Contains(got, "file not found") {
 		t.Fatalf("= %q", got)
 	}
 }

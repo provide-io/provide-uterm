@@ -133,18 +133,28 @@ type pyServer struct {
 	waitErr  error
 }
 
+// The dedicated CI step provisions both runtimes. Missing tools there must
+// fail the job, while ordinary Go-only development may skip this test.
+func interopUnavailable(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("UTERM_REQUIRE_GO_INTEROP") == "1" {
+		t.Fatalf(format, args...)
+	}
+	t.Skipf(format, args...)
+}
+
 // startPyServer launches the server and blocks until it is healthy and has
-// issued a dev token. It skips (never fails) when uv or the Python deps are
+// issued a dev token. It normally skips when uv or the Python deps are
 // unavailable, and registers its own teardown via t.Cleanup.
 func startPyServer(t *testing.T, ctx context.Context) *pyServer {
 	t.Helper()
 
 	if _, err := exec.LookPath("uv"); err != nil {
-		t.Skip("uv not on PATH; skipping live Python interop test")
+		interopUnavailable(t, "uv not on PATH")
 	}
 	root, ok := repoRoot()
 	if !ok {
-		t.Skip("monorepo root not found; skipping live Python interop test")
+		interopUnavailable(t, "monorepo root not found")
 	}
 
 	port := freePort(t)
@@ -168,7 +178,7 @@ func startPyServer(t *testing.T, ctx context.Context) *pyServer {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	if err := cmd.Start(); err != nil {
-		t.Skipf("could not start `uv run uterm server` (%v); skipping live interop", err)
+		interopUnavailable(t, "could not start `uv run uterm server` (%v)", err)
 	}
 
 	srv := &pyServer{
@@ -200,7 +210,7 @@ func (s *pyServer) waitHealthy(t *testing.T, ctx context.Context) {
 		case <-s.waitDone:
 			log := s.log.String()
 			if looksLikeMissingDeps(log) {
-				t.Skipf("Python server deps unavailable (exit: %v); skipping live interop\n%s", s.waitErr, tail(log))
+				interopUnavailable(t, "Python server deps unavailable (exit: %v)\n%s", s.waitErr, tail(log))
 			}
 			t.Fatalf("Python server exited before healthy (%v):\n%s", s.waitErr, tail(log))
 		default:

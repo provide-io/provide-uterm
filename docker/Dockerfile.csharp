@@ -27,8 +27,8 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/provide-uterm-frontend/package.json packages/provide-uterm-frontend/package.json
 COPY packages/provide-uterm-app/package.json packages/provide-uterm-app/package.json
-# provide-uterm-app depends on the provide-uterm-ts workspace; --ignore-scripts
-# skips node-pty's node-gyp build. See Dockerfile.server for the rationale.
+# provide-uterm-app depends on the provide-uterm-ts workspace. No install
+# script has to run. See Dockerfile.server for the rationale.
 COPY packages/provide-uterm-ts/package.json packages/provide-uterm-ts/package.json
 RUN npm ci --ignore-scripts
 COPY scripts/ scripts/
@@ -82,7 +82,6 @@ COPY docker/server.toml /etc/uterm/server.toml
 EXPOSE 27780
 USER $APP_UID
 
-ENV ASPNETCORE_URLS=http://0.0.0.0:27780 \
-    UTERM_FRONTEND_DIR=/app/frontend
+ENV ASPNETCORE_URLS=http://0.0.0.0:27780
 
-ENTRYPOINT ["./uterm", "server", "--config", "/etc/uterm/server.toml", "--host", "0.0.0.0", "--port", "27780"]
+ENTRYPOINT ["./uterm", "server", "--config", "/etc/uterm/server.toml", "--frontend-dir", "/app/frontend", "--host", "0.0.0.0", "--port", "27780"]

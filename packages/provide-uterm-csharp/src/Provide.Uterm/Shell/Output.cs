@@ -4,11 +4,12 @@
 //
 
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Provide.Uterm.Shell;
 
 /// <summary>ANSI helpers. Port of packages/provide-uterm-go/shell/output.go (byte-aligned with Python).</summary>
-public static class ShellOutput
+public static partial class ShellOutput
 {
     public const string Reset = "\x1b[0m";
     public const string Bold = "\x1b[1m";
@@ -23,8 +24,14 @@ public static class ShellOutput
 
     public static readonly string Prompt = Green + "❯" + Reset + " ";
     public static readonly string Banner =
-        Bold + Cyan + "ushell" + Reset + " " + Dim + "— Python REPL inside your terminal" + Reset + "\r\n" +
+        Bold + Cyan + "ushell" + Reset + " " + Dim + "— a small command shell in your terminal" + Reset + "\r\n" +
         Dim + "Type " + Reset + "help" + Dim + " for available commands." + Reset + "\r\n\r\n";
+
+    /// <summary>What somebody else wrote, without what a terminal would obey.</summary>
+    public static string Plain(string text) => Control().Replace(text, "\ufffd");
+
+    [GeneratedRegex("[\\x00-\\x1f\\x7f-\\x9f]")]
+    private static partial Regex Control();
 
     public static string ErrorMsg(string text) => Red + "error:" + Reset + " " + text + "\r\n";
     public static string InfoMsg(string text) => Dim + text + Reset + "\r\n";
@@ -55,47 +62,23 @@ public static class ShellOutput
             return InfoMsg("(no results)");
         }
 
-        var ncols = 0;
-        foreach (var r in rows)
-        {
-            if (r.Count > ncols)
-            {
-                ncols = r.Count;
-            }
-        }
-
+        // zip(*rows) in the reference stops at the shortest row, headers included.
+        var ncols = rows.Min(r => r.Count);
+        if (headers is { Count: > 0 }) ncols = Math.Min(ncols, headers.Count);
         var widths = new int[ncols];
-        foreach (var r in rows)
+        for (var i = 0; i < ncols; i++)
         {
-            for (var i = 0; i < r.Count; i++)
-            {
-                var w = r[i].Length; // ASCII table cells like Go's rune count for ASCII
-                if (w > widths[i])
-                {
-                    widths[i] = w;
-                }
-            }
-        }
-
-        if (headers is not null)
-        {
-            for (var i = 0; i < headers.Count && i < ncols; i++)
-            {
-                var w = headers[i].Length;
-                if (w > widths[i])
-                {
-                    widths[i] = w;
-                }
-            }
+            widths[i] = rows.Max(row => row[i].EnumerateRunes().Count());
+            if (headers is { Count: > 0 }) widths[i] = Math.Max(widths[i], headers[i].EnumerateRunes().Count());
         }
 
         var lines = new List<string>();
-        if (headers is not null)
+        if (headers is { Count: > 0 })
         {
             var cells = new List<string>();
-            for (var i = 0; i < headers.Count; i++)
+            for (var i = 0; i < ncols; i++)
             {
-                var w = i < widths.Length ? widths[i] : 0;
+                var w = widths[i];
                 cells.Add(Bold + PadRight(headers[i], w) + Reset);
             }
 
@@ -106,10 +89,10 @@ public static class ShellOutput
 
         foreach (var r in rows)
         {
-            var cells = new string[r.Count];
-            for (var i = 0; i < r.Count; i++)
+            var cells = new string[ncols];
+            for (var i = 0; i < ncols; i++)
             {
-                var w = i < widths.Length ? widths[i] : 0;
+                var w = widths[i];
                 cells[i] = PadRight(r[i], w);
             }
 
@@ -121,11 +104,12 @@ public static class ShellOutput
 
     public static string PadRight(string s, int w)
     {
-        if (s.Length >= w)
+        var count = s.EnumerateRunes().Count();
+        if (count >= w)
         {
             return s;
         }
 
-        return s + new string(' ', w - s.Length);
+        return s + new string(' ', w - count);
     }
 }

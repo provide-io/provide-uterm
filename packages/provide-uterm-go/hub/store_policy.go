@@ -16,8 +16,10 @@ import (
 // off provide.uterm.server.bridge.identity.Principal.
 type Principal struct {
 	SubjectID string
-	Roles     map[string]bool
-	Claims    map[string]any
+	// TenantID is the tenant within which SubjectID is a name.
+	TenantID *string
+	Roles    map[string]bool
+	Claims   map[string]any
 }
 
 // IdentityProvider resolves a principal for a browser connection. Port of the
@@ -63,10 +65,14 @@ var errRoleResolveTimeout = errors.New("role resolver timed out")
 // PolicyContext is the context handed to a policy gate. Port of ext.PolicyContext.
 type PolicyContext struct {
 	WorkerID string
-	ClientID string
-	Role     *string
-	Action   *string
-	Metadata map[string]any
+	// ClientID is a name within TenantID: the same one in another tenant is somebody
+	// else. SessionTenantID is the tenant of the session.
+	ClientID        string
+	TenantID        *string
+	SessionTenantID *string
+	Role            *string
+	Action          *string
+	Metadata        map[string]any
 }
 
 // validRoles is the accepted role set (mirrors {"viewer","operator","admin"}).
@@ -128,6 +134,10 @@ func (s *StateStore) runResolver(ctx context.Context, ws BrowserConn, workerID s
 
 // PreparePolicyContext builds a [PolicyContext] for a browser WS + worker. Port
 // of prepare_policy_context. action may be nil.
+//
+// It is about whoever the connection was let in as. The identity provider is asked only
+// where nobody was: this runs for every key that is typed, and what let somebody in may
+// be used up.
 func (s *StateStore) PreparePolicyContext(
 	ctx context.Context, ws BrowserConn, workerID string, action *string,
 ) (PolicyContext, error) {
@@ -140,17 +150,30 @@ func (s *StateStore) PreparePolicyContext(
 	}
 	s.lock.Unlock()
 
-	var principal any
-	if s.identityProvider != nil {
-		p, err := s.identityProvider.ResolvePrincipal(ctx, ws)
-		if err != nil {
+	principal := principalFromWS(ws)
+	if principal == nil && s.identityProvider != nil {
+		var err error
+		if principal, err = s.identityProvider.ResolvePrincipal(ctx, ws); err != nil {
 			return PolicyContext{}, err
 		}
-		principal = p
-	} else {
-		principal = principalFromWS(ws)
 	}
 
+	pc := s.policyContextFor(principal, workerID, action, role)
+	pc.SessionTenantID = s.SessionTenant(workerID)
+	return pc, nil
+}
+
+// SessionTenant is the tenant that the session is of, or nil. Port of session_tenant.
+func (s *StateStore) SessionTenant(workerID string) *string {
+	if s.TenantOf == nil {
+		return nil
+	}
+	return s.TenantOf(workerID)
+}
+
+// policyContextFor is the [PolicyContext] of principal, whose roles beat role.
+// Port of policy_context_for.
+func (s *StateStore) policyContextFor(principal any, workerID string, action, role *string) PolicyContext {
 	pr, isPrincipal := principalObj(principal)
 	if principalTruthy(principal) && isPrincipal {
 		roles := s.mapRoles(pr)
@@ -165,9 +188,10 @@ func (s *StateStore) PreparePolicyContext(
 	}
 
 	clientID := "anonymous"
+	var tenant *string
 	if principalTruthy(principal) {
 		if isPrincipal {
-			clientID = pr.SubjectID
+			clientID, tenant = pr.SubjectID, pr.TenantID
 		} else if str, ok := principal.(string); ok {
 			clientID = str
 		}
@@ -191,10 +215,11 @@ func (s *StateStore) PreparePolicyContext(
 	return PolicyContext{
 		WorkerID: workerID,
 		ClientID: clientID,
+		TenantID: tenant,
 		Role:     role,
 		Action:   action,
 		Metadata: metadata,
-	}, nil
+	}
 }
 
 // mapRoles maps a principal to a role set. Port of _map_roles.

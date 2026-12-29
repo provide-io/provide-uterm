@@ -6,9 +6,9 @@
 /**
  * The HTTP application: a request goes in, a response comes out.
  *
- * Port of what `provide.uterm.server.app.routes_wiring` assembles — the
- * health router, the shared session routes, and the `require_authenticated`
- * dependency that sits in front of everything but the probes.
+ * Port of what `provide.uterm.server.app.routes_wiring` assembles: the probes,
+ * and the `require_authenticated` dependency that sits in front of everything
+ * else. What there is besides is in `features.ts`.
  *
  * Framework-neutral on purpose. Node's `http` and a Worker's `fetch` both hand
  * over a method, a URL and some headers, and this needs nothing else; the
@@ -28,80 +28,85 @@
  *   message for either is an oracle for whether a guess was well-formed.
  */
 
-import { API_ROUTES, type RouteDef } from "../api-routes/index.ts";
-import type { InputMode } from "../hub/index.ts";
-import {
-  ANONYMOUS_SUBJECT,
-  type AuthSettings,
-  resolveJwtPrincipal,
-  type ServerPrincipal,
-} from "../serverauth/index.ts";
+import type { CaptureStateStore } from "../capturestate/index.ts";
+import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
+import type { OutboundWay } from "../egress/index.ts";
+import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
+import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
-import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin } from "./authorization.ts";
-import { healthReport, livenessReport, readinessReport } from "./health.ts";
-import { handleHijackRequest, INPUT_MODES, readJsonBody as readBody } from "./hijack-routes.ts";
-import { type RecordingAccess, recordingHandlers } from "./recording-routes.ts";
-import { bindApiRoutes, matchesShape, type RouteHandler } from "./route-binding.ts";
-import type { SessionHub } from "./session-hub.ts";
-import { filterSessions, type SessionListQuery, type SessionRegistry } from "./session-registry.ts";
-import type { SessionDefinition } from "./session-status.ts";
-import { isObject, sessionUpdate } from "./session-update.ts";
+import { requestScope } from "../telemetry/request.ts";
+import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
+import { EventStreams } from "./event-streams.ts";
 import {
-  isShareSubjectOf,
-  SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
-  ShareViewerRevocations,
-  ShareViewerSubjectRevocationsFullError,
-  VIEWER_REVOKED_CLOSE_CODE,
-  VIEWER_REVOKED_REASON,
-} from "./viewer-revocation.ts";
-
-/** The refusal every unauthenticated request gets, whatever it asked for. */
-export const UNAUTHENTICATED_DETAIL = "authentication required";
-
-/** What a mode nobody defined is refused with. It names both permitted values. */
-export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
-
-/** The capabilities this server implements, as the shared table names them. */
-export const SERVED_CAPABILITIES: readonly string[] = [
-  "sessions.list",
-  "sessions.get",
-  "sessions.update",
-  "sessions.snapshot",
-  "sessions.set_mode",
-  "sessions.recording",
-  "sessions.recording_entries",
-  "sessions.recording_download",
-];
-
-/** How a session's connector is reached, when one is running. */
-export interface ConnectorAccess {
-  /** True when the connector needs no restart. */
-  reconfigure?(definition: SessionDefinition): boolean;
-  /** Tell a running connector its input mode changed. */
-  setMode(sessionId: string, mode: InputMode): Promise<void>;
-}
+  type AppServices,
+  type FeatureRoute,
+  refusal,
+  type Stop,
+  UNAUTHENTICATED,
+  unauthenticated,
+} from "./feature.ts";
+import { FEATURES } from "./features.ts";
+import type { GatewayLogins } from "./gateway-login.ts";
+import { gatewayLoginsOf } from "./gateways.ts";
+import { healthReport, livenessReport, readinessReport, serverFeatures } from "./health.ts";
+import { guardedAnswer, guardedSocket, visitAt } from "./open-doors.ts";
+import { OutputPolicyUnavailableError } from "./output-policy.ts";
+import type { RecordingAccess } from "./recording-routes.ts";
+import { identityProviderFor, type RequestAuthSettings, requestCaller, upgradeCaller } from "./request-auth.ts";
+import { loggedRequest } from "./request-log.ts";
+import { matchesShape } from "./route-binding.ts";
+import { featureRoutes, isAt, pathParams, type ServerRoute, SOCKET_ROUTES } from "./server-routes.ts";
+import type { SessionHub } from "./session-hub.ts";
+import type { SessionLifecycle } from "./session-lifecycle.ts";
+import type { SessionRegistry } from "./session-registry.ts";
+import type { SocketHandler } from "./ws/connection.ts";
+import { OriginGate } from "./ws/origin-gate.ts";
 
 /** What a server app is built with. */
 export interface ServerAppOptions {
-  blockPrivate?: boolean;
   registry: SessionRegistry;
-  auth: AuthSettings;
+  auth: RequestAuthSettings;
   /** The hub the lease routes arbitrate through. */
   hub: SessionHub;
-  /** The running connectors, for the routes that change one. */
-  connectors: ConnectorAccess;
+  /** What makes, changes, runs and removes sessions. */
+  sessions: SessionLifecycle;
+  /** The captured sessions that outlive a restart and those that ended, if they are kept. */
+  captureState?: CaptureStateStore | undefined;
   /** Where recordings are read back from: bootstrap supplies the runtimes. */
   recordings: RecordingAccess;
   /** The version health reports. */
   version: string;
-  /** Which store is behind the control plane, as health reports it. */
-  controlPlaneBackend: string;
+  /** Where state is kept, across a restart if it is on disk. In memory unless given. Closed by the application. */
+  controlPlane?: ControlPlane | undefined;
   /** When the process started, in seconds. */
   startupTime: number;
+  /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
+  outbound?: OutboundWay | undefined;
   /** The clock, in seconds. The runtime's own unless a test says otherwise. */
   now?: (() => number) | undefined;
   /** Where audit records go. The runtime's own logger unless one is supplied. */
   logger?: Logger | undefined;
+  /** The audit chain to write them to as well, if one is kept. */
+  auditChain?: AuditChainSettings | undefined;
+  /** The pages besides this server's own that may open a WebSocket: `server.allowed_origins`. */
+  allowedOrigins?: readonly string[] | undefined;
+  /** Let anybody the server knows watch a worker that has no session: `auth.allow_adhoc_browser_observers`. */
+  allowAdhocBrowserObservers?: boolean | undefined;
+  /** Every WebSocket is an admin's. For end-to-end tests of a browser; never for a server others can reach. */
+  testMode?: boolean | undefined;
+  /** The whole configuration, as the schema reads it. The defaults unless given. */
+  config?: Readonly<Record<string, unknown>> | undefined;
+  /** Every counter there is, live. */
+  metrics?: ReadonlyMap<string, number> | undefined;
+  /** What the server says about its own settings. Read off `config` unless given. */
+  posture?: SecurityPosture | undefined;
+  /** Let session webhooks go to this machine: the effective permission, which only bootstrap works out. */
+  allowLoopbackDestinations?: boolean | undefined;
+  /** Where the built frontend is. Without it the pages are there and its files are not. */
+  frontendDir?: string | undefined;
+  /** What every response carries besides its own headers. */
+  securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }
 
 /** A built application. */
@@ -117,6 +122,19 @@ export interface ServerApp {
    */
   handle(request: Request, clientAddress?: string): Promise<Response>;
   /**
+   * What to do with a request to upgrade to a WebSocket: the conversation to
+   * have once it is accepted, or the answer that refuses it.
+   */
+  upgrade(request: Request, clientAddress?: string): Promise<Response | SocketHandler>;
+  /**
+   * Begin what is done in the background, before anything serves the application.
+   *
+   * @returns What ends it: from then on the application is not ready, and the
+   *   promise resolves when nothing is left running.
+   * @throws {Error} When a part of it cannot begin. Nothing is left running then.
+   */
+  start(): Promise<Stop>;
+  /**
    * Whether startup finished.
    *
    * Settable because it is: the probes answer differently before and after, and a
@@ -124,573 +142,225 @@ export interface ServerApp {
    * could not yet serve.
    */
   ready: boolean;
-}
-
-/** One endpoint that is this runtime's own rather than the shared contract's. */
-interface OperationalRoute {
-  method: string;
-  path: string;
-  answer: (app: BuiltApp) => { status: number; body: unknown };
+  /** Every route there is, and which of them anybody may ask. */
+  readonly routes: readonly ServerRoute[];
 }
 
 /** The parts of the app an operational handler reads. */
 interface BuiltApp {
   options: ServerAppOptions;
+  controlPlane: ControlPlane;
   ready: boolean;
 }
 
-/**
- * The probes, which carry no authentication.
- *
- * They are not in `api-routes` because they are not part of the shared
- * contract: the Worker has its own liveness story. They are still routed from
- * a table, so that a wrong method on one is a 405 rather than a 404 — the
- * difference between telling a client to fix its verb and sending it looking
- * for another endpoint.
- *
- * Every one of them is public, and there is no flag here saying so. The
- * reference has exactly one authenticated endpoint outside the shared
- * contract — `/api/security-posture`, which reports the deployment's own
- * relaxations and must never be anonymous — and this port does not serve it.
- * A flag for a case nothing takes would be a guard nothing runs.
- */
-const OPERATIONAL: readonly OperationalRoute[] = [
-  {
-    method: "GET",
-    path: "/api/health",
-    answer: (app) =>
+/** What a probe answers. */
+type Probe = (app: BuiltApp) => { status: number; body: unknown };
+
+/** The probes, which carry no authentication, by path. */
+const PROBES = new Map<string, Probe>([
+  [
+    "/api/health",
+    (app) =>
       healthReport({
         registryAttached: true,
         ready: app.ready,
         startupTime: app.options.startupTime,
+        features: serverFeatures(app.options.config ?? SERVER_CONFIG_DEFAULTS),
         version: app.options.version,
         activeSessions: app.options.registry.size,
-        controlPlaneBackend: app.options.controlPlaneBackend,
+        controlPlaneBackend: app.controlPlane.backend,
         now: (app.options.now ?? (() => Date.now() / 1000))(),
       }),
-  },
-  { method: "GET", path: "/healthz", answer: () => livenessReport() },
-  { method: "GET", path: "/readyz", answer: (app) => readinessReport(app.ready) },
-];
+  ],
+  ["/healthz", () => livenessReport()],
+  ["/readyz", (app) => readinessReport(app.ready)],
+]);
 
-/**
- * The viewer-revocation route, `POST /api/sessions/{session_id}/viewers/revoke`.
- *
- * Runtime-native like the lease routes, not part of the shared contract: the
- * Worker has no share-viewer grant to revoke.
- */
-const VIEWERS_REVOKE_PATH = /^\/api\/sessions\/([^/]+)\/viewers\/revoke$/;
-
-/** A session id the reference's route grammar accepts. */
-const SESSION_ID = /^[\w-]+$/;
-
-/** One refusal, in the shape the reference's framework emits. */
-function refusal(status: number, detail: string, headers: Record<string, string> = {}): Response {
-  return Response.json({ detail }, { status, headers });
-}
-
-/** A surrogate that is not half of a pair. */
-const LONE_SURROGATE = /\p{Cs}/u;
-
-/** JSON's own whitespace (RFC 8259), the only blank a revoke body may be. */
-const JSON_WHITESPACE = /^[ \t\r\n]+|[ \t\r\n]+$/g;
-
-/**
- * The share subject a revoke body names, `undefined` to revoke every share
- * viewer, or the refusal to answer with.
- *
- * No body, a blank one, `null` and `{}` all mean the whole session, as before
- * the body existed (`null` is "no body" across the ports, as in the reference's
- * optional bodies). Anything else must be exactly `{"subject": "<string>"}`:
- * an unknown key (a misspelt `subject`) or a `null` subject is refused rather
- * than read as "every viewer", which would close sockets the caller meant to
- * leave open. Invalid UTF-8 and a byte-order mark are refused, as in the other
- * ports.
- */
-async function requestedSubject(request: Request, sessionId: string): Promise<string | undefined | Response> {
-  const invalid = (): Response => refusal(422, "invalid request body");
-  const raw = await cappedBody(request);
-  if (raw === undefined) {
-    return invalid();
-  }
-  let body: unknown;
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw).replace(JSON_WHITESPACE, "");
-    if (text === "") {
-      return undefined;
-    }
-    body = JSON.parse(text);
-  } catch {
-    return invalid();
-  }
-  if (body === null) {
-    return undefined;
-  }
-  if (typeof body !== "object" || Array.isArray(body)) {
-    return invalid();
-  }
-  const keys = Object.keys(body);
-  if (keys.some((key) => key !== "subject")) {
-    return invalid();
-  }
-  if (keys.length === 0) {
-    return undefined;
-  }
-  const subject: unknown = (body as { subject: unknown }).subject;
-  // JSON can spell a lone surrogate, which is not text: in a `u` pattern a
-  // surrogate code point only matches when it is not half of a pair.
-  if (typeof subject !== "string" || LONE_SURROGATE.test(subject)) {
-    return invalid();
-  }
-  return isShareSubjectOf(subject, sessionId)
-    ? subject
-    : refusal(422, "subject must be a share subject of this session");
-}
-
-/**
- * A request's body, or `undefined` once it runs past
- * {@link SHARE_VIEWER_REVOKE_BODY_MAX_BYTES}: reading stops at the chunk that
- * crosses the cap and the rest is never read, since the largest body worth
- * reading is a 512-byte subject in its envelope.
- */
-async function cappedBody(request: Request): Promise<Uint8Array | undefined> {
-  if (request.body === null) {
-    return new Uint8Array();
-  }
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.length;
-    if (size > SHARE_VIEWER_REVOKE_BODY_MAX_BYTES) {
-      await reader.cancel();
-      return undefined;
-    }
-    chunks.push(chunk.value);
-  }
-  const whole = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    whole.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return whole;
-}
-
-/** A revoke's answer: the cutoff, the close a revoked socket would get, and any subject applied. */
-function revokedResponse(sessionId: string, revokedAt: number, subject?: string): Response {
-  return Response.json({
-    session_id: sessionId,
-    revoked_at: revokedAt,
-    closed: 0,
-    close_code: VIEWER_REVOKED_CLOSE_CODE,
-    close_reason: VIEWER_REVOKED_REASON,
-    // The subject that was applied, so a caller can see its body was honoured.
-    // Absent for a whole-session revoke, whose answer keeps its original shape.
-    ...(subject === undefined ? {} : { subject }),
-  });
-}
-
-/** The one answer both ways of failing to authenticate produce. */
-function unauthenticated(): Response {
-  return refusal(401, UNAUTHENTICATED_DETAIL);
-}
-
-/** An integer query parameter, or a refusal when it is outside its bounds. */
-function boundedInteger(raw: string | null, fallback: number, low: number, high: number): number | undefined {
-  if (raw === null) {
-    return fallback;
-  }
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < low || value > high) {
-    return undefined;
-  }
-  return value;
-}
-
-/**
- * Annotate a snapshot with how old it is and where it came from.
- *
- * Ports `SessionRegistry._stamp_snapshot_freshness` from the Python reference.
- * A snapshot carries a `ts` and nothing else about its provenance, so a client
- * polling this endpoint sees a screen with no way to tell "the terminal is
- * idle" from "the worker stopped answering an hour ago" — both render as the
- * same unchanging screen.
- *
- * `snapshot_source` is always `"cache"` here, and `snapshot_requested` always
- * `false`: this hub has no `waitForSnapshot`, so there is no way to ask the
- * worker for a fresh screen. That is exactly what the reference reports for a
- * read with no `wait_ms`, so the answers agree — but a caller cannot force a
- * round trip against this implementation the way it can against the reference.
- * Porting that needs a polling method on the hub, which is a larger change than
- * this one and is deliberately not smuggled in here.
- */
-export function stampSnapshotFreshness(snapshot: Record<string, unknown>): Record<string, unknown> {
-  const ts = snapshot.ts;
-  // `> 0` rejects the absent-timestamp default of 0, which is not 1970 but "not
-  // set" — dating it would report every such snapshot as decades stale.
-  // Number.isFinite also rejects NaN/Infinity, which JSON can carry in.
-  const usable = typeof ts === "number" && Number.isFinite(ts) && ts > 0;
-  snapshot.snapshot_age_ms = usable
-    ? // Clamped at zero: clock skew between the worker and this process must
-      // not produce a negative age, which says nothing and would sail past any
-      // staleness threshold a consumer compares against.
-      Math.max(0, Math.round(Date.now() - (ts as number) * 1000))
-    : null;
-  snapshot.snapshot_source = "cache";
-  snapshot.snapshot_requested = false;
-  return snapshot;
-}
-
-/**
- * Read the query a session list was asked for.
- *
- * `undefined` means the query itself is invalid, which is a 422 — the
- * reference reaches the same status through its framework's own validation.
- */
-export function parseListQuery(parameters: URLSearchParams): SessionListQuery | undefined {
-  const q = parameters.get("q");
-  if (q !== null && q.length > 200) {
-    return undefined;
-  }
-  const limit = boundedInteger(parameters.get("limit"), 50, 1, 200);
-  const offset = boundedInteger(parameters.get("offset"), 0, 0, Number.MAX_SAFE_INTEGER);
-  if (limit === undefined || offset === undefined) {
-    return undefined;
-  }
-  return {
-    tag: parameters.getAll("tag"),
-    connector_type: parameters.get("connector_type") ?? undefined,
-    visibility: parameters.get("visibility") ?? undefined,
-    state: parameters.get("state") ?? undefined,
-    q: q ?? undefined,
-    sort: parameters.get("sort") ?? "created_at",
-    order: parameters.get("order") ?? "desc",
-    limit,
-    offset,
-  };
-}
-
-/**
- * The handler a capability nobody bound gets.
- *
- * The binding is checked against the *complete* shared inventory rather than
- * the routes selected, so every capability needs an entry even when its route
- * is never selected. The reference does the same, and for the same reason:
- * half a router is worse than none, because what did bind would answer and
- * what did not would 404 as though it had never existed.
- *
- * It raises rather than answering. Reaching it would mean a route was
- * selected whose handler was never written, which is a fault in the wiring
- * and not something a client should be told a status about.
- */
-export async function unservedCapability(): Promise<Response> {
-  throw new Error("unregistered shared API capability invoked");
-}
-
-/** The shared routes this server binds. */
-export const SERVED_ROUTES: readonly RouteDef[] = API_ROUTES.filter((route) =>
-  SERVED_CAPABILITIES.includes(route.capability),
-);
+const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
 
 /** Build the application. */
 export function createServerApp(options: ServerAppOptions): ServerApp {
-  const app: BuiltApp = { options, ready: true };
-  const recordings = options.recordings;
-  const revocations = new ShareViewerRevocations();
+  const controlPlane = options.controlPlane ?? new MemoryControlPlane();
+  const app: BuiltApp = { options, controlPlane, ready: true };
+  const { revocations } = options.hub.authorization;
+  const clock = options.now ?? (() => Date.now() / 1000);
+  const parts: Omit<AppServices, "identity"> = {
+    ...options,
+    controlPlane,
+    audit: new AuditLog(options.logger, options.now),
+    revocations,
+    streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
+    apiKeys: new ApiKeyStore({ now: clock }),
+    clock,
+    shareEnds: [],
+    config: options.config ?? coerceServerConfig(SERVER_CONFIG_DEFAULTS),
+  };
+  const services: AppServices = { ...parts, identity: identityProviderFor(parts) };
+  for (const feature of FEATURES) {
+    feature.install?.(services);
+  }
+  const probes = [...PROBES].map(
+    ([template, probe]): FeatureRoute => ({
+      method: "GET",
+      template,
+      public: true,
+      handle: async () => {
+        const { status, body } = probe(app);
+        return Response.json(body, { status });
+      },
+    }),
+  );
+  const routes = [...probes, ...featureRoutes(services)];
+  const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
-
-  /** The read decision, refusing a share viewer whose access was revoked. */
-  function canRead(principal: ServerPrincipal, session: AuthorizableSession): boolean {
-    return canReadSession(principal, session) && !revocations.revoked(principal, session.session_id);
-  }
-
-  /**
-   * The handler map for one request.
-   *
-   * Rebuilt per request because a handler needs the principal that was
-   * resolved for it and the query it was called with, and the binding is a
-   * table of capability to function with nowhere to put either. Building it
-   * is a filter over forty routes, which is not the cost of anything.
-   */
-  function handlers(request: Request, principal: ServerPrincipal, url: URL): ReadonlyMap<string, RouteHandler> {
-    const registry = options.registry;
-    const map = new Map<string, RouteHandler>();
-    for (const route of API_ROUTES) {
-      map.set(route.capability, unservedCapability);
-    }
-
-    map.set("sessions.list", async () => {
-      const query = parseListQuery(url.searchParams);
-      if (query === undefined) {
-        return refusal(422, "invalid query parameters");
-      }
-      // Filtered by what this caller may read *before* anything is narrowed,
-      // so a paged list never spends its page on sessions it then hides.
-      const visible = registry.statuses().filter((status) => canRead(principal, status));
-      return Response.json(filterSessions(visible, query));
-    });
-
-    map.set("sessions.get", async (context) => {
-      const sessionId = context.params.session_id as string;
-      const definition = registry.definition(sessionId);
-      if (definition === undefined) {
-        return refusal(404, `unknown session: ${sessionId}`);
-      }
-      if (!canRead(principal, definition)) {
-        return refusal(403, "insufficient privileges");
-      }
-      // Present, because its definition is.
-      return Response.json(registry.status(sessionId) as object);
-    });
-
-    map.set("sessions.snapshot", async (context) => {
-      const sessionId = context.params.session_id as string;
-      const definition = registry.definition(sessionId);
-      if (definition === undefined) {
-        return refusal(404, `unknown session: ${sessionId}`);
-      }
-      if (!canRead(principal, definition)) {
-        return refusal(403, "insufficient privileges");
-      }
-      // A session whose worker has never sent a screen answers `null` with a
-      // 200, not a 404: the session exists and has nothing to show yet, which
-      // is a different thing from a session that does not exist.
-      const snapshot = await options.hub.getLastSnapshot(sessionId);
-      return Response.json(snapshot === undefined ? null : stampSnapshotFreshness(snapshot));
-    });
-
-    map.set("sessions.update", async (context) => {
-      const sessionId = context.params.session_id as string;
-      const body: unknown = await request.json().catch(() => null);
-      return registry.write(sessionId, async () => {
-        const current = registry.definition(sessionId);
-        if (!current) return refusal(404, `unknown session: ${sessionId}`);
-        if (!canMutateSession(principal, current, "session.control.update")) {
-          return refusal(403, "insufficient privileges");
-        }
-        if (!isObject(body)) return refusal(422, "invalid request body");
-        if ("owner" in body && !isAdmin(principal)) {
-          return refusal(403, "admin privileges required to reassign owner");
-        }
-        const next = await sessionUpdate(current, body, options.blockPrivate ?? false);
-        if (typeof next === "string") return refusal(422, next);
-        let pending: boolean | undefined;
-        if ("connector_config" in body) {
-          try {
-            const applied =
-              options.connectors.reconfigure?.({ ...next, input_mode: current.input_mode }) ??
-              registry.status(sessionId)?.lifecycle_state !== "running";
-            pending = !applied;
-          } catch (error) {
-            if (!(error instanceof Error)) throw error;
-            return refusal(422, `connector_config rejected: ${error.message}`);
-          }
-        }
-        if ("input_mode" in body) await setSessionMode(sessionId, next.input_mode);
-        if (current !== next) registry.replace(next, pending);
-        return Response.json(registry.status(sessionId));
-      });
-    });
-
-    map.set("sessions.set_mode", async (context) => {
-      const sessionId = context.params.session_id as string;
-      return registry.write(sessionId, async () => {
-        const definition = registry.definition(sessionId);
-        if (definition === undefined) {
-          return refusal(404, `unknown session: ${sessionId}`);
-        }
-        // Existence, then privilege, then the payload — a caller who may not
-        // touch the session learns nothing about whether their body was valid.
-        if (!canMutateSession(principal, definition, "session.control.mode")) {
-          return refusal(403, "insufficient privileges");
-        }
-        const body = await readBody(request);
-        const mode = String(body.input_mode ?? "").trim();
-        if (!INPUT_MODES.has(mode)) {
-          return refusal(422, INPUT_MODE_DETAIL);
-        }
-        await setSessionMode(sessionId, mode as InputMode);
-        registry.setInputMode(sessionId, mode as InputMode);
-        // Present, because its definition is.
-        return Response.json(registry.status(sessionId) as object);
-      });
-    });
-    for (const [capability, handler] of recordingHandlers({
-      registry,
-      recordings,
-      principal,
-      request,
-      url,
-      revocations,
-    })) {
-      map.set(capability, handler);
-    }
-    return map;
-  }
-
-  /**
-   * Move one session between `open` and `hijack`.
-   *
-   * Update both live copies before committing the definition. The hub's copy is what an acquire is refused against, so a port
-   * that changed only the definition would report `hijack` to every reader
-   * while still refusing every lease with "not available in open input mode".
-   *
-   * Opening a session releases whatever is held on it first. In open mode the
-   * lease stops gating input, so leaving one in place would put a holder in
-   * the position of believing they alone are driving a terminal that everyone
-   * can now type into.
-   */
-  async function setSessionMode(sessionId: string, mode: InputMode): Promise<void> {
-    if (mode === "open") {
-      await options.hub.forceReleaseHijack(sessionId);
-    }
-    await options.connectors.setMode(sessionId, mode);
-    await options.hub.setInputMode(sessionId, mode);
-  }
-
-  /**
-   * Who a request is.
-   *
-   * The app's own clock, not the runtime's: a server built with a pinned
-   * clock must verify tokens against the same instant it mints them with, or
-   * it would refuse its own credential.
-   */
-  function principalOf(request: Request): ServerPrincipal {
-    return resolveJwtPrincipal(request.headers, options.auth, options.now);
-  }
-
-  /**
-   * Revoke a session's share viewers, or one share subject of it when the
-   * body names one: record the cutoff and report it.
-   *
-   * The same gate as everything else here — method, credential, grammar,
-   * existence, privilege — and the privilege is `session.control.update`, so
-   * the owner, a session-scoped admin or a global admin. The body is judged
-   * after the gate, so a refused caller's body is never read. No socket can
-   * be open to close, so `closed` is always zero.
-   */
-  async function revokeViewers(
-    request: Request,
-    method: string,
-    sessionId: string,
-    principal: ServerPrincipal,
-    authenticated: boolean,
-  ): Promise<Response> {
-    if (method !== "POST") {
-      return refusal(405, "Method Not Allowed", { Allow: "POST" });
-    }
-    if (!authenticated) {
-      return unauthenticated();
-    }
-    if (!SESSION_ID.test(sessionId)) {
-      return refusal(422, "invalid route path parameters");
-    }
-    const definition = options.registry.definition(sessionId);
-    if (definition === undefined) {
-      return refusal(404, `unknown session: ${sessionId}`);
-    }
-    if (!canMutateSession(principal, definition, "session.control.update")) {
-      return refusal(403, "insufficient privileges");
-    }
-    const subject = await requestedSubject(request, sessionId);
-    if (subject instanceof Response) {
-      return subject;
-    }
-    const now = (options.now ?? (() => Date.now() / 1000))();
-    let revokedAt: number;
-    if (subject !== undefined) {
-      try {
-        revokedAt = revocations.revokeSubject(sessionId, subject, now);
-      } catch (error) {
-        // The two things revokeSubject throws: this session's cap, or the
-        // whole subject table's (ShareViewerRevocationsFullError).
-        return error instanceof ShareViewerSubjectRevocationsFullError
-          ? refusal(429, "too many viewers of this session revoked one by one; revoke them all instead")
-          : refusal(429, "too many viewers revoked one by one; try again later");
-      }
-      return revokedResponse(sessionId, revokedAt, subject);
-    }
-    try {
-      // The embedder's service token is a global admin and revokes for
-      // everyone, so only other callers are held to a per-principal share.
-      const revoker = isAdmin(principal) ? undefined : principal.subject_id;
-      revokedAt = revocations.revoke(sessionId, now, revoker, (evicted) => {
-        // The cap made room by dropping this principal's oldest cutoff, so
-        // that session's earlier share tokens are admitted again: say so.
-        logger.info(
-          {
-            action: "session.viewers.cutoff_evicted",
-            principal: principal.subject_id,
-            session_id: evicted,
-            revoked_session_id: sessionId,
-          },
-          "audit_event",
-        );
-      });
-    } catch {
-      // The one thing revoke throws: ShareViewerRevocationsFullError.
-      return refusal(429, "too many sessions with revoked viewers; try again later");
-    }
-    return revokedResponse(sessionId, revokedAt);
-  }
+  const requestLogger = options.logger ?? getLogger("provide.uterm.server.http");
 
   async function handle(request: Request, clientAddress?: string): Promise<Response> {
     const url = new URL(request.url);
+    const here = routes.filter((one) => isAt(url.pathname, one.template));
+    const route = here.find((one) => one.method === request.method.toUpperCase());
+    const template = route?.template ?? "unmatched";
+    return requestScope(request.headers, template, async () => {
+      const respond = () => answer(request, url, here, route, clientAddress);
+      return secured(await loggedRequest(request, respond, options.hub, requestLogger, template));
+    });
+  }
+
+  /** Every answer carries these, whatever it is. */
+  function secured(response: Response): Response {
+    for (const [name, value] of options.securityHeaders ?? []) {
+      response.headers.append(name, value);
+    }
+    return response;
+  }
+
+  async function answer(
+    request: Request,
+    url: URL,
+    here: FeatureRoute[],
+    route: FeatureRoute | undefined,
+    clientAddress?: string,
+  ): Promise<Response> {
     const path = url.pathname;
     const method = request.method.toUpperCase();
 
-    const onThisPath = OPERATIONAL.filter((route) => route.path === path);
-    if (onThisPath.length > 0) {
-      const route = onThisPath.find((one) => one.method === method);
-      if (route === undefined) {
-        const allowed = [...new Set(onThisPath.map((one) => one.method))].sort();
-        return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
+    // Nothing that is not in the table is answered, whatever the handlers
+    // below would make of it, and nothing in it that is not public before
+    // the caller is known: neither whether a session exists nor the grammar
+    // of an id is for an anonymous caller to probe.
+    if (here.length === 0) {
+      return refusal(404, "Not Found");
+    }
+    if (route === undefined) {
+      const allowed = here.map((one) => one.method).sort();
+      return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
+    }
+    const params = pathParams(path, route.template);
+    if (route.public === true) {
+      return route.handle(services, { request, url, params, principal: anonymousPrincipal(), clientAddress });
+    }
+    const known = await requestCaller(services, { headers: request.headers, clientAddress }, method, path);
+    if (known instanceof Response) {
+      return known;
+    }
+    // A pass for a key that opens nothing is still a pass.
+    if (known.principal.subject_id === ANONYMOUS_SUBJECT && known.gateway === undefined) {
+      options.hub.store.metric("auth_failures_http_total");
+      return refusal(401, UNAUTHENTICATED);
+    }
+    const call = { request, url, params, ...known, clientAddress };
+    try {
+      if (route.door === undefined) {
+        return await route.handle(services, call);
       }
-      const answer = route.answer(app);
-      return Response.json(answer.body, { status: answer.status });
+      const visit = visitAt(route.door, call);
+      return await guardedAnswer(services, visit, request, (guarded) =>
+        route.handle(services, { ...call, request: guarded, visit }),
+      );
+    } catch (error) {
+      if (!(error instanceof OutputPolicyUnavailableError)) {
+        throw error;
+      }
+      // The request is in order, and it is no fault of this server's.
+      requestLogger.warn({ worker_id: error.workerId, error: diagnosticCode(error) }, "output_policy_failed");
+      return refusal(503, "output policy unavailable");
     }
+  }
 
-    const principal = principalOf(request);
-    const authenticated = principal.subject_id !== ANONYMOUS_SUBJECT;
+  /**
+   * Who may open which conversation.
+   *
+   * The page that asks, then the caller, and only then what they ask for:
+   * neither a route nor a session is for somebody the server does not know.
+   */
+  async function upgrade(request: Request, clientAddress?: string): Promise<Response | SocketHandler> {
+    const opened = await open(request, clientAddress);
+    return opened instanceof Response ? secured(opened) : opened;
+  }
 
-    // The lease routes are not part of the shared contract — they are the
-    // hub's own — so they are matched here rather than through the table.
-    // Ahead of it, because nothing in the table claims a `/worker/` path.
-    const lease = await handleHijackRequest(request, {
-      hub: options.hub,
-      registry: options.registry,
-      principal,
-      authenticated,
-      clientAddress,
-      revocations,
-    });
-    if (lease !== undefined) {
-      return lease;
+  async function open(request: Request, clientAddress?: string): Promise<Response | SocketHandler> {
+    const url = new URL(request.url);
+    if (!origins.admits(request.headers, url.protocol === "https:")) {
+      logger.warn({}, "websocket_origin_rejected");
+      return refusal(403, "origin not allowed");
     }
-
-    const revoke = VIEWERS_REVOKE_PATH.exec(path);
-    if (revoke !== null) {
-      return revokeViewers(request, method, revoke[1] as string, principal, authenticated);
+    const known = await upgradeCaller(services, { headers: request.headers, clientAddress }, url.pathname);
+    if (known instanceof Response) {
+      return known;
     }
-
-    // A request for a served route is one whose caller has to have
-    // authenticated. Matched by method and shape, so that a path nobody routes
-    // stays a 404 for everyone and a wrong verb a 405, as in the reference;
-    // that existence is never revealed to a caller who has not identified
-    // themselves; and that a path whose id fails the route's grammar is still
-    // that route's — the reference refuses an anonymous caller before it
-    // validates anything, so the grammar of an id is not something an
-    // anonymous caller can probe.
-    const served = SERVED_ROUTES.some((route) => route.method === method && matchesShape(path, route.template));
-    if (served && !authenticated) {
+    if (known.principal.subject_id === ANONYMOUS_SUBJECT) {
+      options.hub.store.metric("auth_failures_ws_total");
       return unauthenticated();
     }
-    return bindApiRoutes(handlers(request, principal, url), SERVED_ROUTES).dispatch(method, path);
+    const socket = FEATURE_SOCKETS.find((one) => matchesShape(url.pathname, one.template));
+    if (socket === undefined) {
+      return refusal(404, "Not Found");
+    }
+    const params = pathParams(url.pathname, socket.template);
+    const call = { request, url, params, ...known, clientAddress };
+    if (socket.door === undefined) {
+      return socket.open(services, call);
+    }
+    const visit = visitAt(socket.door, call);
+    const opened = await socket.open(services, { ...call, visit });
+    if (opened instanceof Response) {
+      return opened;
+    }
+    const guarded = guardedSocket(services, visit, opened);
+    const { gateway } = known;
+    return gateway
+      ? (connection, gone) => {
+          (gatewayLoginsOf(services) as GatewayLogins).opened(gateway, visit);
+          return guarded(connection, gone);
+        }
+      : guarded;
+  }
+
+  async function start(): Promise<Stop> {
+    const stops: Stop[] = [];
+    const stop = async () => {
+      app.ready = false;
+      await Promise.all(stops.map((one) => one()));
+      // The last thing: what ends may still have something to write down.
+      await controlPlane.close();
+    };
+    try {
+      await controlPlane.migrate();
+      for (const begin of FEATURES.flatMap(({ services: all = [] }) => all)) {
+        stops.push(await begin(services));
+      }
+    } catch (error) {
+      await stop();
+      throw error;
+    }
+    return stop;
   }
 
   return {
+    routes: [...routes, ...SOCKET_ROUTES],
     handle,
+    upgrade,
+    start,
     get ready(): boolean {
       return app.ready;
     },

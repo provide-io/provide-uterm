@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // emptyImage has zero-sized bounds, which png.Encode rejects. It models a
@@ -73,19 +75,14 @@ func (f *flakyGUISession) InjectKey(uint32, bool) error {
 
 func (f *flakyGUISession) Close() error { return nil }
 
-// installGUISession swaps the live console behind the attached session manager
-// for sess, using the manager's own public Replace so the swap is lock-safe.
+// installGUISession swaps the console attached to workerID for sess.
 func installGUISession(t *testing.T, ts *testServer, workerID string, sess *flakyGUISession) {
 	t.Helper()
-	st, err := ts.hub.Registry.Require(workerID)
-	if err != nil {
-		t.Fatalf("require %s: %v", workerID, err)
+	console := NewGraphicalSessionManager()
+	console.Attach(sess, nil, nil)
+	if !ts.hub.Registry.AttachConsole(workerID, console, nil) {
+		t.Fatalf("no console for %s", workerID)
 	}
-	mgr, ok := st.GraphicalSession.(*GraphicalSessionManager)
-	if !ok {
-		t.Fatalf("worker %s has no graphical session manager", workerID)
-	}
-	mgr.Replace(sess, nil, nil)
 }
 
 // guiOpsFailing builds the standard GUI-attached hijack, then swaps in sess.
@@ -96,7 +93,7 @@ func guiOpsFailing(t *testing.T, sess *flakyGUISession) (*testServer, string, ma
 	ts, hid := guiOpsServer(t)
 	installGUISession(t, ts, "w1", sess)
 	var logs bytes.Buffer
-	ts.srv.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	ts.srv.logger = diagnostics.Protect(slog.New(slog.NewTextHandler(&logs, nil)))
 	return ts, hid, tenantHeaders("admin", "acme"), &logs
 }
 
@@ -115,8 +112,8 @@ func assertGUIOpFailure(t *testing.T, rec *httptest.ResponseRecorder, logs *byte
 	if strings.Contains(rec.Body.String(), errGUIConsole.Error()) {
 		t.Fatalf("%s: body leaks the console error: %s", event, rec.Body.String())
 	}
-	if !strings.Contains(logs.String(), event) || !strings.Contains(logs.String(), errGUIConsole.Error()) {
-		t.Fatalf("%s: console error not logged: %s", event, logs.String())
+	if !strings.Contains(logs.String(), event) || strings.Contains(logs.String(), errGUIConsole.Error()) || !strings.Contains(logs.String(), "failed=true") {
+		t.Fatalf("%s: unsafe or missing console failure: %s", event, logs.String())
 	}
 }
 

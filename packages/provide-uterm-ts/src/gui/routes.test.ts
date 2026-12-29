@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryGraphicalTargetRegistry, makeGraphicalTarget } from "../graphical/index.ts";
 import type { Logger } from "../telemetry/index.ts";
-import { loadGolden, must } from "../testing/golden.ts";
+import { loadGolden, loadSpec, must } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import {
   CAP_GRAPHICAL_ATTACH,
   type GraphicalSession,
@@ -14,7 +15,6 @@ import {
   GUI_KEY_SYMS,
   type GuiDeps,
   type GuiRequest,
-  type GuiWorkerState,
   guiAttach,
   guiClick,
   guiDrag,
@@ -27,6 +27,8 @@ import {
   type RgbaImage,
   strField,
 } from "./index.ts";
+import { RfbGraphicalSession } from "./rfb.ts";
+import { RefusedBody } from "./routes.ts";
 
 interface Case {
   name: string;
@@ -103,48 +105,24 @@ function seededTargets(): InMemoryGraphicalTargetRegistry {
   registry.addStatic(
     makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol: "rfb", endpoint: "1.2.3.4:5900" }),
   );
-  // litevirt is the corpus's "a protocol this system does not speak" case. It
-  // used to be rfb, until the reference grew an RFB client; litevirt is Go's
-  // console protocol, which neither the reference nor this port implements.
-  registry.addStatic(
-    makeGraphicalTarget({ targetId: "gt-litevirt", tenantId: "acme", protocol: "litevirt", endpoint: "1.2.3.4:5900" }),
-  );
   registry.addStatic(
     makeGraphicalTarget({ targetId: "gt-other", tenantId: "other", protocol: "memory", width: 2, height: 2 }),
   );
   return registry;
 }
 
-/** A worker registry as much as these handlers use one. */
-function workerRegistry(): {
-  get(id: string): GuiWorkerState | undefined;
-  put(id: string, state: GuiWorkerState): void;
-} {
-  const workers = new Map<string, GuiWorkerState>();
-  return {
-    get: (id) => workers.get(id),
-    put: (id, state) => {
-      workers.set(id, state);
-    },
-  };
-}
-
 /** Everything a case needs, wired the way the corpus was recorded. */
 function depsFor(record: Case): { deps: GuiDeps; console: RecordingSession | null } {
-  const registry = workerRegistry();
+  const consoles = new Map<string, GraphicalSession>();
   let console: RecordingSession | null = null;
-  if (record.attached === true || record.known_worker === true) {
-    const state: GuiWorkerState = { graphicalSession: null };
-    if (record.attached === true) {
-      const [width, height] = golden.console;
-      console = new RecordingSession(width, height);
-      for (const [x, y] of record.drawn ?? []) {
-        console.injectPointer(x, y, 1);
-      }
-      console.calls.length = 0;
-      state.graphicalSession = console;
+  if (record.attached === true) {
+    const [width, height] = golden.console;
+    console = new RecordingSession(width, height);
+    for (const [x, y] of record.drawn ?? []) {
+      console.injectPointer(x, y, 1);
     }
-    registry.put(WORKER, state);
+    console.calls.length = 0;
+    consoles.set(WORKER, console);
   }
 
   const lease =
@@ -154,7 +132,8 @@ function depsFor(record: Case): { deps: GuiDeps; console: RecordingSession | nul
 
   return {
     deps: {
-      hub: { registry, getRestSession: async () => lease },
+      hub: { getRestSession: async () => lease },
+      consoles,
       authz: { hasCapability: async () => record.allow !== false },
       targets: seededTargets(),
       clock: () => ({ wall: golden.mono_to_wall.wall_now, monotonic: golden.mono_to_wall.mono_now }),
@@ -177,6 +156,10 @@ function requestFor(record: Case): { principal: { tenantId: unknown; subjectId: 
 }
 
 describe("what a body may say", () => {
+  it("is answered as it was refused, when it could not be read", () => {
+    expect(new RefusedBody(413, "too much").answer).toEqual({ status: 413, body: { detail: "too much" } });
+  });
+
   it.each(golden.int_fields)("an integer field holding $raw", (record) => {
     expect(intField({ k: record.raw }, "k")).toBe(record.value);
   });
@@ -261,7 +244,7 @@ async function runCase(record: Case, deps: GuiDeps) {
     case golden.paths.attach:
       return guiAttach(deps, request, WORKER);
     case golden.paths.screenshot:
-      return guiScreenshot(deps, WORKER, HIJACK);
+      return guiScreenshot(deps, request, WORKER, HIJACK);
     case golden.paths.click:
       return guiClick(deps, request, WORKER, HIJACK);
     case golden.paths.type:
@@ -303,7 +286,7 @@ describe("the gui routes", () => {
     const { deps } = depsFor({ allow: false } as Case);
     const answer = await guiAttach(deps, { principal: { tenantId: "acme", subjectId: "u1" } }, WORKER);
     expect(answer.status).toBe(403);
-    expect(deps.hub.registry.get(WORKER)).toBeUndefined();
+    expect(deps.consoles.get(WORKER)).toBeUndefined();
   });
 
   it("says a target it may not see is not there, not that it is forbidden", async () => {
@@ -325,7 +308,7 @@ describe("the gui routes", () => {
     const { deps } = depsFor({} as Case);
     const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-mem" } };
     expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
-    const attached = deps.hub.registry.get(WORKER)?.graphicalSession as GraphicalSession;
+    const attached = deps.consoles.get(WORKER) as GraphicalSession;
     const shot = attached.screenshot();
     expect([shot.width, shot.height]).toEqual(golden.console);
   });
@@ -341,9 +324,7 @@ describe("the gui routes", () => {
     deps.targets = { get: () => flat };
     const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-flat" } };
     expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
-    const shot = (
-      must(deps.hub.registry.get(WORKER), "the worker state").graphicalSession as GraphicalSession
-    ).screenshot();
+    const shot = must(deps.consoles.get(WORKER), "the console").screenshot();
     expect([shot.width, shot.height]).toEqual([1, 1]);
   });
 
@@ -361,30 +342,19 @@ describe("the gui routes", () => {
   });
 
   it("names a protocol it cannot speak as the store spelled it, in lower case", async () => {
-    // litevirt, not rfb: this port speaks rfb now. litevirt is Go's console
-    // protocol and the one no other implementation wires, which is what makes
-    // it the stable subject for this case.
-    const stored = makeGraphicalTarget({ targetId: "gt-odd", tenantId: "acme", protocol: " LITEVIRT " });
+    const stored = makeGraphicalTarget({ targetId: "gt-odd", tenantId: "acme", protocol: " SPICE " });
     const { deps } = depsFor({} as Case);
     deps.targets = { get: () => stored };
     const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-odd" } };
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(501);
-    expect(answer.body).toEqual({ error: "graphical protocol not supported: litevirt" });
-  });
-
-  it("keeps a worker's other state when it attaches a console", async () => {
-    const { deps } = depsFor({ known_worker: true } as Case);
-    const before = deps.hub.registry.get(WORKER) as GuiWorkerState;
-    const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-mem" } };
-    await guiAttach(deps, request, WORKER);
-    expect(deps.hub.registry.get(WORKER)).toBe(before);
+    expect(answer.body).toEqual({ error: "graphical protocol not supported: spice" });
   });
 
   it("binds injection to whoever took the lease", async () => {
     // Holding an unguessable string is not the same as being the one who
     // asked for it.
-    const { deps } = depsFor({ attached: true, acquired_by: "ada" } as Case);
+    const { deps } = depsFor({ attached: true, acquired_by: "acme/ada" } as Case);
     const mine = { principal: { tenantId: "acme", subjectId: "ada" }, body: { x: 1, y: 1 } };
     const theirs = { principal: { tenantId: "acme", subjectId: "mallory" }, body: { x: 1, y: 1 } };
     expect((await guiClick(deps, mine, WORKER, HIJACK)).status).toBe(200);
@@ -409,7 +379,7 @@ describe("the gui routes", () => {
       await guiType(deps, request, WORKER, HIJACK),
       await guiKey(deps, request, WORKER, HIJACK),
       await guiDrag(deps, request, WORKER, HIJACK),
-      await guiScreenshot(deps, WORKER, HIJACK),
+      await guiScreenshot(deps, request, WORKER, HIJACK),
     ]) {
       expect(answer.status).toBe(404);
       expect(answer.body).toEqual({ error: "Invalid or expired hijack session." });
@@ -479,18 +449,32 @@ describe("the gui routes", () => {
     // The injected one is for the corpus; a running server has only its own.
     const { deps } = depsFor({ attached: true } as Case);
     delete deps.clock;
-    const before = Date.now() / 1000;
-    const answer = await guiScreenshot(deps, WORKER, HIJACK);
-    const expiry = (answer.body as Record<string, number>).lease_expires_at;
-    // The lease in this fixture ends 1000 seconds onto a forward-only clock
-    // that started long before now, so the instant is in the past.
-    expect(Number.isFinite(expiry)).toBe(true);
-    expect(expiry).toBeLessThanOrEqual(before + 1000);
+    const lease = { leaseExpiresAt: performance.now() / 1000 + 60, acquiredBy: null };
+    deps.hub = { getRestSession: async () => lease };
+    const answer = await guiScreenshot(deps, { principal: null }, WORKER, HIJACK);
+    const left = (answer.body as { lease_expires_at: number }).lease_expires_at - Date.now() / 1000;
+    expect(left).toBeGreaterThan(50);
+    expect(left).toBeLessThan(61);
+  });
+
+  it.each([null, [], "x", 3, undefined])("refuses a body that is no object: %j", async (body) => {
+    const { deps, console } = depsFor({ attached: true } as Case);
+    const request = { principal: { tenantId: "acme", subjectId: "u1" }, body };
+    for (const answer of [
+      await guiAttach(deps, request, WORKER),
+      await guiClick(deps, request, WORKER, HIJACK),
+      await guiType(deps, request, WORKER, HIJACK),
+      await guiKey(deps, request, WORKER, HIJACK),
+      await guiDrag(deps, request, WORKER, HIJACK),
+    ]) {
+      expect(answer).toEqual({ status: 422, body: { detail: "request body must be a JSON object" } });
+    }
+    expect(console?.calls).toEqual([]);
   });
 
   it("takes a caller with no principal as nobody, not as the owner", async () => {
     // A request that lost its principal must not inherit somebody's lease.
-    const { deps } = depsFor({ attached: true, acquired_by: "ada" } as Case);
+    const { deps } = depsFor({ attached: true, acquired_by: "acme/ada" } as Case);
     for (const request of [
       { principal: null, body: { x: 1, y: 1 } },
       { principal: {}, body: { x: 1, y: 1 } },
@@ -499,6 +483,16 @@ describe("the gui routes", () => {
       const answer = await guiClick(deps, request, WORKER, HIJACK);
       expect(answer.status).toBe(403);
     }
+  });
+
+  it("tells nobody, and no tenant, from somebody of the name None", async () => {
+    const asked = async (owner: string, principal: GuiRequest["principal"]) => {
+      const { deps } = depsFor({ attached: true, acquired_by: owner } as Case);
+      return (await guiClick(deps, { principal, body: {} }, WORKER, HIJACK)).status;
+    };
+    expect(await asked("acme/None", { tenantId: "acme", subjectId: null })).toBe(403);
+    expect(await asked("None/ada", { tenantId: null, subjectId: "ada" })).toBe(403);
+    expect(await asked("/ada", { tenantId: null, subjectId: "ada" })).toBe(200);
   });
 
   it("takes a caller with no tenant as no scope at all", async () => {
@@ -512,7 +506,7 @@ describe("the gui routes", () => {
 
   it("sends a screenshot a decoder can open", async () => {
     const { deps } = depsFor({ attached: true } as Case);
-    const answer = await guiScreenshot(deps, WORKER, HIJACK);
+    const answer = await guiScreenshot(deps, { principal: null }, WORKER, HIJACK);
     const body = answer.body as Record<string, unknown>;
     const png = Buffer.from(body.screenshot as string, "base64");
     expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -574,8 +568,8 @@ describe("attaching an rfb console", () => {
     return logger;
   }
 
-  function rfbDeps(endpoint: string): { deps: GuiDeps; request: GuiRequest } {
-    const stored = makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol: "rfb", endpoint });
+  function rfbDeps(endpoint: string, protocol = "rfb"): { deps: GuiDeps; request: GuiRequest } {
+    const stored = makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol, endpoint });
     const { deps } = depsFor({} as Case);
     deps.targets = { get: () => stored };
     return { deps, request: { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-rfb" } } };
@@ -583,24 +577,45 @@ describe("attaching an rfb console", () => {
 
   it("attaches a console that answers the handshake", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = () => scriptedStream(handshake(8, 4)) as never;
+    deps.connect = async () => scriptedStream(handshake(8, 4)) as never;
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status ?? 200).toBe(200);
   });
 
   it("answers 502 when the console is not listening", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = () => scriptedStream(Buffer.from("HTTP/1.1 200", "ascii")) as never;
+    deps.connect = async () => scriptedStream(Buffer.from("HTTP/1.1 200", "ascii")) as never;
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(502);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
   });
 
-  it("refuses an endpoint the registry cannot parse", async () => {
+  const { invalid_endpoint: refusal } = loadSpec<{
+    invalid_endpoint: { protocols: string[]; endpoints: string[]; status: number; error: string };
+  }>("gui_attach.json");
+  for (const protocol of refusal.protocols) {
+    it.each(refusal.endpoints)(`refuses an incomplete stored ${protocol} endpoint %j`, async (endpoint) => {
+      const { deps, request } = rfbDeps(endpoint, protocol);
+      const answer = await guiAttach(deps, request, WORKER);
+      expect(answer.status).toBe(refusal.status);
+      expect(answer.body).toEqual({ error: refusal.error });
+    });
+  }
+
+  it("keeps unexpected registry errors out of the attach response", async () => {
     const { deps, request } = rfbDeps("");
+    const target = makeGraphicalTarget({ targetId: "gt-rfb", tenantId: "acme", protocol: "rfb" });
+    deps.targets = {
+      get: () => ({
+        ...target,
+        get endpoint(): string {
+          throw new Error("private registry detail");
+        },
+      }),
+    };
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(403);
-    expect(String((answer.body as { error: string }).error)).toContain("invalid endpoint:");
+    expect(answer.body).toEqual({ error: refusal.error });
   });
 
   it("refuses a cloud-metadata console before dialling it", async () => {
@@ -608,7 +623,7 @@ describe("attaching an rfb console", () => {
     // dial. blockPrivate stays off; metadata is refused either way.
     const { deps, request } = rfbDeps("169.254.169.254:5900");
     let dialled = false;
-    deps.dialRfb = () => {
+    deps.connect = async () => {
       dialled = true;
       return scriptedStream(handshake(8, 4)) as never;
     };
@@ -631,7 +646,7 @@ describe("attaching an rfb console", () => {
   });
 
   it("dials for real when the deployment injects nothing", async () => {
-    // Exercises the production path: no dialRfb, so it uses node:net. Port 1
+    // Exercises the production path: no connect, so it uses node:net. Port 1
     // has no listener, so the answer is the gateway failure, not a hang.
     const { deps, request } = rfbDeps("127.0.0.1:1");
     const answer = await guiAttach(deps, request, WORKER);
@@ -640,7 +655,7 @@ describe("attaching an rfb console", () => {
 
   it("reports a thrown non-Error without assuming it has a message", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = () => {
+    deps.connect = async () => {
       // Not everything thrown is an Error; the refusal still has to read.
       throw "upstream said no";
     };
@@ -649,9 +664,7 @@ describe("attaching an rfb console", () => {
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(502);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
-    expect(records).toEqual([
-      { fields: { target: "gt-rfb", error: "upstream said no" }, msg: "gui_attach_rfb_failed" },
-    ]);
+    expect(records).toEqual([{ fields: { target: "gt-rfb", error: "Error" }, msg: "gui_attach_rfb_failed" }]);
   });
 
   it("does not return the socket error of a real failed dial", async () => {
@@ -659,5 +672,60 @@ describe("attaching an rfb console", () => {
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
     expect(JSON.stringify(answer.body)).not.toMatch(/127\.0\.0\.1|ECONNREFUSED|:1\b/);
+  });
+
+  it("closes the console a second attach replaces, and no other", async () => {
+    const { deps, request } = rfbDeps("127.0.0.1:5900");
+    const streams: ReturnType<typeof scriptedStream>[] = [];
+    deps.connect = async () => {
+      // One that is not a console any more leaves the worker with what it has.
+      const script = streams.length === 1 ? Buffer.from("HTTP/1.1 200", "ascii") : handshake(8, 4);
+      const stream = scriptedStream(script);
+      streams.push(stream);
+      return stream as never;
+    };
+    const attach = async (worker: string) => (await guiAttach(deps, request, worker)).status;
+
+    expect(await attach(WORKER)).toBe(200);
+    expect(await attach(WORKER)).toBe(502);
+    expect(streams.map(({ destroyed }) => destroyed)).toEqual([false, true]);
+    expect(await attach("another")).toBe(200);
+    expect(await attach(WORKER)).toBe(200);
+    expect(streams.map(({ destroyed }) => destroyed)).toEqual([true, true, false, false]);
+  });
+
+  it("has nothing to say about a worker without a console, nor about one that is not closed", async () => {
+    const { deps } = depsFor({} as Case);
+    const records: { fields: Record<string, unknown>; msg?: string }[] = [];
+    deps.logger = recordingLogger(records);
+    const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-mem" } };
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
+    deps.consoles.set(WORKER, new RecordingSession(2, 2));
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
+    expect(records).toEqual([]);
+  });
+
+  it("writes to the log of the server's consoles when it is given none", async () => {
+    const { deps, request } = rfbDeps("169.254.169.254:5900");
+    const lines = sdkLogs();
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(403);
+    expect(lines).toMatchObject([{ name: "provide.uterm.server.gui", message: "gui_attach_egress_blocked" }]);
+  });
+
+  it("attaches though the console it replaces cannot be closed", async () => {
+    const { deps, request } = rfbDeps("127.0.0.1:5900");
+    deps.connect = async () => scriptedStream(handshake(8, 4)) as never;
+    const records: { fields: Record<string, unknown>; msg?: string }[] = [];
+    deps.logger = recordingLogger(records);
+    const broken = Object.assign(new RecordingSession(2, 2), {
+      close: () => {
+        throw new Error("socket already gone");
+      },
+    });
+    deps.consoles.set(WORKER, broken);
+
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
+    expect(deps.consoles.get(WORKER)).toBeInstanceOf(RfbGraphicalSession);
+    expect(records).toEqual([{ fields: { error: "Error" }, msg: "gui_attach_previous_close_failed" }]);
   });
 });

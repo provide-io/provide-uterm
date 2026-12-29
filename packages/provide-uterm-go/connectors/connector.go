@@ -6,17 +6,14 @@
 // Package connectors is the Go port of the provide-uterm server session
 // connector layer (packages/provide-uterm-server/.../connectors). It provides a
 // Connector interface mirroring the Python SessionConnector ABC (base.py) plus
-// the four built-in implementations — shell, ssh, telnet, websocket — each of
-// which drives a live termsession.TransportSession (and thus a session.Session)
-// over the matching transports.ConnectionTransport.
+// the built-in implementations. ssh, telnet, websocket and pty each drive a live
+// termsession.TransportSession (and thus a session.Session) over the matching
+// transports.ConnectionTransport, pty_capture shows the terminal of somebody who
+// logged in, shell is a demonstration in memory, and ushell runs a few commands of its
+// own. Only pty starts a program.
 //
-// Deviation from Python: the Python ShellSessionConnector is an in-memory
-// reference chat connector; the Go shell connector instead spawns a real local
-// shell in a PTY (creack/pty), because the Go port is used to actually host
-// terminals. The transport connectors also run a background reader goroutine
-// (inside TransportSession) rather than the Python poll_messages pull loop, so
-// Events() surfaces the buffered raw chunks that the Python poll_messages would
-// have returned.
+// Deviation from Python: the transport connectors run a background reader goroutine
+// (inside TransportSession) rather than the Python poll_messages pull loop.
 package connectors
 
 import (
@@ -62,8 +59,22 @@ type Connector interface {
 	Snapshot() session.Snapshot
 	// Analysis returns a human-readable multi-line analysis string.
 	Analysis() string
-	// Events returns the buffered raw-output events observed since Start.
-	Events() []map[string]any
-	// Session exposes the live TransportSession, or nil when not connected.
+	// Session exposes the live TransportSession, or nil when not connected, or when
+	// the connector has no such thing (see [Speaker]).
 	Session() *termsession.TransportSession
+}
+
+// Speaker is a connector without a terminal that something writes to: it says itself
+// what the hub is to be sent.
+type Speaker interface {
+	Connector
+	// Listen has say called with the frames that answer what was typed, or what a
+	// hijack, a new input mode or Clear did, in their order. say must not wait, nor call the
+	// connector.
+	Listen(say func(frames []map[string]any))
+	// Frame is the snapshot frame of the screen as it is.
+	Frame() map[string]any
+	// InStep calls do while the screen shows all that was said and nothing else. do must
+	// not call the connector, except for Frame.
+	InStep(do func())
 }

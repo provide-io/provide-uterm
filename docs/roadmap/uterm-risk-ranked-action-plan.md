@@ -35,6 +35,7 @@ Purpose
 - **Decision (2026-08-15): keep TypeScript as partial backend only.**
 - **Reasoning:** TypeScript has strong protocol, client, and partial server libraries, but is not yet a parity replacement for Python/Go/C# in lifecycle + WS + full route coverage.
 - **Enforcement:** TypeScript is listed as `N`/unserved for unsupported protocol cells, and CI/live matrix jobs continue to run the served set as Python/Go/C# only.
+- **Superseded (2026-12-26):** the scope is closed. The TypeScript server serves what the reference serves, is a leg of the live matrix and of the browser suites, and is `served`; `docs/parity-labels.md` names what Node cannot do.
 - **Impact:** We will not advertise TypeScript as a full served backend until this scope is closed.
 - **Vocabulary:** `docs/parity-labels.md` now defines `served` / `unserved` / `unsupported` / `partial` / `N/A` once, and every parity table links to it. The PR template's protocol checklist restates the rule that a TS cell may not be marked `served` without a mounted server surface.
 

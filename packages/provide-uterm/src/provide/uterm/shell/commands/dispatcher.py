@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
+
 from provide.uterm.shell._output import (
     BOLD,
     PROMPT,
@@ -17,17 +19,18 @@ from provide.uterm.shell._output import (
     heading,
     info_msg,
 )
-from provide.uterm.shell._sandbox import Sandbox
 from provide.uterm.shell.commands.cast import cmd_cast
 from provide.uterm.shell.commands.fetch import cmd_fetch
 from provide.uterm.shell.commands.help import _COMMAND_HELP, _HELP
 from provide.uterm.shell.commands.kv import cmd_kv, cmd_sessions, cmd_sessions_kill
-from provide.uterm.shell.commands.py import cmd_py
 from provide.uterm.shell.commands.render import cmd_render
 from provide.uterm.shell.commands.storage import cmd_storage
 
 if TYPE_CHECKING:
+    from provide.uterm.shell._http import Send
     from provide.uterm.shell.commands.types import AnimatedResult
+
+logger = get_logger(__name__)
 
 
 class CommandDispatcher:
@@ -40,16 +43,19 @@ class CommandDispatcher:
                      Async callable ``() -> list[dict]`` — KV session list.
                  ``env``
                      CF env object with KV/DO bindings.
+                 ``end_session``
+                     Async callable ``(session_id) -> bool`` — ends a session
+                     for good, and says whether there was one.
                  ``storage``
                      DO storage object (ctx.storage).
 
-        sandbox: :class:`~provide.uterm.shell._sandbox.Sandbox` instance
-                 for ``py`` commands.  A fresh one is created if omitted.
+        send:    Makes each request to the web that a command asks for, in
+                 place of the shell itself; see :mod:`provide.uterm.shell._http`.
     """
 
-    def __init__(self, ctx: dict[str, Any], sandbox: Sandbox | None = None) -> None:
+    def __init__(self, ctx: dict[str, Any], *, send: Send | None = None) -> None:
         self._ctx = ctx
-        self._sandbox = sandbox or Sandbox({"ctx": ctx})
+        self._send = send
 
     async def dispatch(self, line: str) -> list[str] | AnimatedResult:
         """Process a completed *line* and return a list of raw output strings."""
@@ -61,6 +67,15 @@ class CommandDispatcher:
         parts = line.split(None, 1)
         cmd = parts[0].lower()
         arg = parts[1].strip() if len(parts) > 1 else ""
+        try:
+            return await self._run(cmd, arg)
+        # What a command raises must not reach the session, whose loop it would
+        # end. SystemExit would end the whole server.
+        except (Exception, SystemExit) as exc:
+            logger.warning("ushell_command_failed", command=cmd, error=type(exc).__name__)
+            return [error_msg(f"{cmd} failed: {str(exc) or type(exc).__name__}") + PROMPT]
+
+    async def _run(self, cmd: str, arg: str) -> list[str] | AnimatedResult:
 
         if cmd in {"exit", "quit", "\x04"}:
             return [info_msg("Goodbye.\r\n") + PROMPT]
@@ -75,9 +90,6 @@ class CommandDispatcher:
 
         if cmd == "clear":
             return ["\x1b[2J\x1b[H" + PROMPT]
-
-        if cmd == "py":
-            return await self._cmd_py(arg)
 
         if cmd == "sessions":
             if arg.startswith("kill ") or arg == "kill":
@@ -108,9 +120,6 @@ class CommandDispatcher:
     # Command implementations — thin wrappers around topical submodules
     # ------------------------------------------------------------------
 
-    async def _cmd_py(self, source: str) -> list[str]:
-        return await cmd_py(self._sandbox, source)
-
     async def _cmd_sessions(self) -> list[str]:
         return await cmd_sessions(self._ctx)
 
@@ -124,7 +133,7 @@ class CommandDispatcher:
         return await cmd_kv(self._ctx, arg)
 
     async def _cmd_fetch(self, arg: str) -> list[str]:
-        return await cmd_fetch(arg)
+        return await cmd_fetch(arg, send=self._send)
 
     def _cmd_env(self) -> list[str]:
         env = self._ctx.get("env")
@@ -141,7 +150,7 @@ class CommandDispatcher:
         return [output + PROMPT]
 
     async def _cmd_render(self, arg: str) -> list[str] | AnimatedResult:
-        return await cmd_render(arg)
+        return await cmd_render(arg, send=self._send)
 
     async def _cmd_cast(self, arg: str) -> list[str] | AnimatedResult:
-        return await cmd_cast(arg)
+        return await cmd_cast(arg, send=self._send)

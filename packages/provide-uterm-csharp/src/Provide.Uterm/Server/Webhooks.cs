@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Text.RegularExpressions;
+using Provide.Uterm.Hub;
+using Provide.Uterm.Patterns;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
@@ -13,6 +15,8 @@ public sealed class WebhookConfig
     public string WebhookId { get; set; } = "";
     public string SessionId { get; set; } = "";
     public string Url { get; set; } = "";
+    /// <summary>The URL as logs and listings may show it: without the credentials in it.</summary>
+    internal string ShownUrl => ConnectorSecrets.DisplayUrl(Url);
     public List<string>? EventTypes { get; set; }
     public string? Pattern { get; set; }
     public string? Secret { get; set; }
@@ -66,6 +70,7 @@ public sealed partial class WebhookManager
     private readonly object _gate = new();
     private readonly Dictionary<string, WebhookConfig> _webhooks = new(StringComparer.Ordinal);
     private readonly WebhookEgressPolicy _egress;
+    private readonly EgressProxy? _egressProxy;
     private readonly Func<string, bool> _tunnelShareActive;
     private readonly Action<string, long>? _onMetric;
 
@@ -99,9 +104,11 @@ public sealed partial class WebhookManager
         IHostResolver? resolver = null,
         Func<string, bool>? tunnelShareActive = null,
         Action<string, long>? onMetric = null,
-        WebhookDeliveryOptions? delivery = null)
+        WebhookDeliveryOptions? delivery = null,
+        EgressProxy? egressProxy = null)
     {
-        _egress = new WebhookEgressPolicy(allowLoopbackDestinations, resolver);
+        _egressProxy = egressProxy;
+        _egress = new WebhookEgressPolicy(allowLoopbackDestinations, resolver, viaProxy: egressProxy is not null);
         _tunnelShareActive = tunnelShareActive ?? (_ => false);
         _onMetric = onMetric;
         ConfigureDelivery(delivery);
@@ -142,11 +149,12 @@ public sealed partial class WebhookManager
     /// keep the guard closed: the question asked is whether a share is live now.
     /// </para>
     /// </remarks>
-    public bool IsDeliveryAllowed(WebhookConfig cfg) => ClassifyDelivery(cfg) == DeliveryVerdict.Allowed;
+    public bool IsDeliveryAllowed(WebhookConfig cfg) =>
+        ClassifyDeliveryAsync(cfg).GetAwaiter().GetResult().Verdict == DeliveryVerdict.Allowed;
 
     /// <summary>
     /// The same question as <see cref="IsDeliveryAllowed"/>, but reporting
-    /// <em>which</em> refusal happened.
+    /// <em>which</em> refusal happened, or which addresses the delivery may dial.
     /// </summary>
     /// <remarks>
     /// The delivery worker cannot act on a bare bool: the two refusals have
@@ -156,13 +164,13 @@ public sealed partial class WebhookManager
     /// schedule. A tunnel-share refusal must not, because the share is revocable
     /// and the webhook is expected to resume the moment it is (§4).
     /// </remarks>
-    internal DeliveryVerdict ClassifyDelivery(WebhookConfig cfg)
+    internal async Task<(DeliveryVerdict Verdict, EgressRoute Route)> ClassifyDeliveryAsync(WebhookConfig cfg)
     {
-        var decision = _egress.Classify(cfg.Url);
+        var decision = await _egress.ClassifyAsync(cfg.Url, _resolveTimeout).ConfigureAwait(false);
         if (!decision.Allowed)
         {
             _onMetric?.Invoke(DeliveryBlockedMetric, 1);
-            return DeliveryVerdict.RefusedDestination;
+            return (DeliveryVerdict.RefusedDestination, new EgressRoute([]));
         }
 
         if (decision.Loopback && _tunnelShareActive(cfg.SessionId))
@@ -178,44 +186,43 @@ public sealed partial class WebhookManager
             // deliberately does not touch `_blocked_counts`), and so does Go
             // (`server_webhooks.go` deliver/recordGuardBlock).
             _onMetric?.Invoke(DeliveryBlockedTunnelMetric, 1);
-            return DeliveryVerdict.RefusedTunnelShare;
+            return (DeliveryVerdict.RefusedTunnelShare, new EgressRoute([]));
         }
 
-        return DeliveryVerdict.Allowed;
+        var route = decision.ViaProxy
+            ? await EgressGuard.RouteToProxyAsync(_egressProxy!).ConfigureAwait(false)
+            : new EgressRoute(decision.Addresses);
+        return (DeliveryVerdict.Allowed, route);
     }
 
     public void ValidatePattern(string? pattern)
     {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            return;
-        }
-
-        if (pattern.Length > 200)
-        {
-            throw new ArgumentException("pattern exceeds max length 200");
-        }
-
         try
         {
-            _ = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+            if (pattern is not null) BoundedPattern.Read(pattern, BoundedPattern.DefaultMaxLength);
         }
-        catch (Exception ex)
+        catch (ArgumentException error)
         {
-            // RegexParseException derives from ArgumentException on .NET; wrap so
-            // callers always see ArgumentException (API parity with URL validation).
-            throw new ArgumentException("invalid pattern: " + ex.Message, ex);
+            throw new ArgumentException("invalid pattern: " + error.Message, error);
         }
     }
 
+    /// <param name="viewOf">How whoever registers it may see the events that match a pattern; see <see cref="TermHub.EventViewFor"/>.</param>
     public WebhookConfig Register(
         string sessionId,
         string url,
         IReadOnlyList<string>? eventTypes,
         string? pattern,
-        string? secret)
+        string? secret,
+        Func<string?, EventView?>? viewOf = null)
     {
         ValidateUrl(url);
+        // An empty list, too: no event would ever reach the webhook.
+        if (eventTypes is not null && (eventTypes.Count == 0 || eventTypes.Any(string.IsNullOrEmpty)))
+        {
+            throw new ArgumentException("event_types must be a list of event types");
+        }
+
         ValidatePattern(pattern);
         var cfg = new WebhookConfig
         {
@@ -232,7 +239,7 @@ public sealed partial class WebhookManager
         // otherwise there is a window in which a webhook the API says is
         // registered silently misses events, and its width depends on how fast
         // the task scheduler gets around to the worker.
-        var worker = StartDelivery(cfg);
+        var worker = StartDelivery(cfg, viewOf?.Invoke(pattern));
         lock (_gate)
         {
             _webhooks[cfg.WebhookId] = cfg;
@@ -259,6 +266,12 @@ public sealed partial class WebhookManager
         {
             return _webhooks.TryGetValue(webhookId, out var w) ? w : null;
         }
+    }
+
+    /// <summary>Drop every webhook of a session that ends.</summary>
+    public void UnregisterSession(string sessionId)
+    {
+        foreach (var webhook in ListWebhooks(sessionId)) Unregister(webhook.WebhookId);
     }
 
     /// <summary>

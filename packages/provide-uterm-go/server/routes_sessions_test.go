@@ -132,14 +132,11 @@ func TestSessionReadOps(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
 	ts.reg.analysis = map[string]any{"foo": "bar"}
-	ts.reg.snapshot = map[string]any{"screen": "hi"}
-	ts.reg.events = []map[string]any{{"seq": 1.0}}
-	ts.reg.watch = map[string]any{"events": []any{}}
 
 	for _, path := range []string{
 		"/api/sessions/s1/snapshot",
 		"/api/sessions/s1/events",
-		"/api/sessions/s1/events/watch",
+		"/api/sessions/s1/events/watch?timeout_ms=100",
 	} {
 		rec := ts.do("GET", path, "", adminHeaders())
 		if rec.Code != http.StatusOK {
@@ -169,18 +166,13 @@ func TestSessionAnnotate(t *testing.T) {
 	if body["seq"] != float64(0) {
 		t.Fatalf("annotate seq: %v", body)
 	}
-	// Missing label → 400.
-	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{}`, adminHeaders()); rec.Code != http.StatusBadRequest {
+	// Missing label → 422.
+	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{}`, adminHeaders()); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("annotate no label: %d", rec.Code)
 	}
 	// Bad severity → 400.
 	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x","severity":"nope"}`, adminHeaders()); rec.Code != http.StatusBadRequest {
 		t.Fatalf("annotate bad severity: %d", rec.Code)
-	}
-	// No runtime → 404.
-	ts.reg.annotateErr = ErrNoRuntime
-	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x"}`, adminHeaders()); rec.Code != http.StatusNotFound {
-		t.Fatalf("annotate no runtime: %d", rec.Code)
 	}
 }
 

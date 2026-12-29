@@ -27,6 +27,31 @@ public static class ColorModes
         _ => ColorMode.Mode16,
     };
 
+    internal static string NameOf(ColorMode mode) => mode switch
+    {
+        ColorMode.Passthrough => Passthrough,
+        ColorMode.Mode256 => Mode256,
+        _ => Mode16,
+    };
+
+    /// <summary>
+    /// What a terminal can show that calls itself <paramref name="term"/>, or null if that says
+    /// nothing. Port of <c>derive_colormode</c>.
+    /// </summary>
+    internal static ColorMode? OfTerminal(string term, string colorTerm)
+    {
+        var name = term.Trim().ToLowerInvariant();
+        if (colorTerm.Trim().ToLowerInvariant() is "truecolor" or "24bit"
+            || name.EndsWith("-direct", StringComparison.Ordinal)
+            || name.EndsWith("-truecolor", StringComparison.Ordinal))
+        {
+            return ColorMode.Passthrough;
+        }
+
+        if (name.EndsWith("-256color", StringComparison.Ordinal)) return ColorMode.Mode256;
+        return name is "xterm" or "vt100" or "vt102" or "vt220" or "ansi" or "linux" or "dumb" ? ColorMode.Mode16 : null;
+    }
+
     public static string ApplyColorMode(string data, ColorMode mode) => mode switch
     {
         ColorMode.Passthrough => data,

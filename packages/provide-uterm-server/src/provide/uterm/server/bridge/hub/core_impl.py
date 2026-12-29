@@ -43,6 +43,7 @@ from provide.uterm.server.bridge.hub.polling_service import PollingCoordinator
 from provide.uterm.server.bridge.hub.presence import PresenceManager
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.hub.router import MessageRouter
+from provide.uterm.server.bridge.hub.screen_for_one import request_screen_for
 from provide.uterm.server.bridge.hub.store import StateStore
 
 if TYPE_CHECKING:
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     from fastapi import APIRouter
 
     from provide.uterm.bridge.contracts import InputMode
+    from provide.uterm.server.bridge.browser_outbox import SessionPace
     from provide.uterm.server.bridge.frames import HijackStateFrame
     from provide.uterm.server.bridge.hub.core_helpers import (
         BrowserRoleResolver,
@@ -61,6 +63,7 @@ if TYPE_CHECKING:
     )
     from provide.uterm.server.bridge.hub.ext import PolicyContext
     from provide.uterm.server.bridge.hub.resume import ResumeTokenStore
+    from provide.uterm.server.bridge.hub.startup_backlog import StartupBacklog
     from provide.uterm.server.bridge.identity import IdentityProvider
     from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
@@ -207,6 +210,7 @@ class TermHub:
         lease_s: int,
         hijack_id: str,
         now: float,
+        acquired_by: str | None = None,
     ) -> tuple[bool, str | None]:
         return await _lease_d.try_acquire_rest_hijack(
             self,
@@ -215,6 +219,7 @@ class TermHub:
             lease_s=lease_s,
             hijack_id=hijack_id,
             now=now,
+            acquired_by=acquired_by,
         )
 
     async def try_acquire_ws_hijack(self, worker_id: str, ws: WebSocket) -> tuple[bool, str | None]:
@@ -316,8 +321,16 @@ class TermHub:
     def worker_token(self) -> str | None:
         return self.connection_mgr.worker_token()
 
-    async def register_worker(self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False) -> bool:
-        return await _conn.register_worker(self, worker_id, ws, is_tunnel_worker=is_tunnel_worker)
+    def is_worker_token(self, provided: str) -> bool:
+        return self.connection_mgr.is_worker_token(provided)
+
+    def admits_worker(self, provided: str) -> bool:
+        return self.connection_mgr.admits_worker(provided)
+
+    async def register_worker(
+        self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False, arrival: int | None = None
+    ) -> bool:
+        return await _conn.register_worker(self, worker_id, ws, is_tunnel_worker=is_tunnel_worker, arrival=arrival)
 
     async def is_active_worker(self, worker_id: str, ws: WebSocket) -> bool:
         return await self.connection_mgr.is_active_worker(worker_id, ws)
@@ -334,13 +347,7 @@ class TermHub:
     async def register_browser(
         self, worker_id: str, ws: WebSocket, role: str, *, defer_broadcast: bool = False
     ) -> dict[str, Any]:
-        state = await _conn.register_browser(self, worker_id, ws, role, defer_broadcast=defer_broadcast)
-        # A share viewer revoked after its role was resolved, but before this
-        # registration was visible to the revoke's scan, is refused here.
-        from provide.uterm.server.viewer_revocation import refuse_revoked_registration
-
-        await refuse_revoked_registration(self, worker_id, ws)
-        return state
+        return await _conn.register_browser(self, worker_id, ws, role, defer_broadcast=defer_broadcast)
 
     async def activate_browser_broadcasts(self, worker_id: str, ws: WebSocket) -> None:
         await self.connection_mgr.activate_browser_broadcasts(worker_id, ws)
@@ -356,6 +363,9 @@ class TermHub:
 
     async def request_snapshot(self, worker_id: str) -> None:
         await self.presence_mgr.request_snapshot(worker_id)
+
+    async def request_screen_for(self, worker_id: str, ws: WebSocket) -> None:
+        await request_screen_for(self, worker_id, ws)
 
     async def request_analysis(self, worker_id: str) -> None:
         await self.presence_mgr.request_analysis(worker_id)
@@ -477,8 +487,8 @@ class TermHub:
     async def browser_count_total(self) -> int:
         return await self.router.browser_count_total()
 
-    async def get_recent_events(self, worker_id: str, limit: int) -> list[dict[str, Any]]:
-        return await self.router.get_recent_events(worker_id, limit)
+    async def get_recent_events(self, worker_id: str, limit: int, recipient: Any = None) -> list[dict[str, Any]]:
+        return await self.router.get_recent_events(worker_id, limit, recipient)
 
     def _record_keystroke(self, source: Any) -> None:
         self.router.record_keystroke(source)
@@ -611,11 +621,14 @@ class TermHub:
         rest_acquire_rate_limit_per_sec: float = 5,
         rest_send_rate_limit_per_sec: float = 20,
         worker_token: str | None = None,
+        allow_workers_without_token: bool = False,
+        join_screen_timeout: Literal["keep", "retry", "warn"] = "keep",
         worker_frame_on_invalid: Literal["drop", "reject"] = "drop",
         event_deque_maxlen: int = 2000,
         resume_store: ResumeTokenStore | None = None,
         resume_ttl_s: float = 300,
         on_resume: ResumeCallback | None = None,
+        session_tenant: Callable[[str], str | None] | None = None,
         allow_stale_owner_role_resume: bool = False,
         event_bus: EventBus | None = None,
         ws_idle_timeout_s: float = 14400.0,
@@ -640,7 +653,10 @@ class TermHub:
         self._resolve_browser_role = resolve_browser_role
         self.on_worker_empty: WorkerEmptyCallback | None = on_worker_empty
         self._worker_token = worker_token
+        # Without a token no worker is admitted, unless the caller asks for that.
+        self.allow_workers_without_token = allow_workers_without_token
         # Finding #5d: malformed-worker-frame policy — ``"drop"`` vs ``"reject"`` (WS close 1003); see websockets_impl.py.
+        self.join_screen_timeout = join_screen_timeout
         self.worker_frame_on_invalid: Literal["drop", "reject"] = worker_frame_on_invalid
         self.lease = HijackLeaseManager(
             registry=self.registry,
@@ -662,17 +678,16 @@ class TermHub:
         self._resume_store = resume_store
         self._resume_ttl_s = max(1.0, float(resume_ttl_s))
         self._on_resume = on_resume
+        self.session_tenant = session_tenant or (lambda _worker_id: None)
         self.allow_stale_owner_role_resume = bool(allow_stale_owner_role_resume)
         self._ws_to_resume_token: dict[WebSocket, str] = {}
         # token -> latch set once the socket holding it has committed its
         # disconnect bookkeeping (see _bind_resume_token_locked).
         self._resume_token_detached: dict[str, asyncio.Event] = {}
         self._startup_pending_browsers: set[WebSocket] = set()
-        # Frames that arrived while a browser was still inside its startup
-        # window, in arrival order, keyed by that browser's socket. Filled
-        # and drained by router_broadcast; see _survives_startup_window for
-        # which frames are kept and why the rest are still dropped.
-        self._startup_pending_frames: dict[WebSocket, list[dict[str, Any]]] = {}
+        self.browser_paces: dict[str, SessionPace] = {}
+        # What was broadcast while a browser was still being greeted.
+        self._startup_pending_frames: dict[WebSocket, StartupBacklog] = {}
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._event_bus = event_bus
         # Raw terminal content is available only to server-owned supervised
@@ -698,7 +713,7 @@ class TermHub:
         self.max_connections_per_principal = max(1, int(max_connections_per_principal))
         self.max_workers = max(1, int(max_workers))
         self._principal_browser_counts: dict[str, int] = {}
-        self._ws_principal: dict[Any, str] = {}  # WebSocket → principal subject_id (disconnect decrement)
+        self._ws_principal: dict[Any, str] = {}  # WebSocket → whom it counts for (disconnect decrement)
         self.router = MessageRouter(self)  # built first: state/polling/connection reuse it
         self.state = StateStore(self)
         self.polling = PollingCoordinator(self)

@@ -8,3 +8,4 @@
 export * from "./control-ws.ts";
 export * from "./hijack-client.ts";
 export * from "./hijack-guards.ts";
+export type { MessageLimit } from "./message-limit.ts";

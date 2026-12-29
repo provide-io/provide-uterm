@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, Depends, Request, Response
 
 from provide.uterm import __version__
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.app.posture import compute_security_posture
 from provide.uterm.server.config_schema import OWNER_AND_GROUP_CAPTURE_SOCKET_MODE
 
@@ -89,8 +90,8 @@ def server_features(config: object) -> list[str]:
     pam = getattr(config, "pam", None)
     if pam is not None and pam.capture_socket_mode == OWNER_AND_GROUP_CAPTURE_SOCKET_MODE:
         features.append(CAPTURE_SOCKET_MODE_FEATURE)
-    if pam is not None and getattr(pam, "mode", None) == "capture":
-        owner = getattr(pam, "capture_owner", "pam_user")
+    if pam is not None and pam.mode == "capture":
+        owner = getattr(pam, "capture_owner", TerminalDefaults.PAM_CAPTURE_OWNER)
         if owner == "pam_user":
             features.append(CAPTURE_OWNER_PAM_USER_FEATURE)
         elif owner == "hook":

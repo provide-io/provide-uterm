@@ -31,13 +31,13 @@ func TestSetWorkerHelloLegacyProtocolWarn(t *testing.T) {
 }
 
 func TestBrowserPrincipalEmptySubjectExempt(t *testing.T) {
-	mustEqual(t, browserPrincipalSubjectID(newBrowserWS("x")), (*string)(nil), "no principal exempt")
+	mustEqual(t, browserPrincipal(newBrowserWS("x")), (*Principal)(nil), "no principal exempt")
 	ws := newBrowserWS("y")
 	ws.principal = &Principal{SubjectID: ""}
-	mustEqual(t, browserPrincipalSubjectID(ws), (*string)(nil), "empty subject exempt")
+	mustEqual(t, browserPrincipal(ws), (*Principal)(nil), "empty subject exempt")
 	ws2 := newBrowserWS("z")
 	ws2.principal = "not-a-principal"
-	mustEqual(t, browserPrincipalSubjectID(ws2), (*string)(nil), "non-principal exempt")
+	mustEqual(t, browserPrincipal(ws2), (*Principal)(nil), "non-principal exempt")
 }
 
 // countingFailStore succeeds on the first Create then fails, to drive the
@@ -47,12 +47,12 @@ type countingFailStore struct {
 	n int
 }
 
-func (s *countingFailStore) Create(ctx context.Context, w, r string, ttl float64) (string, error) {
+func (s *countingFailStore) Create(ctx context.Context, w, r string, ttl float64, holder string) (string, error) {
 	s.n++
 	if s.n >= 2 {
 		return "", errors.New("second create fails")
 	}
-	return s.InMemoryResumeStore.Create(ctx, w, r, ttl)
+	return s.InMemoryResumeStore.Create(ctx, w, r, ttl, holder)
 }
 
 func TestRollbackBrowserQuotaRemainingPositive(t *testing.T) {
@@ -69,7 +69,7 @@ func TestRollbackBrowserQuotaRemainingPositive(t *testing.T) {
 		t.Fatal("second register should fail")
 	}
 	h.lock.Lock()
-	count := h.principalBrowserCounts["p"]
+	count := h.principalBrowserCounts["/p"]
 	h.lock.Unlock()
 	mustEqual(t, count, 1, "rollback leaves the first connection counted")
 }
@@ -86,7 +86,7 @@ func TestUpdateLockStatePrincipalRemainingPositive(t *testing.T) {
 	// Disconnect one -> remaining count 1 (>0 branch).
 	_, _ = h.Conn.CleanupBrowserDisconnect(bg(), "w1", a, false)
 	h.lock.Lock()
-	count := h.principalBrowserCounts["p"]
+	count := h.principalBrowserCounts["/p"]
 	h.lock.Unlock()
 	mustEqual(t, count, 1, "one same-principal connection remains")
 }
@@ -121,7 +121,8 @@ func TestAppendEventEnqueuesToBus(t *testing.T) {
 	defer remove()
 	_, _ = h.Router.AppendEvent(bg(), "w1", "term", map[string]any{"data": "x"})
 	select {
-	case ev := <-sub.Queue:
+	case <-sub.Ready():
+		ev := sub.Take()
 		mustEqual(t, ev["type"], "term", "event delivered to bus subscriber")
 	default:
 		t.Fatal("event not enqueued to bus")
@@ -139,17 +140,6 @@ func TestHijackStateMsgForRestLease(t *testing.T) {
 	mustTrue(t, frame.Hijacked, "rest hijack reflected")
 	mustEqual(t, *frame.Owner, "other", "rest owner is other")
 	mustEqual(t, *frame.LeaseExpiresAt, 5100.0, "rest lease mono->wall")
-}
-
-func TestRedactSnapshotNoRedactorWithRules(t *testing.T) {
-	h, _ := newTestHub(t, func(c *TermHubConfig) {
-		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		// No Redactor wired.
-	})
-	snap := map[string]any{"screen": "raw"}
-	out, err := h.Router.RedactSnapshotForRecipient(bg(), "w1", snap, newBrowserWS("r"))
-	mustEqual(t, err, nil, "no err")
-	mustEqual(t, out["screen"], "raw", "rules but no redactor -> unchanged (documented deviation)")
 }
 
 func TestGetRecentEventsFewerThanLimit(t *testing.T) {

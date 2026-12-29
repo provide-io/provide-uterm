@@ -7,7 +7,7 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -17,12 +17,15 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // registerWSRoutes wires the worker + browser + tunnel WebSocket endpoints.
-func (s *Server) registerWSRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/ws/worker/{worker_id}/term", s.handleWorkerWS)
-	mux.HandleFunc("/ws/browser/{worker_id}/term", s.handleBrowserWS)
+func (s *Server) registerWSRoutes(mux *routetable.Table) {
+	mux.HandleFunc("/ws/worker/{worker_id}/term", observe("ws.worker", s.handleWorkerWS))
+	mux.HandleFunc("/ws/browser/{worker_id}/term", observe("ws.browser", s.handleBrowserWS))
 	s.registerTunnelWS(mux)
 }
 
@@ -52,26 +55,25 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	// the C# port and this server's own HTTP paths, which already answer 401
 	// "authentication required" (middleware.go, routes_api.go,
 	// bridge_rest_gui_vnc.go).
-	if tok := s.deps.Hub.WorkerToken(); tok != nil {
-		provided := bearerToken(r)
-		if subtle.ConstantTimeCompare([]byte(provided), []byte(*tok)) != 1 {
-			detailError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
+	if !s.deps.Hub.AdmitsWorker(bearerToken(r)) {
+		detailError(w, http.StatusUnauthorized, "authentication required")
+		return
 	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	arrival := s.deps.Hub.NextArrival()
+	conn, handled, err := s.sockets.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
+	defer handled()
 	conn.SetReadLimit(int64(s.deps.Hub.MaxWSMessageBytes()))
 	wc := &workerConn{wsBase{conn: conn}}
 
 	// A background context outlives the request so deregistration completes even
 	// after the socket is torn down.
 	bg := context.Background()
-	prevHijacked, err := s.deps.Hub.RegisterWorker(bg, workerID, wc)
+	prevHijacked, err := s.deps.Hub.RegisterWorkerWithTransport(bg, workerID, wc, false, arrival)
 	if err != nil {
-		_ = conn.Close(websocket.StatusPolicyViolation, "worker registration rejected")
+		s.refuseWorker(conn, workerID, err)
 		return
 	}
 	s.deps.Hub.State.TouchActivity(workerID)
@@ -101,18 +103,29 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	_ = s.deps.Hub.PruneIfIdle(bg, workerID)
 }
 
+// refuseWorker hangs up on a worker that was not registered. One that a newer
+// connection of it has replaced is told goodbye, like one that is replaced later.
+func (s *Server) refuseWorker(conn *websocket.Conn, workerID string, why error) {
+	if errors.Is(why, hub.ErrWorkerReplaced) {
+		s.logger.Info("worker_replaced_before_registration", "worker_id", workerID)
+		_ = conn.Close(bridge.WorkerReplacedCloseCode, bridge.WorkerReplacedReason)
+		return
+	}
+	_ = conn.Close(websocket.StatusPolicyViolation, "worker registration rejected")
+}
+
 // workerRecvLoop reads and dispatches inbound worker frames until the socket
 // closes. Port of the ws_worker_term recv loop.
 func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, workerID string, wc *workerConn) {
 	dec := controlchannel.NewDecoder(controlchannel.DecoderOptions{MaxControlPayloadBytes: s.deps.Hub.MaxWSMessageBytes()})
 	bg := context.Background()
 	for {
-		msgType, raw, err := conn.Read(ctx)
+		msgType, raw, err := wsalive.Read(ctx, conn)
 		if err != nil {
 			return
 		}
 		if !s.deps.Hub.IsActiveWorker(bg, workerID, wc) {
-			_ = conn.Close(websocket.StatusNormalClosure, "")
+			hub.CloseReplaced(bg, wc)
 			return
 		}
 		var chunk string
@@ -135,7 +148,7 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 					_, _ = s.deps.Hub.AppendEventData(bg, workerID, "term", map[string]any{"data": e.Data})
 				}
 			case controlchannel.ControlChunk:
-				if s.dispatchWorkerControl(bg, wc, workerID, e.Control) {
+				if s.dispatchWorkerControl(bg, wc, workerID, e) {
 					return
 				}
 			}
@@ -144,29 +157,60 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 }
 
 // dispatchWorkerControl handles one inbound worker control frame. It returns
-// true when the caller should stop the recv loop (protocol mismatch).
-func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, workerID string, msg map[string]any) bool {
+// true when the caller should stop the recv loop (protocol mismatch, or a bad
+// frame that is not to be put up with).
+func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, workerID string, control controlchannel.ControlChunk) bool {
+	msg := control.Control
 	mtype, _ := msg["type"].(string)
 	switch mtype {
 	case "worker_hello":
 		return s.handleWorkerHello(ctx, wc, workerID, msg)
-	case "snapshot":
-		s.deps.Hub.UpdateLastSnapshot(ctx, workerID, msg)
-		_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "snapshot", map[string]any{
-			"prompt_id":   extractPromptID(msg),
-			"screen_hash": msg["screen_hash"],
-			"screen":      msg["screen"],
-		})
-		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
-	case "analysis":
-		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
-	case "status":
-		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
-		_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "worker_status", map[string]any{"status": msg})
+	case "snapshot", "analysis", "status":
 	default:
 		// Other control types are ignored (Python logs + drops them).
+		return false
+	}
+	frame, err := buildWorkerFrame(msg, control.Text, s.clock.Wall())
+	if err != nil {
+		return s.isolateWorkerFrame(ctx, wc, workerID, err)
+	}
+	if mtype == "snapshot" {
+		if hub.IsForThoseWhoWait(msg["req_id"]) {
+			_ = s.deps.Hub.ShowThoseWhoWait(ctx, workerID, wc, frame)
+			return false
+		}
+		s.showSnapshot(ctx, workerID, wc, frame)
+		return false
+	}
+	_ = s.deps.Hub.Broadcast(ctx, workerID, frame)
+	if mtype == "status" {
+		_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "worker_status", map[string]any{"status": frame})
 	}
 	return false
+}
+
+// isolateWorkerFrame does with a bad frame what worker_frame_on_invalid says:
+// drop it, or hang up on the worker, which is to return true.
+func (s *Server) isolateWorkerFrame(ctx context.Context, wc *workerConn, workerID string, cause error) bool {
+	s.deps.Hub.Metric("ws_worker_frame_invalid_total", 1)
+	if s.deps.Hub.WorkerFrameOnInvalid() != "reject" {
+		s.logger.Debug("ws_worker_frame_invalid_drop", "worker_id", workerID, "error", cause)
+		return false
+	}
+	s.logger.Warn("ws_worker_frame_invalid_reject", "worker_id", workerID, "error", cause)
+	const reason = "invalid_frame"
+	// Two texts always encode.
+	payload, _ := controlchannel.EncodeControlFrame(map[string]any{"type": "error", "reason": reason})
+	_ = wc.SendText(ctx, payload)
+	_ = wc.conn.Close(websocket.StatusUnsupportedData, reason)
+	return true
+}
+
+// showSnapshot keeps a screen that worker sent and shows it to the viewers.
+func (s *Server) showSnapshot(ctx context.Context, workerID string, worker hub.WorkerWS, snapshot map[string]any) {
+	if committed := s.deps.Hub.CommitSnapshot(workerID, worker, snapshot); committed != nil {
+		_ = s.deps.Hub.Broadcast(ctx, workerID, committed)
+	}
 }
 
 // handleWorkerHello negotiates protocol + applies input mode. Returns true when
@@ -215,6 +259,7 @@ func (s *Server) periodicHijackCleanup(ctx context.Context, workerID string) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.deckTurn(workerID, nil, nil)
 			_, _ = s.deps.Hub.CleanupExpiredHijack(context.Background(), workerID)
 		}
 	}

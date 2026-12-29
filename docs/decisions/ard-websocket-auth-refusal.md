@@ -61,17 +61,46 @@ mistaken for acceptance by a client that only checks whether `connect()`
 succeeded. Keeping 401 and 403 distinct lets a client tell "log in" from "you
 may not", instead of receiving one indistinguishable close code for both.
 
+The two sockets of whoever runs a session, `/ws/worker/{id}/term` and
+`/tunnel/{id}`, ask for a token and not for a person. Without the right one the
+answer is 401 there, whoever else the request says it is from.
+
+If the server cannot find out what somebody may do, because its policy service
+does not answer, that is no 403: nobody has said that they may not. It answers
+503 `browser role resolution failed`, after which a client tries again.
+
+What is found out later is said on the open socket, with a close code and a
+reason: that somebody has too many connections or the server too many workers,
+that their right has ended, and what a console (`/worker/{id}/hijack/{lease}/gui/vnc`)
+has against them (`docs/security-language-parity.md`).
+
 ## Current Behavior
 
-Measured after the change, both sockets, all three ports:
-
-| port | unauthenticated | unauthorized |
+| who | answer | body |
 |---|---|---|
-| Python | 401 pre-upgrade | 403 pre-upgrade |
-| Go | 401 pre-upgrade | 403 pre-upgrade |
-| C# | 401 pre-upgrade | 403 pre-upgrade |
+| nobody, on any socket | 401 | `authentication required` |
+| no worker, on the worker's or the tunnel's socket | 401 | `authentication required` |
+| somebody signed in, on the terminal of a session that is not for them, or that there is not | 403 | `insufficient privileges` |
+| somebody whose role cannot be found out | 503 | `browser role resolution failed` |
 
-The pre-upgrade rule and the 401/403 split now hold on every port.
+`test_refused_before_the_upgrade.py` measures these over real connections, and
+the section `sockets` of the corpus `tenantaccess` holds every port to them. An earlier revision of this table
+said that Python answers 403; until December 2026 it accepted the socket of
+whoever was signed in and closed it with 1008. C# and Rust still do on the
+terminal, and Rust on the worker's and the tunnel's socket.
+
+### What a client makes of it
+
+A browser does not show a page the status of a refused handshake: it is a lost
+connection, close code 1006, like a server that is not there. So a page whose
+socket closes before it was open asks `GET /api/sessions/{id}` who may see the
+session. If the answer is 401, 403 or 404 twice in a row, the page says so and
+stops trying. Twice, because a worker without a session of its own answers 404
+there although its terminal may open.
+
+Every other client reads the status. The SSH gateway says that the session
+cannot be opened, a worker does not try again, and `uterm watch`, `share`,
+`tunnel` and `inspect` show the `detail`.
 
 ### How Python emits 401, given that Starlette hardcodes 403
 
@@ -80,7 +109,7 @@ ASGI server reports as a hardcoded **403** — an authorization answer to an
 authentication failure. Emitting 401 needs the ASGI websocket-denial-response
 extension, which Starlette exposes as `WebSocket.send_denial_response`.
 
-`app/ws_denial.py` carries it: a `WebSocketAuthDenied` exception, an exception
+`ws_denial.py` carries it: a `WebSocketAuthDenied` exception, an exception
 handler that answers with the chosen status, and a fallback to the old
 close-before-accept for any ASGI server that does not advertise the extension.
 The refusal body is `{"detail": ...}`, matching this server's own HTTP refusals
@@ -200,7 +229,7 @@ happens to stay silent as a timeout.
 
 ## Consequences
 
-- A client can treat all three ports identically: a failed handshake is a
+- A client can treat every port that does so identically: a failed handshake is a
   refusal, `401` means authenticate, `403` means not permitted.
 - Go's refusal no longer carries a reason string, since there is no socket on
   which to deliver a close reason. The status code carries the meaning instead,

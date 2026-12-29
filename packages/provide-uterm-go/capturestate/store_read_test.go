@@ -34,7 +34,7 @@ func TestUnknownKeysAreNotedOnceAtLoadAndNotWarned(t *testing.T) {
 		t.Fatalf("read %v", got)
 	}
 	if !strings.Contains(logs.String(), "level=INFO msg=capture_state_keys_ignored") ||
-		!strings.Contains(logs.String(), "keys=another,surprise") || strings.Contains(logs.String(), "level=WARN") {
+		!strings.Contains(logs.String(), "count=2") || strings.Contains(logs.String(), "surprise") || strings.Contains(logs.String(), "level=WARN") {
 		t.Fatalf("logs %s", logs.String())
 	}
 }
@@ -46,7 +46,7 @@ func TestANewerFormatIsSkippedWithAWarning(t *testing.T) {
 	top["format"] = 2
 	data, _ := json.Marshal(top)
 	writeLive(t, s, sid+".json", data)
-	if got := s.LoadLive(); len(got) != 0 || !strings.Contains(logs.String(), `error="newer format: 2"`) {
+	if got := s.LoadLive(); len(got) != 0 || !strings.Contains(logs.String(), `reason="newer format: 2"`) {
 		t.Fatalf("read %v: %s", got, logs.String())
 	}
 }
@@ -110,7 +110,7 @@ func TestADirectoryThatCannotBeListedIsSkippedWithAWarning(t *testing.T) {
 		return nil, &os.PathError{Op: "readdirent", Path: "x", Err: syscall.EIO}
 	}
 	defer func() { readDir = os.ReadDir }()
-	if got := s.LoadLive(); len(got) != 0 || !strings.Contains(logs.String(), `error="cannot list: EIO"`) {
+	if got := s.LoadLive(); len(got) != 0 || !strings.Contains(logs.String(), `reason="cannot list: EIO"`) {
 		t.Fatalf("read %v: %s", got, logs.String())
 	}
 }
@@ -121,7 +121,7 @@ func TestAFileThatGrowsWhileItIsReadIsRefused(t *testing.T) {
 	writeLive(t, s, sid+".json", validLive(t))
 	readerOf = func(*os.File) io.Reader { return strings.NewReader(strings.Repeat(" ", MaxRecordBytes+1)) }
 	defer func() { readerOf = func(f *os.File) io.Reader { return f } }()
-	if got := s.LoadLive(); len(got) != 0 || !strings.Contains(logs.String(), `error="too large"`) {
+	if got := s.LoadLive(); len(got) != 0 || !strings.Contains(logs.String(), `reason="too large"`) {
 		t.Fatalf("read %v: %s", got, logs.String())
 	}
 }

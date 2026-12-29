@@ -68,6 +68,9 @@ class _Runtime:
         self.store = store
         self.worker_id = worker_id
 
+    async def is_of_the_tenant(self, _request: object) -> bool:
+        return True
+
 
 class _Request:
     """A request carrying headers, or not carrying them at all."""

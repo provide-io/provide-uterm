@@ -22,11 +22,13 @@
         "recording_enabled": null,
         "created_at": "2026-10-19T12:00:00Z",
         "owner": "blackbetty:7",
+        "tenant_id": null,
         "visibility": "private",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       },
       "recording_instance": "0123456789abcdef0123456789abcdef",
       "login": {
@@ -65,11 +67,13 @@
         "recording_enabled": null,
         "created_at": "2026-10-19T12:00:00Z",
         "owner": "blackbetty:7",
+        "tenant_id": null,
         "visibility": "private",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       },
       "recording_instance": "0123456789abcdef0123456789abcdef",
       "login": {
@@ -120,11 +124,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -168,11 +174,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -216,11 +224,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -290,10 +300,12 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -336,11 +348,13 @@
           ],
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -380,11 +394,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -427,11 +443,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -474,11 +492,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -522,11 +542,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -570,11 +592,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -615,11 +639,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -663,11 +689,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -711,11 +739,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -759,11 +789,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -803,11 +835,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -850,11 +884,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -898,11 +934,13 @@
           "recording_enabled": 1,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -946,11 +984,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -994,11 +1034,13 @@
           "recording_enabled": null,
           "created_at": "2026-02-30T00:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1042,11 +1084,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": 7,
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1090,11 +1134,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "everyone",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1138,11 +1184,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": 0,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1186,11 +1234,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": null,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1234,11 +1284,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30.0,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1282,11 +1334,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 9223372036854775808,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1330,11 +1384,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "later"
+          "keystroke_queue": "later",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1378,11 +1434,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1426,11 +1484,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1474,11 +1534,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1522,11 +1584,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1571,11 +1635,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1619,11 +1685,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1667,11 +1735,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1715,11 +1785,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1763,11 +1835,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1811,11 +1885,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -1859,11 +1935,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": null,
@@ -1904,11 +1982,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "",
         "login": {
@@ -1952,11 +2032,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": 7,
         "login": {
@@ -2000,11 +2082,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2047,11 +2131,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2095,11 +2181,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2143,11 +2231,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2191,11 +2281,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2239,11 +2331,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2283,11 +2377,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2328,11 +2424,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2375,11 +2473,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2420,11 +2520,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2468,11 +2570,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2516,11 +2620,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2564,11 +2670,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2613,11 +2721,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2662,11 +2772,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
-          "keystroke_queue": "display"
+          "keystroke_queue": "display",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2712,10 +2824,12 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
-          "auto_transfer_idle_s": 30
+          "auto_transfer_idle_s": 30,
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2751,11 +2865,13 @@
         "recording_enabled": null,
         "created_at": "2026-10-19T12:00:00Z",
         "owner": "blackbetty:7",
+        "tenant_id": null,
         "visibility": "private",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       },
       "ignored_keys": []
     },
@@ -2773,7 +2889,9 @@
           },
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
-          "visibility": "private"
+          "tenant_id": null,
+          "visibility": "private",
+          "keystroke_replay_confirm": true
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
         "login": {
@@ -2805,11 +2923,13 @@
         "recording_enabled": null,
         "created_at": "2026-10-19T12:00:00Z",
         "owner": "blackbetty:7",
+        "tenant_id": null,
         "visibility": "private",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       },
       "ignored_keys": []
     },
@@ -2836,11 +2956,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
           "keystroke_queue": "display",
+          "keystroke_replay_confirm": true,
           "surprise": {
             "nested": [
               1
@@ -2881,11 +3003,13 @@
         "recording_enabled": null,
         "created_at": "2026-10-19T12:00:00Z",
         "owner": "blackbetty:7",
+        "tenant_id": null,
         "visibility": "private",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       },
       "ignored_keys": [
         "surprise"
@@ -2914,11 +3038,13 @@
           "recording_enabled": null,
           "created_at": "2026-10-19T12:00:00Z",
           "owner": "blackbetty:7",
+          "tenant_id": null,
           "visibility": "private",
           "ephemeral": false,
           "presence": false,
           "auto_transfer_idle_s": 30,
           "keystroke_queue": "display",
+          "keystroke_replay_confirm": true,
           "Owner": "someone-else"
         },
         "recording_instance": "0123456789abcdef0123456789abcdef",
@@ -2955,11 +3081,13 @@
         "recording_enabled": null,
         "created_at": "2026-10-19T12:00:00Z",
         "owner": "blackbetty:7",
+        "tenant_id": null,
         "visibility": "private",
         "ephemeral": false,
         "presence": false,
         "auto_transfer_idle_s": 30,
-        "keystroke_queue": "display"
+        "keystroke_queue": "display",
+        "keystroke_replay_confirm": true
       },
       "ignored_keys": [
         "Owner"

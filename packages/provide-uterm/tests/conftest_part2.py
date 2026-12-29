@@ -51,8 +51,19 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture(scope="session")
-def reference_server() -> Generator[str, None, None]:
-    """Session-scoped sync fixture: run the hosted reference server app."""
+def reference_server(tmp_path_factory: pytest.TempPathFactory) -> Generator[str, None, None]:
+    """Session-scoped sync fixture: run the hosted reference server app.
+
+    In this process by default; the server command of ``UTERM_TEST_BACKEND``
+    whenever ``hijack_server`` uses one too.
+    """
+    from .playwright.backend_server import REFERENCE_CONFIG, spawn_backend_server, subprocess_backend
+
+    if subprocess_backend():
+        with spawn_backend_server(REFERENCE_CONFIG) as server_process:
+            yield server_process.base_url
+        return
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -66,6 +77,9 @@ def reference_server() -> Generator[str, None, None]:
     config.server.port = port
     config.server.public_base_url = base_url
     config.recording.enabled_by_default = True
+    config.sessions[0].presence = True
+    # Not the folder all of them have: a server that starts replaces the recording another one's page shows.
+    config.recording.directory = tmp_path_factory.mktemp("recordings")
     app = create_server_app(config)
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical"))
@@ -115,12 +129,10 @@ class WorkerController:
         self._connect_error: str | None = None
 
     def _connect_timeout_s(self) -> float:
-        # Multi-backend / go / csharp subprocess hubs need longer than in-process TermHub.
-        multi = _os.environ.get("UTERM_MULTI_BACKEND", "").strip().lower() in ("1", "true", "yes")
-        backend = _os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-        if multi or backend in ("go", "csharp"):
-            return 20.0
-        return 5.0
+        from .playwright.backend_server import subprocess_backend
+
+        # Subprocess hubs need longer than the in-process TermHub.
+        return 20.0 if subprocess_backend() else 5.0
 
     def start(self) -> WorkerController:
         self._thread = threading.Thread(target=self._run, daemon=True)

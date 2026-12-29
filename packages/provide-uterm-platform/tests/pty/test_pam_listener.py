@@ -8,7 +8,7 @@ import asyncio
 import json
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -433,15 +433,8 @@ def test_parse_event_non_numeric_pid_defaults_to_zero() -> None:
 
 @pytest.fixture
 def short_sock_dir():
-    """A SHORT temp dir for binding AF_UNIX sockets.
-
-    macOS limits ``sun_path`` to ~104 bytes and the worktree path can be long
-    enough that pytest's ``tmp_path`` (rooted under the worktree) overflows it
-    with ``OSError: AF_UNIX path too long``. Bind sockets under a short
-    ``/tmp``-rooted dir instead (mirrors the established
-    ``tempfile.TemporaryDirectory()`` pattern used elsewhere in this file).
-    """
-    with tempfile.TemporaryDirectory(dir="/tmp") as td:
+    """Use TMPDIR directly to fit the macOS socket path limit."""
+    with tempfile.TemporaryDirectory() as td:
         yield Path(td)
 
 
@@ -468,94 +461,6 @@ async def test_notify_socket_is_owner_only(short_sock_dir) -> None:
         assert mode == 0o600
     finally:
         await listener.stop()
-
-
-async def test_notify_socket_umask_constrains_bind_and_is_restored(short_sock_dir, monkeypatch) -> None:
-    """The socket is created 0o600 atomically (umask before bind), not via a
-    post-bind chmod that leaves a permission window.
-
-    Regression for the bind-then-chmod race: any local user could connect in
-    the gap between bind (default umask perms, e.g. srwxr-xr-x) and the chmod —
-    and forge login events that drive root-side session creation. start() must
-    set a restrictive umask (0o177) *before* the synchronous bind and restore
-    the caller's umask afterward, so the socket never exists world-accessible.
-    """
-    import os
-    import socket as _socket
-    import stat
-
-    observed_umask: list[int] = []
-    real_bind = _socket.socket.bind
-
-    def _spy_bind(self, *args, **kwargs):
-        # Capture the umask in effect at the moment of the real socket bind by
-        # reading and immediately restoring it (os.umask has no read-only
-        # variant). This is now where the 0o600 atomicity is enforced.
-        cur = os.umask(0o022)
-        os.umask(cur)
-        observed_umask.append(cur)
-        return real_bind(self, *args, **kwargs)
-
-    monkeypatch.setattr(_socket.socket, "bind", _spy_bind)
-
-    sock = short_sock_dir / "notify.sock"
-    prev = os.umask(0o000)  # most permissive — surfaces any window
-    try:
-        listener = PamNotifyListener(str(sock))
-        await listener.start(AsyncMock())
-        try:
-            # The bind itself must have run under a 0o177 umask (atomic 0o600).
-            assert observed_umask == [0o177]
-            mode = stat.S_IMODE(sock.stat().st_mode)
-            assert mode == 0o600
-            # And the caller's umask must be restored once start() returns.
-            current = os.umask(0o022)
-            assert current == 0o000
-        finally:
-            await listener.stop()
-    finally:
-        os.umask(prev)
-
-
-async def test_start_does_not_hold_restrictive_umask_across_await(short_sock_dir, monkeypatch) -> None:
-    """The umask window must not span any ``await`` in ``start()``.
-
-    Regression for the async-umask leak: the old code held the process-global
-    0o177 umask across ``await asyncio.start_unix_server(...)``, so any OTHER
-    coroutine creating a file during that await inherited the restrictive
-    umask. The fix binds the socket synchronously (no await between umask set
-    and restore), so by the time ``start_unix_server`` is awaited the caller's
-    umask has already been restored.
-    """
-    import asyncio as _asyncio
-    import os
-
-    observed_umask_at_await: list[int] = []
-    real_start = _asyncio.start_unix_server
-
-    async def _spy_start(*args, **kwargs):
-        # Capture the umask in effect when start_unix_server is awaited — the
-        # exact point a concurrent coroutine could leak through.
-        cur = os.umask(0o022)
-        os.umask(cur)
-        observed_umask_at_await.append(cur)
-        return await real_start(*args, **kwargs)
-
-    monkeypatch.setattr(_asyncio, "start_unix_server", _spy_start)
-
-    sock = short_sock_dir / "notify.sock"
-    prev = os.umask(0o000)
-    try:
-        listener = PamNotifyListener(str(sock))
-        await listener.start(AsyncMock())
-        try:
-            # The await must see the caller's umask (0o000), NOT the restrictive
-            # 0o177 bind umask. If it saw 0o177 the window spans the await.
-            assert observed_umask_at_await == [0o000]
-        finally:
-            await listener.stop()
-    finally:
-        os.umask(prev)
 
 
 async def test_start_removes_stale_socket_before_bind(short_sock_dir) -> None:
@@ -637,8 +542,6 @@ async def test_start_closes_socket_on_bind_failure(short_sock_dir, monkeypatch) 
     import asyncio as _asyncio
     import socket as _socket
 
-    from provide.uterm.pty import pam_listener as _pl
-
     created: list[_socket.socket] = []
     real_factory = _socket.socket
 
@@ -647,8 +550,7 @@ async def test_start_closes_socket_on_bind_failure(short_sock_dir, monkeypatch) 
         created.append(sock)
         return sock
 
-    # Patch the name the module under test actually uses (module-level `socket`).
-    monkeypatch.setattr(_pl.socket, "socket", _tracking_factory)
+    monkeypatch.setattr(_socket, "socket", _tracking_factory)
 
     async def _boom(*args, **kwargs):
         raise RuntimeError("start_unix_server failed")
@@ -868,16 +770,15 @@ def test_peer_euid_returns_none_on_struct_error(tmp_path) -> None:
     assert result is None
 
 
-async def test_handle_connection_peer_euid_logged_when_no_enforcement(short_sock_dir, caplog) -> None:
-    """Without allowlist, peer euid is still logged at debug level."""
-    import logging
+async def test_handle_connection_reports_peer_uid_availability_without_enforcement(short_sock_dir) -> None:
+    """Only the availability of a peer UID is logged."""
 
     path = str(short_sock_dir / "notify.sock")
     events: list[PamEvent] = []
     listener = PamNotifyListener(path, require_peer_uids=None)
     listener._peer_euid = lambda w: 500  # type: ignore[method-assign]
 
-    with caplog.at_level(logging.DEBUG, logger="provide.uterm.pty.pam_listener"):
+    with patch("provide.uterm.pty.pam_listener.logger") as logger:
         await listener.start(lambda e: _collect(events, e))
 
         reader, writer = await asyncio.open_unix_connection(path)
@@ -889,4 +790,4 @@ async def test_handle_connection_peer_euid_logged_when_no_enforcement(short_sock
 
         await listener.stop()
 
-    assert any("euid=500" in r.message for r in caplog.records)
+    logger.debug.assert_any_call("pam_notify peer", uid_available=True)

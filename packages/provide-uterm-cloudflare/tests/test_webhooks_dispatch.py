@@ -11,6 +11,7 @@ import sqlite3
 from types import SimpleNamespace
 
 import pytest
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.state.store import SqliteStateStore
@@ -23,7 +24,7 @@ def _make_store() -> SqliteStateStore:
     return store
 
 
-class _FullRuntime:
+class _FullRuntime(Reader):
     worker_id = "w1"
     worker_ws = None
     hijack = HijackCoordinator()
@@ -41,7 +42,7 @@ class _FullRuntime:
     async def browser_role_for_request(self, request: object) -> str:
         return "admin"
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return None
 
     async def request_json(self, request: object) -> dict:
@@ -107,13 +108,8 @@ async def test_dispatch_webhook_register_route() -> None:
 
 
 @pytest.mark.asyncio
-async def test_dispatch_webhook_list_route_get_skips_mutate_guard() -> None:
-    """Webhook GET (non-state-changing) skips the mutate guard and lists.
-
-    Covers the FALSE branch of ``if method in _STATE_CHANGING_METHODS`` in
-    ``_dispatch.route_http`` (129->134): a GET must fall straight through to
-    ``route_webhooks`` without the ``_can_mutate_session`` check.
-    """
+async def test_dispatch_webhook_list_route() -> None:
+    """Whoever manages the session gets the list of its webhooks."""
     store = _make_store()
     store.save_webhook("wh1", "w1", "https://example.com/hook")
     runtime = _FullRuntime(store)

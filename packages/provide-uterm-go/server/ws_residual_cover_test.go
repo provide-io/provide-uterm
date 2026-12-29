@@ -109,21 +109,6 @@ func TestBrowserInputGatedForwardsAllowedInput(t *testing.T) {
 	}
 }
 
-func TestBrowserInputGatedParkFailureDropsInput(t *testing.T) {
-	ts, worker, browser, sink := gatedInputServer(t, fixedIDHoldGate{id: "dup"})
-	now := ts.srv.clock.Wall()
-	if !ts.hub.Approvals.Add(&hub.ApprovalRequest{ID: "dup", WorkerID: "w1", Status: hub.ApprovalPending, CreatedAt: now, ExpiresAt: now + 60}) {
-		t.Fatal("seed approval")
-	}
-	ts.srv.browserInputGated(context.Background(), "w1", browser, map[string]any{"type": "input", "data": "rm\n"})
-	if !sink.seen("park_for_approval_failed") {
-		t.Fatal("park failure not logged")
-	}
-	if ts.hub.IsBrowserParked(browser) || workerGot(worker, "rm\n") {
-		t.Fatal("failed park must neither park the browser nor deliver the input")
-	}
-}
-
 func stubHandshakeSend(t *testing.T, fn func(n int) error) *atomic.Int64 {
 	t.Helper()
 	var calls atomic.Int64
@@ -141,7 +126,7 @@ func TestBrowserHandshakeStopsWhenHijackStateSendFails(t *testing.T) {
 		}
 		return nil
 	})
-	ok := ts.srv.browserHandshake(context.Background(), nil, "w1", &browserConn{}, "admin", true, map[string]any{"input_mode": "hijack"})
+	ok := ts.srv.browserHandshake(context.Background(), "w1", &browserConn{}, "admin", true, map[string]any{"input_mode": "hijack"})
 	if ok || calls.Load() != 2 {
 		t.Fatalf("handshake = %v after %d sends; want false after 2", ok, calls.Load())
 	}
@@ -200,17 +185,52 @@ func TestBrowserWSCleansUpWhenHandshakeFails(t *testing.T) {
 	}
 }
 
+// A screen that arrives while the browser starts up is not sent when the output
+// policy fails for it: the connection ends, and nothing of the browser is left.
+func TestBrowserWSEndsWhenThePolicyFailsForAHeldScreen(t *testing.T) {
+	sink := newMsgSink()
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Logger = slog.New(sink)
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+			Clock: deps.Clock, OutputPolicyGate: failingOutputGate{}, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+		})
+	})
+	ts.reg.add("w1", "admin1", "public")
+	stubHandshakeSend(t, func(int) error {
+		_ = ts.hub.Router.Broadcast(context.Background(), "w1", map[string]any{"type": "snapshot", "screen": "SECRET", "ts": 1.0})
+		return nil
+	})
+	serveBrowserOnce(t, ts, http.Header{"X-Subject": {"admin1"}, "X-Role": {"admin"}})
+	if !sink.seen("browser_activation_failed") {
+		t.Error("the policy failure was not logged")
+	}
+	if n := ts.hub.BrowserCount(context.Background(), "w1"); n != 0 {
+		t.Errorf("browser left registered: %d", n)
+	}
+	if store := ts.srv.deck().GetPresenceStore("w1"); store != nil && len(store.GetAll()) != 0 {
+		t.Errorf("a ghost user was left behind: %v", store.GetAll())
+	}
+}
+
 func TestDeckFailuresAreLoggedAndUnencodableSyncIsNotSent(t *testing.T) {
 	sink := newMsgSink()
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.Logger = slog.New(sink) })
-	ts.setupWorker(t, "w1") // broadcasts need a registered worker to reach encoding
+	ts.setupWorker(t, "w1")
+	ts.reg.defs["w1"].Presence = true // broadcasts need a registered worker to reach encoding
 	ctx := context.Background()
 	a, aClient := wsPair(t, &serverauth.Principal{SubjectID: "ua"})
 	ts.srv.deckOnConnect(ctx, a, "w1", "admin")
 	aClient.waitFrame(t, "presence_sync", 5*time.Second)
 
-	// A presence field that cannot be encoded poisons the broadcast.
-	ts.srv.deckHandle("w1", a, map[string]any{"type": "presence_update", "scroll_range": make(chan int)})
+	// A presence field that cannot be encoded poisons the broadcast. Updates are
+	// validated, so spoil a stored value afterwards through its own map.
+	selection := map[string]any{"start": 1}
+	ts.srv.deckHandle("w1", a, map[string]any{"type": "presence_update", "selection": selection})
+	if sink.seen("deckmux_handle_failed") {
+		t.Fatal("a valid presence update was logged as a failure")
+	}
+	selection["start"] = make(chan int)
+	ts.srv.deckHandle("w1", a, map[string]any{"type": "presence_update"})
 	if !sink.seen("deckmux_handle_failed") {
 		t.Fatal("presence broadcast failure not logged")
 	}
@@ -246,24 +266,26 @@ func TestBrowserFanoutSendAnonymousIsRefused(t *testing.T) {
 	ts := fanoutWSServer(t, nil)
 	bc, client := wsPair(t, nil)
 	ts.srv.browserFanoutSend(context.Background(), bc, map[string]any{"group_id": "g1", "data": "ls"})
-	expectErrorFrame(t, client, "admin role required")
+	expectErrorFrame(t, client, "global admin role required")
 }
 
-func TestBrowserFanoutSendGovernanceUnsupported(t *testing.T) {
-	hook := "https://policy.example/hook"
-	ts := fanoutWSServer(t, func(cfg *serverconfig.UtermServerConfig) { cfg.Governance.PolicyWebhookURL = &hook })
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "admin1"); err != nil {
-		t.Fatal(err)
-	}
+func TestBrowserFanoutSendAsksThePolicyWebhook(t *testing.T) {
+	ts, worker, groupID := governedGroup(t, newPolicyEndpoint(t, `{"action":"hold"}`))
 	bc, client := wsPair(t, adminPrincipal())
-	ts.srv.browserFanoutSend(context.Background(), bc, map[string]any{"group_id": "g1", "data": "ls"})
-	expectErrorFrame(t, client, unsupportedFanoutGovernance)
+	ts.srv.browserFanoutSend(context.Background(), bc, map[string]any{"group_id": groupID, "data": "ls"})
+	frame := client.waitFrame(t, "fanout_result", 5*time.Second)
+	if frame["approval_required"] != true || frame["approval_id"] != frame["send_id"] || frame["error"] != nil {
+		t.Errorf("%v", frame)
+	}
+	if worker.typed(t) != "" {
+		t.Errorf("typed %q", worker.typed(t))
+	}
 }
 
 func TestBrowserFanoutSendControllerFailure(t *testing.T) {
 	ts := fanoutWSServer(t, nil)
 	ts.srv.fanout = fanout.NewController(ts.hub, fanout.Config{})
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "admin1"); err != nil {
+	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	bc, client := wsPair(t, adminPrincipal())
@@ -286,7 +308,7 @@ func TestBrowserResumeGivesUpWhileTokenIsStillAttached(t *testing.T) {
 	// The holder is still connected, so the token never detaches; a cancelled
 	// wait gives up without consuming it (and without writing to the socketless
 	// resumer).
-	ts.srv.browserResume(cancelledCtx(), nil, "w1", &browserConn{}, "admin", map[string]any{"token": token})
+	ts.srv.browserResume(cancelledCtx(), "w1", &browserConn{}, "admin", false, map[string]any{"token": token})
 	if stored, err := ts.hub.ResumeStore().Get(context.Background(), token); err != nil || stored == nil {
 		t.Fatalf("token consumed by an aborted resume: %v %v", stored, err)
 	}
@@ -301,7 +323,7 @@ func TestWriteFrameSkipsNonFrames(t *testing.T) {
 
 func TestTunnelWSRejectsPlainHTTP(t *testing.T) {
 	ts := newTestServer(t, nil)
-	rec := ts.do("GET", "/tunnel/w1", "", nil)
+	rec := ts.do("GET", "/tunnel/w1", "", adminHeaders())
 	if rec.Code == http.StatusSwitchingProtocols || rec.Code < 400 {
 		t.Fatalf("plain GET = %d; want an upgrade refusal", rec.Code)
 	}

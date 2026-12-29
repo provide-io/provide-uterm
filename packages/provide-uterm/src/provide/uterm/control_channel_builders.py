@@ -11,9 +11,6 @@ so the serialised JSON stays lean.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -22,68 +19,6 @@ from provide.uterm.bridge import schemas
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-
-
-def _canonical_identity_signature_payload(
-    *,
-    version: object,
-    subject: str,
-    fingerprint: str,
-    transport: str,
-    claims: Mapping[str, Any],
-) -> bytes:
-    claims_json = json.dumps(claims, sort_keys=True, separators=(",", ":"))
-    return f"{version}:{subject}:{fingerprint}:{transport}:{claims_json}".encode()
-
-
-def make_identity(
-    subject: str,
-    claims: Mapping[str, Any] | None = None,
-    fingerprint: str | None = None,
-    transport: str | None = None,
-    secret: str | bytes | None = None,
-) -> dict[str, Any]:
-    """Build an ``identity`` control message.
-
-    Args:
-        subject: Non-empty identity subject string (e.g. ``"user:alice"``).
-        claims: Optional mapping of additional identity claims. Omitted when ``None``.
-        fingerprint: SSH key fingerprint or empty string.
-        transport: Transport type string (default ``"ssh"``).
-
-    Returns:
-        A dict ready for ``encode_control_frame()``.
-
-    Raises:
-        ValueError: If *subject* is empty.
-    """
-    if not subject:
-        raise ValueError("make_identity: 'subject' must be a non-empty string")
-    fingerprint_value = "" if fingerprint is None else fingerprint
-    transport_value = "ssh" if transport is None else transport
-    msg: dict[str, Any] = {
-        "type": "identity",
-        "version": 1,
-        "subject": subject,
-        "fingerprint": fingerprint_value,
-        "transport": transport_value,
-    }
-    if claims is not None:
-        msg["claims"] = dict(claims)
-
-    if secret:
-        secret_bytes = secret if isinstance(secret, bytes) else secret.encode()
-        payload = _canonical_identity_signature_payload(
-            version=msg["version"],
-            subject=msg["subject"],
-            fingerprint=fingerprint_value,
-            transport=transport_value,
-            claims=msg.get("claims", {}),
-        )
-        signature = hmac.new(secret_bytes, payload, hashlib.sha256).hexdigest()
-        msg["signature"] = signature
-
-    return schemas.IdentityFrame.model_validate(msg).model_dump(exclude_none=True)
 
 
 def make_session_token(token: str, player_id: int | None = None) -> dict[str, Any]:

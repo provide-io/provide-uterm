@@ -20,7 +20,7 @@
  *   control.
  */
 
-import { CHANNEL_DATA, encodeFrame } from "../tunnel/protocol.ts";
+import { CHANNEL_DATA, decodeFrame, encodeFrame } from "../tunnel/protocol.ts";
 
 /** What the caller asked for. */
 export interface ShareArgs {
@@ -123,6 +123,35 @@ export interface TunnelInfo {
   control_url?: unknown;
   ws_endpoint?: unknown;
   worker_token?: unknown;
+  expires_at?: unknown;
+}
+
+/** The last second of the year 9999. */
+const LAST_SECOND = 253_402_300_799;
+
+/**
+ * Until when the links of a new tunnel let somebody in, as one line of output, if the server has said it.
+ *
+ * @param timeZone Of whoever reads it: this machine's unless told otherwise.
+ */
+export function howLong({ expires_at: ends }: { expires_at?: unknown }, timeZone?: string): string[] {
+  if (typeof ends !== "number" || !(ends >= 0 && ends <= LAST_SECOND)) {
+    return [];
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "short",
+  }).formatToParts(ends * 1000);
+  const { year, month, day, hour, minute, timeZoneName } = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+  return [`  Whoever opens a link may stay until ${year}-${month}-${day} ${hour}:${minute} ${timeZoneName}.`];
 }
 
 /**
@@ -149,6 +178,7 @@ export function planShare(args: ShareArgs, info: TunnelInfo, environment: ShareE
       "Sharing terminal session...",
       `  View:    ${shareUrl}`,
       `  Control: ${controlUrl}`,
+      ...howLong(info),
       "",
       "Connected. Press Ctrl+C to stop sharing.",
     ],
@@ -182,54 +212,69 @@ function isHangUp(error: unknown): boolean {
   return error.name === "EOFError" || typeof (error as { code?: unknown }).code === "string";
 }
 
+/** What `asked` comes to; nothing when its side has hung up. */
+async function unlessHungUp<T>(asked: Promise<T>): Promise<T | undefined> {
+  try {
+    return await asked;
+  } catch (error) {
+    if (!isHangUp(error)) {
+      throw error;
+    }
+    return undefined;
+  }
+}
+
 /**
- * Carry bytes both ways until either side closes.
+ * Carry bytes both ways until one side ends. True when that was the socket.
  *
- * Both directions run at once and the bridge ends when both have finished, so
- * a terminal that stops producing does not strand input still arriving from
- * the far end.
+ * What arrives is a frame for one channel of several. Only the terminal's own
+ * is typed into it: the header and what the other channels carry would be
+ * keystrokes nobody made.
  */
 export async function bridgeLoop(
   source: BridgeSource,
   wsSend: (frame: Uint8Array) => Promise<void>,
   wsRecv: () => Promise<Uint8Array>,
   options: { isAttach?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   const isAttach = options.isAttach === true;
+  let over = false;
 
-  const terminalToSocket = async (): Promise<void> => {
-    try {
-      for (;;) {
-        const data = await source.read(READ_SIZE);
-        if (data.length === 0) {
-          return;
-        }
-        await wsSend(encodeFrame(CHANNEL_DATA, data));
+  const terminalToSocket = async (): Promise<boolean> => {
+    for (;;) {
+      const data = await unlessHungUp(source.read(READ_SIZE));
+      if (data === undefined || data.length === 0) {
+        return false;
       }
-    } catch (error) {
-      if (!isHangUp(error)) {
-        throw error;
+      if ((await unlessHungUp(wsSend(encodeFrame(CHANNEL_DATA, data)).then(() => true))) === undefined) {
+        return true;
       }
     }
   };
 
-  const socketToTerminal = async (): Promise<void> => {
-    try {
-      for (;;) {
-        const data = await wsRecv();
-        if (data.length === 0) {
-          return;
-        }
-        // Attached, the caller's own terminal is the destination; otherwise it
-        // is the pty this command spawned.
-        await (isAttach ? source.writeLocal(data) : source.write(data));
+  const socketToTerminal = async (): Promise<boolean> => {
+    for (;;) {
+      const message = await unlessHungUp(wsRecv());
+      if (message === undefined || message.length === 0) {
+        return true;
       }
-    } catch (error) {
-      if (!isHangUp(error)) {
-        throw error;
+      if (over || message.length < 2) {
+        continue;
       }
+      const { channel, payload: data } = decodeFrame(message);
+      if (channel !== CHANNEL_DATA || data.length === 0) {
+        continue;
+      }
+      // A program that has ended takes nothing more, but its last output may
+      // still be on its way out: the reading of that says when it is over.
+      // Attached, the caller's own terminal is written to.
+      await unlessHungUp(isAttach ? source.writeLocal(data) : source.write(data));
     }
   };
 
-  await Promise.all([terminalToSocket(), socketToTerminal()]);
+  try {
+    return await Promise.race([terminalToSocket(), socketToTerminal()]);
+  } finally {
+    over = true;
+  }
 }

@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // Port of provide.uterm.bridge.base.HijackableMixin.
@@ -109,7 +111,7 @@ func NewHijackable(logger *slog.Logger) *Hijackable {
 	return &Hijackable{
 		gate:         newGate(),
 		lastProgress: time.Now(),
-		logger:       logger,
+		logger:       diagnostics.Protect(logger),
 	}
 }
 

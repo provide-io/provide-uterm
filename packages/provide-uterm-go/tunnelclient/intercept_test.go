@@ -166,25 +166,6 @@ func TestGateToggles(t *testing.T) {
 	}
 }
 
-func TestStringifyHeaderValue(t *testing.T) {
-	cases := []struct {
-		in   any
-		want string
-	}{
-		{"plain", "plain"},
-		{float64(7), "7"},
-		{1.5, "1.5"},
-		{true, "True"},
-		{false, "False"},
-		{[]any{1, 2}, "[1 2]"},
-	}
-	for _, c := range cases {
-		if got := stringifyHeaderValue(c.in); got != c.want {
-			t.Fatalf("stringifyHeaderValue(%v) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -195,4 +176,38 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("condition not met in time")
+}
+
+// An immediate reply or a toggle while announcing a request must agree with
+// the interception state that the browser saw for that request.
+func TestGateDecisionDuringAnnouncement(t *testing.T) {
+	g := NewInterceptGate(1, "forward")
+	g.SetInspectEnabled(false)
+	g.SetEnabled(true)
+	silent := g.InspectRequest(t.Context(), "silent", func(bool) { t.Error("inspection off, got an event") })
+	if silent.Action != "forward" || g.PendingCount() != 0 {
+		t.Fatalf("inspection off: %+v", silent)
+	}
+	g.SetInspectEnabled(true)
+	g.SetEnabled(false)
+	announced := false
+	visible := g.InspectRequest(t.Context(), "visible", func(intercepted bool) {
+		announced = true
+		if intercepted || g.PendingCount() != 0 {
+			t.Error("unexpected interception")
+		}
+		g.SetEnabled(true)
+	})
+	if !announced || visible.Action != "forward" {
+		t.Fatalf("visible: %+v, announced=%v", visible, announced)
+	}
+	paused := g.InspectRequest(t.Context(), "paused", func(intercepted bool) {
+		if !intercepted || !g.Resolve("paused", InterceptDecision{Action: "drop"}) {
+			t.Fatal("request not pending on announcement")
+		}
+		g.SetEnabled(false)
+	})
+	if paused.Action != "drop" || g.PendingCount() != 0 {
+		t.Fatalf("paused: %+v", paused)
+	}
 }

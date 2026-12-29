@@ -2,6 +2,7 @@
   "defaults": {
     "deckmux_auto_transfer_idle_s": 30,
     "deckmux_keystroke_queue": "display",
+    "deckmux_keystroke_replay_confirm": true,
     "durable_object_class": "SessionRuntime",
     "environment": "development",
     "hijack_lease_s": 60,
@@ -13,11 +14,14 @@
       "clock_skew_seconds": 30,
       "issuer": null,
       "jwks_url": null,
+      "jwt_admin_emails": [],
+      "jwt_admin_session_scope_claim": "admin_session_scope",
       "jwt_default_role": "viewer",
       "jwt_role_map": {},
       "jwt_roles_claim": "roles",
       "jwt_scopes_claim": "scope",
       "jwt_service_token_admin": false,
+      "jwt_tenant_claim": "tenant_id",
       "mode": "jwt",
       "public_key_pem": null
     },
@@ -38,8 +42,10 @@
     "security_mode": "strict",
     "security_permissions_policy": null,
     "security_referrer_policy": null,
+    "security_ushell_block_private_addresses": false,
     "security_x_content_type_options": null,
     "security_x_frame_options": null,
+    "session_retention_s": 86400,
     "tunnel_ip_binding": false,
     "tunnel_token_transport": "cookie",
     "tunnel_token_ttl_s": 3600,
@@ -54,6 +60,7 @@
   "from_vars_attribute": {
     "deckmux_auto_transfer_idle_s": 30,
     "deckmux_keystroke_queue": "display",
+    "deckmux_keystroke_replay_confirm": true,
     "durable_object_class": "SessionRuntime",
     "environment": "development",
     "hijack_lease_s": 60,
@@ -65,11 +72,14 @@
       "clock_skew_seconds": 30,
       "issuer": null,
       "jwks_url": null,
+      "jwt_admin_emails": [],
+      "jwt_admin_session_scope_claim": "admin_session_scope",
       "jwt_default_role": "viewer",
       "jwt_role_map": {},
       "jwt_roles_claim": "roles",
       "jwt_scopes_claim": "scope",
       "jwt_service_token_admin": false,
+      "jwt_tenant_claim": "tenant_id",
       "mode": "jwt",
       "public_key_pem": null
     },
@@ -90,8 +100,10 @@
     "security_mode": "strict",
     "security_permissions_policy": null,
     "security_referrer_policy": null,
+    "security_ushell_block_private_addresses": false,
     "security_x_content_type_options": null,
     "security_x_frame_options": null,
+    "session_retention_s": 86400,
     "tunnel_ip_binding": false,
     "tunnel_token_transport": "cookie",
     "tunnel_token_ttl_s": 3600,
@@ -105,6 +117,78 @@
   },
   "good_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq",
   "invalid": [
+    {
+      "env": {
+        "SESSION_RETENTION_S": "",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SESSION_RETENTION_S must be a whole number between 1 and 2147483647",
+      "name": "invalid session retention ''",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SESSION_RETENTION_S": "-1",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SESSION_RETENTION_S must be a whole number between 1 and 2147483647",
+      "name": "invalid session retention '-1'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SESSION_RETENTION_S": "0",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SESSION_RETENTION_S must be a whole number between 1 and 2147483647",
+      "name": "invalid session retention '0'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SESSION_RETENTION_S": "1.1",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SESSION_RETENTION_S must be a whole number between 1 and 2147483647",
+      "name": "invalid session retention '1.1'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SESSION_RETENTION_S": "oops",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SESSION_RETENTION_S must be a whole number between 1 and 2147483647",
+      "name": "invalid session retention 'oops'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SESSION_RETENTION_S": "2147483648",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SESSION_RETENTION_S must be a whole number between 1 and 2147483647",
+      "name": "invalid session retention '2147483648'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "unknown",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "DECKMUX_KEYSTROKE_REPLAY_CONFIRM must be true or false",
+      "name": "bad replay confirmation",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "DECKMUX_KEYSTROKE_QUEUE": "unknown",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "DECKMUX_KEYSTROKE_QUEUE must be 'display' or 'replay'",
+      "name": "bad keystroke queue",
+      "type": "ValueError"
+    },
     {
       "env": {},
       "message": "WORKER_BEARER_TOKEN is required when AUTH_MODE='jwt'",
@@ -220,31 +304,130 @@
     },
     {
       "env": {
-        "JWT_ALGORITHMS": "HS256,RS256",
+        "JWT_ALGORITHMS": "HS256",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with an asymmetric algorithm",
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS256)",
+      "name": "the algorithms HS256",
       "type": "ValueError"
     },
     {
       "env": {
         "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS256)",
+      "name": "the algorithms HS256 and JWT_PUBLIC_KEY_PEM",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "HS512",
         "JWT_JWKS_URL": "https://x/jwks",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with a JWKS URL",
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS512)",
+      "name": "the algorithms HS512 and JWT_JWKS_URL",
       "type": "ValueError"
     },
     {
       "env": {
-        "JWT_ALGORITHMS": "HS256",
+        "JWT_ALGORITHMS": "HS256,RS256",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS256,RS256)",
+      "name": "the algorithms HS256,RS256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "RS256, ES256",
+        "JWT_JWKS_URL": "https://x/jwks",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: RS256,ES256)",
+      "name": "the algorithms RS256, ES256 and JWT_JWKS_URL",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "ES256",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: ES256)",
+      "name": "the algorithms ES256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "PS256",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: PS256)",
+      "name": "the algorithms PS256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "RS384",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: RS384)",
+      "name": "the algorithms RS384",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "EdDSA",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: EdDSA)",
+      "name": "the algorithms EdDSA",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "rs256",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: rs256)",
+      "name": "the algorithms rs256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "none",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: none)",
+      "name": "the algorithms none",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with a public key PEM",
+      "message": "JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone",
+      "name": "a public key without a JWKS URL",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_PUBLIC_KEY_PEM": "k",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone",
+      "name": "a text that is no key, without a JWKS URL",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "WORKER_BEARER_TOKEN": "                                        "
+      },
+      "message": "WORKER_BEARER_TOKEN must be at least 32 characters of high-entropy material. CF Workers are always internet-facing, so the worker bearer token is an edge auth boundary — use a long random token.",
+      "name": "a blank bearer token",
       "type": "ValueError"
     },
     {
@@ -276,21 +459,200 @@
     },
     {
       "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from ''",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": " ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from ' '",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "maybe",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from 'maybe'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "yess",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from 'yess'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "2",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from '2'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_SERVICE_TOKEN_ADMIN": "",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_SERVICE_TOKEN_ADMIN must be true or false",
+      "name": "JWT_SERVICE_TOKEN_ADMIN, read from ''",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_SERVICE_TOKEN_ADMIN": "maybe",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_SERVICE_TOKEN_ADMIN must be true or false",
+      "name": "JWT_SERVICE_TOKEN_ADMIN, read from 'maybe'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "TUNNEL_IP_BINDING": "",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "TUNNEL_IP_BINDING must be true or false",
+      "name": "TUNNEL_IP_BINDING, read from ''",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "TUNNEL_IP_BINDING": "maybe",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "TUNNEL_IP_BINDING must be true or false",
+      "name": "TUNNEL_IP_BINDING, read from 'maybe'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "RESUME_ENABLED": "",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "RESUME_ENABLED must be true or false",
+      "name": "RESUME_ENABLED, read from ''",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "RESUME_ENABLED": "maybe",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "RESUME_ENABLED must be true or false",
+      "name": "RESUME_ENABLED, read from 'maybe'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is a name",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is a domain",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "bob@example.com,*@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 2 is none",
+      "name": "an admin by address, which is a wildcard",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@*",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is a wildcard for a domain",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is cut off",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@example.com bob@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is two without a comma",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "Alice <alice@example.com>",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is written with a name",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is one with two signs",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@example..com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is one with an empty label",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "bob@example.com, ,Kim@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 3 is none",
+      "name": "an admin by address, which is in another script",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "BACKPRESSURE_ACK_GRACE_S": "soon",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
       "message": "could not convert string to float: 'soon'",
       "name": "a grace period that is not a number",
-      "type": "ValueError"
-    },
-    {
-      "env": {
-        "JWT_ALGORITHMS": "HS512",
-        "JWT_PUBLIC_KEY_PEM": "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with a certificate",
       "type": "ValueError"
     }
   ],
@@ -300,6 +662,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -311,11 +674,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -336,8 +702,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -359,6 +727,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -370,11 +739,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -395,8 +767,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": true,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -418,6 +792,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -429,11 +804,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -454,8 +832,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -477,6 +857,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -488,11 +869,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -513,8 +897,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -536,6 +922,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -547,11 +934,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -572,8 +962,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -597,6 +989,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -608,11 +1001,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -633,8 +1029,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -655,6 +1053,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -666,11 +1065,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -691,8 +1093,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -713,18 +1117,20 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 45,
         "deckmux_keystroke_queue": "replay",
+        "deckmux_keystroke_replay_confirm": false,
         "durable_object_class": "OtherRuntime",
         "environment": "production",
         "hijack_lease_s": 60,
         "jwt": {
           "algorithms": [
-            "RS256",
-            "ES256"
+            "RS256"
           ],
           "audience": "uterm",
           "clock_skew_seconds": 60,
           "issuer": "https://issuer.example",
           "jwks_url": "https://issuer.example/.well-known/jwks.json",
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "operator",
           "jwt_role_map": {
             "engineering": "admin",
@@ -733,6 +1139,7 @@
           "jwt_roles_claim": "groups",
           "jwt_scopes_claim": "scp",
           "jwt_service_token_admin": true,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -753,8 +1160,10 @@
         "security_mode": "dev",
         "security_permissions_policy": "camera=()",
         "security_referrer_policy": "no-referrer",
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": "nosniff",
         "security_x_frame_options": "DENY",
+        "session_retention_s": 1800,
         "tunnel_ip_binding": true,
         "tunnel_token_transport": "header",
         "tunnel_token_ttl_s": 7200,
@@ -773,9 +1182,10 @@
         "BACKPRESSURE_LOW_WATER_BYTES": "2097152",
         "DECKMUX_AUTO_TRANSFER_IDLE_S": "45",
         "DECKMUX_KEYSTROKE_QUEUE": "replay",
+        "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "false",
         "DO_CLASS_NAME": "OtherRuntime",
         "ENVIRONMENT": "production",
-        "JWT_ALGORITHMS": "RS256,ES256",
+        "JWT_ALGORITHMS": "RS256",
         "JWT_AUDIENCE": "uterm",
         "JWT_CLOCK_SKEW_SECONDS": "60",
         "JWT_DEFAULT_ROLE": "operator",
@@ -799,6 +1209,7 @@
         "SECURITY_REFERRER_POLICY": "no-referrer",
         "SECURITY_X_CONTENT_TYPE_OPTIONS": "nosniff",
         "SECURITY_X_FRAME_OPTIONS": "DENY",
+        "SESSION_RETENTION_S": "1800",
         "TUNNEL_IP_BINDING": "true",
         "TUNNEL_TOKEN_TRANSPORT": "header",
         "TUNNEL_TOKEN_TTL_S": "7200",
@@ -812,8 +1223,9 @@
     },
     {
       "config": {
-        "deckmux_auto_transfer_idle_s": 1,
+        "deckmux_auto_transfer_idle_s": 0,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -825,11 +1237,14 @@
           "clock_skew_seconds": 0,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -850,8 +1265,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 60,
@@ -886,6 +1303,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -897,11 +1315,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -922,8 +1343,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -945,6 +1368,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -956,11 +1380,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -981,8 +1408,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1004,6 +1433,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1015,11 +1445,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1040,8 +1473,10 @@
         "security_mode": "dev",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1063,6 +1498,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1074,11 +1510,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1099,8 +1538,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1122,6 +1563,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1133,11 +1575,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1158,8 +1603,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1181,6 +1628,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1192,11 +1640,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1217,8 +1668,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1240,245 +1693,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "RS256",
-            "ES384"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": null
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": " RS256 , ES384 ",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "algorithms are trimmed"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "HS256"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": null
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": "HS256",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "an HMAC algorithm on its own"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "HS256",
-            "HS512"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": null
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": "HS256,HS512",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "several HMAC algorithms"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "HS256"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": "sekrit"
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "sekrit",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "an HMAC algorithm with a raw secret"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1490,11 +1705,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1515,8 +1733,206 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ALGORITHMS": " RS256 , ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "algorithms are trimmed"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_PUBLIC_KEY_PEM": " \t ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "a blank key is no key"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": "https://x/jwks",
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----"
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_JWKS_URL": "https://x/jwks",
+        "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "a key beside a JWKS URL"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1540,6 +1956,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1551,11 +1968,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1576,8 +1996,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1599,6 +2021,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1610,11 +2033,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1635,8 +2061,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1658,6 +2086,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1669,11 +2098,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1694,8 +2126,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1717,6 +2151,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1728,11 +2163,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1753,8 +2191,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1776,6 +2216,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1787,6 +2228,8 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {
             "2": "admin",
@@ -1795,6 +2238,7 @@
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1815,8 +2259,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1838,6 +2284,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1849,11 +2296,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1874,8 +2324,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": true,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1897,6 +2349,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1908,11 +2361,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -1933,8 +2389,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": true,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -1956,6 +2414,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1967,70 +2426,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": null
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "TUNNEL_IP_BINDING": "maybe",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "a boolean read from anything else is false"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "RS256"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2051,8 +2454,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -2074,6 +2479,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2085,11 +2491,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2110,8 +2519,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -2133,6 +2544,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2144,11 +2556,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2169,8 +2584,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -2192,6 +2609,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2203,11 +2621,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2228,8 +2649,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -2253,6 +2676,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2264,11 +2688,14 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2289,8 +2716,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": true,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,
@@ -2312,6 +2741,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2323,11 +2753,864 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "1",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from 1"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "true",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from true"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": " Yes ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from  Yes "
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "y",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from y"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "ON",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from ON"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "0",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from 0"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "False",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from False"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "no",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from no"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "n",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from n"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "off",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from off"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [
+            "alice@example.com"
+          ],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "an admin by address"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [
+            "alice@example.com",
+            "o'neil+uterm@mail.example.com"
+          ],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ADMIN_EMAILS": " Alice@Example.COM ,,o'neil+uterm@mail.example.com, ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "admins by address"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "session_retention_s": 86400,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ADMIN_EMAILS": " ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "an empty list of admins"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_admin_session_scope_claim": "admin_session_scope",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
           "mode": "jwt",
           "public_key_pem": null
         },
@@ -2348,8 +3631,10 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
+        "session_retention_s": 86400,
         "tunnel_ip_binding": false,
         "tunnel_token_transport": "cookie",
         "tunnel_token_ttl_s": 3600,

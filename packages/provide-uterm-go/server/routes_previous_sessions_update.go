@@ -6,15 +6,12 @@
 package server
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -33,25 +30,11 @@ type previousChanges struct {
 	owner, visibility *string
 }
 
-// decodePreviousBody reads the body as one JSON object, numbers kept as
-// written so a refusal can quote them. ok is false for anything else: no
-// body, malformed JSON, bytes that are not UTF-8 (the decoder would swap each
-// for U+FFFD and go on, where the reference refuses them), JSON that is not
-// an object, or anything after the object. net/http never hands a handler a
-// nil body.
-func decodePreviousBody(r *http.Request) (map[string]any, bool) {
-	data, err := io.ReadAll(r.Body)
-	if err != nil || !utf8.Valid(data) {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var body map[string]any
-	if err := dec.Decode(&body); err != nil || body == nil {
-		return nil, false
-	}
-	_, err = dec.Token()
-	return body, errors.Is(err, io.EOF)
+// previousBody reads the JSON object of the request, its numbers kept as written so
+// that a refusal can quote them, or refuses the request.
+func previousBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	body, err := writtenObject(r)
+	return refuseNoObject(w, body, err, func() { detailError(w, http.StatusUnprocessableEntity, bodyInvalid) })
 }
 
 // previousChangesOf judges body for the session id, with the message of the
@@ -80,7 +63,7 @@ func previousChangesOf(id string, body map[string]any) (previousChanges, string)
 	if raw, present := body["visibility"]; present {
 		visibility, _ := raw.(string)
 		if visibility != "public" && visibility != "operator" && visibility != "private" {
-			return changes, "invalid visibility for " + id + ": " + pythonRepr(raw)
+			return changes, "invalid visibility for " + id + ": " + screen.PyRepr(raw)
 		}
 		changes.visibility = &visibility
 	}
@@ -103,7 +86,7 @@ func (s *Server) mayUpdatePrevious(p *serverauth.Principal, kept *capturestate.R
 
 func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
+	if !requireID(w, r, "session_id") {
 		return
 	}
 	unknown := "unknown previous session: " + id
@@ -113,7 +96,7 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	kept, listedNow := store.PreviousSummary(id)
-	if !listedNow {
+	if !listedNow || !s.deps.Authz.Belongs(principalOf(r), &kept.Definition) {
 		detailError(w, http.StatusNotFound, unknown)
 		return
 	}
@@ -124,9 +107,8 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 		detailError(w, http.StatusForbidden, updateAdminOnly)
 		return
 	}
-	body, ok := decodePreviousBody(r)
+	body, ok := previousBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	changes, refusal := previousChangesOf(id, body)
@@ -144,63 +126,6 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 		detailError(w, http.StatusNotFound, unknown)
 		return
 	}
-	detail := map[string]any{"session_id": id}
-	for key, value := range body {
-		detail[key] = value
-	}
-	s.audit(r, "previous_session.update", detail)
+	s.audit(r, "previous_session.update", id, kept.Definition.TenantID, body)
 	writeJSON(w, http.StatusOK, rec.Summary())
-}
-
-// pythonRepr is how the reference's repr() writes a decoded JSON value, for
-// the words of a refusal that quotes one.
-func pythonRepr(value any) string {
-	switch v := value.(type) {
-	case nil:
-		return "None"
-	case bool:
-		if v {
-			return "True"
-		}
-		return "False"
-	case json.Number:
-		return v.String()
-	case string:
-		return pythonStringRepr(v)
-	default:
-		out, _ := json.Marshal(v)
-		return string(bytes.TrimSpace(out))
-	}
-}
-
-// pythonStringRepr quotes s as Python does: single quotes, unless it holds a
-// single quote and no double quote.
-func pythonStringRepr(s string) string {
-	quote := '\''
-	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
-		quote = '"'
-	}
-	var b strings.Builder
-	b.WriteRune(quote)
-	for _, c := range s {
-		switch {
-		case c == quote || c == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(c)
-		case c == '\n':
-			b.WriteString(`\n`)
-		case c == '\r':
-			b.WriteString(`\r`)
-		case c == '\t':
-			b.WriteString(`\t`)
-		case c < 0x20 || c == 0x7f:
-			b.WriteString(`\x`)
-			b.WriteByte("0123456789abcdef"[c>>4])
-			b.WriteByte("0123456789abcdef"[c&15])
-		default:
-			b.WriteRune(c)
-		}
-	}
-	b.WriteRune(quote)
-	return b.String()
 }

@@ -3,14 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   ApiKeyStore,
   type AuthSettings,
   applyCfAccessTeamDomain,
   buildWebhookSignature,
-  canonicalTenantId,
   DEFAULT_ROLE,
   filterKnownRoles,
   INVALID_TENANT_MESSAGE,
@@ -56,6 +56,10 @@ function verify(
 ): boolean {
   return verifyWebhookSignature(secret, body, signature, timestamp, { now });
 }
+
+it("takes no role out of a list within the list", () => {
+  expect([...filterKnownRoles([["admin"], " Operator\x1c"])]).toEqual(["operator"]);
+});
 
 describe("buildWebhookSignature", () => {
   it.each(golden.signatures)("$name", (record) => {
@@ -248,7 +252,7 @@ describe("filterKnownRoles", () => {
     // hide the caller's bug and grant access on a type error.
     expect(golden.role_failures.every((entry) => entry.error === "TypeError")).toBe(true);
     for (const value of [42, null, undefined, true]) {
-      expect(() => filterKnownRoles(value)).toThrow(TypeError);
+      expect(() => filterKnownRoles(value)).toThrow(new TypeError("roles is not iterable"));
     }
   });
 
@@ -349,7 +353,7 @@ describe("applyCfAccessTeamDomain", () => {
 
 describe("canonicalTenantId", () => {
   it.each(golden.tenants)("$name", (record) => {
-    expect(canonicalTenantId(record.input ?? undefined) ?? null).toBe(record.canonical);
+    expect(canonicalTenantId(record.input ?? "") ?? null).toBe(record.canonical);
   });
 
   it("refuses a slug that does not start with an alphanumeric", () => {
@@ -379,6 +383,21 @@ describe("canonicalTenantId", () => {
 });
 
 describe("ApiKeyStore", () => {
+  it("lets a key live until the end of the second it expires in, by the clock", () => {
+    vi.useFakeTimers({ now: 5_000 });
+    try {
+      const store = new ApiKeyStore();
+      const [raw, record] = store.create("k", { expiresInS: 10 });
+      expect([record.createdAt, record.expiresAt]).toEqual([5, 15]);
+      vi.setSystemTime(15_000);
+      expect(store.validate(raw)).toBe(record);
+      vi.setSystemTime(15_001);
+      expect(store.validate(raw)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never stores the raw key", () => {
     // The digest is what is kept; a store that held the key would hand every
     // key over with one read.

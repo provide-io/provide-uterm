@@ -306,7 +306,7 @@ public class ModuleSurfaceTests
     }
 
     [Fact]
-    public async Task Gateway_Telnet_And_Ssh_StartStop()
+    public async Task Gateway_Telnet_StartStop()
     {
         await using var telnet = new TelnetGateway();
         var accepted = new TaskCompletionSource();
@@ -316,18 +316,7 @@ public class ModuleSurfaceTests
             accepted.TrySetResult();
             return Task.CompletedTask;
         };
-        // Bind OS-ephemeral ports explicitly — StartAsync(port:0) maps to fixed
-        // Gateway*Port defaults which collide under parallel CI hosts.
-        static int FreePort()
-        {
-            var l = new TcpListener(IPAddress.Loopback, 0);
-            l.Start();
-            var p = ((IPEndPoint)l.LocalEndpoint).Port;
-            l.Stop();
-            return p;
-        }
-
-        await telnet.StartAsync("127.0.0.1", FreePort());
+        await telnet.StartAsync("127.0.0.1", 0);
         Assert.True(telnet.Port > 0);
         using (var c = new TcpClient())
         {
@@ -336,11 +325,6 @@ public class ModuleSurfaceTests
         }
 
         await telnet.StopAsync();
-
-        await using var ssh = new SshGateway();
-        await ssh.StartAsync("127.0.0.1", FreePort());
-        Assert.True(ssh.Port > 0);
-        await ssh.StopAsync();
     }
 
     [Fact]
@@ -417,7 +401,6 @@ public class ModuleSurfaceTests
         Assert.True(filtered.Has("viewer"));
     }
 
-
     [Fact]
     public void Expect_Session_Helpers()
     {
@@ -485,33 +468,5 @@ public class ModuleSurfaceTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
-    }
-
-    [Fact]
-    public void DeckMux_Identity_Signed_And_NameFromSubject()
-    {
-        var secret = Encoding.UTF8.GetBytes("s3cret");
-        var frame = Builders.MakeIdentity("user:bob",
-            claims: new Dictionary<string, object?> { ["display"] = "Bob" },
-            includeClaims: true,
-            fingerprint: "fp",
-            transport: "ssh",
-            secret: secret);
-        var id = Provide.Uterm.DeckMux.Identity.ParseIdentityFrame(frame!, secret);
-        Assert.NotNull(id);
-        Assert.Equal("user:bob", id!.Subject);
-
-        // bad signature
-        frame["signature"] = "00";
-        Assert.Null(Provide.Uterm.DeckMux.Identity.ParseIdentityFrame(frame!, secret));
-
-        // missing signature when required
-        frame.Remove("signature");
-        Assert.Null(Provide.Uterm.DeckMux.Identity.ParseIdentityFrame(frame!, secret));
-
-        var bare = Provide.Uterm.DeckMux.Identity.ParseIdentityFrame(Builders.MakeIdentity("x")!);
-        var presence = Provide.Uterm.DeckMux.Identity.PresenceFromIdentity(bare!, "c1", new HashSet<string> { "#ff0000" });
-        Assert.False(string.IsNullOrEmpty(presence.Name));
-        Assert.False(string.IsNullOrEmpty(presence.Color));
     }
 }

@@ -10,11 +10,13 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // registerAPIKeyRoutes wires the /api/keys admin routes. Port of api_keys.py.
-func (s *Server) registerAPIKeyRoutes(mux *http.ServeMux) {
+func (s *Server) registerAPIKeyRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/keys", s.authenticated(s.handleCreateAPIKey))
 	mux.HandleFunc("GET /api/keys", s.authenticated(s.handleListAPIKeys))
 	mux.HandleFunc("DELETE /api/keys/{key_id}", s.authenticated(s.handleRevokeAPIKey))
@@ -40,9 +42,8 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAPIKeyAdmin(w, r) {
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	name := strings.TrimSpace(stringField(body, "name"))
@@ -63,10 +64,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	scopeSet := serverauth.NewSet()
 	var invalid []string
 	for _, item := range list {
-		sc := strings.TrimSpace(toString(item))
-		if sc == "" {
-			continue
-		}
+		sc := screen.PyStr(item)
 		if _, okScope := allowedKeyScopes[sc]; !okScope {
 			invalid = append(invalid, sc)
 			continue
@@ -87,32 +85,30 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, "tenant_id is server-assigned and cannot be supplied")
 		return
 	}
-	var expiresIn *int
-	if raw, present := floatField(body, "expires_in_s"); present {
-		if raw < 60 {
-			detailError(w, http.StatusUnprocessableEntity, "expires_in_s must be >= 60")
-			return
-		}
-		v := int(raw)
-		expiresIn = &v
+	// A lifetime that cannot be read must not become a key that never expires.
+	expiresIn, err := wholeNumber(body, "expires_in_s")
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
-	// Tenant is derived from the authenticated principal, never client input: a
-	// tenant-scoped admin mints keys bound to their own tenant (isolated); a
-	// system admin (no tenant) mints tenant-less system keys.
+	if expiresIn != nil && *expiresIn < 60 {
+		detailError(w, http.StatusUnprocessableEntity, "expires_in_s must be >= 60")
+		return
+	}
+	// The tenant is the authenticated principal's, never client input. A key without
+	// one would log in nowhere.
 	tenant := principalTenant(r)
-	var rawKey string
-	var record *serverauth.ApiKey
-	if tenant != "" {
-		key, rec, err := s.deps.APIKeys.CreateForTenant(tenant, name, scopeSet, expiresIn)
-		if err != nil {
-			detailError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		rawKey, record = key, rec
-	} else {
-		rawKey, record = s.deps.APIKeys.Create(name, scopeSet, expiresIn)
+	if tenant == "" {
+		detailError(w, http.StatusForbidden,
+			"an API key belongs to the tenant of whoever creates it, and this login has no tenant")
+		return
 	}
-	s.audit(r, "api_key.create", map[string]any{"key_id": record.KeyID, "name": name, "tenant_id": record.TenantID})
+	rawKey, record, err := s.deps.APIKeys.CreateForTenant(tenant, name, scopeSet, expiresIn)
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	s.audit(r, "api_key.create", "", nil, map[string]any{"key_id": record.KeyID, "name": name, "tenant_id": record.TenantID})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"key":        rawKey,
 		"key_id":     record.KeyID,
@@ -181,14 +177,7 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusNotFound, "unknown key: "+keyID)
 		return
 	}
-	s.audit(r, "api_key.revoke", map[string]any{"key_id": keyID})
+	s.visits.RightWithdrawn()
+	s.audit(r, "api_key.revoke", "", nil, map[string]any{"key_id": keyID, "tenant_id": s.deps.APIKeys.TenantOf(keyID)})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key_id": keyID})
-}
-
-// toString coerces a JSON scalar to its string form (used for scope items).
-func toString(v any) string {
-	if sv, ok := v.(string); ok {
-		return sv
-	}
-	return ""
 }

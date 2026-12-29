@@ -11,6 +11,7 @@ import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.api.http_routes._shared import _extract_prompt_id
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
@@ -31,7 +32,7 @@ class _Req:
         return self
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(
         self,
         *,
@@ -68,6 +69,9 @@ class _Runtime:
 
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
+
+    async def end_expired_lease(self) -> bool:
+        return False
 
     def persist_lease(self, session: object) -> None:
         pass

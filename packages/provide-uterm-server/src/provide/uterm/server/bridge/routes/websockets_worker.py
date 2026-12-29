@@ -17,6 +17,7 @@ cap. These module-level helpers drive the ``ws_worker_term`` recv loop:
 
 from __future__ import annotations
 
+import json
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, cast
@@ -33,6 +34,7 @@ from provide.uterm.server.bridge.frames import (
     make_analysis_frame,
     make_snapshot_frame,
 )
+from provide.uterm.server.bridge.hub.screen_for_one import is_for_those_who_wait, show_those_who_wait
 from provide.uterm.server.bridge.models import _safe_float, _safe_int
 
 if TYPE_CHECKING:
@@ -136,6 +138,15 @@ def _build_worker_frame(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
     partial state. The matching downstream I/O lives in
     ``_dispatch_worker_frame`` and runs OUTSIDE the guard.
     """
+    frame = _frame_of(mtype, msg)
+    # What no viewer can be sent is refused here, for one of them would be the
+    # first to notice: a lone surrogate, which JSON has an escape for and UTF-8
+    # nothing. ``UnicodeEncodeError`` is a ``ValueError``.
+    json.dumps(frame, ensure_ascii=False, allow_nan=False).encode()
+    return frame
+
+
+def _frame_of(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
     if mtype == "snapshot":
         return cast(
             "dict[str, Any]",
@@ -177,6 +188,7 @@ async def _dispatch_worker_frame(
     mtype: str,
     frame: dict[str, Any],
     expected_worker: WebSocket | None = None,
+    req_id: Any = None,
 ) -> None:
     """Run the downstream I/O for a successfully-built worker frame.
 
@@ -184,8 +196,12 @@ async def _dispatch_worker_frame(
     broadcast / append_event / redaction) is a genuine server-side fault and must
     propagate to the outer handler, NOT be mis-isolated as an "invalid worker
     frame" (which would mis-count it and silently swallow a real bug).
+
+    *req_id* is that of the question that a snapshot answers.
     """
-    if mtype == "snapshot":
+    if mtype == "snapshot" and expected_worker is not None and is_for_those_who_wait(req_id):
+        await show_those_who_wait(hub, worker_id, frame, expected_worker)
+    elif mtype == "snapshot":
         if expected_worker is None:
             committed = await hub.commit_snapshot_event(worker_id, frame)
             await hub.broadcast(worker_id, committed)

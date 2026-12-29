@@ -1,0 +1,9 @@
+{
+  "script": "trap 'sleep 0.05; echo closing && echo saved > \"$0\"; exit' HUP; echo ready; while :; do sleep 0.05; done",
+  "ready": "ready",
+  "saved": "saved\n",
+  "background_writer": {
+    "script": "trap '' HUP; sleep 8 & printf finished",
+    "output": "finished"
+  }
+}

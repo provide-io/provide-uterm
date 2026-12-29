@@ -7,10 +7,12 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/png"
+	"math"
 	"strings"
 	"testing"
 )
@@ -83,11 +85,6 @@ func TestImageToANSIFramesStaticPNG(t *testing.T) {
 	if got := strings.Count(frames[0], "\r\n"); got != 2 {
 		t.Fatalf("row count = %d", got)
 	}
-	// Defaults apply for cols/rows <= 0.
-	frames, _, err = ImageToANSIFrames(data, 0, 0, Mode16)
-	if err != nil || len(frames) != 1 {
-		t.Fatalf("frames=%v err=%v", len(frames), err)
-	}
 }
 
 func TestImageToANSIFramesAnimatedGIF(t *testing.T) {
@@ -136,18 +133,85 @@ func TestImageToANSIFramesErrors(t *testing.T) {
 	}
 }
 
-func TestResizeBilinearGradient(t *testing.T) {
-	// A 2×1 black/white image scaled to 4×1 must interpolate monotonically.
-	img := image.NewRGBA(image.Rect(0, 0, 2, 1))
-	img.Set(0, 0, color.RGBA{A: 255})
-	img.Set(1, 0, color.RGBA{R: 255, G: 255, B: 255, A: 255})
-	out := resizeBilinear(img, 4, 1)
-	for i := 1; i < 4; i++ {
-		if out[i].R < out[i-1].R {
-			t.Fatalf("not monotone: %v", out)
+// The size comes from a command line and sizes the pixel buffer.
+func TestImageToANSIFramesSizeLimits(t *testing.T) {
+	data := makePNG(t, 2, 2, color.White)
+	for _, size := range [][2]int{
+		{0, 24}, {80, 0}, {-1, 24}, {4000000000, 24}, {80, math.MaxInt}, {MaxCols + 1, 1}, {1, MaxRows + 1},
+	} {
+		_, _, err := ImageToANSIFrames(data, size[0], size[1], ModeTruecolor)
+		var sizeErr *SizeError
+		if !errors.As(err, &sizeErr) || sizeErr.Cols != size[0] || sizeErr.Rows != size[1] ||
+			!strings.Contains(err.Error(), "is outside 1x1 to 1000x500") {
+			t.Errorf("%v: err = %v, want a SizeError", size, err)
 		}
 	}
-	if out[0].R > 64 || out[3].R < 192 {
-		t.Fatalf("endpoints off: %v", out)
+	frames, _, err := ImageToANSIFrames(data, MaxCols, MaxRows, Mode16)
+	if err != nil || len(frames) != 1 || strings.Count(frames[0], "\r\n") != MaxRows {
+		t.Errorf("largest size: %d frames, %v", len(frames), err)
+	}
+}
+
+// aGIF is an animation of n pictures of that size.
+func aGIF(t *testing.T, n, width, height int) []byte {
+	t.Helper()
+	all := &gif.GIF{}
+	for range n {
+		all.Image = append(all.Image, image.NewPaletted(image.Rect(0, 0, width, height), []color.Color{color.Black, color.White}))
+		all.Delay = append(all.Delay, 1)
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, all); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestGIFFramesAreCounted(t *testing.T) {
+	animation := aGIF(t, 3, 2, 2)
+	// The pictures' own colours instead of the ones they share.
+	if got, fit := gifHiddenColors(animation); len(got) != 3 || !fit {
+		t.Errorf("%d frames, want 3", len(got))
+	}
+	for end := range animation {
+		if got, _ := gifHiddenColors(animation[:end]); len(got) > 3 {
+			t.Errorf("%d frames in the first %d bytes", len(got), end)
+		}
+	}
+}
+
+// What an animation may take is refused before it is taken: a GIF of a few KB
+// can ask for more memory than there is.
+func TestImagesThatAreTooLarge(t *testing.T) {
+	refused := func(name string, data []byte) {
+		t.Helper()
+		if frames, _, err := ImageToANSIFrames(data, 1, 1, ModeTruecolor); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: %d frames, %v", name, len(frames), err)
+		}
+	}
+	taken := func(name string, data []byte, frames int) {
+		t.Helper()
+		if got, _, err := ImageToANSIFrames(data, 1, 1, ModeTruecolor); err != nil || len(got) != frames {
+			t.Errorf("%s: %d frames, %v", name, len(got), err)
+		}
+	}
+	taken("as many frames as may be", aGIF(t, MaxFrames, 1, 1), MaxFrames)
+	refused("a frame more", aGIF(t, MaxFrames+1, 1, 1))
+	huge := aGIF(t, 1, 1, 1)
+	huge[6], huge[7], huge[8], huge[9] = 0xff, 0xff, 0xff, 0xff // says that it is 65535x65535
+	refused("a small file with many pixels", huge)
+
+	saved := maxOutput
+	t.Cleanup(func() { maxOutput = saved })
+	frames, _, _ := ImageToANSIFrames(aGIF(t, 2, 1, 1), 1, 1, ModeTruecolor)
+	maxOutput = 2 * len([]rune(frames[0]))
+	taken("as much output as may be", aGIF(t, 2, 1, 1), 2)
+	refused("more output", aGIF(t, 3, 1, 1))
+}
+
+func TestAPictureThatEndsTooSoon(t *testing.T) {
+	data := makePNG(t, 8, 8, color.White)
+	if _, _, err := ImageToANSIFrames(data[:len(data)-20], 1, 1, ModeTruecolor); err == nil {
+		t.Error("it was drawn")
 	}
 }

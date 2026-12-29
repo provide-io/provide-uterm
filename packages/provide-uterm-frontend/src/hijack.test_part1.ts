@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+import { setupTelemetry } from "@provide-io/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type UtermSessionElement,
@@ -9,6 +10,7 @@ import {
 } from "./session-element.js";
 import { encodeControlFrame, encodeDataFrame } from "./hijack-codec.js";
 
+setupTelemetry({ captureToWindow: false, logLevel: "debug" });
 registerUtermSessionElement();
 
 // ── WebSocket mock ────────────────────────────────────────────────────────────
@@ -157,6 +159,7 @@ beforeEach(() => {
   instances = [];
   vi.useFakeTimers();
   vi.stubGlobal("WebSocket", MockWebSocket);
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
   (window as any).Terminal = MockTerminal;
   (window as any).FitAddon = { FitAddon: MockFitAddon };
 });
@@ -253,11 +256,11 @@ describe("ProvideHijack construction", () => {
 // ── Connection lifecycle ──────────────────────────────────────────────────────
 
 describe("WebSocket lifecycle", () => {
-  it("sends snapshot_req on open", () => {
+  it("leaves the initial screen request to the server", () => {
     const { widget: _ } = makeWidget();
     getWs().open();
     const frame = getWs().sent.find((s) => s.includes('"snapshot_req"'));
-    expect(frame).toBeTruthy();
+    expect(frame).toBeUndefined();
   });
 
   it("resets state on close", () => {
@@ -268,9 +271,10 @@ describe("WebSocket lifecycle", () => {
     expect(q(container, "statustext")?.textContent).toBe("Reconnecting in 1s…");
   });
 
-  it("schedules reconnect after close", () => {
+  it("schedules reconnect after close", async () => {
     makeWidget();
     getWs().close();
+    await vi.advanceTimersByTimeAsync(0); // the server is asked why
     expect(instances).toHaveLength(1); // still only 1
     vi.advanceTimersByTime(1100);
     expect(instances).toHaveLength(2); // reconnected
@@ -795,13 +799,14 @@ describe("text input field", () => {
 // ── Reconnect / nudge ─────────────────────────────────────────────────────────
 
 describe("reconnect logic", () => {
-  it("backoff delay increases with each attempt", () => {
+  it("backoff delay increases with each attempt", async () => {
     makeWidget();
     // First close → 1s delay
     getWs().close();
-    vi.advanceTimersByTime(1100);
+    await vi.advanceTimersByTimeAsync(1100);
     // Second close → 2s delay
     getWs().close();
+    await vi.advanceTimersByTimeAsync(0);
     const instancesBefore = instances.length;
     vi.advanceTimersByTime(1100);
     expect(instances.length).toBe(instancesBefore); // not yet reconnected (2s delay)
@@ -1277,13 +1282,14 @@ describe("text input field (continued)", () => {
 // ── Reconnect / nudge ─────────────────────────────────────────────────────────
 
 describe("reconnect logic (continued)", () => {
-  it("backoff delay increases with each attempt", () => {
+  it("backoff delay increases with each attempt", async () => {
     makeWidget();
     // First close → 1s delay
     getWs().close();
-    vi.advanceTimersByTime(1100);
+    await vi.advanceTimersByTimeAsync(1100);
     // Second close → 2s delay
     getWs().close();
+    await vi.advanceTimersByTimeAsync(0);
     const instancesBefore = instances.length;
     vi.advanceTimersByTime(1100);
     expect(instances.length).toBe(instancesBefore); // not yet reconnected (2s delay)
@@ -1508,7 +1514,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
       throw new Error("close failed");
     };
     widget.disconnect();
-    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("ws.close"), expect.any(Error));
+    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("ws.close"));
     debugSpy.mockRestore();
   });
 
@@ -1527,7 +1533,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
     const { widget: w2 } = makeWidget();
     getWs().open();
     sendMessage({ type: "term", data: "hi" });
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("term write"), expect.any(Error));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("term write"));
     warnSpy.mockRestore();
     w2.dispose();
   });
@@ -1543,7 +1549,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
     const { widget: w3 } = makeWidget();
     getWs().open();
     sendMessage({ type: "snapshot", screen: "some screen" });
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("snapshot write"), expect.any(Error));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("snapshot write"));
     warnSpy.mockRestore();
     w3.dispose();
   });
@@ -1567,7 +1573,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
     if (inputField && inputSend) {
       inputField.value = "test";
       inputSend.click();
-      expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("focus"), expect.any(Error));
+      expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("focus"));
     }
     debugSpy.mockRestore();
     w4.dispose();
@@ -1588,7 +1594,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
     const { widget: w5 } = makeWidget();
     getWs().open();
     sendMessage({ type: "snapshot", screen: "" }); // triggers _ensureTerm → fitAddon.fit via rAF
-    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("fit"), expect.any(Error));
+    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("fit"));
     debugSpy.mockRestore();
     w5.dispose();
   });
@@ -1618,7 +1624,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
     // WebLinksAddon is loaded during _initTerm, triggered by the first snapshot.
     getWs().open();
     sendMessage({ type: "snapshot", screen: "" });
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("WebLinksAddon"), expect.any(Error));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("WebLinksAddon"));
     warnSpy.mockRestore();
     delete (window as any).WebLinksAddon;
     w6.dispose();
@@ -1650,7 +1656,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
     sendMessage({ type: "snapshot", screen: "" }); // triggers _initTerm
     // Invoke the captured ResizeObserver callback to exercise the catch block
     roCallback?.();
-    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("ResizeObserver"), expect.any(Error));
+    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("fit() failed"));
     debugSpy.mockRestore();
     w7.dispose();
   });

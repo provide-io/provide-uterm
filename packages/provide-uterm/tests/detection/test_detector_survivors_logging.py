@@ -18,21 +18,9 @@ from provide.uterm.detection.detector import (
 
 
 class TestDiagnosticsRegionLogPayload:
-    """The structured-log payload for the region-debug log path.
+    """Screen size and cursor diagnostics must not include terminal content."""
 
-    Mutants dpwd_46/47/112 substitute log args with None — observable via
-    caplog format-failure or rendered message content.
-    """
-
-    def test_region_log_records_cursor_in_region_and_tail(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets dpwd_46 (cursor_in_region → None) and dpwd_47
-        (region_text[-200:] → None).
-
-        Under the original, the rendered message contains a sensible
-        value for cursor_in_region (True/False as string) and a region
-        tail string. Under mutant 46, the message contains "None" where
-        the cursor flag would be. Under mutant 47, the tail is "None".
-        """
+    def test_region_log_records_cursor_and_length(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "p", "regex": r"will-not-match"}])
         screen = "hello-world-this-is-a-screen-tail"
         with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
@@ -43,12 +31,10 @@ class TestDiagnosticsRegionLogPayload:
         # cursor_in_region segment must be True/False (real screen has
         # cursor at y=0, last_idx=0 → cursor_in_region=True).
         assert "cursor_in_region=True" in msg
-        # region_tail segment must contain real content from the screen,
-        # not the literal "None".
-        assert "region_tail=hello" in msg
+        assert f"region_len={len(screen)}" in msg
+        assert screen not in caplog.text
 
-    def test_no_match_log_records_screen_preview(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets dpwd_112 — ``screen[-150:]`` becomes None."""
+    def test_no_match_log_records_screen_length(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "p", "regex": r"will-not-match"}])
         screen = "screen-content-end"
         with caplog.at_level(logging.DEBUG, logger="provide.uterm.detection.detector"):
@@ -56,34 +42,22 @@ class TestDiagnosticsRegionLogPayload:
         no_match_logs = [r for r in caplog.records if "prompt_detection_no_match" in r.getMessage()]
         assert no_match_logs
         msg = no_match_logs[0].getMessage()
-        # screen_preview segment is the real screen tail, not "None".
-        assert "screen_preview=screen-content-end" in msg
+        assert f"screen_len={len(screen)}" in msg
+        assert screen not in caplog.text
 
 
 class TestRunTwoPassMatchLogPayload:
     """Log-arg mutations in the match-success paths of _run_two_pass_detection."""
 
-    def test_matched_region_log_uses_input_type(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets _run_two_pass_detection mutant 19 — input_type → None
-        in the matched-region log."""
+    def test_region_log_omits_rule_values(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "myprompt", "regex": r"user", "input_type": "my_special_type"}])
         with caplog.at_level(logging.INFO, logger="provide.uterm.detection.detector"):
             d.detect_prompt_with_diagnostics({"screen": "user", "cursor": {"x": 0, "y": 0}, "cursor_at_end": True})
         logs = [r for r in caplog.records if "prompt_detection_matched_region" in r.getMessage()]
         assert logs
-        msg = logs[0].getMessage()
-        assert "input_type=my_special_type" in msg
-        assert "prompt_id=myprompt" in msg
+        assert logs[0].getMessage() == "prompt_detection_matched_region"
 
-    def test_matched_full_log_uses_prompt_id_and_input_type(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets rtpd_40 (prompt_id → None) and rtpd_41 (input_type → None)
-        in the matched-full log.
-
-        Force a full-screen-only match: regex matches at a line that
-        falls OUTSIDE the tail region (tail_lines=12) so the region
-        pass returns no match, then the full-screen pass matches.
-        Cursor at y=0 → cursor_in_region=False → full-screen pass runs.
-        """
+    def test_full_screen_log_omits_rule_values(self, caplog: pytest.LogCaptureFixture) -> None:
         # Put the unique target at line 0, then enough tail content so the
         # region (last 12 lines) doesn't contain "uniquetoken".
         screen = "uniquetoken\n" + "\n".join(f"line{i}" for i in range(30))
@@ -101,16 +75,11 @@ class TestRunTwoPassMatchLogPayload:
             d.detect_prompt_with_diagnostics({"screen": screen, "cursor": {"x": 0, "y": 0}, "cursor_at_end": True})
         logs = [r for r in caplog.records if "prompt_detection_matched_full" in r.getMessage()]
         assert logs
-        msg = logs[0].getMessage()
-        assert "prompt_id=fullprompt" in msg
-        assert "input_type=fullkind" in msg
+        assert logs[0].getMessage() == "prompt_detection_matched_full"
 
 
 class TestFallbackLogPayload:
-    """The cursor-heuristic-fallback warning log payload."""
-
-    def test_fallback_log_uses_cand_prompt_id(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets dpwd_85 — ``cand.prompt_id`` → None in the fallback log."""
+    def test_fallback_log_omits_rule_values(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "fallbackid", "regex": r"user", "expect_cursor_at_end": True}])
         # Long screen → full-screen pass → cursor_miss candidate recorded.
         screen = "\n".join(f"line{i}" for i in range(30)) + "\nuser"
@@ -125,29 +94,18 @@ class TestFallbackLogPayload:
             )
         logs = [r for r in caplog.records if "prompt_detection_cursor_heuristic_fallback" in r.getMessage()]
         assert logs
-        msg = logs[0].getMessage()
-        # Under original: "...fallback_prompt_id=fallbackid".
-        # Under mutant: "...fallback_prompt_id=None".
-        assert "fallback_prompt_id=fallbackid" in msg
+        assert logs[0].getMessage() == "prompt_detection_cursor_heuristic_fallback"
 
 
 class TestNoMatchLogFailuresPayload:
-    """The no-positive-match ERROR log's failures list."""
-
-    def test_failures_list_includes_pattern_id_and_reason(self, caplog: pytest.LogCaptureFixture) -> None:
-        """Targets dpwd_96 — drops the whole failures list (arg → None).
-
-        Under original, the rendered log contains the partial-match
-        pattern ids. Under mutant 96, the arg is None → "None" appears
-        instead.
-        """
+    def test_failures_stay_in_diagnostics(self, caplog: pytest.LogCaptureFixture) -> None:
         d = PromptDetector([{"id": "partial", "regex": r"user", "expect_cursor_at_end": True}])
         # Long screen → full-screen pass evaluates the strict pattern →
         # cursor_position diagnostic recorded. has_trailing_space=False so
         # the fallback doesn't fire → the no-match ERROR log emits.
         screen = "\n".join(f"line{i}" for i in range(30)) + "\nuser"
         with caplog.at_level(logging.ERROR, logger="provide.uterm.detection.detector"):
-            d.detect_prompt_with_diagnostics(
+            diag = d.detect_prompt_with_diagnostics(
                 {
                     "screen": screen,
                     "cursor_at_end": False,
@@ -157,19 +115,10 @@ class TestNoMatchLogFailuresPayload:
             )
         logs = [r for r in caplog.records if "prompt_detection_failed" in r.getMessage()]
         assert logs
-        msg = logs[0].getMessage()
-        # The real partial-match pattern_id appears in the rendered list.
-        assert "partial" in msg
-        # And the reason string.
-        assert "cursor_position" in msg
-        # The rendered dict uses the lowercase keys "pattern_id" and "reason"
-        # — kills key-rename mutants 102/103/106/107.
-        assert "'pattern_id'" in msg
-        assert "'reason'" in msg
-        # Mutants would render "'XXpattern_idXX'" or "'PATTERN_ID'" etc.
-        assert "XX" not in msg
-        assert "PATTERN_ID" not in msg
-        assert "REASON" not in msg
+        failures = diag.regex_matched_but_failed
+        assert failures[0]["pattern_id"] == "partial"
+        assert failures[0]["reason"] == "cursor_position"
+        assert logs[0].getMessage() == f"prompt_detection_failed partial_matches={len(failures)}"
 
 
 # ---------------------------------------------------------------------------

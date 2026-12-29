@@ -23,6 +23,11 @@ cannot be recovered is a viewer, not whatever it was before. That is the
 post-hibernation case: the instance attribute set at connect time does not
 survive eviction, so the attachment is all there is.
 
+**What is written now is JSON after a prefix.** ``uterm-v2:`` and a compact
+object with sorted keys. The three-field string is what sockets opened before
+that still carry, so both are read. A key whose value is null is as good as
+absent, and one that is not text reads as its text.
+
 **Only the three known roles are accepted.** Anything else in that field is
 not a role, and treating it as one would admit whatever an attachment happened
 to contain.
@@ -89,6 +94,21 @@ class _Mapping:
         return self._data.get(key)
 
 
+class _Written:
+    """A connection that keeps what is attached to it."""
+
+    def __init__(self) -> None:
+        self.attachment = ""
+
+    def serializeAttachment(self, value: str) -> None:  # noqa: N802 - the runtime's own name
+        self.attachment = value
+
+
+def _v2(fields: dict[str, Any]) -> str:
+    """An attachment as the reference writes one, whatever is in it."""
+    return "uterm-v2:" + json.dumps(fields, separators=(",", ":"), sort_keys=True)
+
+
 class _Attributes:
     """An attachment that answers like an object."""
 
@@ -113,6 +133,12 @@ TYPE_CASES: list[tuple[str, Any]] = [
     ("an object with an unknown role", _Attributes("nonsense")),
     ("a number", 7),
     ("nothing", None),
+    ("a v2 worker", _v2({"role": "worker", "browser_role": "admin", "worker_id": "w1"})),
+    ("a v2 raw connection", _v2({"role": "raw", "browser_role": "admin", "worker_id": "w1"})),
+    ("a v2 unknown type", _v2({"role": "nonsense", "worker_id": "w1"})),
+    ("a v2 with no type", _v2({"worker_id": "w1"})),
+    ("a v2 that is not JSON", "uterm-v2:{"),
+    ("a v2 that is not an object", 'uterm-v2:["worker"]'),
 ]
 
 # (name, attachment, mode) — what a browser connection is allowed to do.
@@ -130,6 +156,12 @@ ROLE_CASES: list[tuple[str, Any, str]] = [
     ("an attachment that is not a string", _Mapping({"role": "admin"}), "jwt"),
     ("nothing at all", "", "jwt"),
     ("nothing", None, "jwt"),
+    ("a v2 admin", _v2({"role": "browser", "browser_role": "admin", "worker_id": "w1"}), "jwt"),
+    ("a v2 operator", _v2({"role": "browser", "browser_role": "operator", "worker_id": "w1"}), "jwt"),
+    ("a v2 viewer", _v2({"role": "browser", "browser_role": "viewer", "worker_id": "w1"}), "jwt"),
+    ("a v2 unknown role", _v2({"role": "browser", "browser_role": "root", "worker_id": "w1"}), "jwt"),
+    ("a v2 null role", _v2({"role": "browser", "browser_role": None, "worker_id": "w1"}), "jwt"),
+    ("a v2 that is not JSON", "uterm-v2:{", "jwt"),
 ]
 
 # (name, attachment) — which session a connection belongs to.
@@ -140,7 +172,62 @@ WORKER_ID_CASES: list[tuple[str, Any]] = [
     ("an empty session field", "browser:admin:"),
     ("an attachment that is not a string", _Mapping({"worker_id": "w9"})),
     ("nothing at all", ""),
+    ("a v2 session", _v2({"role": "browser", "browser_role": "admin", "worker_id": "w1"})),
+    ("a v2 session that is a number", _v2({"role": "browser", "worker_id": 7})),
 ]
+
+# (name, fields) — what is attached, as the reference writes it.
+WRITTEN_CASES: list[tuple[str, dict[str, Any]]] = [
+    (
+        "a browser that may resume",
+        {"role": "browser", "browser_role": "admin", "socket_id": "s1", "resume_token": "t1"},
+    ),
+    (
+        "a browser that holds the hijack",
+        {"role": "browser", "browser_role": "admin", "socket_id": "s1", "resume_token": "t1", "hijack_id": "h1"},
+    ),
+    ("a browser with nothing to resume", {"role": "browser", "browser_role": "viewer", "socket_id": "s2"}),
+    (
+        "a worker",
+        {"role": "worker", "browser_role": "admin", "socket_id": "worker-g1", "worker_generation": "g1"},
+    ),
+    (
+        "the agent of a tunnel",
+        {"role": "worker", "browser_role": "admin", "socket_id": "worker-g1", "worker_generation": "g1"}
+        | {"is_tunnel": True},
+    ),
+    ("a raw connection", {"role": "raw", "browser_role": "admin", "socket_id": "s3"}),
+]
+
+# Whether the agent of a tunnel is at the other end, which is sent tunnel frames only.
+TUNNEL_CASES: list[tuple[str, Any]] = [
+    ("a tunnel", _v2({"role": "worker", "transport": "tunnel"})),
+    ("any other worker", _v2({"role": "worker", "transport": None})),
+    ("a transport nobody knows", _v2({"role": "worker", "transport": "carrier"})),
+    ("nothing said", _v2({"role": "worker"})),
+    ("nothing", None),
+]
+
+# What a connection says about itself, as the reference reads it.
+IDENTITY_CASES: list[tuple[str, Any]] = [
+    (
+        "every field",
+        _v2({"role": "browser", "browser_role": "admin", "worker_id": "w1", "socket_id": "s1", "resume_token": "t1"}),
+    ),
+    ("fields that are null", _v2({"role": "browser", "socket_id": "s1", "resume_token": None, "hijack_id": None})),
+    ("a field that is a number", _v2({"role": "browser", "socket_id": 7})),
+    ("the older format", "browser:admin:w1"),
+    ("not JSON", "uterm-v2:{"),
+    ("not an object", "uterm-v2:[]"),
+    ("nothing", None),
+]
+
+
+def _written(host: _WsHelperMixin, fields: dict[str, Any]) -> str:
+    """What the reference attaches to a connection for ``fields``."""
+    socket = _Written()
+    host._serialize_socket_attachment(socket, **fields)
+    return socket.attachment
 
 
 def _record(cases: list[tuple[str, Any]], read: Any) -> list[dict[str, Any]]:
@@ -175,6 +262,11 @@ def main() -> int:
             for name, attachment, mode in ROLE_CASES
         ],
         "worker_ids": _record(WORKER_ID_CASES, host._socket_worker_id),
+        "written": [
+            {"name": name, "fields": fields, "result": _written(host, fields)} for name, fields in WRITTEN_CASES
+        ],
+        "tunnels": _record(TUNNEL_CASES, host._is_tunnel),
+        "identities": _record(IDENTITY_CASES, host._attachment_data),
         "default_worker_id": host.worker_id,
         # A connection whose attachment cannot be read at all.
         "unreadable_type": host._socket_role(_Socket(None, raises=True)),

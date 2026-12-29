@@ -14,9 +14,11 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
-	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // WSRole is the perspective of a control-channel WebSocket endpoint. It decides
@@ -148,14 +150,18 @@ func NewControlWSClient(conn *websocket.Conn, role WSRole) *ControlWSClient {
 type DialOptions struct {
 	Role    WSRole
 	Headers http.Header
+	// MaxMessageBytes limits one incoming message to 1 byte through 16 MiB.
+	// Nil selects the default of 1 MiB.
+	MaxMessageBytes *int
 }
 
 // Dial connects to a control-channel WebSocket at url and wraps it. The
 // returned client owns the connection and closes it in Close. Port of
 // connect_async_ws in control_ws.py.
 func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient, error) {
-	logger := ptel.GetLogger(ctx, "provide.uterm.client.control_ws")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.client.control_ws")
 
+	limit := wsalive.DefaultMaxMessageBytes
 	role := inferRole(url)
 	var header http.Header
 	if opts != nil {
@@ -163,14 +169,22 @@ func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient,
 			role = opts.Role
 		}
 		header = opts.Headers
+		if opts.MaxMessageBytes != nil {
+			limit = *opts.MaxMessageBytes
+			if !wsalive.ValidMessageLimit(limit) {
+				return nil, fmt.Errorf("max_message_bytes must be between 1 and %d", wsalive.MaxMessageBytesLimit)
+			}
+		}
 	}
 
-	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient: egress.NamedClient(nil), HTTPHeader: header,
+	})
 	if err != nil {
-		logger.Warn("ControlWSClient dial failed", "url", url, "error", err.Error())
-		return nil, fmt.Errorf("control-ws dial %s: %w", url, err)
+		logger.Warn("ControlWSClient dial failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
+		return nil, fmt.Errorf("control-ws dial %s: %s", egress.DisplayURL(url), egress.ErrorText(err))
 	}
-	conn.SetReadLimit(-1) // control/terminal frames can be large.
+	conn.SetReadLimit(int64(limit))
 
 	c := NewControlWSClient(conn, role)
 	c.ownsConn = true
@@ -223,7 +237,7 @@ func (c *ControlWSClient) RecvFrame(ctx context.Context) (map[string]any, error)
 			c.pending = c.pending[1:]
 			return frame, nil
 		}
-		msgType, raw, err := c.conn.Read(ctx)
+		msgType, raw, err := wsalive.Read(ctx, c.conn)
 		if err != nil {
 			return nil, err
 		}

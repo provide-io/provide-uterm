@@ -1,6 +1,76 @@
 {
   "default_worker_id": "w-default",
   "dev_mode_role": "admin",
+  "identities": [
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"admin\",\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"worker_id\":\"w1\"}"
+      },
+      "name": "every field",
+      "result": {
+        "browser_role": "admin",
+        "resume_token": "t1",
+        "role": "browser",
+        "socket_id": "s1",
+        "worker_id": "w1"
+      }
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"hijack_id\":null,\"resume_token\":null,\"role\":\"browser\",\"socket_id\":\"s1\"}"
+      },
+      "name": "fields that are null",
+      "result": {
+        "role": "browser",
+        "socket_id": "s1"
+      }
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"browser\",\"socket_id\":7}"
+      },
+      "name": "a field that is a number",
+      "result": {
+        "role": "browser",
+        "socket_id": "7"
+      }
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "browser:admin:w1"
+      },
+      "name": "the older format",
+      "result": {}
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{"
+      },
+      "name": "not JSON",
+      "result": {}
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:[]"
+      },
+      "name": "not an object",
+      "result": {}
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": null
+      },
+      "name": "nothing",
+      "result": {}
+    }
+  ],
   "open_mode_role": "admin",
   "roles": [
     {
@@ -103,6 +173,102 @@
       "mode": "jwt",
       "name": "nothing",
       "result": "viewer"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"admin\",\"role\":\"browser\",\"worker_id\":\"w1\"}"
+      },
+      "mode": "jwt",
+      "name": "a v2 admin",
+      "result": "admin"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"operator\",\"role\":\"browser\",\"worker_id\":\"w1\"}"
+      },
+      "mode": "jwt",
+      "name": "a v2 operator",
+      "result": "operator"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"viewer\",\"role\":\"browser\",\"worker_id\":\"w1\"}"
+      },
+      "mode": "jwt",
+      "name": "a v2 viewer",
+      "result": "viewer"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"root\",\"role\":\"browser\",\"worker_id\":\"w1\"}"
+      },
+      "mode": "jwt",
+      "name": "a v2 unknown role",
+      "result": "viewer"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":null,\"role\":\"browser\",\"worker_id\":\"w1\"}"
+      },
+      "mode": "jwt",
+      "name": "a v2 null role",
+      "result": "viewer"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{"
+      },
+      "mode": "jwt",
+      "name": "a v2 that is not JSON",
+      "result": "viewer"
+    }
+  ],
+  "tunnels": [
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\",\"transport\":\"tunnel\"}"
+      },
+      "name": "a tunnel",
+      "result": true
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\",\"transport\":null}"
+      },
+      "name": "any other worker",
+      "result": false
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\",\"transport\":\"carrier\"}"
+      },
+      "name": "a transport nobody knows",
+      "result": false
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"worker\"}"
+      },
+      "name": "nothing said",
+      "result": false
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": null
+      },
+      "name": "nothing",
+      "result": false
     }
   ],
   "types": [
@@ -229,6 +395,54 @@
       },
       "name": "nothing",
       "result": "browser"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"admin\",\"role\":\"worker\",\"worker_id\":\"w1\"}"
+      },
+      "name": "a v2 worker",
+      "result": "worker"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"admin\",\"role\":\"raw\",\"worker_id\":\"w1\"}"
+      },
+      "name": "a v2 raw connection",
+      "result": "raw"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"nonsense\",\"worker_id\":\"w1\"}"
+      },
+      "name": "a v2 unknown type",
+      "result": "browser"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"worker_id\":\"w1\"}"
+      },
+      "name": "a v2 with no type",
+      "result": "browser"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{"
+      },
+      "name": "a v2 that is not JSON",
+      "result": "browser"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:[\"worker\"]"
+      },
+      "name": "a v2 that is not an object",
+      "result": "browser"
     }
   ],
   "unreadable_role": "viewer",
@@ -284,6 +498,84 @@
       },
       "name": "nothing at all",
       "result": "w-default"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"browser_role\":\"admin\",\"role\":\"browser\",\"worker_id\":\"w1\"}"
+      },
+      "name": "a v2 session",
+      "result": "w1"
+    },
+    {
+      "attachment": {
+        "kind": "value",
+        "value": "uterm-v2:{\"role\":\"browser\",\"worker_id\":7}"
+      },
+      "name": "a v2 session that is a number",
+      "result": "7"
+    }
+  ],
+  "written": [
+    {
+      "fields": {
+        "browser_role": "admin",
+        "resume_token": "t1",
+        "role": "browser",
+        "socket_id": "s1"
+      },
+      "name": "a browser that may resume",
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+    },
+    {
+      "fields": {
+        "browser_role": "admin",
+        "hijack_id": "h1",
+        "resume_token": "t1",
+        "role": "browser",
+        "socket_id": "s1"
+      },
+      "name": "a browser that holds the hijack",
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":\"h1\",\"only_watches\":null,\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+    },
+    {
+      "fields": {
+        "browser_role": "viewer",
+        "role": "browser",
+        "socket_id": "s2"
+      },
+      "name": "a browser with nothing to resume",
+      "result": "uterm-v2:{\"browser_role\":\"viewer\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"browser\",\"socket_id\":\"s2\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+    },
+    {
+      "fields": {
+        "browser_role": "admin",
+        "role": "worker",
+        "socket_id": "worker-g1",
+        "worker_generation": "g1"
+      },
+      "name": "a worker",
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":null,\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
+    },
+    {
+      "fields": {
+        "browser_role": "admin",
+        "is_tunnel": true,
+        "role": "worker",
+        "socket_id": "worker-g1",
+        "worker_generation": "g1"
+      },
+      "name": "the agent of a tunnel",
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":\"tunnel\",\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
+    },
+    {
+      "fields": {
+        "browser_role": "admin",
+        "role": "raw",
+        "socket_id": "s3"
+      },
+      "name": "a raw connection",
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"raw\",\"socket_id\":\"s3\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     }
   ]
 }

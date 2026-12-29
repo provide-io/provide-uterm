@@ -5,18 +5,25 @@
 
 package serverauth
 
+import (
+	"maps"
+	"math"
+	"sync"
+)
+
 // replayCacheMaxEntries ports auth_webhook._REPLAY_CACHE_MAX_ENTRIES.
 const replayCacheMaxEntries = 4096
 
-// boundedReplayCache ports auth_webhook._BoundedReplayCache — a bounded,
-// TTL-evicted cache of recently-seen response signatures (L9 replay
-// protection, layer 1). Not safe for concurrent use on its own; the webhook
-// provider serialises access.
+// boundedReplayCache knows the digests of the responses there were in the last
+// maxAgeS (L9 replay protection, layer 1). Past maxEntries the oldest goes, and
+// could be replayed for as long as its timestamp is still good. Port of
+// auth_webhook._BoundedReplayCache.
 type boundedReplayCache struct {
 	maxAgeS    float64
 	maxEntries int
-	order      []string           // FIFO insertion order (oldest at front)
-	seen       map[string]float64 // signature -> first-seen wall-clock timestamp
+
+	mu   sync.Mutex
+	seen map[string]float64 // digest -> when it was first seen
 }
 
 func newBoundedReplayCache(maxAgeS float64, maxEntries int) *boundedReplayCache {
@@ -25,38 +32,29 @@ func newBoundedReplayCache(maxAgeS float64, maxEntries int) *boundedReplayCache 
 
 func (c *boundedReplayCache) len() int { return len(c.seen) }
 
-func (c *boundedReplayCache) contains(sig string) bool {
-	_, ok := c.seen[sig]
+func (c *boundedReplayCache) contains(digest string) bool {
+	_, ok := c.seen[digest]
 	return ok
 }
 
-// purgeStale removes entries older than the freshness window; entries are in
-// time order so it stops at the first still-live entry.
-func (c *boundedReplayCache) purgeStale(now float64) {
-	for len(c.order) > 0 {
-		front := c.order[0]
-		if now-c.seen[front] > c.maxAgeS {
-			delete(c.seen, front)
-			c.order = c.order[1:]
-		} else {
-			break
-		}
-	}
-}
-
-// seenOrRecord ports seen_or_record: return true if sig is a replay; otherwise
-// record it.
-func (c *boundedReplayCache) seenOrRecord(sig string, now float64) bool {
-	c.purgeStale(now)
-	if ts, ok := c.seen[sig]; ok && now-ts <= c.maxAgeS {
+// seenOrRecord returns true if digest is a replay; otherwise it records it. Port
+// of seen_or_record.
+func (c *boundedReplayCache) seenOrRecord(digest string, now float64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.seen, func(_ string, at float64) bool { return now-at > c.maxAgeS })
+	if c.contains(digest) {
 		return true
 	}
-	c.seen[sig] = now
-	c.order = append(c.order, sig)
-	for len(c.seen) > c.maxEntries {
-		oldest := c.order[0]
-		c.order = c.order[1:]
+	if len(c.seen) >= c.maxEntries {
+		oldest, first := "", math.Inf(1)
+		for other, at := range c.seen {
+			if at < first {
+				oldest, first = other, at
+			}
+		}
 		delete(c.seen, oldest)
 	}
+	c.seen[digest] = now
 	return false
 }

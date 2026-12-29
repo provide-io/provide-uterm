@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -254,7 +253,7 @@ func TestRespawnAfterRestartExit(t *testing.T) {
 	a.State = "stopped"
 	a.Config = strPtr(cfg)
 	m.Agents["agent_001"] = a
-	s.respawnAfterRestartExit("agent_001", cfg, 5.0, 0.01)
+	s.respawnAfterRestartExit(context.Background(), "agent_001", cfg, 5.0, 0.01)
 	if m.agentState("agent_001") != "running" {
 		t.Fatalf("state = %q, want running after respawn", m.agentState("agent_001"))
 	}
@@ -264,19 +263,19 @@ func TestRespawnAfterRestartExit(t *testing.T) {
 	r := newAgentStatus("agent_002")
 	r.State = "running"
 	m.Agents["agent_002"] = r
-	s.respawnAfterRestartExit("agent_002", cfg, 0.02, 0.01)
+	s.respawnAfterRestartExit(context.Background(), "agent_002", cfg, 0.02, 0.01)
 	if m.hasProcess("agent_002") {
 		t.Fatal("timeout branch must not respawn")
 	}
 
 	// Missing agent -> immediate return.
-	s.respawnAfterRestartExit("ghost", cfg, 5.0, 0.01)
+	s.respawnAfterRestartExit(context.Background(), "ghost", cfg, 5.0, 0.01)
 
 	// Terminal agent but a broken config path -> respawn fails, stays stopped.
 	d := newAgentStatus("agent_003")
 	d.State = "stopped"
 	m.Agents["agent_003"] = d
-	s.respawnAfterRestartExit("agent_003", "/no/such.yaml", 5.0, 0.01)
+	s.respawnAfterRestartExit(context.Background(), "agent_003", "/no/such.yaml", 5.0, 0.01)
 	if m.agentState("agent_003") != "stopped" {
 		t.Fatalf("failed respawn state = %q, want stopped", m.agentState("agent_003"))
 	}
@@ -524,13 +523,6 @@ func TestSpawnProcessEmptyAndBadBinary(t *testing.T) {
 	}
 }
 
-func TestSignalGroupByPIDBadPID(t *testing.T) {
-	// A pid that does not exist -> Getpgid error is surfaced.
-	if err := signalGroupByPID(1<<30, syscall.SIGTERM); err == nil {
-		t.Fatal("expected error for nonexistent pid")
-	}
-}
-
 // --- httpjson gaps ---
 
 func TestDecodeJSONMapEdgeCases(t *testing.T) {
@@ -567,7 +559,7 @@ func TestCreateManagerAppWebhookAndCORSEnv(t *testing.T) {
 		t.Fatalf("expected webhook policy gate, got %T", s.M.PM.policyGate)
 	}
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest("GET", "/health", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest("GET", "http://localhost/health", nil))
 	if rec.Code != 200 {
 		t.Fatalf("health: %d", rec.Code)
 	}
@@ -638,10 +630,6 @@ func TestSmallHelperCoercions(t *testing.T) {
 	// isRelativeTo: a sibling path is not contained.
 	if isRelativeTo("/a/b", "/c") {
 		t.Fatal("/a/b is not relative to /c")
-	}
-	// realpath resolves a nonexistent leaf to an absolute path.
-	if p := realpath("relative/leaf"); !filepath.IsAbs(p) {
-		t.Fatalf("realpath not absolute: %q", p)
 	}
 }
 

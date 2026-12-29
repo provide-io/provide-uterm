@@ -27,6 +27,7 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { parseJson } from "../control-channel/index.ts";
 import { type AppendHandle, secureOpenAppend } from "../file-io/index.ts";
 import { pyJsonDumps } from "../pycompat/index.ts";
 
@@ -81,6 +82,8 @@ export interface RecordingStore {
    * the contract and keeps only the `startSession` instance rule.
    */
   retireSession?(sessionId: string): Promise<void>;
+  /** Hand on what still waits, and hold nothing. Called when the server ends, after the last session has. */
+  close?(): Promise<void>;
 }
 
 /** Retire `sessionId`'s recording in `store` when the store can. Port of `retire_recording`. */
@@ -143,7 +146,7 @@ function instanceOnFile(path: string): string | null {
   const newline = text.indexOf("\n");
   let start: unknown;
   try {
-    start = JSON.parse(newline === -1 ? text : text.slice(0, newline));
+    start = parseJson(newline === -1 ? text : text.slice(0, newline));
   } catch {
     return null;
   }
@@ -333,7 +336,7 @@ export class LocalFileRecordingStore implements RecordingStore {
       }
       let parsed: unknown;
       try {
-        parsed = JSON.parse(line);
+        parsed = parseJson(line);
       } catch {
         continue;
       }

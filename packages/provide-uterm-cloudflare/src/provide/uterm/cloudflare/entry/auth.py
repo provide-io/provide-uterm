@@ -1,15 +1,21 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 """Authentication and authorization helpers for the CF Worker entrypoint.
 
 Covers JWT enforcement (`_require_jwt`), CF Access service-token detection
 (`_has_cf_service_token`), principal decoding for ownership checks
-(`_decode_jwt_principal`, `_resolve_principal_id`), and a tolerant header
+(`_decode_jwt_principal`), and a tolerant header
 reader (`_read_header`).
 """
 
 from __future__ import annotations
 
-import logging
+from typing import Any
 
+from provide.telemetry import get_logger
+from provide.uterm.cloudflare.auth.access import runs_the_deployment
 from provide.uterm.cloudflare.entry.fallback_stubs import (
     CloudflareConfig,
     JwtValidationError,
@@ -19,7 +25,7 @@ from provide.uterm.cloudflare.entry.fallback_stubs import (
     json_response,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def _has_cf_service_token(request: object) -> bool:
@@ -27,7 +33,7 @@ def _has_cf_service_token(request: object) -> bool:
     try:
         _ = request.headers  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
     except Exception as exc:
-        logger.debug("cf_service_token_header_check_failed: %s", exc)
+        logger.debug("cf_service_token_header_check_failed: %s", type(exc).__name__)
     return False
 
 
@@ -74,6 +80,13 @@ async def _decode_jwt_principal(request: object, config: CloudflareConfig) -> ob
         return None
 
 
+def _runs_the_deployment(principal: Any, config: CloudflareConfig) -> bool:
+    """Whether the caller is an admin of the whole deployment, as everybody is where nobody signs in."""
+    if config.jwt.mode in {"none", "dev"}:  # ty:ignore[missing-attribute]
+        return True
+    return principal is not None and runs_the_deployment(principal)
+
+
 def _read_header(request: object, *names: str) -> str:
     """Read the first non-empty value of ``names`` from ``request.headers``."""
     try:
@@ -90,29 +103,10 @@ def _read_header(request: object, *names: str) -> str:
     return ""
 
 
-async def _resolve_principal_id(request: object, config: CloudflareConfig) -> str:
-    """Extract principal subject_id on a pre-authenticated request.
-
-    Identity is taken only from a verified app JWT (bearer/cookie). Unsigned
-    CF Access email headers are ignored — same threat model as
-    :func:`_decode_jwt_principal`.
-
-    Returns ``"anonymous"`` when no verified JWT subject is available.
-    """
-    token = extract_bearer_or_cookie(request)
-    if not token:
-        return "anonymous"
-    try:
-        principal = await decode_jwt(token, config.jwt)  # ty:ignore[invalid-await, missing-attribute]
-        return str(principal.subject_id or "anonymous")
-    except JwtValidationError:
-        return "anonymous"
-
-
 __all__ = [
     "_decode_jwt_principal",
     "_has_cf_service_token",
     "_read_header",
     "_require_jwt",
-    "_resolve_principal_id",
+    "_runs_the_deployment",
 ]

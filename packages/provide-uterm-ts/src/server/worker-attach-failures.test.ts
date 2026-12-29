@@ -15,12 +15,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WORKER_REPLACED_CLOSE_CODE } from "../bridge/index.ts";
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
+import type { WorkerSocket } from "../hub/index.ts";
 import { InMemoryRecordingStore, type RecordingEvent } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
-import { type Logger, type LogRecord, setLogSink } from "../telemetry/index.ts";
-import type { WorkerSocket } from "../hub/index.ts";
+import type { Logger } from "../telemetry/index.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { SessionHub } from "./session-hub.ts";
 import { recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import {
@@ -164,11 +166,11 @@ describe("a recording store that fails under the poll loop", () => {
     // same store: both logged, neither thrown.
     expect(warnings).toStrictEqual([
       {
-        fields: { session_id: "w1", error: "ENOSPC: no space left on device" },
+        fields: { session_id: "w1", error: "Error" },
         msg: "hosted_session_runtime_failed",
       },
       {
-        fields: { session_id: "w1", error: "ENOSPC: no space left on device" },
+        fields: { session_id: "w1", error: "Error" },
         msg: "hosted_session_recording_failed",
       },
     ]);
@@ -188,12 +190,14 @@ describe("a recording store that fails under the poll loop", () => {
       sleep,
       logger,
     });
+    const broadcast = hub.router.broadcast;
     hub.router.broadcast = async () => {
       throw new Error("broadcast failed");
     };
 
     connector.pending.push([{ type: "term", data: "out" }], [{ type: "term", data: "again" }]);
     await vi.waitFor(() => expect(recovered(waits)).toBe(true));
+    hub.router.broadcast = broadcast;
     await attachment.detach();
 
     // The poll itself succeeded each time, but what it returned could not be
@@ -213,32 +217,28 @@ describe("a recording store that fails under the poll loop", () => {
   });
 
   it("logs through the reference's runtime logger when nobody hands it one", async () => {
-    const records: LogRecord[] = [];
-    const restore = setLogSink((record) => records.push(record));
-    try {
-      const connector = new EmittingConnector();
-      connector.pollMessages = async () => {
-        throw new Error("read failed");
-      };
-      const waits: number[] = [];
-      // One failure is enough; the loop then waits on a sleep that never ends.
-      const sleep = (ms: number) => {
-        waits.push(ms);
-        return new Promise<void>(() => {});
-      };
-      const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", { now: () => 5, sleep });
-      await vi.waitFor(() => expect(waits).toStrictEqual([POLL_ERROR_BACKOFF_MS[0]]));
-      await attachment.detach();
-    } finally {
-      restore();
-    }
-    expect(records.map((record) => [record.name, record.level, record.msg, record.fields])).toStrictEqual([
-      [
-        "provide.uterm.server.runtime",
-        "warn",
-        "hosted_session_runtime_failed",
-        { session_id: "w1", error: "read failed" },
-      ],
+    const records = sdkLogs();
+    const connector = new EmittingConnector();
+    connector.pollMessages = async () => {
+      throw new Error("read failed");
+    };
+    const waits: number[] = [];
+    // One failure is enough; the loop then waits on a sleep that never ends.
+    const sleep = (ms: number) => {
+      waits.push(ms);
+      return new Promise<void>(() => {});
+    };
+    const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", { now: () => 5, sleep });
+    await vi.waitFor(() => expect(waits).toStrictEqual([POLL_ERROR_BACKOFF_MS[0]]));
+    await attachment.detach();
+    expect(JSON.stringify(records)).not.toContain("read failed");
+    expect(records.filter(({ level }) => level === "WARN")).toMatchObject([
+      {
+        name: "provide.uterm.server.runtime",
+        message: "hosted_session_runtime_failed",
+        session_id: "w1",
+        error: "Error",
+      },
     ]);
     expect(unhandled).toStrictEqual([]);
   });
@@ -266,6 +266,23 @@ describe("a recording store that fails under the poll loop", () => {
   });
 });
 
+describe("a failure that quotes a secret", () => {
+  it("is logged without it", async () => {
+    const connector = new EmittingConnector();
+    connector.pollMessages = async () => {
+      throw new Error("refused with password=hunter2"); // pragma: allowlist secret
+    };
+    const { logger, warnings } = capturingLogger();
+    const sleep = () => new Promise<void>(() => {});
+    const options = { now: () => 5, sleep, logger };
+    const attachment = await attachConnector(new SessionHub(), "w1", connector, "hijack", options);
+    await vi.waitFor(() => expect(warnings).toHaveLength(1));
+    await attachment.detach();
+    expect(JSON.stringify(warnings)).not.toContain("refused with");
+    expect(JSON.stringify(warnings)).not.toContain("hunter2");
+  });
+});
+
 describe("a failure on the way back from the link", () => {
   it("is reported rather than left as an unhandled rejection", async () => {
     const store = new FailingStore();
@@ -280,6 +297,7 @@ describe("a failure on the way back from the link", () => {
       logger,
       onError: (error) => errors.push(error),
     });
+    const broadcast = hub.router.broadcast;
     hub.router.broadcast = async () => {
       throw new Error("broadcast failed");
     };
@@ -290,9 +308,10 @@ describe("a failure on the way back from the link", () => {
     expect(socket).toBeDefined();
     await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
     await vi.waitFor(() => expect(errors).toStrictEqual(["broadcast failed"]));
+    hub.router.broadcast = broadcast;
     await attachment.detach();
 
-    expect(warnings.map((warning) => warning.fields)).toStrictEqual([{ session_id: "w1", error: "broadcast failed" }]);
+    expect(warnings.map((warning) => warning.fields)).toStrictEqual([{ session_id: "w1", error: "Error" }]);
     const recorded = await store.getEntries("w1", { event: "runtime_error" });
     expect(recorded.map((entry) => entry.data)).toStrictEqual([{ error: "broadcast failed" }]);
     expect(unhandled).toStrictEqual([]);
@@ -392,7 +411,9 @@ describe("a recording that fails partway through a batch", () => {
     });
     const broadcast: unknown[] = [];
     hub.router.broadcast = async (_workerId, message) => {
-      broadcast.push((message as WorkerMessage).screen);
+      if (message.type === "snapshot") {
+        broadcast.push(message.screen);
+      }
     };
     // Only the first frame's write fails, as a store that recovers would.
     let refusals = 1;
@@ -634,4 +655,118 @@ describe("waiting on work until a signal aborts", () => {
     await untilAborted(Promise.reject(new Error("x")), abort.signal).catch(() => undefined);
     expect(remove.mock.calls.map(([event]) => event)).toStrictEqual(["abort", "abort"]);
   });
+});
+
+describe("an attachment that has gone away", () => {
+  it.each([
+    [1000, "closed"],
+    [WORKER_REPLACED_CLOSE_CODE, "replaced"],
+  ] as const)("reports close code %i as %s and stops serving the socket", async (code, reason) => {
+    const hub = new SessionHub();
+    const connector = new EmittingConnector();
+    const snapshot = vi.spyOn(connector, "getSnapshot");
+    const step = vi.spyOn(connector, "handleControl");
+    const input = vi.spyOn(connector, "handleInput");
+    const recording = await openRecording(new InMemoryRecordingStore());
+    const wire = vi.spyOn(recording, "logWireRecv");
+    const attachment = await attachConnector(hub, "w1", connector, "open", { recording });
+    const socket = hub.registry.get("w1")?.workerWs;
+    await socket?.sendText(encodeControlFrame({ type: "control", action: "step" }));
+    socket?.close?.(code, reason);
+    await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
+    await socket?.sendText(encodeControlFrame({ type: "control", action: "step" }));
+    await socket?.sendText("late");
+    await attachment.detach();
+    await recording.stop();
+    await expect(attachment.dropped).resolves.toBe(reason);
+    expect(wire).toHaveBeenCalledTimes(1);
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(step).toHaveBeenCalledTimes(1);
+    expect(input).not.toHaveBeenCalled();
+  });
+
+  it.each(["logWireRecv", "logSend", "logControlRecv"] as const)(
+    "stops forwarding input if the socket closes during %s",
+    async (method) => {
+      const hub = new SessionHub();
+      const connector = new EmittingConnector();
+      const input = vi.spyOn(connector, "handleInput");
+      const control = vi.spyOn(connector, "handleControl");
+      const recording = await openRecording(new InMemoryRecordingStore());
+      const attachment = await attachConnector(hub, "w1", connector, "open", { recording });
+      const socket = hub.registry.get("w1")?.workerWs;
+      const close = async () => socket?.close?.(1000, "ended");
+      const sent = vi.spyOn(recording, "logSend");
+      if (method === "logSend") {
+        sent.mockImplementationOnce(close);
+      } else {
+        vi.spyOn(recording, method).mockImplementationOnce(close);
+      }
+      const frame = method === "logControlRecv" ? encodeControlFrame({ type: "control", action: "step" }) : "a";
+      await socket?.sendText(frame);
+      await attachment.detach();
+      await recording.stop();
+      expect(sent).toHaveBeenCalledTimes(method === "logSend" ? 1 : 0);
+      expect(input).not.toHaveBeenCalled();
+      expect(control).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not publish a screen that finished after the socket closed", async () => {
+    const hub = new SessionHub();
+    const connector = new EmittingConnector();
+    const recording = await openRecording(new InMemoryRecordingStore());
+    const attachment = await attachConnector(hub, "w1", connector, "open", { recording });
+    const socket = hub.registry.get("w1")?.workerWs;
+    const outbound = vi.spyOn(recording, "logOutbound");
+    const read = vi.fn(() => "stale");
+    connector.getSnapshot = async () => {
+      socket?.close?.(1000, "ended");
+      return {
+        type: "snapshot",
+        get screen() {
+          return read();
+        },
+        ts: 2,
+      };
+    };
+    await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
+    await new Promise((resolve) => setImmediate(resolve));
+    await attachment.detach();
+    await recording.stop();
+    expect(read).not.toHaveBeenCalled();
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it("drops a delivery after removal without recording the stray frame", async () => {
+    const hub = new SessionHub();
+    const store = new InMemoryRecordingStore();
+    const recording = await openRecording(store);
+    const attachment = await attachConnector(hub, "w1", new EmittingConnector(), "open", { recording });
+    await attachment.detach();
+    const before = await store.getEntries("w1");
+    await attachment.deliver([{ type: "term", data: "stale output" }]);
+    expect(await store.getEntries("w1")).toEqual(before);
+    await expect(attachment.dropped).resolves.toBe("closed");
+    await recording.stop();
+  });
+});
+
+it("gives a due recording the current screen and saves after a poll", async () => {
+  const connector = new EmittingConnector();
+  connector.pending.push([{ type: "term", data: "answer" }]);
+  const recording = await openRecording(new InMemoryRecordingStore());
+  const keeper = { saveIfDue: vi.fn(), noteOutput: vi.fn() };
+  const screens: WorkerMessage[] = [];
+  vi.spyOn(recording, "logSettledScreen").mockImplementation(async (take) => {
+    screens.push(await take());
+    connector.isConnected = () => false;
+  });
+  const attachment = await attachConnector(new SessionHub(), "w1", connector, "open", { recording, keeper });
+  await expect(attachment.dropped).resolves.toBe("ended");
+  await attachment.detach();
+  await recording.stop();
+  expect(keeper.noteOutput).toHaveBeenCalledTimes(1);
+  expect(keeper.saveIfDue).toHaveBeenCalledTimes(1);
+  expect(screens).toEqual([{ type: "snapshot", screen: "seed", ts: 1 }]);
 });

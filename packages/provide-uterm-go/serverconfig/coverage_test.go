@@ -66,8 +66,6 @@ func TestValidateAuthBranches(t *testing.T) {
 		want string
 	}{
 		{func(a *AuthConfig) { a.IdentityProvider = "bogus" }, "identity_provider"},
-		{func(a *AuthConfig) { a.WebhookIDPOnFailure = "bogus" }, "webhook_idp_on_failure"},
-		{func(a *AuthConfig) { a.RequireUpstreamProxySecret = true }, "upstream_proxy_secret is required"}, // pragma: allowlist secret
 		{func(a *AuthConfig) { a.WebhookIDPURL = sp("http://evil.com/x") }, "must use https://"},
 		{func(a *AuthConfig) { a.JWTJWKSURL = sp("http://evil.com/x") }, "must use https://"},
 		{func(a *AuthConfig) {
@@ -91,13 +89,6 @@ func TestValidateAuthBranches(t *testing.T) {
 	a.WebhookIDPURL = sp("https://idp.example.com")
 	if err := validateAuth(&a); err != nil {
 		t.Errorf("valid webhook auth: %v", err)
-	}
-	// proxy secret provided ok.
-	a2 := defaultAuthConfig()
-	a2.RequireUpstreamProxySecret = true // pragma: allowlist secret
-	a2.UpstreamProxySecret = sp("secret")
-	if err := validateAuth(&a2); err != nil {
-		t.Errorf("proxy secret provided: %v", err)
 	}
 }
 
@@ -263,9 +254,6 @@ func TestHelpers(t *testing.T) {
 	if asString(nil) != "" || asString(true) != "True" || asString(false) != "False" || asString(int64(3)) != "3" {
 		t.Errorf("asString wrong")
 	}
-	if strOr(nil, "fb") != "fb" || strOr("x", "fb") != "x" || strOr(int64(2), "fb") != "2" {
-		t.Errorf("strOr wrong")
-	}
 	if v, ok := asInt(int(3)); !ok || v != 3 {
 		t.Errorf("asInt int")
 	}
@@ -274,9 +262,6 @@ func TestHelpers(t *testing.T) {
 	}
 	if _, ok := asInt("x"); ok {
 		t.Errorf("asInt string ok")
-	}
-	if asFloat(int64(5)) != 5 || asFloat(int(6)) != 6 || asFloat(float64(7)) != 7 || asFloat("x") != 0 {
-		t.Errorf("asFloat wrong")
 	}
 	if s := asStringSlice([]string{"a"}); len(s) != 1 || s[0] != "a" {
 		t.Errorf("asStringSlice []string")

@@ -7,10 +7,14 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import jwt
+import pytest
+
+from provide.uterm.server.models import AuthConfig
 
 _TEST_KEY = "uterm-test-secret-32-byte-minimum-key"
 
@@ -107,18 +111,18 @@ class TestRolesFromClaimsMutations:
 
     def test_list_filter_uses_actual_item_not_none(self) -> None:
         """mut_14: str(None).strip() would always produce 'None', filtering out all roles."""
-        from provide.uterm.server.auth import _roles_from_claims
+        from provide.uterm.server.auth import LocalIdentityProvider
 
         # List with valid roles — should all be kept
-        result = _roles_from_claims({"roles": ["viewer", "operator"]}, self._auth())
+        result = LocalIdentityProvider(self._auth())._roles_from_claims({"roles": ["viewer", "operator"]})
         assert "viewer" in result
         assert "operator" in result
 
     def test_list_empty_strings_filtered(self) -> None:
         """mut_14: with str(None), empty strings become 'None'."""
-        from provide.uterm.server.auth import _roles_from_claims
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        result = _roles_from_claims({"roles": ["", "admin", ""]}, self._auth())
+        result = LocalIdentityProvider(self._auth())._roles_from_claims({"roles": ["", "admin", ""]})
         assert "admin" in result
         # Empty strings should not survive as valid roles
         assert "" not in result
@@ -132,30 +136,30 @@ class TestRolesFromClaimsMutations:
 class TestAnonymousPrincipalMutations:
     def test_scopes_is_frozenset_not_none(self) -> None:
         """mut_3: scopes=None."""
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert p.scopes is not None
         assert isinstance(p.scopes, frozenset)
 
     def test_scopes_is_empty_frozenset(self) -> None:
         """mut_6: scopes omitted (missing kwarg) — uses dataclass default."""
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert p.scopes == frozenset()
 
     def test_subject_is_anonymous(self) -> None:
         """verify subject_id is 'anonymous'."""
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert p.subject_id == "anonymous"
 
     def test_roles_contains_viewer(self) -> None:
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert "viewer" in p.roles
 
 
@@ -167,43 +171,43 @@ class TestAnonymousPrincipalMutations:
 class TestPrincipalFromHeaderAuthMutations:
     def test_scopes_is_empty_frozenset_not_none(self) -> None:
         """mut_33: scopes=None; mut_36: scopes omitted."""
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth({}, {}, _header_auth_config())
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth({}, {})
         assert p.scopes is not None
         assert isinstance(p.scopes, frozenset)
         assert p.scopes == frozenset()
 
     def test_missing_role_header_defaults_to_viewer(self) -> None:
         """mut_15/17/18: role_header default changed — missing role falls back to viewer."""
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth({"x-uterm-principal": "alice"}, {}, _header_auth_config())
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth({"x-uterm-principal": "alice"}, {})
         # No role header → falls back to viewer
         assert "viewer" in p.roles
 
     def test_viewer_role_accepted(self) -> None:
         """mut_22/23: 'viewer' removed/uppercased from valid set."""
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "alice", "x-uterm-role": "viewer"}, {}, _header_auth_config()
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth(
+            {"x-uterm-principal": "alice", "x-uterm-role": "viewer"}, {}
         )
         assert "viewer" in p.roles
 
     def test_operator_role_accepted_in_header_mode(self) -> None:
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "bob", "x-uterm-role": "operator"}, {}, _header_auth_config()
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth(
+            {"x-uterm-principal": "bob", "x-uterm-role": "operator"}, {}
         )
         assert "operator" in p.roles
 
     def test_admin_role_accepted_in_header_mode(self) -> None:
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "carol", "x-uterm-role": "admin"}, {}, _header_auth_config()
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth(
+            {"x-uterm-principal": "carol", "x-uterm-role": "admin"}, {}
         )
         assert "admin" in p.roles
 
@@ -216,20 +220,24 @@ class TestPrincipalFromHeaderAuthMutations:
 class TestResolvePrincipalMutations:
     def test_invalid_jwt_returns_anonymous_not_raises(self) -> None:
         """mut_41-44: logger.warning arg mutations — must still return anonymous."""
-        from provide.uterm.server.auth import _resolve_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
         auth = _jwt_auth_config()
-        p = _resolve_principal({"authorization": "Bearer invalid.token.here"}, {}, auth, None)
+        p = LocalIdentityProvider(auth).resolve_principal_sync(
+            SimpleNamespace(headers={"authorization": "Bearer invalid.token.here"}, cookies={})
+        )
         assert p.subject_id == "anonymous"
 
     def test_cookies_passed_to_header_auth_not_none(self) -> None:
         """mut_19: cookies=None in header mode path."""
-        from provide.uterm.server.auth import _resolve_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         auth = AuthConfig(mode="header", worker_bearer_token=_make_token())
         # With cookies containing a principal, it should be accessible
-        p = _resolve_principal({}, {"uterm_principal": "cookie_user"}, auth, None)
+        p = LocalIdentityProvider(auth).resolve_principal_sync(
+            SimpleNamespace(headers={}, cookies={"uterm_principal": "cookie_user"})
+        )
         assert p.subject_id == "cookie_user"
 
 
@@ -306,88 +314,40 @@ class TestResolvePrincipalPublicFunctions:
 # ---------------------------------------------------------------------------
 
 
+class TestAwaitablePrincipal:
+    async def test_the_connection_is_looked_up_once_when_first_needed(self) -> None:
+        from provide.uterm.server.auth import resolve_http_principal
+        from provide.uterm.server.models import AuthConfig
+
+        with patch("provide.uterm.server.auth.LocalIdentityProvider") as provider:
+            lookup = provider.return_value.resolve_principal_sync
+            connection = MagicMock()
+            principal = resolve_http_principal(connection, AuthConfig())
+            lookup.assert_not_called()
+            assert principal.subject_id is lookup.return_value.subject_id
+            assert await principal is lookup.return_value
+        lookup.assert_called_once_with(connection)
+
+
 class TestResolveJwtKeyMutations:
-    def test_jwks_client_created_with_url(self) -> None:
-        """mut_1/11: url=None, mut_14: url kwarg missing."""
-        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, _resolve_jwt_key
+    @pytest.mark.parametrize("proxy", [None, "http://proxy.example:3128"])
+    def test_one_jwks_client_per_url_and_proxy(self, proxy: str | None) -> None:
+        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         _JWKS_CLIENT_CACHE.clear()
+        url = "https://example.com/.well-known/jwks.json"
+        auth = AuthConfig(mode="jwt", jwt_jwks_url=url, worker_bearer_token=_make_token())
+        provider = LocalIdentityProvider(auth, egress_proxy_url=proxy)
 
-        mock_signing_key = MagicMock()
-        mock_signing_key.key = _TEST_KEY
-        mock_client = MagicMock()
-        mock_client.get_signing_key_from_jwt.return_value = mock_signing_key
+        with patch("provide.uterm.server.jwks.JwksClient") as mock_cls:
+            lookup = mock_cls.return_value.get_signing_key_from_jwt
+            assert provider._resolve_jwt_key("some_token") is lookup.return_value.key
+            provider._resolve_jwt_key("some_token")
 
-        auth = AuthConfig(
-            mode="jwt",
-            jwt_jwks_url="https://example.com/.well-known/jwks.json",
-            worker_bearer_token=_make_token(),
-        )
-
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
-            key = _resolve_jwt_key("some_token", auth)
-
-        # The first positional arg to PyJWKClient must be the URL
-        call_args = mock_cls.call_args
-        assert call_args is not None
-        # Either positional or keyword arg
-        if call_args.args:
-            assert call_args.args[0] == "https://example.com/.well-known/jwks.json"
-        else:
-            assert call_args.kwargs.get("uri") == "https://example.com/.well-known/jwks.json"
-
-        assert key == _TEST_KEY
-        _JWKS_CLIENT_CACHE.clear()
-
-    def test_jwks_client_cache_keys_true(self) -> None:
-        """mut_12: cache_keys=None."""
-        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, _resolve_jwt_key
-        from provide.uterm.server.models import AuthConfig
-
-        _JWKS_CLIENT_CACHE.clear()
-
-        mock_signing_key = MagicMock()
-        mock_signing_key.key = _TEST_KEY
-        mock_client = MagicMock()
-        mock_client.get_signing_key_from_jwt.return_value = mock_signing_key
-
-        auth = AuthConfig(
-            mode="jwt",
-            jwt_jwks_url="https://example.com/.well-known/jwks.json",
-            worker_bearer_token=_make_token(),
-        )
-
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
-            _resolve_jwt_key("some_token", auth)
-
-        call_kwargs = mock_cls.call_args.kwargs
-        assert call_kwargs.get("cache_keys") is True
-        _JWKS_CLIENT_CACHE.clear()
-
-    def test_jwks_client_timeout_is_10(self) -> None:
-        """mut_13: timeout=None."""
-        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, _resolve_jwt_key
-        from provide.uterm.server.models import AuthConfig
-
-        _JWKS_CLIENT_CACHE.clear()
-
-        mock_signing_key = MagicMock()
-        mock_signing_key.key = _TEST_KEY
-        mock_client = MagicMock()
-        mock_client.get_signing_key_from_jwt.return_value = mock_signing_key
-
-        auth = AuthConfig(
-            mode="jwt",
-            jwt_jwks_url="https://example.com/.well-known/jwks.json",
-            worker_bearer_token=_make_token(),
-        )
-
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
-            _resolve_jwt_key("some_token", auth)
-
-        call_kwargs = mock_cls.call_args.kwargs
-        assert call_kwargs.get("timeout") == 10
+        mock_cls.assert_called_once_with(url, egress_proxy_url=proxy)
+        lookup.assert_called_with("some_token")
+        assert {(url, proxy): mock_cls.return_value} == _JWKS_CLIENT_CACHE
         _JWKS_CLIENT_CACHE.clear()
 
 

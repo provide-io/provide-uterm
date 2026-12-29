@@ -33,12 +33,13 @@ from __future__ import annotations
 import asyncio
 import codecs
 import hashlib
-import logging
 import re
 import time
 from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.pty.capture import (
     CHANNEL_CONNECT,
@@ -57,7 +58,7 @@ from provide.uterm.pty.capture import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _VALID_CONFIG_KEYS = frozenset(
     {
@@ -306,11 +307,7 @@ class CaptureConnector:
                     # .sock replaced by .stdin.sock.
                     expected = _expected_stdin_socket_path(self._socket_path)
                     if announced != expected:
-                        logger.warning(
-                            "capture_input_refused reason=path announced=%s expected=%s",
-                            announced,
-                            expected,
-                        )
+                        logger.warning("capture_input_refused reason=path")
                     elif frame.peer_pid is None:
                         # Platform without SO_PEERCRED (macOS) or the getsockopt
                         # failed. The ARD refuses 0x06 with reason=peer_unverifiable;
@@ -319,11 +316,7 @@ class CaptureConnector:
                     else:
                         login_pid = _login_pid_from_session_id(self._session_id)
                         if login_pid is None or not _is_descendant_of(frame.peer_pid, login_pid):
-                            logger.warning(
-                                "capture_input_refused reason=peer_mismatch peer_pid=%d login_pid=%s",
-                                frame.peer_pid,
-                                login_pid,
-                            )
+                            logger.warning("capture_input_refused reason=peer_mismatch")
                         else:
                             new_stdin_socket_path = announced
         # Applied once, after the drain: a resize re-emulates everything since
@@ -375,7 +368,9 @@ class CaptureConnector:
         if str(config["socket_path"]) != self._socket_path or socket_mode != self._socket_mode:
             return False
         stdin_socket_path = str(config["stdin_socket_path"]) if config.get("stdin_socket_path") else None
-        if stdin_socket_path != self._stdin_socket_path:
+        # Compared with what the last config said, not with the path in use: that
+        # may be an announced one, which a config that never named a path keeps.
+        if stdin_socket_path != self._config_stdin_socket_path:
             self._stdin_socket_path = stdin_socket_path
             # An admin PATCH that names a path wins over any 0x06 announcement
             # (and one that clears it lets 0x06 set one again).

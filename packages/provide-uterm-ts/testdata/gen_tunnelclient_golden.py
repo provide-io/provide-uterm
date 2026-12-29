@@ -42,6 +42,13 @@ def main() -> None:
     schedule = list(tunnel_client.BACKOFF_SCHEDULE)
     corpus = {
         "backoff_schedule": schedule,
+        "message_limits": [
+            {"bytes": size, "valid": 1 <= size <= 1 << 24} for size in (0, 1, 1 << 20, 1 << 24, (1 << 24) + 1)
+        ],
+        "receive_limits": [
+            {"bytes": tunnel_client.MAX_MESSAGE_BYTES, "accepted": True},
+            {"bytes": tunnel_client.MAX_MESSAGE_BYTES + 1, "accepted": False},
+        ],
         # What a caller waits before each attempt, saturating at the last step.
         "delays": [
             {"attempt": attempt, "delay": schedule[min(attempt, len(schedule) - 1)]}

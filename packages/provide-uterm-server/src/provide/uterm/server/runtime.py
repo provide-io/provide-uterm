@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -37,6 +36,8 @@ from provide.uterm.server.runtime_helpers import (
     _classify_run_error,
     _encode_runtime_frame,
     _read_annotation_key,
+    answer_to,
+    asks_for_password,
     settled_screen_due,
 )
 from provide.uterm.session_logger import SessionLogger
@@ -48,8 +49,13 @@ if TYPE_CHECKING:
     from provide.uterm.recording import RecordingStore
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.capture_state import ScreenKeeper
+    from provide.uterm.shell._http import Send
 
 logger = get_logger(__name__)
+
+#: ``last_error`` of a session that nobody stopped.
+_UPSTREAM_ENDED = "the session's program or peer ended"
+_REPLACED = "another worker took over this session"
 
 
 class HostedSessionRuntime(ConnectionRecordingMixin):
@@ -67,6 +73,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         detector: PatternDetector | None = None,
         max_buffer_bytes: int = 1_048_576,  # 1MB default
         block_private_connector_targets: bool = False,
+        ushell_send: Send | None = None,
         screen_keeper: ScreenKeeper | None = None,
         capture_socket_mode: int = OWNER_ONLY_CAPTURE_SOCKET_MODE,
     ) -> None:
@@ -95,6 +102,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         self._queue_bytes = 0
         self._max_buffer_bytes = max_buffer_bytes
         self._block_private_connector_targets = block_private_connector_targets
+        self._ushell_send = ushell_send
         # pam.capture_socket_mode, for a pty_capture connector's socket.
         self._capture_socket_mode = capture_socket_mode
         self._stop = asyncio.Event()
@@ -200,6 +208,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             recording_enabled=self._recording_enabled(),
             recording_available=self._recording_enabled(),
             owner=self.definition.owner,
+            tenant_id=self.definition.tenant_id,
             visibility=self.definition.visibility,
             stopped_at=self._stopped_at,
             last_error=self._last_error,
@@ -246,10 +255,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         except Exception as exc:
             failure = failure or exc
         self._task = None
-        if self._screen_keeper is not None and self._connector is not None:
-            # The last screen, taken before the connector goes: what a restart
-            # paints back, or what the session leaves as its previous one.
-            await self._screen_keeper.save_now(self._connector)
+        await self._keep_last_screen()
         await self._discard_connector()
         self._state = "stopped"
         self._stopped_at = time.time()
@@ -352,7 +358,12 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         """The config a connector is actually given: the stored one, plus the mode."""
         effective = {**connector_config, "input_mode": self.definition.input_mode}
         if self.definition.connector_type in {"ssh", "telnet", "websocket"}:
-            effective["block_private_connector_targets"] = self._block_private_connector_targets
+            # A session may ask for the block; it cannot lift the server's.
+            effective["block_private_connector_targets"] = self._block_private_connector_targets or bool(
+                connector_config.get("block_private_connector_targets")
+            )
+        if self.definition.connector_type == "ushell":
+            effective["send"] = self._ushell_send
         if self.definition.connector_type == "pty_capture":
             # The server's, over anything the stored config says: who may
             # connect to a socket this server binds is not a session's to widen.
@@ -386,8 +397,6 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             self.definition.connector_type,
             self._effective_connector_config(self.definition.connector_config),
         )
-        # Built from the stored definition, so nothing it holds is owed.
-        self._config_pending_restart = False
         await connector.start()
         if self._screen_keeper is not None:
             self._screen_keeper.attach(connector)
@@ -438,6 +447,15 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             self._read_annotation_keys.clear()
             self._snapshot_only_keys.clear()
 
+    async def _keep_last_screen(self) -> None:
+        """Take the last screen before the connector goes.
+
+        It is what a restart paints back, or what the session leaves as its
+        previous one.
+        """
+        if self._screen_keeper is not None and self._connector is not None:
+            await self._screen_keeper.save_now(self._connector)
+
     async def _discard_connector(self) -> None:
         """Drop the connector alone, leaving the recording where it is.
 
@@ -447,6 +465,8 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
 
         connector = self._connector
         self._connector = None
+        # The next one is built from the stored definition.
+        self._config_pending_restart = False
         if connector is not None:
             with contextlib.suppress(Exception):
                 await connector.stop()
@@ -531,7 +551,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         # with a reset, which hides a trailing "Password:" from the prompt check
         # and splits a styled match from the read-path rules.
         text = strip_ansi(screen)
-        self._at_password_prompt = bool(re.search(r"(?i)(?:password|passphrase)[^\n]*:\s*$", text.rstrip()))
+        self._at_password_prompt = asks_for_password(text)
         if self._logger is None:
             return
         await self._logger.log_screen(msg, screen.encode("cp437", errors="replace"))
@@ -642,7 +662,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         await self._log_control_recv(message)
         mtype = message.get("type")
         if mtype == "snapshot_req":
-            responses.append(await connector.get_snapshot())
+            responses.append(answer_to(message, await connector.get_snapshot()))
         elif mtype == "analyze_req":
             responses.append(
                 {
@@ -684,6 +704,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         decoder = ControlFrameDecoder(max_control_payload_bytes=1_048_576, on_error=self._on_metric)
         self._state = "running"
         self._connected = True
+        self._last_error = None  # what it recovered from
         await self._enqueue_messages(await connector.set_mode(self.definition.input_mode))
         await self._enqueue_messages([await connector.get_snapshot()])
         await self._log_event("runtime_started", {"session_id": self.definition.session_id})
@@ -700,17 +721,19 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                     self._queue_bytes = max(0, self._queue_bytes - len(encoded))
                     await self._send_outbound_frame(ws, outbound)
                     continue
-                # If recv_task completed while we were processing poll output, handle it
-                # now before creating a new one — otherwise its result would be discarded.
+                # Only here, where nothing waits in the queue: a clear that came before
+                # what is typed now is shown before the answer to it.
                 if recv_task is not None and recv_task.done():
                     try:
                         raw = recv_task.result()
-                    except asyncio.CancelledError:  # pragma: no cover — WS teardown race
+                    except asyncio.CancelledError:
                         break
                     recv_task = None
                     raw_text = raw if isinstance(raw, str) else raw.decode("latin-1", errors="replace")
                     await self._process_inbound(ws, connector, decoder, raw_text)
                     continue
+                if not connector.is_connected():
+                    return  # what it said last has been sent
                 if recv_task is None:
                     recv_task = asyncio.create_task(ws.recv())
                 poll_task = asyncio.create_task(connector.poll_messages())
@@ -727,14 +750,6 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                         # to avoid hot-spinning when the connector has no
                         # internal wait (e.g. shell, pty, capture connectors).
                         await asyncio.sleep(0.05)
-                if recv_task in done:
-                    try:
-                        raw = recv_task.result()
-                    except asyncio.CancelledError:
-                        break
-                    recv_task = None
-                    raw_text = raw if isinstance(raw, str) else raw.decode("latin-1", errors="replace")
-                    await self._process_inbound(ws, connector, decoder, raw_text)
         finally:
             if recv_task is not None and not recv_task.done():
                 recv_task.cancel()
@@ -743,6 +758,8 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
 
     async def _run(self) -> None:
         import websockets
+
+        from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
 
         backoff_s = [0.25, 0.5, 1.0, 2.0, 5.0]
         attempt = 0
@@ -764,7 +781,15 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                 await self._start_recording()
                 worker_url = self._ws_url() + f"/ws/worker/{self.definition.session_id}/term"
                 headers = {"Authorization": f"Bearer {self._worker_bearer_token}"} if self._worker_bearer_token else {}
-                async with websockets.connect(worker_url, additional_headers=headers, open_timeout=10) as ws:
+                async with (
+                    unquoted(worker_url),
+                    websockets.connect(
+                        worker_url,
+                        create_connection=NoRedirectConnection,
+                        additional_headers=headers,
+                        open_timeout=10,
+                    ) as ws,
+                ):
                     await self._bridge_session(ws)
                     # Reset backoff only after a session completes normally,
                     # not on bare TCP connect — prevents tight loops on auth errors.
@@ -774,6 +799,10 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                 if (
                     outcome == "cancelled"
                 ):  # pragma: no cover — break exit only reachable on shutdown cancellation, covered by integration
+                    break
+                if outcome == "replaced":
+                    logger.warning("hosted_session_replaced session_id=%s", self.definition.session_id)
+                    self._last_error = connection_error = _REPLACED
                     break
                 self._state = "error"
                 self._connected = False
@@ -825,6 +854,13 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                 # The recording belongs to the connection that just ended; the
                 # connector belongs to the session and outlives it.
                 await self._end_connection_recording(connection_error)
+            if self._connector is not None and not self._connector.is_connected():
+                # The program or the peer is gone, not the hub. A new one would
+                # run its command once more, which nobody has asked for.
+                logger.info("hosted_session_upstream_ended session_id=%s", self.definition.session_id)
+                self._last_error = _UPSTREAM_ENDED
+                await self._keep_last_screen()
+                break
         await self._stop_connector()
         self._state = "stopped"
         self._stopped_at = time.time()

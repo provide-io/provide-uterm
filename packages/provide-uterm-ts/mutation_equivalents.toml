@@ -1,60 +1,18 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Documented equivalent-mutant allowlist for the TypeScript mutation gate
-# (StrykerJS, see stryker.config.mjs).
+# The TypeScript mutation gate accepts one documented proof for each equivalent
+# Stryker change. See ci/mutation_gate.py for the exact content key and scorer.
+# File, mutator, stripped source line, original span and replacement identify
+# the change. Include occurrence for duplicates, counting from 1 across the
+# entire report for that file. Line and column alone can refer to several
+# changes and shift when unrelated code moves.
 #
-# It mirrors the Python-side `mutation_equivalents.toml` and the Go-side
-# `packages/provide-uterm-go/mutation_equivalents.toml`: some mutants are
-# *equivalent* -- the mutated code is behaviorally identical to the original
-# for every input reachable through the public API, so no test can ever
-# distinguish them. Such mutants survive forever and would pin an
-# otherwise-perfect file below 100%.
-#
-# Each [[equivalent]] entry is keyed by CONTENT, not by coordinates:
-#
-#   file        perimeter file, as Stryker's report names it
-#   mutator     Stryker's mutator name
-#   code        the source line, stripped -- also what makes an entry reviewable
-#   original    the exact span Stryker replaced
-#   replacement what it replaced the span with
-#   occurrence  1-based among mutants in that file identical in all of the above
-#               (omitted when 1)
-#
-# It was file + line + column + mutator until 2026-08-12. That key was neither
-# stable nor unique. Not stable: line numbers belong to everything ABOVE a
-# mutant, so an unrelated insertion invalidated every entry below it, and since
-# this file is a mutation support file, renumbering it forces a full-perimeter
-# run. Not unique: five coordinates here were each covering more than one
-# distinct mutant, so a single reason was excusing several -- and a NEW mutant
-# arriving at those coordinates would have been excused without anyone writing
-# a reason for it. Content keys are shift-invariant and one-per-mutant. Editing
-# the mutated line DOES invalidate its entry, which is the point: the
-# equivalence argument was about that code.
-#
-# Rules mirror the other two ports' gates:
-#   - `reason` MUST justify WHY the mutation is behaviorally equivalent. "I
-#     could not write a test" is NOT a reason -- that is a missing test, not
-#     equivalence.
-#   - A survivor is NEVER excused here just because it is inconvenient to
-#     kill; every entry below was verified either by direct execution (e.g.
-#     checking JS's own string/number coercion semantics in a REPL) or by a
-#     structural proof about the surrounding code (documented in the reason).
-#   - A stale entry (its mutant was killed, or its line was edited) is reported
-#     as a WARNING by ci/mutation_gate.py -- never a failure, because a mutant
-#     that stopped surviving is good news. Prune them when they appear.
-#   - The two validators.ts Regex entries came from the collision unpacking
-#     described above, where one reason had been standing in for both mutants.
-#     Each now carries its own argument for its own replacement, confirmed by
-#     execution on 2026-08-12 rather than by reading: the anchored and
-#     unanchored forms DO differ on arbitrary strings, so a fuzz checked that
-#     no hostname `URL` can construct is one of them.
-#
-# StrykerJS has its own first-class mutant-exclusion mechanism
-# (`stryker.config.mjs`'s `mutate` ranges, or per-mutant `// Stryker disable`
-# comments) but neither fits this repo's established pattern of a single,
-# auditable, reasoned allowlist alongside the source it excuses -- this file
-# uses that shape instead, exactly as the Go port does.
+# Explain why every reachable input has the same observable behavior. Add a
+# regression test whenever the change can affect the result. Review each
+# replacement independently, including regex variants at the same location.
+# Preserve the public API constraints the proof relies on. When the gate
+# reports stale entries, check the source and remove obsolete proofs.
 
 [[equivalent]]
 file = "src/egress/egress.ts"
@@ -131,23 +89,6 @@ the `{ return false; }` block body has the identical effect to forcing the \
 `if` to `false`). See that entry's reasoning."""
 
 [[equivalent]]
-file = "src/egress/webhook-url.ts"
-mutator = "StringLiteral"
-code = "timer = setTimeout(() => reject(new Error(`resolving webhook host '${host}' timed out`)), timeoutS * 1000);"
-original = "`resolving webhook host '${host}' timed out`"
-replacement = "``"
-reason = """\
-withDeadline: `reject(new Error('resolving webhook host ... timed out'))` -> \
-`reject(new Error(''))`. This Error is constructed only to make Promise.race \
-settle when the deadline wins; its `.message` is never read anywhere. The \
-sole caller, resolveWebhookHost, wraps the whole `await withDeadline(...)` in \
-a bare `try { ... } catch { throw new WebhookUrlError(UNRESOLVED); }` -- every \
-property of the caught error, including its message, is discarded \
-unconditionally in favor of the fixed UNRESOLVED string. withDeadline is a \
-private, unexported function with this one call site, so there is no path by \
-which a test (or any caller) could ever observe this string's content."""
-
-[[equivalent]]
 file = "src/ratelimit/ratelimit.ts"
 mutator = "ConditionalExpression"
 code = "return new TokenBucket(rate, this.#now === undefined ? {} : { now: this.#now });"
@@ -168,30 +109,14 @@ difference between the two option objects because only the resolved value of \
 [[equivalent]]
 file = "src/serverconfig/posture.ts"
 mutator = "StringLiteral"
-code = "if (text(config.auth.webhook_idp_on_failure, \"deny\") === \"viewer\") {"
-original = "\"deny\""
-replacement = "\"\""
-reason = """\
-computeSecurityPosture: `text(config.auth.webhook_idp_on_failure, "deny")` -> \
-`text(config.auth.webhook_idp_on_failure, "")`. The `fallback` parameter of \
-`text()` only has an effect when `config.auth.webhook_idp_on_failure` is \
-null/undefined (see `text`'s own `value ?? fallback`), and the resulting \
-string is used *only* in `=== "viewer"`. Neither "deny" nor "" equals \
-"viewer", so for every input where the fallback is actually consulted, the \
-`if` this feeds evaluates to `false` under both the original and the mutant \
--- the fallback's specific text is never observable, only whether it happens \
-to equal "viewer" (which it does not, either way)."""
-
-[[equivalent]]
-file = "src/serverconfig/posture.ts"
-mutator = "StringLiteral"
 code = "const identityProvider = text(config.auth.identity_provider, \"local\");"
 original = "\"local\""
 replacement = "\"\""
 reason = """\
 computeSecurityPosture: `text(config.auth.identity_provider, "local")` -> \
-`text(config.auth.identity_provider, "")`. Same shape as the entry above: the \
-resulting `identityProvider` value is compared only against `"webhook"` \
+`text(config.auth.identity_provider, "")`. The `fallback` \
+parameter of `text()` only has an effect when the setting is null/undefined, \
+and the resulting `identityProvider` value is compared only against `"webhook"` \
 (twice, in the two `identityProvider === "webhook"` checks below) and is \
 never otherwise exposed (it is not a field of the returned SecurityPosture). \
 Neither "local" nor "" equals "webhook", so the fallback's specific text \
@@ -243,28 +168,6 @@ reading: a fuzz over a bracket-heavy alphabet built 300k candidate URLs, of \
 which 76,119 parsed and 8 produced a bracketed hostname, with zero results \
 differing from the anchored form. Verified 2026-08-12.\
 """
-
-[[equivalent]]
-file = "src/serverconfig/schema.ts"
-mutator = "MethodExpression"
-code = "return /^[+-]?\\d+$/.test(value.trim()) ? { value: Number(value.trim()) } : { error: \"int_parsing\" };"
-original = "value.trim()"
-replacement = "value"
-occurrence = 2
-reason = """\
-coerceInt's success branch: `Number(value.trim())` -> `Number(value)` (the \
-`.trim()` on the *argument to Number* is dropped; the regex test on the \
-previous line, `/^[+-]?\\d+$/.test(value.trim())`, is untouched and still \
-requires the trimmed content to be a bare signed integer with no interior \
-whitespace). ECMAScript's `ToNumber` on a string uses the same StrWhiteSpace \
-grammar to skip leading/trailing whitespace that `String.prototype.trim` \
-uses to strip it, so `Number(value)` and `Number(value.trim())` parse to the \
-identical number for any string whose only whitespace is leading/trailing \
-(verified directly: `Number(' 5 ') === Number('5') === 5`, and equivalently \
-for tabs/newlines). Since the regex already guarantees `value.trim()` has no \
-*interior* whitespace, the only difference `value` vs `value.trim()` could \
-ever carry into `Number()` is exactly the leading/trailing whitespace both \
-coercions already strip identically."""
 
 [[equivalent]]
 file = "src/serverconfig/schema.ts"
@@ -394,3 +297,473 @@ same value. The catch's own return is a short-circuit for a case the next \
 check already covers.\
 """
 
+[[equivalent]]
+file = "src/audit/chain.ts"
+mutator = "BlockStatement"
+code = '} catch {'
+original = """\
+{
+    return undefined;
+  }\
+"""
+replacement = '{}'
+reason = """\
+`canonicalForm` ends behind the emptied catch, and a function that ends without \
+a `return` returns `undefined`, which is what the block returns. The statement \
+is there because the declared type asks every path to say so.\
+"""
+
+[[equivalent]]
+file = "src/cloudflare/jwt-verify.ts"
+mutator = "BooleanLiteral"
+code = 'key = await crypto.subtle.importKey("jwk", jwk as never, WEB_CRYPTO_ALGORITHM, false, ["verify"]);'
+original = 'false'
+replacement = 'true'
+reason = """\
+The flag says whether the imported key may be exported again. It is a public \
+key, nothing exports it, and it does not leave `verifyRs256`: the only use is \
+`crypto.subtle.verify`, which does not look at the flag.\
+"""
+
+[[equivalent]]
+file = "src/cloudflare/session-messages.ts"
+mutator = "EqualityOperator"
+code = 'if (!session.allows(socket, frame.type === "input" ? "input" : "control")) {'
+original = 'frame.type === "input"'
+replacement = 'frame.type !== "input"'
+reason = """\
+Swaps the names of the two budgets a browser has. Both are of the same size, and \
+nothing else asks for either, so typing is still counted for itself and everything \
+besides for itself.\
+"""
+
+[[equivalent]]
+file = "src/cloudflare/session-runtime.ts"
+mutator = "StringLiteral"
+code = 'await this.#session.leave(socket, "error");'
+original = '"error"'
+replacement = '""'
+reason = """\
+`Session.leave` and `lifecycleStateAfter` ask only whether the event is `"close"` \
+(and the latter whether it is `"open"`). Whatever else it is counts as an error, \
+the empty text included. The type allows no other caller to pass one.\
+"""
+
+[[equivalent]]
+file = "src/serverauth/public-key.ts"
+mutator = "ArrayDeclaration"
+code = "return [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+`elements` is used in this file alone, and only the `tag` of what it returns is \
+read before anything else. A text has none, and an undefined one joins to the \
+empty text, as no element at all does.\
+"""
+
+[[equivalent]]
+file = "src/deckmux/service.ts"
+mutator = "CallExpression"
+code = "this.#connections.delete(workerId);"
+original = "this.#connections.delete(workerId);"
+replacement = ";"
+reason = """\
+What is left is a map without entries, and an empty one is read as none is. The \
+next to join is added to it. Only its few bytes stay.\
+"""
+
+[[equivalent]]
+file = "src/patterns/bounded.ts"
+mutator = "StringLiteral"
+code = 'expression.test("");'
+original = '""'
+replacement = '"Stryker was here!"'
+reason = """\
+The search is there for the engine to refuse an expression that is too large. It \
+does so before it looks at the text, and what is found is not used.\
+"""
+
+[[equivalent]]
+file = "src/patterns/parser.ts"
+mutator = "ConditionalExpression"
+code = 'return one.op === "in" && !one.not ? one.members : undefined;'
+original = 'one.op === "in"'
+replacement = "true"
+reason = """\
+No other kind of part has `members`, so what is returned for one is undefined \
+all the same.\
+"""
+
+[[equivalent]]
+file = "src/patterns/parser.ts"
+mutator = "ConditionalExpression"
+code = 'return part.op === "subpattern" && part.group === undefined && part.on === 0 && part.off === 0;'
+original = 'part.op === "subpattern"'
+replacement = "true"
+reason = """\
+No other kind of part has `on` and `off`, and undefined is not 0.\
+"""
+
+[[equivalent]]
+file = "src/render/resample.ts"
+mutator = "EqualityOperator"
+code = "for (let channel = 0; channel < 4; channel += 1) {"
+original = "channel < 4"
+replacement = "channel <= 4"
+reason = """\
+The fifth byte is the first of the next pixel, which is mixed after this one and \
+written over it. After the last pixel there is none, and a typed array takes no \
+write past its end.\
+"""
+
+[[equivalent]]
+file = "src/render/resample.ts"
+mutator = "EqualityOperator"
+code = "for (let x = 0; x < width; x += 1) {"
+original = "x < width"
+replacement = "x <= width"
+reason = """\
+The pixel past the row is the first of the next one, which is mixed later and \
+written over it. After the last row a typed array takes no write.\
+"""
+
+[[equivalent]]
+file = "src/render/webp.ts"
+mutator = "EqualityOperator"
+code = "for (let i = 0; i < 3; i += 1) {"
+original = "i < 3"
+replacement = "i <= 3"
+reason = """\
+The fourth byte is the opacity, which is written right after the loop.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "EqualityOperator"
+code = "if (code < LZW_CLEAR) {"
+original = "code < LZW_CLEAR"
+replacement = "code <= LZW_CLEAR"
+reason = """\
+The code `LZW_CLEAR` itself is dealt with above, and never comes here.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "EqualityOperator"
+code = "for (let i = 0; i < piece.length; i += 1) {"
+original = "i < piece.length"
+replacement = "i <= piece.length"
+reason = """\
+One byte more is written, where the next piece begins and writes its own. After \
+the last piece a typed array takes no write past its end.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "EqualityOperator"
+code = "for (let i = step; i < count; i += 1) {"
+original = "i < count"
+replacement = "i <= count"
+reason = """\
+There is no sample past the last, and a typed array takes no write past its end.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "ArithmeticOperator"
+code = "for (let i = row.length - 2; i >= 0; i -= 2) {"
+original = "row.length - 2"
+replacement = "row.length + 2"
+reason = """\
+The two rounds more begin past the end of the row, where a typed array takes no \
+write.\
+"""
+
+[[equivalent]]
+file = "src/render/tiff.ts"
+mutator = "MethodExpression"
+code = "for (let y = top; y < Math.min(top + rows, down); y += 1) {"
+original = "Math.min(top + rows, down)"
+replacement = "Math.max(top + rows, down)"
+reason = """\
+The rows more hold nothing, and are those of the parts that come next, which \
+write their own over them, or lie past the end of the picture, where a typed \
+array takes no write.\
+"""
+
+[[equivalent]]
+file = "src/server/authorization-service.ts"
+mutator = "ArrayDeclaration"
+code = "const roles: BrowserRole[] = [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+What is returned is the last of the known roles that is in the list. A word that \
+is none is never found.\
+"""
+
+[[equivalent]]
+file = "src/server/background.ts"
+mutator = "EqualityOperator"
+code = "const timer = setInterval(next, pause < MAX_TIMER_MS ? pause : MAX_TIMER_MS);"
+original = "pause < MAX_TIMER_MS"
+replacement = "pause <= MAX_TIMER_MS"
+reason = """\
+When both are the same it does not matter which of them is taken.\
+"""
+
+[[equivalent]]
+file = "src/shell/dispatcher.ts"
+mutator = "EqualityOperator"
+code = ".sort(([left], [right]) => (left < right ? -1 : 1));"
+original = "left < right"
+replacement = "left <= right"
+reason = """\
+The names are the keys of an object, so no two of them are the same.\
+"""
+
+[[equivalent]]
+file = "src/controlplane/sqlite-stores.ts"
+mutator = "StringLiteral"
+code = 'revokedAt: "number",'
+original = '"number"'
+replacement = '""'
+occurrence = 2
+reason = """\
+A resume token is read only while this column is empty, and what is empty is of \
+no kind.\
+"""
+
+[[equivalent]]
+file = "src/controlplane/sqlite-stores.ts"
+mutator = "StringLiteral"
+code = 'deletedAt: "number",'
+original = '"number"'
+replacement = '""'
+occurrence = 2
+reason = """\
+A lease is read only while this column is empty, and what is empty is of no \
+kind.\
+"""
+
+[[equivalent]]
+file = "src/controlplane/sqlite-url.ts"
+mutator = "StringLiteral"
+code = 'const [sqlite, host = "", rawPath = ""] = SQLITE_URL.exec(url) ?? [];'
+original = '""'
+replacement = '"Stryker was here!"'
+occurrence = 2
+reason = """\
+The group for the path takes part in every match, and may be empty in it. When \
+nothing matches the path is not looked at.\
+"""
+
+[[equivalent]]
+file = "src/controlplane/memory.ts"
+mutator = "EqualityOperator"
+code = "return left < right ? -1 : 1;"
+original = "left < right"
+replacement = "left <= right"
+reason = """\
+They are ids of different records of one table, so no two of them are the same.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "ArrayDeclaration"
+code = "const [type, ...parts] = wireStrings(blob) ?? [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+A blob that cannot be read is damaged, and the placeholder names no type of key \
+either, so the answer is the same.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "OptionalChaining"
+code = '(shape.kind === "ed25519" || (parts[0]?.toString("latin1") === shape.curve && parts[1]?.[0] === 4));'
+original = "parts[0]?.toString"
+replacement = "parts[0].toString"
+reason = """\
+The number and the lengths of the parts are compared first in the same \
+expression, so the part is there.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "OptionalChaining"
+code = '(shape.kind === "ed25519" || (parts[0]?.toString("latin1") === shape.curve && parts[1]?.[0] === 4));'
+original = "parts[1]?.[0]"
+replacement = "parts[1][0]"
+reason = """\
+The number and the lengths of the parts are compared first in the same \
+expression, so the part is there.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "StringLiteral"
+code = 'const [encoded = ""] = others;'
+original = '""'
+replacement = '"Stryker was here!"'
+reason = """\
+A line without a key is damaged: nothing decodes to no key, and the placeholder \
+is no canonical base64.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/pass-text.ts"
+mutator = "ArrayDeclaration"
+code = "const objects: Set<string>[] = [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+A name with a colon after it is always in an object that was pushed on top, so \
+the first entry is never read.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/pass.ts"
+mutator = "ConditionalExpression"
+code = "signature.length !== SIGNATURE_BYTES ||"
+original = "signature.length !== SIGNATURE_BYTES"
+replacement = "false"
+reason = """\
+The check of a signature in the form ieee-p1363 refuses every other length by \
+itself.\
+"""
+
+[[equivalent]]
+file = "src/server/gateways.ts"
+mutator = "EqualityOperator"
+code = "sessions: open.sort((left, right) => (left.session_id < right.session_id ? -1 : 1)),"
+original = "left.session_id < right.session_id"
+replacement = "left.session_id <= right.session_id"
+reason = """\
+They are ids of different sessions of one registry, so no two of them are the \
+same.\
+"""
+
+[[equivalent]]
+file = "src/server/ssh-keys.ts"
+mutator = "EqualityOperator"
+code = "return ROLES.indexOf(one) < ROLES.indexOf(other) ? one : other;"
+original = "ROLES.indexOf(one) < ROLES.indexOf(other)"
+replacement = "ROLES.indexOf(one) <= ROLES.indexOf(other)"
+reason = """\
+Where the two are equal they are the same role, and either of them is the \
+answer.\
+"""
+
+[[equivalent]]
+file = "src/gateway/key-files.ts"
+mutator = "BlockStatement"
+code = "} catch {"
+original = """{
+    return undefined;
+  }"""
+replacement = "{}"
+reason = "A function that ends without a value returns undefined as well."
+
+[[equivalent]]
+file = "src/gateway/key-files.ts"
+mutator = "OptionalChaining"
+code = "if (passKey.asymmetricKeyDetails?.namedCurve !== CURVE) {"
+original = "passKey.asymmetricKeyDetails?.namedCurve"
+replacement = "passKey.asymmetricKeyDetails.namedCurve"
+reason = """\
+createPrivateKey makes asymmetric keys only, and Node gives each of those its \
+details, if empty ones.\
+"""
+
+[[equivalent]]
+file = "src/server/page-routes.ts"
+mutator = "StringLiteral"
+code = 'const bytes = Buffer.from(one, (one.codePointAt(0) as number) < 256 ? "latin1" : "utf8");'
+original = '"utf8"'
+replacement = '""'
+reason = """\
+Buffer.from takes an encoding that is empty for the one it has by itself, which \
+is UTF-8.\
+"""
+
+[[equivalent]]
+file = "src/gui/proxy-vnc.ts"
+mutator = "BlockStatement"
+code = "if (this.#arrived < this.#wanted) {"
+original = '''{
+      return;
+    }'''
+replacement = "{}"
+reason = """\
+Only spares putting together what has come of a message that is not whole yet. \
+Without it the loop below is not entered, for less has come than it wants, and \
+the one part that is kept holds the same bytes in the same order.\
+"""
+
+[[equivalent]]
+file = "src/gui/proxy-vnc.ts"
+mutator = "ConditionalExpression"
+code = "if (this.#arrived < this.#wanted) {"
+original = "this.#arrived < this.#wanted"
+replacement = "false"
+reason = """\
+Only spares putting together what has come of a message that is not whole yet. \
+Without it the loop below is not entered, for less has come than it wants, and \
+the one part that is kept holds the same bytes in the same order.\
+"""
+
+[[equivalent]]
+file = "src/manager/agent-routes.ts"
+mutator = "EqualityOperator"
+code = ".sort((a, b) => b.last_update_time - a.last_update_time || (a.agent_id < b.agent_id ? 1 : -1));"
+original = "a.agent_id < b.agent_id"
+replacement = "a.agent_id <= b.agent_id"
+reason = """\
+The two differ only for two agents of one id, and the fleet keeps its agents by \
+their id.\
+"""
+
+[[equivalent]]
+file = "src/manager/agent-routes.ts"
+mutator = "ConditionalExpression"
+code = "if (localAgents === undefined || local === undefined) {"
+original = "localAgents === undefined"
+replacement = "false"
+reason = """\
+It is there for the compiler. Without agents of its own the process resolves \
+none, so `local` is undefined and the other half of the condition holds.\
+"""
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "ConditionalExpression"
+code = "const covers = shape !== undefined && cleared < 0 && this.#picture?.shape === shape;"
+original = "cleared < 0"
+replacement = "true"
+reason = "After a clear, shown begins with ESC[2J, so the HOME check gives an undefined shape. The first covers condition already rejects it."
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "EqualityOperator"
+code = "const covers = shape !== undefined && cleared < 0 && this.#picture?.shape === shape;"
+original = "cleared < 0"
+replacement = "cleared <= 0"
+reason = "Only a clear at index zero differs. CLEAR_SCREEN begins with ESC[2J, so shown cannot begin with HOME and shape is undefined."
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "ConditionalExpression"
+code = "this.#picture = shape !== undefined && this.#text === whole ? { at, shape } : undefined;"
+original = "shape !== undefined"
+replacement = "true"
+reason = "A cached undefined shape can never match a defined picture. An output with no shape fails the first covers condition. Each add replaces the cache."
+
+[[equivalent]]
+file = "src/shell/kept-screen.ts"
+mutator = "EqualityOperator"
+code = "kept = text.slice(line < 0 ? from : line + 1);"
+original = "line < 0"
+replacement = "line <= 0"
+reason = "The search starts at from - 1 with from positive. A newline at zero requires from equal to one, so both slice offsets are one."

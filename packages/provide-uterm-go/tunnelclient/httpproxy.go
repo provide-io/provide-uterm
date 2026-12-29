@@ -71,10 +71,27 @@ func EncodeBody(body []byte, contentType string) map[string]any {
 	return result
 }
 
+// PrintableASCII percent-encodes whatever in text a terminal does not simply
+// print. A percent sign is printable, so text that is already percent-encoded is
+// left as it is.
+func PrintableASCII(text string) string {
+	var out strings.Builder
+	for i := range len(text) {
+		if c := text[i]; c < 0x20 || c > 0x7e {
+			fmt.Fprintf(&out, "%%%02X", c)
+		} else {
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
+
 // FormatLogLine formats a compact mitmproxy-style log line. status < 0 means "no
 // status yet" (the request phase), mirroring Python's status=None. durationMs < 0
-// means "unknown" and renders as "?".
+// means "unknown" and renders as "?". The line is written to terminals, so
+// anything in method or url that is not printable ASCII is percent-encoded.
 func FormatLogLine(method, url string, status int, durationMs float64, bodySize int) string {
+	method, url = PrintableASCII(method), PrintableASCII(url)
 	sizeStr := humanSize(bodySize)
 	if status < 0 {
 		return fmt.Sprintf("→ %s %s (%s)", method, url, sizeStr)

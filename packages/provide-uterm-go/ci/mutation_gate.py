@@ -48,6 +48,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess  # nosec
 import sys
 import tempfile
@@ -89,10 +90,12 @@ PERIMETER: tuple[str | ScopedPackage, ...] = (
     "frames",
     "policy",  # StrictPolicyEngine — cross-language behavior contract
     "defaults",  # TerminalDefaults pure constants/helpers at 100% cover
+    "boundedjson",  # how deep JSON from outside nests, before it is parsed
+    "egress",  # the SSRF guard: address classifier, DNS cache, routed client
     "fileio",  # SecureOpenAppend modes + palette/ans pure helpers
     # `server` is ~9k LOC of HTTP routing / WS / PTY-adjacent integration code
     # needing live sockets — not perimeter material wholesale — but these three
-    # files are the SSRF egress classifier + the webhook manager (registry,
+    # files are the connector and session-webhook egress rules + the webhook manager (registry,
     # delivery loop, retry ladder, HMAC signing, tunnel-share guard): pure
     # classification/business logic, already unit-tested with injected
     # resolver/clock/HTTP-client seams, no real network needed.
@@ -167,10 +170,22 @@ DEFAULT_BUDGET_S = 900
 GO_TEST_FLAGS = "-vet=off -count=1"
 
 
+def worker_limit(package: str, environ: dict[str, str]) -> int:
+    """Bound mutant builds and serialize packages that start real servers."""
+    if package in {"server", "cli", "egress", "withdrawal"}:
+        return 1
+    try:
+        return min(4, max(1, int(environ.get("GOMAXPROCS", "4"))))
+    except ValueError:
+        return 1
+
+
 def gremlins_env(environ: dict[str, str]) -> dict[str, str]:
     """`environ` with GO_TEST_FLAGS appended to any GOFLAGS already set."""
     goflags = f"{environ.get('GOFLAGS', '')} {GO_TEST_FLAGS}".strip()
-    return {**environ, "GOFLAGS": goflags}
+    # Each mutant runs in a copy of the module without its TypeScript
+    # sibling. A missing fixture fails the test and looks like a kill.
+    return {**environ, "GOFLAGS": goflags, "UTERM_TEST_REPO_ROOT": str(MODULE_ROOT.parent.parent)}
 
 
 MODULE_ROOT = Path(__file__).resolve().parent.parent
@@ -272,6 +287,98 @@ def exclude_file_args(package: str, only_files: tuple[str, ...]) -> list[str]:
     return args
 
 
+# A scope narrows production files, not tests. Without an explicit filter
+# gremlins repeats the entire socket-heavy integration suite for each mutant.
+# Keep a separate full baseline and require the selected tests to cover every
+# block the full baseline covers in the mutated files.
+TEST_FILES = {
+    ("server", ("server_egress.go",)): ("server_egress*_test.go", "egress_proxy_corpus_test.go"),
+    ("server", ("server_egress_webhook.go", "server_webhooks.go")): (
+        "server_egress*_test.go",
+        "server_webhooks*_test.go",
+        "webhook_answers_corpus_test.go",
+        "egress_proxy_corpus_test.go",
+    ),
+    ("cli", ("registry.go",)): ("registry*_test.go",),
+}
+
+
+# Tests in broader integration files that exercise a scoped branch.
+EXTRA_TESTS = {
+    ("server", ("server_egress_webhook.go", "server_webhooks.go")): ("TestUnregisterSession",),
+    ("cli", ("registry.go",)): (
+        "TestACreatedCaptureSessionIsWrittenAndRewrittenAsItChanges",
+        "TestADeletedRunningSessionSavesItsScreenFirst",
+    ),
+}
+
+
+def test_pattern(package: str, only_files: tuple[str, ...]) -> str | None:
+    """Select top-level tests by file. An unrecognized scope runs the full suite."""
+    paths = TEST_FILES.get((package, only_files))
+    if paths is None:
+        return None
+    names = sorted(
+        {
+            name
+            for pattern in paths
+            for path in (MODULE_ROOT / package).glob(pattern)
+            for name in re.findall(r"^func (Test\w+)\(", path.read_text(encoding="utf-8"), re.MULTILINE)
+        }
+    )
+    if not names:
+        raise RuntimeError(f"{package}: no tests matched {paths}")
+    names.extend(EXTRA_TESTS.get((package, only_files), ()))
+    return "^(" + "|".join(names) + ")$"
+
+
+def compare_coverage(files: tuple[str, ...], full: str, selected: str) -> None:
+    """Compare statement ranges, not rounded percentages, only within the mutation scope."""
+
+    def covered(profile: str) -> set[str]:
+        blocks: set[str] = set()
+        for line in profile.splitlines()[1:]:
+            location, statements, hits = line.rsplit(" ", 2)
+            filename = location.rsplit("/", 1)[-1].split(":", 1)[0]
+            if filename in files and int(statements) > 0 and int(hits) > 0:
+                blocks.add(location)
+        return blocks
+
+    baseline = covered(full)
+    for filename in files:
+        if not any(block.rsplit("/", 1)[-1].startswith(filename + ":") for block in baseline):
+            raise RuntimeError(f"no baseline coverage for {filename}")
+    missing = sorted(baseline - covered(selected))
+    if missing:
+        raise RuntimeError(f"selected tests lost coverage in {missing}")
+
+
+def scoped_env(root: Path, package: str, files: tuple[str, ...], started: float, timeout_s: float) -> dict[str, str]:
+    """Run both unmutated baselines within the same package time budget."""
+    env = gremlins_env(dict(os.environ))
+    pattern = test_pattern(package, files)
+    if pattern is None:
+        return env
+    print(f"  full baseline plus {package} mutation tests: {pattern}", flush=True)
+
+    def profile(name: str, tests: str) -> str:
+        path = root.parent / f"{name}.out"
+        result = subprocess.run(  # nosec
+            ["go", "test", "-run", tests, f"-coverprofile={path}", f"./{package}"],
+            cwd=root,
+            env=env,
+            check=False,
+            timeout=remaining_budget(timeout_s, started, time.monotonic()),
+        )
+        if result.returncode:
+            raise RuntimeError(f"{package}: {name} baseline failed")
+        return path.read_text(encoding="utf-8")
+
+    compare_coverage(files, profile("full", "."), profile("selected", pattern))
+    env["GOFLAGS"] += f" -run={pattern}"
+    return env
+
+
 def _decoded(stream: bytes | str | None) -> str:
     """Captured output as text, whatever form the kill left it in."""
     if stream is None:
@@ -323,6 +430,10 @@ def run_gremlins(
             "run",
             GREMLINS,
             "unleash",
+            # v0.6.0 reads the environment override as a string, fails
+            # the integer assertion and falls back to runtime.NumCPU().
+            "--workers",
+            str(worker_limit(package, dict(os.environ))),
             "--timeout-coefficient",
             str(coefficient),
             *(exclude_file_args(package, only_files) if only_files else []),
@@ -331,15 +442,26 @@ def run_gremlins(
             f"./{package}/",
         ]
         try:
-            proc = subprocess.run(  # nosec
-                cmd,
-                cwd=MODULE_ROOT,
-                env=gremlins_env(dict(os.environ)),
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=timeout_s,
-            )
+            # Make the unmutated coverage run see the same layout as a
+            # gremlins worker. Otherwise a new checkout-relative read can
+            # pass the baseline and then falsely kill every mutation.
+            started = time.monotonic()
+            with tempfile.TemporaryDirectory() as scratch:
+                if Path(scratch).resolve().is_relative_to(MODULE_ROOT):
+                    raise RuntimeError("mutation scratch must be outside the module")
+                isolated = shutil.copytree(MODULE_ROOT, Path(scratch) / "module", symlinks=True)
+                env = scoped_env(isolated, package, only_files, started, timeout_s)
+                proc = subprocess.run(  # nosec
+                    cmd,
+                    cwd=isolated,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=remaining_budget(timeout_s, started, time.monotonic())
+                    if (package, only_files) in TEST_FILES
+                    else timeout_s,
+                )
         except subprocess.TimeoutExpired as expired:
             # Surface whatever gremlins managed to say. Captured output is lost
             # on a kill otherwise, and "it hung" without a package name is the

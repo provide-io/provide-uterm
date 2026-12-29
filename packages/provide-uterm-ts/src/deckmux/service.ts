@@ -12,9 +12,14 @@
  * and what it declines to broadcast — is what everybody else sees. It owns the
  * per-session presence store and transfer manager, and routes the three
  * messages a browser can send plus the connect and disconnect hooks.
+ *
+ * Somebody is present for as long as one of their connections is open, however
+ * still they sit and however many tabs they have.
  */
 
 import { randomUUID } from "node:crypto";
+import { identityIn } from "../auth/tenancy.ts";
+import { pyTruthy } from "../connectors/overlay.ts";
 import { generateColor, generateInitials, generateName } from "./names.ts";
 import { PresenceStore, presenceToWire, type UserPresence } from "./presence.ts";
 import {
@@ -38,6 +43,8 @@ export type BrowserSocket = object;
 /** An authenticated principal, as the hub hands it over. */
 export interface DeckMuxPrincipal {
   subjectId?: string;
+  /** What tells them from whoever else has that name. */
+  tenantId?: string | null;
   displayName?: string;
 }
 
@@ -54,9 +61,6 @@ export interface DeckMuxPresenceOptions {
   /** Wall clock in seconds, for the presence stores. */
   now?: () => number;
 }
-
-/** How long a participant may be silent before a joiner prunes them. */
-const RECONNECT_DEBRIS_S = 30.0;
 
 /** The settings a joiner is told about. */
 const SYNC_CONFIG: Readonly<Record<string, unknown>> = {
@@ -80,9 +84,11 @@ const BROWSER_FIELDS: readonly string[] = [
 export class DeckMuxPresence {
   readonly #hub: DeckMuxHub;
   readonly #newUserId: () => string;
-  readonly #now: (() => number) | undefined;
+  readonly #clock: Pick<DeckMuxPresenceOptions, "now">;
   readonly #stores = new Map<string, PresenceStore>();
   readonly #managers = new Map<string, TransferManager>();
+  /** Whose each open connection is, by session. */
+  readonly #connections = new Map<string, Map<BrowserSocket, string>>();
   /**
    * The identity minted for each live connection.
    *
@@ -91,10 +97,10 @@ export class DeckMuxPresence {
    */
   readonly #identities = new WeakMap<object, string>();
 
-  constructor(hub: DeckMuxHub, options: DeckMuxPresenceOptions = {}) {
+  constructor(hub: DeckMuxHub, { newUserId, ...clock }: DeckMuxPresenceOptions = {}) {
     this.#hub = hub;
-    this.#newUserId = options.newUserId ?? (() => randomUUID().replaceAll("-", ""));
-    this.#now = options.now;
+    this.#newUserId = newUserId ?? (() => randomUUID().replaceAll("-", ""));
+    this.#clock = clock;
   }
 
   /**
@@ -119,7 +125,9 @@ export class DeckMuxPresence {
   #userId(socket: BrowserSocket, principal?: DeckMuxPrincipal): string {
     // Resolved the same way everywhere, so an update finds the participant
     // the connect added.
-    return principal?.subjectId ?? this.#anonymousId(socket);
+    return principal?.subjectId === undefined
+      ? this.#anonymousId(socket)
+      : identityIn(principal.tenantId, principal.subjectId);
   }
 
   /** The presence store for a session, made if it is new. */
@@ -128,7 +136,7 @@ export class DeckMuxPresence {
     if (existing !== undefined) {
       return existing;
     }
-    const store = new PresenceStore(this.#now === undefined ? {} : { now: this.#now });
+    const store = new PresenceStore(this.#clock);
     this.#stores.set(workerId, store);
     return store;
   }
@@ -167,6 +175,7 @@ export class DeckMuxPresence {
     socket: BrowserSocket,
     role: string,
     principal?: DeckMuxPrincipal,
+    settings?: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const store = this.getPresenceStore(workerId);
     const userId = this.#userId(socket, principal);
@@ -178,36 +187,50 @@ export class DeckMuxPresence {
         ? generateName(userId)
         : principal.displayName !== undefined && principal.displayName !== ""
           ? principal.displayName
-          : userId;
+          : principal.subjectId;
 
-    const color = generateColor(userId, store.takenColors());
-    // Reconnect debris: a browser that dropped without a close frame is still
-    // in the store, holding a colour and a slot in everybody's list. Swept
-    // before the add, as the reference does — though the joiner was stamped a
-    // moment ago and so is never idle by their own clock, which means the
-    // sweep either side of the add reaches the same room.
-    store.pruneIdle(RECONNECT_DEBRIS_S);
-    store.add(userId, name, color, role, generateInitials(name));
+    const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
+    this.#connections.set(workerId, connections.set(socket, userId));
+    const present = store.get(userId);
+    if (present === undefined) {
+      store.add(userId, name, generateColor(userId, store.takenColors()), role, generateInitials(name));
+    } else {
+      // Another tab of theirs: what they hold and where they look stays.
+      present.role = role;
+    }
 
-    const sync = store.getSyncPayload({ ...SYNC_CONFIG });
+    const sync = store.getSyncPayload({ ...SYNC_CONFIG, ...settings });
     if (store.count > 1) {
       await this.#hub.broadcast(workerId, sync);
     }
-    return sync;
+    // This browser alone is told that it is this person. The list does not say
+    // so: whoever has another tab open already is not the last one of it.
+    return { ...sync, your_id: userId };
   }
 
   /**
-   * Unseat a browser and tell the others.
+   * Unseat a browser, and tell the others when it was the last of its user's.
    *
-   * Silent when there was nobody to remove: a second disconnect for one
-   * connection must not announce that somebody already gone has left again.
+   * What the session kept goes with the last connection of all, the keys that
+   * were queued included: whoever comes next under its id must not get them.
    */
-  async onBrowserDisconnect(workerId: string, socket: BrowserSocket, principal?: DeckMuxPrincipal): Promise<void> {
-    const store = this.getPresenceStore(workerId);
-    const userId = this.#userId(socket, principal);
-    if (store.remove(userId) !== undefined) {
-      await this.#hub.broadcast(workerId, makePresenceLeave(userId));
+  async onBrowserDisconnect(workerId: string, socket: BrowserSocket): Promise<void> {
+    const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
+    const userId = connections.get(socket);
+    if (userId === undefined) {
+      return;
     }
+    connections.delete(socket);
+    if ([...connections.values()].includes(userId)) {
+      return;
+    }
+    this.getPresenceStore(workerId).remove(userId);
+    if (connections.size === 0) {
+      this.#connections.delete(workerId);
+      this.#stores.delete(workerId);
+      this.#managers.delete(workerId);
+    }
+    await this.#hub.broadcast(workerId, makePresenceLeave(userId));
   }
 
   /** Route a message from a browser. */
@@ -251,17 +274,16 @@ export class DeckMuxPresence {
     try {
       user = store.update(userId, fields);
     } catch {
-      // An oversized selection or pin. Swallowed deliberately: without this a
+      // An oversized or unusable value. Swallowed deliberately: without this a
       // browser could end everybody else's session by sending one message.
-      // Nothing was written, so there is nothing to undo.
-      return;
+      // Nothing was written, so there is nothing to undo, or to tell.
     }
     if (user === undefined) {
       return;
     }
 
     await this.#broadcastPresence(workerId, user);
-    if (user.isOwner && fields.typing) {
+    if (user.isOwner && pyTruthy(fields.typing)) {
       // The owner is at the keyboard, so the countdown to taking control from
       // them starts again.
       this.getTransferManager(workerId).resetWarning();
@@ -270,8 +292,13 @@ export class DeckMuxPresence {
 
   /** Hold keystrokes from somebody who does not have control. */
   async #onQueuedInput(workerId: string, userId: string, message: Record<string, unknown>): Promise<void> {
+    // A message without keys queues nothing; what is no text is no keystroke,
+    // and is dropped with nothing said of it.
+    const rawKeys = message.keys === undefined ? "" : message.keys;
+    if (typeof rawKeys !== "string") {
+      return;
+    }
     const store = this.getPresenceStore(workerId);
-    const rawKeys = typeof message.keys === "string" ? message.keys : "";
     const display = this.getTransferManager(workerId).queueKeystroke(userId, rawKeys);
     store.update(userId, { queued_keys: display });
     const user = store.get(userId);
@@ -305,11 +332,5 @@ export class DeckMuxPresence {
       store.clearOwner();
       await this.#hub.broadcast(workerId, makeControlTransfer(userId, "", "handover"));
     }
-  }
-
-  /** Forget a session, so it does not stay in memory with its participants. */
-  cleanup(workerId: string): void {
-    this.#stores.delete(workerId);
-    this.#managers.delete(workerId);
   }
 }

@@ -51,6 +51,9 @@ connector_type = "shell"
 input_mode = "open"
 auto_start = true
 owner = "ops@example.com"
+# Whose the session is. People who sign in with another tenant (auth.jwt_tenant_claim)
+# do not reach it, and neither does anybody with a tenant while it has none.
+# tenant_id = "example"
 visibility = "operator"
 tags = ["demo", "reference"]
 

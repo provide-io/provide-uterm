@@ -6,13 +6,18 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -106,6 +111,26 @@ func TestAttachSession(t *testing.T) {
 	case f := <-b.sendQ:
 		t.Fatalf("empty raw should not queue, got %+v", f)
 	default:
+	}
+}
+
+// The hub keeps so many characters of one event and no more: what is longer goes
+// in pieces, none of which it cuts.
+func TestLongOutputGoesInPiecesThatTheHubKeeps(t *testing.T) {
+	session := &mockSession{}
+	b := newBridge(&mockWorker{session: session})
+	b.AttachSession()
+	raw := bytes.Repeat([]byte("abc\xcd"), 5000) // the last is three bytes long as text
+	session.fire(map[string]any{"screen": "s"}, raw)
+	all := ""
+	var lengths []int
+	for len(b.sendQ) > 0 {
+		f := <-b.sendQ
+		all += f.data
+		lengths = append(lengths, utf8.RuneCountInString(f.data))
+	}
+	if all != b.encodeTermBytes(raw) || !slices.Equal(lengths, []int{8192, 8192, 20000 - 2*8192}) {
+		t.Errorf("pieces of %v characters", lengths)
 	}
 }
 
@@ -214,8 +239,36 @@ func TestDispatchControl(t *testing.T) {
 	drainAll(b)
 	b.dispatchControl(ctx, map[string]any{"type": "snapshot_req"})
 	snap := drainControl(t, b)
-	if snap["type"] != "snapshot" || snap["screen"] != "scr" {
+	if _, named := snap["req_id"]; named || snap["type"] != "snapshot" || snap["screen"] != "scr" {
 		t.Fatalf("snapshot frame = %v", snap)
+	}
+	b.dispatchControl(ctx, map[string]any{"type": "snapshot_req", "req_id": "join:1"})
+	if snap := drainControl(t, b); snap["req_id"] != "join:1" || snap["screen"] != "scr" {
+		t.Fatalf("the answer to a question is %v", snap)
+	}
+}
+
+// steppingSession says when its screen is as its output has it.
+type steppingSession struct {
+	mockSession
+	inStep bool
+}
+
+func (s *steppingSession) InStep(do func()) {
+	s.inStep = true
+	defer func() { s.inStep = false }()
+	do()
+}
+
+func (s *steppingSession) Snapshot() map[string]any {
+	return map[string]any{"screen": fmt.Sprint("in step: ", s.inStep)}
+}
+
+func TestTheScreenIsTakenInStepWithTheOutput(t *testing.T) {
+	b := newBridge(&mockWorker{session: &steppingSession{}})
+	b.sendSnapshot()
+	if snap := drainControl(t, b); snap["screen"] != "in step: true" {
+		t.Fatalf("snapshot = %v", snap)
 	}
 }
 
@@ -408,6 +461,10 @@ func TestEncodeTermBytesEncodings(t *testing.T) {
 	if got := lat.encodeTermBytes(raw); got != "ÉÍ»" {
 		t.Fatalf("latin-1 got %q", got)
 	}
+	text := New(Config{Worker: &mockWorker{}, WorkerID: "w", ManagerURL: "http://x", Encoding: "utf-8"})
+	if got := text.encodeTermBytes([]byte("╔é")); got != "╔é" {
+		t.Fatalf("utf-8 got %q", got)
+	}
 }
 
 // A session that resized tells its watchers with no raw bytes and resized set;
@@ -429,5 +486,20 @@ func TestAttachSessionRepaintsOnResize(t *testing.T) {
 	b.mu.Unlock()
 	if latest != nil {
 		t.Fatalf("a resize note is not a screen; latest snapshot = %v", latest)
+	}
+}
+
+func TestTheBridgeLogsItsURLWithoutTheCredentials(t *testing.T) {
+	for _, target := range []string{"http://user:hunter2@127.0.0.1:1", "http://127.0.0.1:hunter2"} { // pragma: allowlist secret
+		var logs bytes.Buffer
+		b := New(Config{Worker: &mockWorker{}, WorkerID: "bot1", ManagerURL: target, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+		b.setRunning(true)
+		b.reconnectBackoff = []time.Duration{time.Hour}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		b.run(ctx)
+		cancel()
+		if !strings.Contains(logs.String(), "term_bridge_disconnected") || strings.Contains(logs.String(), "hunter2") {
+			t.Errorf("%s: %s", target, logs.String())
+		}
 	}
 }

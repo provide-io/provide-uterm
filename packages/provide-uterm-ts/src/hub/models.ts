@@ -15,6 +15,8 @@
  * documents.
  */
 
+import { takeWhoWaits } from "./screen-for-one.ts";
+
 /** Roles a browser may hold on a worker session. */
 export type BrowserRole = "viewer" | "operator" | "admin";
 
@@ -50,6 +52,10 @@ export type Connection = object;
 export interface WorkerSocket extends Connection {
   /** Write an already-encoded frame to the worker. */
   sendText(payload: string): Promise<void>;
+  /** End the connection, where there is one to end. */
+  close?(code: number, reason: string): void;
+  /** Whether a tunnel is behind it, which has no agent to pause or step. */
+  readonly isTunnel?: boolean;
 }
 
 /** A live REST hijack lease. */
@@ -71,6 +77,12 @@ export interface HijackSession {
    * checks ownership against. Absent for unauthenticated or legacy leases.
    */
   acquiredBy?: string | undefined;
+  /** The `event_seq` of the last screen served through this lease. */
+  lastServedEventSeq?: number | undefined;
+  /** What was typed of a line that is not complete, kept until it can be judged. */
+  inputLine?: string | undefined;
+  /** The approval that what was typed waits for. Nothing more is taken until then. */
+  awaitingApproval?: string | undefined;
 }
 
 /** Construction options for {@link WorkerTermState}. */
@@ -272,16 +284,16 @@ export class HijackLease {
  * new code should prefer the lease view.
  */
 export class WorkerTermState {
-  /** The worker's own socket, once it has connected. */
-  workerWs: WorkerSocket | undefined;
+  #workerWs: WorkerSocket | undefined;
+  #hijackOwner: Connection | undefined;
+  #hijackSession: HijackSession | undefined;
+  #ownershipGeneration = 0;
+  /** Which place the worker's connection has in the order of their arrival. */
+  workerArrival = 0;
   /** Attached browsers and the role each holds. */
   browsers = new Map<Connection, BrowserRole>();
-  /** Dashboard WebSocket holding the hijack lease. */
-  hijackOwner: Connection | undefined;
   /** Monotonic expiry of the dashboard hijack lease. */
   hijackOwnerExpiresAt: number | undefined;
-  /** REST hijack lease, when one is held. */
-  hijackSession: HijackSession | undefined;
   /**
    * Transient REST-acquire reservation.
    *
@@ -310,6 +322,17 @@ export class WorkerTermState {
   inputModeSetByOperator = false;
   /** Most recent screen snapshot received from the worker. */
   lastSnapshot: Record<string, unknown> | undefined;
+  /** The browsers for which the worker was asked for its present screen; see `screen-for-one.ts`. */
+  awaitingScreen = new Set<Connection>();
+  /** When it was asked last, in seconds on the clock that does not jump. */
+  screenAskedAt: number | undefined;
+  screenTimer: ReturnType<typeof setTimeout> | undefined;
+
+  removeBrowser(ws: Connection): void {
+    this.browsers.delete(ws);
+    this.awaitingScreen.delete(ws);
+    if (this.screenTimer !== undefined && !this.awaitingScreen.size) takeWhoWaits(this);
+  }
   /** Tail of the per-worker browser snapshot egress queue. */
   snapshotEgressTail: Promise<void> = Promise.resolve();
   /** Retained event log, bounded so a long-lived worker cannot grow forever. */
@@ -327,18 +350,64 @@ export class WorkerTermState {
   lastActivityAt: number;
   /** Protocol version agreed at the worker handshake. */
   protocolVersion: number | undefined;
-  /**
-   * Whether the worker arrived over the binary-framed tunnel.
-   *
-   * Tunnel workers take raw PTY bytes rather than a framed JSON envelope, so
-   * the send path branches on this.
-   */
-  isTunnelWorker = false;
-  /** Attached graphical console session, once a target is attached. */
-  graphicalSession: unknown;
-
   constructor(options: WorkerTermStateOptions = {}) {
     this.lastActivityAt = (options.now ?? monotonicNow)();
+  }
+
+  /**
+   * Moves whenever the worker's socket or whoever holds the worker changes.
+   *
+   * What was typed under one value is never delivered under another: a command
+   * that waited for approval would otherwise reach a worker that somebody else
+   * has taken since, or took and gave back. The three setters below are the
+   * only way in, so no path that changes an owner can forget to move it.
+   */
+  get ownershipGeneration(): number {
+    return this.#ownershipGeneration;
+  }
+
+  /** The worker's own socket, once it has connected. */
+  get workerWs(): WorkerSocket | undefined {
+    return this.#workerWs;
+  }
+
+  set workerWs(socket: WorkerSocket | undefined) {
+    if (socket !== this.#workerWs) {
+      takeWhoWaits(this);
+      // A shared screen belongs only to the connection that supplied it.
+      if (this.isTunnelWorker || socket?.isTunnel) this.lastSnapshot = undefined;
+      this.#workerWs = socket;
+      this.#ownershipGeneration += 1;
+    }
+  }
+
+  /** Whether the worker that is connected is a tunnel. */
+  get isTunnelWorker(): boolean {
+    return this.#workerWs?.isTunnel ?? false;
+  }
+
+  /** Dashboard WebSocket holding the hijack lease. */
+  get hijackOwner(): Connection | undefined {
+    return this.#hijackOwner;
+  }
+
+  set hijackOwner(owner: Connection | undefined) {
+    if (owner !== this.#hijackOwner) {
+      this.#hijackOwner = owner;
+      this.#ownershipGeneration += 1;
+    }
+  }
+
+  /** REST hijack lease, when one is held. */
+  get hijackSession(): HijackSession | undefined {
+    return this.#hijackSession;
+  }
+
+  set hijackSession(session: HijackSession | undefined) {
+    if (session !== this.#hijackSession) {
+      this.#hijackSession = session;
+      this.#ownershipGeneration += 1;
+    }
   }
 
   /** A fresh {@link HijackLease} view over this state's hijack fields. */

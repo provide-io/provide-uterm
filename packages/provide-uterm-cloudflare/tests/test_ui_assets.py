@@ -172,7 +172,7 @@ def test_frontend_module_not_found_returns_404() -> None:
         resp = serve_asset("missing.js")
 
     assert resp.status == 404
-    assert "unavailable" in resp.body
+    assert "not found" in resp.body
 
 
 # ---------------------------------------------------------------------------

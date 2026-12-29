@@ -818,13 +818,12 @@ describe("ProvideTerminal control-channel framing", () => {
     expect(xterm.written.join("")).toContain("\x10X");
   });
 
-  it("requests a snapshot on open (browser-role parity)", async () => {
+  it("leaves the initial screen request to the server", async () => {
     await makeTerminal({ wsUrl: "/ws/browser/w/term" });
     const ws = getWs();
     ws.open();
     const req = ws.sent.find((s) => s.includes("snapshot_req"));
-    expect(req).toBeTruthy();
-    expect(req).toContain("snapshot_req");
+    expect(req).toBeUndefined();
   });
 
   it("writes control snapshot frames to xterm and clears loading", async () => {

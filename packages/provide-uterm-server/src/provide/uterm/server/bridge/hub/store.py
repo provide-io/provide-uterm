@@ -140,7 +140,7 @@ class StateStore:
         try:
             callback(name, int(value))
         except Exception as exc:  # pragma: no cover - defensive only
-            logger.warning("metric_callback_failed metric=%s error=%s", name, exc)
+            logger.warning("metric_callback_failed metric=%s error=%s", name, type(exc).__name__)
 
     # -- Hijack-state predicates ----------------------------------------
 
@@ -187,7 +187,11 @@ class StateStore:
             task: asyncio.Task[object] = asyncio.create_task(result)  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
             task.add_done_callback(
                 lambda t: (
-                    logger.warning("on_hijack_changed callback raised worker_id=%s error=%s", worker_id, t.exception())
+                    logger.warning(
+                        "on_hijack_changed callback raised worker_id=%s error=%s",
+                        worker_id,
+                        type(t.exception()).__name__,
+                    )
                     if not t.cancelled() and t.exception() is not None
                     else None
                 )
@@ -200,6 +204,7 @@ class StateStore:
         from fastapi import WebSocketException
 
         from provide.uterm.server.bridge.hub.core import BrowserRoleResolutionError
+        from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
         hub = self._hub
         role = "viewer"
@@ -215,10 +220,10 @@ class StateStore:
                     logger.warning("resolve_browser_role_timeout worker_id=%s", worker_id)
                     self.metric("browser_role_resolution_timeout")
                     raise BrowserRoleResolutionError(worker_id) from exc
-        except (BrowserRoleResolutionError, WebSocketException):
+        except (BrowserRoleResolutionError, WebSocketAuthDenied, WebSocketException):
             raise
         except Exception as exc:
-            logger.warning("resolve_browser_role_failed worker_id=%s error=%s", worker_id, exc)
+            logger.warning("resolve_browser_role_failed worker_id=%s error=%s", worker_id, type(exc).__name__)
             raise BrowserRoleResolutionError(worker_id) from exc
         if isinstance(resolved_role, str) and resolved_role in {"viewer", "operator", "admin"}:
             return resolved_role
@@ -227,18 +232,27 @@ class StateStore:
         return role
 
     async def prepare_policy_context(self, ws: WebSocket, worker_id: str, action: str | None = None) -> PolicyContext:
-        """Create a :class:`PolicyContext` for the given browser WebSocket and worker."""
+        """Create a :class:`PolicyContext` for the given browser WebSocket and worker.
+
+        It is about whoever the connection was let in as. The identity provider
+        is asked only where nobody was: this runs for every key that is typed,
+        and what let somebody in may be used up or not its own to show.
+        """
         hub = self._hub
         async with hub._lock:
             st = hub.registry.get(worker_id)
             role = st.browsers.get(ws) if st else None
 
-        principal = None
-        if hub._identity_provider:
+        principal = getattr(getattr(ws, "state", None), "uterm_principal", None)
+        if principal is None and hub._identity_provider:
             principal = await hub._identity_provider.resolve_principal(ws)
-        else:
-            principal = getattr(getattr(ws, "state", None), "uterm_principal", None)
 
+        return self.policy_context_for(principal, worker_id, action, role)
+
+    def policy_context_for(
+        self, principal: Any, worker_id: str, action: str | None, role: str | None = None
+    ) -> PolicyContext:
+        """The :class:`PolicyContext` of *principal*, whose roles beat *role*."""
         if principal and not isinstance(principal, str):
             roles = self._map_roles(principal)
             if roles:
@@ -274,6 +288,8 @@ class StateStore:
         return PolicyContext(
             worker_id=worker_id,
             client_id=client_id,
+            tenant_id=getattr(principal, "tenant_id", None),
+            session_tenant_id=self._hub.session_tenant(worker_id),
             role=role,
             action=action,
             metadata=metadata,

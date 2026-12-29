@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -31,14 +32,12 @@ type SessionStatus struct {
 	RecordingEnabled   bool                  `json:"recording_enabled"`
 	RecordingAvailable bool                  `json:"recording_available"`
 	Owner              *string               `json:"owner"`
+	TenantID           *string               `json:"tenant_id"`
 	Visibility         string                `json:"visibility"`
 	StoppedAt          *float64              `json:"stopped_at"`
 	LastError          *string               `json:"last_error"`
 	// ConfigPendingRestart reports a stored connector_config change the running
-	// connector could not take in place. Always false in this port: the
-	// reference sets it from a PATCH that reconfigures a running session, and
-	// this port's PATCH does not accept connector_config, so nothing stored can
-	// be waiting on a restart. Emitted so the wire shape matches the reference.
+	// connector could not take in place.
 	ConfigPendingRestart bool `json:"config_pending_restart"`
 }
 
@@ -47,14 +46,6 @@ type SessionStatus struct {
 type SessionListItem struct {
 	Status     *SessionStatus
 	Definition *serverconfig.SessionDefinition
-}
-
-// WatchParams configures a session event long-poll (events/watch).
-type WatchParams struct {
-	TimeoutMS  int
-	EventTypes []string
-	Pattern    string
-	MaxEvents  int
 }
 
 // Annotation is the payload of a session annotation (session.annotate).
@@ -90,16 +81,11 @@ type SessionConflictError struct{ Msg string }
 func (e *SessionConflictError) Error() string { return e.Msg }
 
 // EgressBlockedError maps to HTTP 422 — a quick-connect target was blocked by
-// the private-connector-target egress guard.
-type EgressBlockedError struct{ Msg string }
-
-func (e *EgressBlockedError) Error() string { return e.Msg }
+// the SSRF guard.
+type EgressBlockedError = egress.BlockedError
 
 // ErrSessionNotFound maps to HTTP 404 — the analogue of registry KeyError.
 var ErrSessionNotFound = errors.New("session not found")
-
-// ErrNoRuntime maps to HTTP 404 for annotate — no active runtime for a session.
-var ErrNoRuntime = errors.New("no active runtime")
 
 // SessionRegistry is the session-management surface the REST routes depend on.
 // It is intentionally an interface: the concrete SessionRegistry (connectors,
@@ -121,8 +107,10 @@ type SessionRegistry interface {
 	// placeholder) without the connector-target egress check. Port of
 	// create_session(validate_connector_target=False).
 	CreateSessionInternal(ctx context.Context, payload map[string]any) (*SessionStatus, error)
-	// UpdateSession applies a partial update. *SessionValidationError → 422,
-	// ErrSessionNotFound → 404.
+	// UpdateSession applies the fields of payload that may change after a
+	// session was created. An owner is one of them, which only an administrator
+	// may name: the caller checks that. *SessionValidationError → 422,
+	// ErrSessionNotFound → 404; after either, nothing has changed.
 	UpdateSession(ctx context.Context, sessionID string, payload map[string]any) (*SessionStatus, error)
 	// DeleteSession removes a session (idempotent).
 	DeleteSession(ctx context.Context, sessionID string) error
@@ -137,14 +125,8 @@ type SessionRegistry interface {
 	ClearSession(ctx context.Context, sessionID string) (*SessionStatus, error)
 	// AnalyzeSession returns an opaque analysis object. ErrSessionNotFound → 404.
 	AnalyzeSession(ctx context.Context, sessionID string) (map[string]any, error)
-	// LastSnapshot returns the latest snapshot dict, or nil when absent.
-	LastSnapshot(ctx context.Context, sessionID string) (map[string]any, error)
-	// Events returns up to limit recent events.
-	Events(ctx context.Context, sessionID string, limit int) ([]map[string]any, error)
-	// WatchSessionEvents long-polls for events.
-	WatchSessionEvents(ctx context.Context, sessionID string, p WatchParams) (map[string]any, error)
 	// AnnotateSession records an operator annotation, returning (ts, seq).
-	// ErrNoRuntime → 404.
+	// A session that has not run yet can be annotated too.
 	AnnotateSession(ctx context.Context, sessionID string, ann Annotation) (float64, int, error)
 }
 

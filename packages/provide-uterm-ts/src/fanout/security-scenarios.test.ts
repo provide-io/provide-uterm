@@ -5,12 +5,13 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
-import { openOutputCapture, type OutputCapture } from "./collector.ts";
-import { type ApprovalIdentity, FanOutController, type FanOutControllerHub, type SendOptions } from "./controller.ts";
+import { ask, bearer, serve } from "../testing/served.ts";
+import { type OutputCapture, openOutputCapture } from "./collector.ts";
+import { FanOutController, type SendOptions } from "./controller.ts";
+import type { ApprovalIdentity, FanOutControllerHub } from "./host.ts";
 import { type FanOutResult, fanOutGroup, InMemoryFanOutStore } from "./models.ts";
-import { createFanoutRoutes, type FanoutRoutesController } from "./routes.ts";
 
 /**
  * The response budget for scenarios that do not ask for one.
@@ -120,6 +121,10 @@ class ScenarioHub implements FanOutControllerHub {
     this.continuous = continuous;
   }
 
+  tenantOf(): null {
+    return null;
+  }
+
   async sendWorker(workerId: string): Promise<boolean> {
     if (!this.accepted.has(workerId)) return false;
     this.delivered.push(workerId);
@@ -132,6 +137,10 @@ class ScenarioHub implements FanOutControllerHub {
   }
 
   async appendEvent(): Promise<void> {}
+
+  async readableOutput(_workerId: string, output: string): Promise<string> {
+    return output;
+  }
 
   addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined {
     const id = String(request.id);
@@ -272,13 +281,13 @@ async function buildController(input: ScenarioInput): Promise<{ controller: FanO
     groupId: input.group.id,
     name: "fixture-group",
     workerIds: [...input.group.members],
-    createdBy: input.group.creator,
+    createdBy: `/${input.group.creator}`,
     createdAt: 1,
-    grants: [...input.group.grants],
+    grants: input.group.grants.map((grantee) => `/${grantee}`),
     maxResponseMs: input.max_response_ms ?? DEFAULT_MAX_RESPONSE_MS,
     quiesceMs: 1,
   });
-  await controller.createGroup(group, input.group.creator);
+  await controller.createGroup(group, `/${input.group.creator}`);
   return { controller, hub };
 }
 
@@ -296,42 +305,38 @@ function registeredMembers(input: ScenarioInput): Set<string> {
   return registered;
 }
 
+/** The sessions the caller may read, and the controller, of the server a scenario runs on. */
+const stage: { readable: Set<string>; controller?: FanOutController } = { readable: new Set() };
+
+// The scenario says who may read what, where the server's rules let an admin
+// read everything, and what the controller is wired to. All else is the server.
+vi.mock(import("../server/session-access.ts"), async (original) => ({
+  ...(await original()),
+  mayRead: async (_app, _principal, { session_id }) => stage.readable.has(session_id as string),
+}));
+vi.mock(import("../server/fanout-controller.ts"), async (original) => ({
+  ...(await original()),
+  fanOutControllerOf: () => stage.controller as FanOutController,
+}));
+
 async function executeRest(scenario: Scenario): Promise<Observation> {
   const input = scenario.input;
   const built = await buildController(input);
-  const definitions = registeredMembers(input);
-  // The route reads access off the same authorizer the rest of the server
-  // does, so the fixture's visible set has to answer there too — otherwise a
-  // registered member is readable purely because the actor is an admin.
   const readable = new Set(input.visibility.readable_members);
   for (const revoked of input.visibility.revoke_before_send) readable.delete(revoked);
-  const routes = createFanoutRoutes({
-    controller: routeController(built.controller),
-    registry: {
-      getDefinition: async (workerId) => (definitions.has(workerId) ? { workerId } : undefined),
-    },
-    authz: {
-      isAdmin: async (principal) => principal.roles.has("admin") && (principal.admin_session_scope ?? null) === null,
-      canReadSession: async (_principal, definition) => readable.has((definition as { workerId: string }).workerId),
-    },
-    now: () => 1,
-    newId: () => input.group.id,
-  });
-  const requestActor = actor(input.actor);
+  Object.assign(stage, { readable, controller: built.controller });
+  const server = serve([...registeredMembers(input)].map((session_id) => ({ session_id })));
+  const { authenticated, subject, roles } = input.actor;
+  const post = async (path: string, body: unknown) =>
+    ask(server, "POST", `/api/fanout/groups${path}`, body, authenticated ? bearer(subject, roles) : {});
   if (input.operation === "create") {
-    const response = await routes.createGroup({
-      principal: requestActor,
-      body: { name: "fixture-group", worker_ids: input.group.members },
-    });
+    const response = await post("", { name: "fixture-group", worker_ids: input.group.members });
     return base(scenario, response.status, input.command, canonicalRouteError(response.status, response.body));
   }
-  const response = await routes.sendToGroup(
-    {
-      principal: requestActor,
-      body: { data: input.command, max_response_ms: input.max_response_ms },
-    },
-    input.group.id,
-  );
+  const response = await post(`/${input.group.id}/send`, {
+    data: input.command,
+    max_response_ms: input.max_response_ms,
+  });
   const body =
     typeof response.body === "object" && response.body !== null ? (response.body as Record<string, unknown>) : {};
   if (response.status !== 200 || body.results === undefined) {
@@ -426,40 +431,17 @@ function sendOptions(maxResponseMs: number | undefined): SendOptions {
   return maxResponseMs === undefined ? {} : { maxResponseMs };
 }
 
-function routeController(controller: FanOutController): FanoutRoutesController {
-  return {
-    // Read through rather than copied: a fixture that omits the authorizers
-    // has to reach the routes as a controller that cannot judge access.
-    get authorizationReady() {
-      return controller.authorizationReady;
-    },
-    get allowUnknownMembers() {
-      return controller.allowUnknownMembers;
-    },
-    createGroup: (group, principal) => controller.createGroup(group, principal),
-    listGroups: (principal) => controller.listGroups(principal),
-    getGroup: (groupId, principal) => controller.getGroup(groupId, principal),
-    deleteGroup: (groupId, principal) => controller.deleteGroup(groupId, principal),
-    grantAccess: (groupId, grantee, principal) => controller.grantAccess(groupId, grantee, principal),
-    send: (groupId, data, principal, options) =>
-      controller.send(groupId, data, principal, {
-        ...(options.quiesceMs === undefined ? {} : { quiesceMs: options.quiesceMs }),
-        ...(options.maxResponseMs === undefined ? {} : { maxResponseMs: options.maxResponseMs }),
-      }),
-  };
-}
-
 async function executeScenario(scenario: Scenario): Promise<Observation> {
   if (scenario.input.surface === "rest" || scenario.input.surface === "rest_release") {
     return executeRest(scenario);
   }
   if (scenario.input.surface === "controller") return executeController(scenario);
   if (scenario.input.surface === "store") return executeStore(scenario);
-  throw new Error(`TypeScript component does not serve surface ${scenario.input.surface}`);
+  throw new Error(`TypeScript does not serve surface ${scenario.input.surface}`);
 }
 
 describe("shared fan-out security scenarios", () => {
-  it("interprets every applicable scenario input through real component surfaces", async () => {
+  it("interprets every applicable scenario input through the server", async () => {
     const contract = JSON.parse(readFileSync(contractPath, "utf8")) as Contract;
     const applicable = contract.scenarios.filter((scenario) => scenario.backends.typescript.status !== "unserved");
     const observations: Observation[] = [];

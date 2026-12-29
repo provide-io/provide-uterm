@@ -35,19 +35,18 @@ public sealed class SessionAnnotatorReadPathTests
 
         public Harness(Func<Provide.Uterm.Annotation.Annotation, string>? keyOf = null)
         {
-            Annotator = new SessionAnnotator(new PatternDetector(), () => Recording, data =>
-            {
-                Recorded.Add(data);
-                return Task.CompletedTask;
-            })
+            Annotator = new SessionAnnotator(new PatternDetector(), () => Recording)
             {
                 KeyOf = keyOf ?? SessionAnnotator.ReadAnnotationKey,
             };
         }
 
-        public Task Term(string data) => Annotator.RecordAsync(Annotator.ScanOutput(data));
+        public void Term(string data) => Record(Annotator.ScanOutput(data));
 
-        public Task Snapshot(string screen) => Annotator.RecordAsync(
+        private void Record(IReadOnlyList<Provide.Uterm.Annotation.Annotation> found) =>
+            Recorded.AddRange(found.Select(annotation => annotation.ToDict()));
+
+        public void Snapshot(string screen) => Record(
             Annotator.ScanSnapshot(new Dictionary<string, object?> { ["screen"] = screen }));
 
         public List<string> Descriptions => Recorded.Select(d => (string)d["description"]!).ToList();
@@ -80,7 +79,7 @@ public sealed class SessionAnnotatorReadPathTests
     }
 
     [Fact]
-    public async Task ScenariosMatchTheReference()
+    public void ScenariosMatchTheReference()
     {
         var scenarios = Golden["scenarios"]!.AsObject();
         Assert.NotEmpty(scenarios);
@@ -91,7 +90,7 @@ public sealed class SessionAnnotatorReadPathTests
             {
                 var kind = (string)step![0]!;
                 var text = (string)step[1]!;
-                await (kind == "term" ? h.Term(text) : h.Snapshot(text));
+                (kind == "term" ? h.Term : (Action<string>)h.Snapshot)(text);
             }
 
             var want = scenario["annotations"]!.AsArray()
@@ -108,13 +107,13 @@ public sealed class SessionAnnotatorReadPathTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task AStyledSnapshotIsReadThroughItsEscapeSequences()
+    public void AStyledSnapshotIsReadThroughItsEscapeSequences()
     {
         // A rendered screen styles runs and resets at row ends: "su" + reset +
         // "do" is "sudo" on the screen, and only on the screen.
         var h = new Harness();
 
-        await h.Snapshot("\x1b[1m$ \x1b[31msu\x1b[0mdo\x1b[0m ls\x1b[0m\n");
+        h.Snapshot("\x1b[1m$ \x1b[31msu\x1b[0mdo\x1b[0m ls\x1b[0m\n");
 
         Assert.Equal([Sudo], h.Descriptions);
     }
@@ -124,35 +123,35 @@ public sealed class SessionAnnotatorReadPathTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task AnEscapeSplitAcrossChunksDoesNotHideAMatch()
+    public void AnEscapeSplitAcrossChunksDoesNotHideAMatch()
     {
         var h = new Harness();
 
-        await h.Term("$ \x1b[1");
+        h.Term("$ \x1b[1");
         Assert.Equal("\x1b[1", h.Annotator.EscapeCarry);
-        await h.Term("msudo rm -rf /\r\n");
+        h.Term("msudo rm -rf /\r\n");
 
         Assert.Equal([Rm, Sudo], h.Descriptions.Order().ToList());
         Assert.Equal("", h.Annotator.EscapeCarry);
     }
 
     [Fact]
-    public async Task AnOverlongUnterminatedSequenceIsReleased()
+    public void AnOverlongUnterminatedSequenceIsReleased()
     {
         var h = new Harness();
 
-        await h.Term("\x1b[" + string.Concat(Enumerable.Repeat("1;", ScreenNormalize.MaxEscapeCarry)));
+        h.Term("\x1b[" + string.Concat(Enumerable.Repeat("1;", ScreenNormalize.MaxEscapeCarry)));
 
         Assert.Equal("", h.Annotator.EscapeCarry);
     }
 
     [Fact]
-    public async Task AnEmptyChunkLeavesTheCarryAlone()
+    public void AnEmptyChunkLeavesTheCarryAlone()
     {
         var h = new Harness();
-        await h.Term("$ \x1b[1");
+        h.Term("$ \x1b[1");
 
-        await h.Term("");
+        h.Term("");
 
         Assert.Equal("\x1b[1", h.Annotator.EscapeCarry);
     }
@@ -162,45 +161,45 @@ public sealed class SessionAnnotatorReadPathTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task ASnapshotAfterTheStreamDoesNotRepeatItsMatch()
+    public void ASnapshotAfterTheStreamDoesNotRepeatItsMatch()
     {
         var h = new Harness();
 
-        await h.Term("$ sudo ls\r\n");
-        await h.Snapshot("$ sudo ls\n");
+        h.Term("$ sudo ls\r\n");
+        h.Snapshot("$ sudo ls\n");
 
         Assert.Equal([Sudo], h.Descriptions);
     }
 
     [Fact]
-    public async Task RepeatedIdenticalSnapshotsAnnotateOnce()
+    public void RepeatedIdenticalSnapshotsAnnotateOnce()
     {
         var h = new Harness();
 
-        for (var i = 0; i < 3; i++) await h.Snapshot("$ rm -rf build\n");
+        for (var i = 0; i < 3; i++) h.Snapshot("$ rm -rf build\n");
 
         Assert.Equal([Rm], h.Descriptions);
     }
 
     [Fact]
-    public async Task ACommandStreamedTwiceIsAnnotatedTwice()
+    public void ACommandStreamedTwiceIsAnnotatedTwice()
     {
         var h = new Harness();
 
-        await h.Term("$ sudo ls\r\n");
-        await h.Term("$ sudo ls\r\n");
-        await h.Snapshot("$ sudo ls\n$ sudo ls\n");
+        h.Term("$ sudo ls\r\n");
+        h.Term("$ sudo ls\r\n");
+        h.Snapshot("$ sudo ls\n$ sudo ls\n");
 
         Assert.Equal([Sudo, Sudo], h.Descriptions);
     }
 
     [Fact]
-    public async Task ASnapshotStillRecordsWhatTheStreamNeverSaw()
+    public void ASnapshotStillRecordsWhatTheStreamNeverSaw()
     {
         var h = new Harness();
 
-        await h.Term("$ sudo ls\r\n");
-        await h.Snapshot("$ sudo ls\n$ rm -rf build\n");
+        h.Term("$ sudo ls\r\n");
+        h.Snapshot("$ sudo ls\n$ rm -rf build\n");
 
         Assert.Equal([Sudo, Rm], h.Descriptions);
     }
@@ -221,159 +220,159 @@ public sealed class SessionAnnotatorReadPathTests
     private const string Aws = "AWS access key detected in read";
 
     [Fact]
-    public async Task DifferentCredentialsOfOneRuleInSuccessiveSnapshotsAreAllRecorded()
+    public void DifferentCredentialsOfOneRuleInSuccessiveSnapshotsAreAllRecorded()
     {
         // They share a label and a description; only the match key tells them apart.
         var h = new Harness();
 
-        await h.Snapshot($"$ export K={AwsA}\n");
-        await h.Snapshot($"$ export K={AwsB}\n");
-        await h.Snapshot($"$ export K={AwsA}\n");
+        h.Snapshot($"$ export K={AwsA}\n");
+        h.Snapshot($"$ export K={AwsB}\n");
+        h.Snapshot($"$ export K={AwsA}\n");
 
         Assert.Equal([Aws, Aws], h.Descriptions);
     }
 
     [Fact]
-    public async Task AStreamMatchASnapshotAlreadyRecordedIsNotRecordedAgain()
+    public void AStreamMatchASnapshotAlreadyRecordedIsNotRecordedAgain()
     {
         var h = new Harness();
 
-        await h.Snapshot("$ sudo ls\n");
-        await h.Term("$ sudo ls\r\n");
+        h.Snapshot("$ sudo ls\n");
+        h.Term("$ sudo ls\r\n");
         // A later run of the same command is a new occurrence.
-        await h.Term("$ sudo ls\r\n");
+        h.Term("$ sudo ls\r\n");
 
         Assert.Equal([Sudo, Sudo], h.Descriptions);
     }
 
     [Fact]
-    public async Task ASnapshotThenItsChunkRecordsOnceAndALaterNewMatchRecordsAgain()
+    public void ASnapshotThenItsChunkRecordsOnceAndALaterNewMatchRecordsAgain()
     {
         var h = new Harness();
 
-        await h.Snapshot("$ sudo ls\n");
-        await h.Term("$ sudo ls\r\n");
+        h.Snapshot("$ sudo ls\n");
+        h.Term("$ sudo ls\r\n");
         Assert.Equal([Sudo], h.Descriptions);
 
-        await h.Term("$ sudo reboot\r\n");
+        h.Term("$ sudo reboot\r\n");
         Assert.Equal([Sudo, Sudo, "reboot command detected: reboot"], h.Descriptions);
     }
 
     [Fact]
-    public async Task PendingSnapshotKeysExpireWithTheNextChunkEvenWithoutAMatch()
+    public void PendingSnapshotKeysExpireWithTheNextChunkEvenWithoutAMatch()
     {
         // A missed annotation is worse than an occasional duplicate.
         var h = new Harness();
 
-        await h.Snapshot("$ sudo ls\n");
+        h.Snapshot("$ sudo ls\n");
         Assert.Equal(1, h.Annotator.PendingSnapshotKeyCount);
-        await h.Term("unrelated output\r\n");
+        h.Term("unrelated output\r\n");
         Assert.Equal(0, h.Annotator.PendingSnapshotKeyCount);
-        await h.Term("$ sudo ls\r\n");
+        h.Term("$ sudo ls\r\n");
 
         Assert.Equal([Sudo, Sudo], h.Descriptions);
     }
 
     [Fact]
-    public async Task APendingKeyIsConsumedOnlyByItsOwnMatch()
+    public void APendingKeyIsConsumedOnlyByItsOwnMatch()
     {
         var h = new Harness();
 
-        await h.Snapshot("$ sudo ls\n");
-        await h.Term("$ rm -rf build\r\n");
+        h.Snapshot("$ sudo ls\n");
+        h.Term("$ rm -rf build\r\n");
 
         Assert.Equal([Sudo, Rm], h.Descriptions);
         Assert.Equal(0, h.Annotator.PendingSnapshotKeyCount);
     }
 
     [Fact]
-    public async Task AnEmptyChunkLeavesPendingKeysAlone()
+    public void AnEmptyChunkLeavesPendingKeysAlone()
     {
         var h = new Harness();
 
-        await h.Snapshot("$ sudo ls\n");
-        await h.Term("");
+        h.Snapshot("$ sudo ls\n");
+        h.Term("");
         Assert.Equal(1, h.Annotator.PendingSnapshotKeyCount);
-        await h.Term("$ sudo ls\r\n");
+        h.Term("$ sudo ls\r\n");
 
         Assert.Equal([Sudo], h.Descriptions);
     }
 
     [Fact]
-    public async Task AnUnrecordedChunkLeavesPendingKeysToTheRecordingChange()
+    public void AnUnrecordedChunkLeavesPendingKeysToTheRecordingChange()
     {
         var h = new Harness();
-        await h.Snapshot("$ sudo ls\n");
+        h.Snapshot("$ sudo ls\n");
 
         h.Recording = false;
-        await h.Term("$ sudo ls\r\n");
+        h.Term("$ sudo ls\r\n");
         Assert.Equal(0, h.Annotator.PendingSnapshotKeyCount);
 
         // The new recording owes nothing: the stream's sudo is recorded.
         h.Recording = true;
-        await h.Term("$ sudo ls\r\n");
+        h.Term("$ sudo ls\r\n");
         Assert.Equal([Sudo, Sudo], h.Descriptions);
     }
 
     [Fact]
-    public async Task ThePendingSetIsBoundedAndStartsOverWhenFull()
+    public void ThePendingSetIsBoundedAndStartsOverWhenFull()
     {
         var h = new Harness();
         for (var i = 0; i < SessionAnnotator.MaxReadAnnotationKeys; i++)
         {
-            await h.Snapshot($"$ ssh u{i}@host\n");
+            h.Snapshot($"$ ssh u{i}@host\n");
         }
 
         Assert.Equal(SessionAnnotator.MaxReadAnnotationKeys, h.Annotator.PendingSnapshotKeyCount);
 
-        await h.Snapshot("$ ssh next@host\n");
+        h.Snapshot("$ ssh next@host\n");
 
         Assert.Equal(1, h.Annotator.PendingSnapshotKeyCount);
         // u0 is no longer pending, so the stream records it.
         var before = h.Recorded.Count;
-        await h.Term("$ ssh u0@host\r\n");
+        h.Term("$ ssh u0@host\r\n");
         Assert.Equal(before + 1, h.Recorded.Count);
     }
 
     [Fact]
-    public async Task TheKeySetIsBoundedAndStartsOverWhenFull()
+    public void TheKeySetIsBoundedAndStartsOverWhenFull()
     {
         var h = new Harness();
         for (var i = 0; i < SessionAnnotator.MaxReadAnnotationKeys; i++)
         {
-            await h.Term($"$ ssh u{i}@host\r\n");
+            h.Term($"$ ssh u{i}@host\r\n");
         }
 
         Assert.Equal(SessionAnnotator.MaxReadAnnotationKeys, h.Annotator.ReadAnnotationKeyCount);
 
-        await h.Term("$ ssh next@host\r\n");
+        h.Term("$ ssh next@host\r\n");
 
         Assert.Equal(1, h.Annotator.ReadAnnotationKeyCount);
         // The set started over with only the newest key: an earlier match is
         // no longer remembered, so a snapshot of it records it again.
-        await h.Snapshot("$ ssh u0@host\n");
+        h.Snapshot("$ ssh u0@host\n");
         Assert.Equal("SSH connection detected: ssh u0@", h.Descriptions[^1]);
-        await h.Snapshot("$ ssh next@host\n");
+        h.Snapshot("$ ssh next@host\n");
         Assert.Equal("SSH connection detected: ssh u0@", h.Descriptions[^1]);
     }
 
     [Fact]
-    public async Task ANewRecordingStartsWithNoKeysAndNoCarry()
+    public void ANewRecordingStartsWithNoKeysAndNoCarry()
     {
         var h = new Harness();
-        await h.Term("$ sudo ls\r\n\x1b[1");
+        h.Term("$ sudo ls\r\n\x1b[1");
         Assert.Equal(1, h.Annotator.ReadAnnotationKeyCount);
         Assert.Equal("\x1b[1", h.Annotator.EscapeCarry);
 
         // The recording ends: the next frame sees it, and the state goes with it.
         h.Recording = false;
-        await h.Term("anything");
+        h.Term("anything");
         Assert.Equal(0, h.Annotator.ReadAnnotationKeyCount);
         Assert.Equal("", h.Annotator.EscapeCarry);
 
         // A new recording annotates what it sees afresh.
         h.Recording = true;
-        await h.Snapshot("$ sudo ls\n");
+        h.Snapshot("$ sudo ls\n");
         Assert.Equal([Sudo, Sudo], h.Descriptions);
     }
 
@@ -452,31 +451,30 @@ public sealed class SessionAnnotatorReadPathTests
 
         public GenerationHarness()
         {
-            Annotator = new SessionAnnotator(new PatternDetector(), () => Generation, data =>
-            {
-                Recorded.Add(data);
-                return Task.CompletedTask;
-            });
+            Annotator = new SessionAnnotator(new PatternDetector(), () => Generation);
         }
 
-        public Task Term(string data) => Annotator.RecordAsync(Annotator.ScanOutput(data));
+        public void Term(string data) => Record(Annotator.ScanOutput(data));
 
-        public Task Snapshot(string screen) => Annotator.RecordAsync(
+        private void Record(IReadOnlyList<Provide.Uterm.Annotation.Annotation> found) =>
+            Recorded.AddRange(found.Select(annotation => annotation.ToDict()));
+
+        public void Snapshot(string screen) => Record(
             Annotator.ScanSnapshot(new Dictionary<string, object?> { ["screen"] = screen }));
 
         public List<string> Descriptions => Recorded.Select(d => (string)d["description"]!).ToList();
     }
 
     [Fact]
-    public async Task ARecordingThatStopsAndStartsBetweenFramesIsANewRecording()
+    public void ARecordingThatStopsAndStartsBetweenFramesIsANewRecording()
     {
         var h = new GenerationHarness();
-        await h.Term("$ sudo ls\r\n\x1b[1");
+        h.Term("$ sudo ls\r\n\x1b[1");
         Assert.Equal(1, h.Annotator.ReadAnnotationKeyCount);
 
         // Off and on again with no frame in between: only the generation says so.
         h.Generation = 2;
-        await h.Snapshot("$ sudo ls\n");
+        h.Snapshot("$ sudo ls\n");
 
         Assert.Equal([Sudo, Sudo], h.Descriptions);
         Assert.Equal("", h.Annotator.EscapeCarry);
@@ -484,11 +482,11 @@ public sealed class SessionAnnotatorReadPathTests
     }
 
     [Fact]
-    public async Task TheSameGenerationIsTheSameRecording()
+    public void TheSameGenerationIsTheSameRecording()
     {
         var h = new GenerationHarness { Generation = 0 };
-        await h.Term("$ sudo ls\r\n\x1b[1");
-        await h.Snapshot("$ sudo ls\n");
+        h.Term("$ sudo ls\r\n\x1b[1");
+        h.Snapshot("$ sudo ls\n");
 
         Assert.Equal([Sudo], h.Descriptions);
         Assert.Equal("\x1b[1", h.Annotator.EscapeCarry);
@@ -502,14 +500,14 @@ public sealed class SessionAnnotatorReadPathTests
     }
 
     [Fact]
-    public async Task WithoutAGenerationAnUnobservedOffAndOnIsTheSameRecording()
+    public void WithoutAGenerationAnUnobservedOffAndOnIsTheSameRecording()
     {
         // The bool form has nothing to tell two recordings apart by.
         var h = new Harness();
-        await h.Term("$ sudo ls\r\n");
+        h.Term("$ sudo ls\r\n");
         h.Recording = false;
         h.Recording = true;
-        await h.Snapshot("$ sudo ls\n");
+        h.Snapshot("$ sudo ls\n");
 
         Assert.Equal([Sudo], h.Descriptions);
     }
@@ -519,33 +517,33 @@ public sealed class SessionAnnotatorReadPathTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task AnEmptyKeyIsAlwaysRecordedAndNeverRemembered()
+    public void AnEmptyKeyIsAlwaysRecordedAndNeverRemembered()
     {
         // An annotation the detector did not build carries no key: dedupe on ""
         // would collapse every such annotation into one.
         var h = new Harness(_ => "");
 
-        await h.Snapshot("$ sudo ls\n");
-        await h.Snapshot("$ sudo ls\n");
+        h.Snapshot("$ sudo ls\n");
+        h.Snapshot("$ sudo ls\n");
         Assert.Equal(0, h.Annotator.ReadAnnotationKeyCount);
         Assert.Equal(0, h.Annotator.PendingSnapshotKeyCount);
-        await h.Term("$ sudo ls\r\n");
-        await h.Snapshot("$ sudo ls\n");
+        h.Term("$ sudo ls\r\n");
+        h.Snapshot("$ sudo ls\n");
 
         Assert.Equal([Sudo, Sudo, Sudo, Sudo], h.Descriptions);
         Assert.Equal(0, h.Annotator.ReadAnnotationKeyCount);
     }
 
     [Fact]
-    public async Task AnEmptyKeyDoesNotDisturbTheKeyedMatchesBesideIt()
+    public void AnEmptyKeyDoesNotDisturbTheKeyedMatchesBesideIt()
     {
         // Only sudo is keyless here; rm keeps its real key and is deduped as usual.
         var h = new Harness(a => a.Description == Sudo ? "" : SessionAnnotator.ReadAnnotationKey(a));
 
-        await h.Snapshot("$ sudo ls; rm -rf build\n");
+        h.Snapshot("$ sudo ls; rm -rf build\n");
         Assert.Equal(1, h.Annotator.PendingSnapshotKeyCount);
-        await h.Term("$ sudo ls; rm -rf build\r\n");
-        await h.Snapshot("$ sudo ls; rm -rf build\n");
+        h.Term("$ sudo ls; rm -rf build\r\n");
+        h.Snapshot("$ sudo ls; rm -rf build\n");
 
         Assert.Equal([Sudo, Rm, Sudo, Sudo], h.Descriptions);
         Assert.Equal(1, h.Annotator.ReadAnnotationKeyCount);
@@ -576,7 +574,7 @@ public sealed class SessionAnnotatorReadPathTests
             }
 
             return seen;
-        }, _ => Task.CompletedTask);
+        });
         annotator.ScanOutput("$ ");
         Assert.Equal(1, annotator.StateResets);
 
@@ -620,8 +618,7 @@ public sealed class SessionAnnotatorReadPathTests
             {
                 var g = Interlocked.Read(ref generation);
                 return g < 0 ? null : g;
-            },
-            _ => Task.CompletedTask);
+            });
         using var stop = new CancellationTokenSource();
         var errors = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
 

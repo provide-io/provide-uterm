@@ -1,0 +1,152 @@
+[
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-00"
+    ],
+    "accepted": true
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": true
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-03"
+    ],
+    "accepted": true
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-fe"
+    ],
+    "accepted": true
+  },
+  {
+    "headers": [],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01",
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01",
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-00"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      ""
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01, 00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-short-1-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "ff-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "01-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-00000000000000000000000000000000-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-0000000000000000-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4B4B4B4B4B4B4B4B4B4B4B4B4B4B4B4B-C7C7C7C7C7C7C7C7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-0"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-010"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01-extra"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-zz"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-0F"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-0g"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      " 00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01 "
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4g4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-c7c7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  },
+  {
+    "headers": [
+      "00-4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b-cgc7c7c7c7c7c7c7-01"
+    ],
+    "accepted": false
+  }
+]

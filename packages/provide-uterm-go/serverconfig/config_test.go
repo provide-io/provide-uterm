@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func TestDefaultServerConfig(t *testing.T) {
@@ -89,10 +91,8 @@ func TestPartialOverridesPreserveDefaults(t *testing.T) {
 	if !c.FanoutAllowUnknownMembers {
 		t.Error("fanout_allow_unknown_members override was not loaded")
 	}
-	// Parity with Python: the default's already-derived public_base_url is carried
-	// through the merge, so overriding only the port keeps the default URL.
 	c2 := mustConfig(t, map[string]any{"server": map[string]any{"port": int64(9999)}})
-	if c2.Server.Port != 9999 || c2.Server.Host != "127.0.0.1" || c2.Server.PublicBaseURL != "http://127.0.0.1:8780" {
+	if c2.Server.Port != 9999 || c2.Server.Host != "127.0.0.1" || c2.Server.PublicBaseURL != "http://127.0.0.1:9999" {
 		t.Errorf("server partial override wrong: %+v", c2.Server)
 	}
 	c3 := mustConfig(t, map[string]any{"control_plane": map[string]any{"database_url": "sqlite+aiosqlite:///tmp/cp.db"}})
@@ -121,7 +121,6 @@ func TestConfigFromMappingErrors(t *testing.T) {
 		{"bad session_id", map[string]any{"sessions": []any{map[string]any{"session_id": "bad id!", "connector_type": "shell"}}}, "session_id must match"},
 		{"bad input_mode", map[string]any{"sessions": []any{map[string]any{"session_id": "s1", "connector_type": "shell", "input_mode": "bad"}}}, "invalid input_mode"},
 		{"bad visibility", map[string]any{"sessions": []any{map[string]any{"session_id": "s1", "connector_type": "shell", "visibility": "test"}}}, "invalid visibility"},
-		{"proxy secret", map[string]any{"auth": map[string]any{"require_upstream_proxy_secret": true}}, "upstream_proxy_secret is required"},
 		{"webhook http routable", map[string]any{"auth": map[string]any{"webhook_idp_url": "http://evil.example.com/x"}}, "must use https://"},
 	}
 	for _, tc := range cases {
@@ -190,6 +189,35 @@ func TestServerBindDerivesURL(t *testing.T) {
 	}
 }
 
+// TestAddressesCorpus replays configloader_golden.json § addresses: where a server says it
+// is, and whether somebody wrote that out.
+func TestAddressesCorpus(t *testing.T) {
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "configloader_golden.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Addresses []struct {
+			Name          string
+			Server        map[string]any
+			PublicBaseURL string `json:"public_base_url"`
+			WrittenOut    bool   `json:"written_out"`
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Addresses) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Addresses), err)
+	}
+	for _, row := range corpus.Addresses {
+		cfg := mustConfig(t, map[string]any{"server": row.Server})
+		if cfg.Server.PublicBaseURL != row.PublicBaseURL || cfg.Server.NamesPublicAddress() != row.WrittenOut {
+			t.Errorf("%s: %q, written out %t", row.Name, cfg.Server.PublicBaseURL, cfg.Server.NamesPublicAddress())
+		}
+		if cfg.Server.AssumePublicBaseURL("http://10.0.0.1:1"); cfg.Server.NamesPublicAddress() {
+			t.Errorf("%s: a made-up address is a named one", row.Name)
+		}
+	}
+}
+
 func TestCleanPath(t *testing.T) {
 	cases := map[[2]string]string{
 		{"admin", "/fallback"}:    "/admin",
@@ -221,22 +249,7 @@ func TestCleanPath(t *testing.T) {
 // recorded mount-path normalisation, so a new vector added to
 // gen_serverconfig_golden.py is enforced here without a hand-copied case.
 func TestCleanPathMatchesReferenceCorpus(t *testing.T) {
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var blob []byte
-	for {
-		blob, err = os.ReadFile(filepath.Join(dir, "packages", "provide-uterm-ts", "testdata", "serverconfig_golden.json"))
-		if err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("serverconfig_golden.json not found above cwd")
-		}
-		dir = parent
-	}
+	blob := sharedCorpus(t, "serverconfig_golden.json")
 	var golden struct {
 		Paths []struct {
 			Name, Value, Fallback, Cleaned string
@@ -256,7 +269,7 @@ func TestCleanPathMatchesReferenceCorpus(t *testing.T) {
 }
 
 func TestRealTOMLFilesLoad(t *testing.T) {
-	repoRoot := filepath.Join("..", "..", "..")
+	repoRoot := sharedcorpus.RepoRoot(t)
 
 	docker, err := LoadServerConfig(filepath.Join(repoRoot, "docker", "server.toml"))
 	if err != nil {
@@ -325,5 +338,15 @@ func TestLoadResolvesRelativeRecordingPath(t *testing.T) {
 	want := filepath.Join(dir, "logs")
 	if c.Recording.Directory != want {
 		t.Errorf("recording dir = %q, want %q", c.Recording.Directory, want)
+	}
+}
+
+// A page's path begins with app_path, and with nothing where that is the root.
+func TestPagesPrefix(t *testing.T) {
+	for appPath, want := range map[string]string{"/": "", "/app": "/app", "tools/a.b/": "/tools/a.b", "//": "", "": "/app"} {
+		cfg, err := ConfigFromMapping(map[string]any{"ui": map[string]any{"app_path": appPath}})
+		if err != nil || cfg.UI.PagesPrefix() != want {
+			t.Errorf("app_path %q: %q, %v; want %q", appPath, cfg.UI.PagesPrefix(), err, want)
+		}
 	}
 }

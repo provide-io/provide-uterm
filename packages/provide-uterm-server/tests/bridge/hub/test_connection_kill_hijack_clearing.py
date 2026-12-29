@@ -296,7 +296,9 @@ class TestDisconnectWorkerCloseError:
         assert result is True
         ws.close.assert_awaited_once_with()
         # The except branch logs at DEBUG with the exact %-format string + positional args.
-        mock_logger.debug.assert_called_once_with("disconnect_worker close error worker_id=%s: %s", worker_id, boom)
+        mock_logger.debug.assert_called_once_with(
+            "disconnect_worker close error worker_id=%s: %s", worker_id, "RuntimeError"
+        )
         # Flow continues past the swallowed close error.
         rec["broadcast"].assert_called_once()
         rec["prune"].assert_called_once_with(worker_id)

@@ -1,3 +1,4 @@
+import { getLogger, setupTelemetry } from "@provide-io/telemetry";
 import {
   type UtermSessionElement,
   registerUtermSessionElement,
@@ -5,6 +6,7 @@ import {
 
 export * from "./session-element.js";
 
+setupTelemetry({ serviceName: "provide-uterm-frontend", captureToWindow: false });
 registerUtermSessionElement();
 
 import { startReconnectAnim, stopReconnectAnim } from "./hijack-websocket.js";
@@ -33,8 +35,8 @@ if (typeof window !== "undefined") {
         role: bootstrap.share_role,
       };
       sessionEl.connect();
-    } catch (err) {
-      console.error("ProvideHijack: failed to read bootstrap", err);
+    } catch {
+      getLogger("provide.uterm.frontend").error({}, "ProvideHijack: failed to read bootstrap");
     }
   }
 }

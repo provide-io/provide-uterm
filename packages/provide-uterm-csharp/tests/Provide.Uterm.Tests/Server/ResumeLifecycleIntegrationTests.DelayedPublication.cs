@@ -283,9 +283,9 @@ public sealed partial class ResumeLifecycleIntegrationTests
             "publish-loss", "rest-owner", 1, "publish-lease", 0)).Ok);
         browser.Clear();
 
+        clock.SetMonotonic(2);
         if (transitionKind == "expiry")
         {
-            clock.SetMonotonic(2);
             _ = await hub.Lease.CleanupExpiredAsync("publish-loss");
         }
         else
@@ -358,13 +358,13 @@ public sealed partial class ResumeLifecycleIntegrationTests
         var ownerWhilePending = fixture.Hub.Registry.Get("resume-worker")!.HijackOwner;
         var released = await fixture.Hub.Conn.ForceReleaseHijackAsync("resume-worker");
         fixture.Worker.ReleasePause();
-        var hello = await ReceiveUntilAsync(
-            resumedSocket, frame => Type(frame) == "hello" && frame.ContainsKey("resumed"));
+        await SendControlAsync(resumedSocket, "ping");
+        var said = await ReceiveThroughAsync(resumedSocket, frame => Type(frame) == "pong");
 
         await WaitUntilAsync(() => fixture.Worker.Actions.Count == 4);
         Assert.Null(ownerWhilePending);
         Assert.False(released);
-        Assert.False(Bool(hello, "resumed"));
+        Assert.DoesNotContain(said, frame => Type(frame) == "hello");
         Assert.Null(fixture.Hub.Registry.Get("resume-worker")!.HijackOwner);
         Assert.Equal(["pause", "resume", "pause", "resume"], fixture.Worker.Actions);
     }
@@ -385,7 +385,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         using var resumedSocket = await ConnectAsync(fixture);
         await DrainHandshakeAsync(resumedSocket);
         await SendControlAsync(resumedSocket, "resume", oldToken);
-        await WaitUntilAsync(() => ResumeTokenCount(fixture.Server) == 1);
+        Assert.Equal(2, ResumeTokenCount(fixture.Server));
         fixture.Worker.ReleaseResume();
         var hello = await ReceiveUntilAsync(
             resumedSocket, frame => Type(frame) == "hello" && frame.ContainsKey("resumed"));
@@ -445,10 +445,13 @@ public sealed partial class ResumeLifecycleIntegrationTests
     }
 
     [Fact]
-    public async Task ReplacementSurvivesResumeAndOwnershipPublicationFailures()
+    public async Task ReplacementSurvivesFailedPublicationOfAnExpiredLease()
     {
+        var clock = new ManualClock(100);
+        clock.SetMonotonic(0);
         var hub = new TermHub(new TermHubConfig
         {
+            Clock = clock,
             OnHijackChanged = (_, enabled, _) =>
             {
                 if (!enabled) throw new InvalidOperationException("publication failed");
@@ -459,6 +462,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.True(hub.Conn.RegisterWorker("replacement-failures", predecessor));
         Assert.True((await hub.Lease.TryAcquireRestAsync(
             "replacement-failures", "owner", 30, "lease", 0)).Ok);
+        clock.SetMonotonic(31);
 
         Assert.True(await hub.Conn.RegisterWorkerAsync("replacement-failures", replacement));
 

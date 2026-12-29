@@ -17,9 +17,10 @@
  */
 
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../bridge/index.ts";
-import { assertIpAllowed } from "../egress/index.ts";
+import { assertIpAllowed, displayUrl } from "../egress/index.ts";
+import { bracketsAreValid, netlocOf } from "../pycompat/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
-import type { SessionConnector, WorkerMessage } from "./base.ts";
+import { lastOutput, type SessionConnector, type WorkerMessage } from "./base.ts";
 import {
   boundedBuffer,
   controlBanner,
@@ -87,6 +88,8 @@ export class WebSocketSessionConnector implements SessionConnector {
   readonly #sessionId: string;
   readonly #displayName: string;
   readonly #url: string;
+  /** The endpoint as viewers may see it. Everything shown uses this one. */
+  readonly #shownUrl: string;
   readonly #connect: (url: string) => Promise<WsConnectorSocket>;
   readonly #now: () => number;
   readonly #hubOverlay: boolean;
@@ -115,12 +118,16 @@ export class WebSocketSessionConnector implements SessionConnector {
       // works is harder to notice than a server that will not start.
       throw new Error("websocket connector_config.url scheme must be ws or wss");
     }
+    if (!bracketsAreValid(netlocOf(url))) {
+      throw new Error("websocket connector_config.url is not a valid URL");
+    }
     if (parsed.host === "") {
       throw new Error("websocket connector_config.url must include a host");
     }
     this.#sessionId = sessionId;
     this.#displayName = displayName;
     this.#url = url;
+    this.#shownUrl = displayUrl(url);
     this.#connect = options.connect;
     this.#now = options.now ?? (() => Date.now() / 1000);
     this.#inputMode = String(config.input_mode ?? "open");
@@ -128,14 +135,14 @@ export class WebSocketSessionConnector implements SessionConnector {
     // and what it is connected to.
     this.#hubOverlay = config.hub_overlay === undefined ? true : pyTruthy(config.hub_overlay);
     this.#blockPrivate = pyTruthy(config.block_private_connector_targets);
-    this.#banner = `Connecting to ${this.#url}`;
+    this.#banner = `Connecting to ${this.#shownUrl}`;
   }
 
   #snapshot(): WorkerMessage {
     const screen = overlayScreen({
       sessionId: this.#sessionId,
       displayName: this.#displayName,
-      upstream: this.#url,
+      upstream: this.#shownUrl,
       inputMode: this.#inputMode,
       paused: this.#paused,
       banner: this.#banner,
@@ -179,7 +186,7 @@ export class WebSocketSessionConnector implements SessionConnector {
       }
     }
     this.#socket = socket;
-    this.#banner = `Connected to ${this.#url}`;
+    this.#banner = `Connected to ${this.#shownUrl}`;
   }
 
   async stop(): Promise<void> {
@@ -247,7 +254,13 @@ export class WebSocketSessionConnector implements SessionConnector {
     if (this.#socket !== undefined) {
       // Sent as a text frame: a WebSocket endpoint has its own framing, so
       // there is nothing to encode it into.
-      await this.#socket.send(data);
+      try {
+        await this.#socket.send(data);
+      } catch {
+        const said = await lastOutput(this);
+        await this.stop();
+        return [...said, this.#snapshot()];
+      }
       this.#banner = `Sent ${data.length} characters upstream.`;
     }
     return [this.#snapshot()];
@@ -270,7 +283,7 @@ export class WebSocketSessionConnector implements SessionConnector {
   async getAnalysis(): Promise<string> {
     return [
       `[websocket session analysis — worker: ${this.#sessionId}]`,
-      `url: ${this.#url}`,
+      `url: ${this.#shownUrl}`,
       `input_mode: ${this.#inputMode}`,
       `paused: ${pyBool(this.#paused)}`,
       `bytes_received: ${this.#receivedBytes}`,

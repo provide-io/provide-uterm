@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401  — loads fallback classes
+from cf_tokens import JWKS_URL
 
 
 def _env(kv: object | None = None) -> SimpleNamespace:
@@ -18,16 +19,15 @@ def _env(kv: object | None = None) -> SimpleNamespace:
 def _req(body: dict | None = None, method: str = "POST") -> SimpleNamespace:
     data = json.dumps(body or {})
 
-    async def _json() -> SimpleNamespace:
-        import json as _j
+    async def _text() -> str:
 
-        return _j.loads(data)
+        return data
 
     return SimpleNamespace(
         url="https://x/api/pam-events",
         method=method,
         headers=SimpleNamespace(get=lambda k, d=None: d),
-        json=_json,
+        text=_text,
     )
 
 
@@ -44,14 +44,14 @@ async def test_pam_event_wrong_method_returns_405() -> None:
 async def test_pam_event_bad_json_returns_400() -> None:
     from provide.uterm.cloudflare.api._pam import handle_pam_event
 
-    async def _bad_json():
+    async def _bad_text() -> str:
         raise ValueError("not json")
 
     req = SimpleNamespace(
         url="https://x/api/pam-events",
         method="POST",
         headers=SimpleNamespace(get=lambda k, d=None: d),
-        json=_bad_json,
+        text=_bad_text,
     )
     resp = await handle_pam_event(req, _env())
     assert resp.status == 400
@@ -160,8 +160,7 @@ async def test_route_http_dispatches_pam_events() -> None:
 
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         SESSION_REGISTRY=None,
     )
@@ -170,14 +169,14 @@ async def test_route_http_dispatches_pam_events() -> None:
     default._config = CloudflareConfig.from_env(env)
     default._config.jwt.mode = "dev"
 
-    async def _json() -> dict:
-        return {"event": "open", "username": "alice", "tty": "/dev/pts/3", "pid": 1}
+    async def _text() -> str:
+        return json.dumps({"event": "open", "username": "alice", "tty": "/dev/pts/3", "pid": 1})
 
     req = SimpleNamespace(
         url="https://x/api/pam-events",
         method="POST",
         headers=SimpleNamespace(get=lambda k, d=None: "Bearer dev-token" if k == "Authorization" else d),
-        json=_json,
+        text=_text,
     )
 
     resp = await default.fetch(req)

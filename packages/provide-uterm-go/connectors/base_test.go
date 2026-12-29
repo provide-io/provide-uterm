@@ -9,7 +9,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestBaseStartStopHandleInput(t *testing.T) {
@@ -64,33 +63,6 @@ func TestBaseStartStopHandleInput(t *testing.T) {
 	}
 }
 
-func TestBaseEventsCapturesRawOutput(t *testing.T) {
-	ctx := context.Background()
-	c, ft := newFakeConnector("open")
-	if err := c.Start(ctx); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	defer func() { _ = c.Stop(ctx) }()
-
-	ft.inbound <- []byte("banner text\r\n")
-	// Wait for the reader goroutine to observe the chunk.
-	if _, err := c.Session().WaitForUpdate(ctx, time.Second); err != nil {
-		t.Fatalf("WaitForUpdate: %v", err)
-	}
-
-	events := c.Events()
-	if len(events) == 0 {
-		t.Fatal("expected a buffered term event")
-	}
-	last := events[len(events)-1]
-	if last["type"] != "term" {
-		t.Fatalf("expected type=term, got %v", last["type"])
-	}
-	if data, _ := last["data"].(string); !strings.Contains(data, "banner text") {
-		t.Fatalf("event missing raw output: %q", data)
-	}
-}
-
 func TestBaseSetModeControlClearAnalysis(t *testing.T) {
 	ctx := context.Background()
 	c, _ := newFakeConnector("hijack")
@@ -125,13 +97,9 @@ func TestBaseSetModeControlClearAnalysis(t *testing.T) {
 		t.Fatal("SetMode should reject invalid mode")
 	}
 
-	// Clear resets buffered events and drives the emulator; the fake transport is
-	// idle (reader parked in Receive), so the emulator access does not race.
+	// Clear resets the screen.
 	if err := c.Clear(); err != nil {
 		t.Fatalf("Clear: %v", err)
-	}
-	if len(c.Events()) != 0 {
-		t.Fatal("Clear should drop buffered events")
 	}
 
 	analysis := c.Analysis()
@@ -142,13 +110,32 @@ func TestBaseSetModeControlClearAnalysis(t *testing.T) {
 	}
 }
 
-func TestOnRawRingCap(t *testing.T) {
-	c, _ := newFakeConnector("open")
-	for i := 0; i < maxEvents+50; i++ {
-		c.onRaw(nil, []byte("x"))
+// Clearing a session that is printing must not touch its emulator beside the
+// reader. The race detector is what fails here.
+func TestClearWhileOutputArrives(t *testing.T) {
+	ctx := context.Background()
+	c, ft := newFakeConnector("open")
+	if err := c.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
 	}
-	if got := len(c.Events()); got != maxEvents {
-		t.Fatalf("event ring should cap at %d, got %d", maxEvents, got)
+	defer func() { _ = c.Stop(ctx) }()
+
+	const chunks = 200
+	go func() {
+		for range chunks {
+			ft.inbound <- []byte("line of output\r\n")
+		}
+	}()
+	for c.Session().ScreenChangeSeq() < chunks {
+		if err := c.Clear(); err != nil {
+			t.Fatalf("Clear: %v", err)
+		}
+	}
+	if err := c.Clear(); err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	if screen := c.Snapshot().Screen; strings.TrimSpace(screen) != "" {
+		t.Errorf("screen after Clear = %q", screen)
 	}
 }
 

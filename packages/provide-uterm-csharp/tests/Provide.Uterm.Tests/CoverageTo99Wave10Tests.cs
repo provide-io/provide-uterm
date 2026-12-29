@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Ansi;
 using Provide.Uterm.Channels;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.DeckMux;
@@ -56,60 +57,11 @@ public class CoverageTo99Wave10Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_SurrogateAndClaims()
+    public void CanonicalJson_Surrogates()
     {
         var emoji = char.ConvertFromUtf32(0x1F600);
         var claims = new Dictionary<string, object?> { ["emoji"] = emoji, ["n"] = 1 };
-        var frame = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "u1",
-            ["fingerprint"] = "fp",
-            ["transport"] = "ws",
-            ["claims"] = claims,
-            ["signature"] = "deadbeef",
-        };
-        _ = Identity.ParseIdentityFrame(frame, Encoding.UTF8.GetBytes("secret"));
-
-        // Direct compact JSON for surrogate-pair arm
-        var compact = typeof(Identity).GetMethod(
-            "PythonCompactJson",
-            BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(compact);
-        var json = compact!.Invoke(null, new object?[] { claims }) as string;
-        Assert.NotNull(json);
-        Assert.Contains("\\u", json, StringComparison.Ordinal);
-
-        frame["claims"] = new List<object?> { "x" };
-        _ = Identity.ParseIdentityFrame(frame, null);
-    }
-
-    [Fact]
-    public void DeckMux_PresenceHelpers_CoerceAndAsDict()
-    {
-        var helperType = typeof(DeckMuxPresence).Assembly.GetTypes()
-            .First(t => t.GetMethod("CoerceInt", BindingFlags.NonPublic | BindingFlags.Static) is not null);
-        var coerce = helperType.GetMethod("CoerceInt", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var asDict = helperType.GetMethod("AsDict", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-        Assert.Equal(3, coerce.Invoke(null, new object?[] { 3L }));
-        Assert.Equal(4, coerce.Invoke(null, new object?[] { 4.2 }));
-        using (var doc = JsonDocument.Parse("7"))
-        {
-            Assert.Equal(7, coerce.Invoke(null, new object?[] { doc.RootElement }));
-        }
-
-        Assert.Null(asDict.Invoke(null, new object?[] { null }));
-        Assert.NotNull(asDict.Invoke(null, new object?[] { new Dictionary<string, object?> { ["a"] = 1 } }));
-        IDictionary<string, object?> id = new Dictionary<string, object?> { ["b"] = "x" };
-        Assert.NotNull(asDict.Invoke(null, new object?[] { id }));
-        using (var doc = JsonDocument.Parse("""{"s":"t","n":1,"f":1.5,"t":true,"z":false,"u":null,"o":{}}"""))
-        {
-            Assert.NotNull(asDict.Invoke(null, new object?[] { doc.RootElement }));
-        }
-
-        Assert.Null(asDict.Invoke(null, new object?[] { "nope" }));
+        Assert.Equal("{\"emoji\":\"\\ud83d\\ude00\",\"n\":1}", global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims));
     }
 
     [Fact]
@@ -153,7 +105,7 @@ public class CoverageTo99Wave10Tests
         hub.Conn.RegisterWorker("w1", new CancelWorker());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             await hub.TryAcquireRestHijackAsync(
-                "w1", "owner", 30, "hid2", 10, new CancellationToken(canceled: true)));
+                "w1", "owner", 30, "hid2", 10, ct: new CancellationToken(canceled: true)));
 
         Assert.Null(hub.Lease.ExtendLease("w1", "missing", "owner", 30, 10));
     }
@@ -179,13 +131,13 @@ public class CoverageTo99Wave10Tests
         var broken = new Dictionary<string, object?>(good) { ["record_hash"] = "not-the-real-hash" };
         var r = AuditChain.VerifyRecords(new[] { broken }, head: null);
         Assert.False(r.Ok);
-        Assert.Equal("broken hash link", r.Reason);
+        Assert.Equal("record hash mismatch — content altered", r.Reason);
 
         var r2 = AuditChain.VerifyRecords(
             new[] { good },
             head: new AuditChain.ExpectedHead { Seq = 99, Hash = "x" });
         Assert.False(r2.Ok);
-        Assert.Equal("head mismatch", r2.Reason);
+        Assert.Equal("head mismatch — log truncated or rolled back", r2.Reason);
     }
 
     [Fact]
@@ -238,15 +190,9 @@ public class CoverageTo99Wave10Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_ControlCharJsonEscape()
-    {
-        var compact = typeof(Identity).GetMethod(
-            "PythonCompactJson",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        var s = compact.Invoke(null, new object?[] { "\x01\x02\t\n" }) as string;
-        Assert.NotNull(s);
-        Assert.Contains("\\u", s, StringComparison.Ordinal);
-    }
+    public void DeckMux_Identity_ControlCharJsonEscape() =>
+        Assert.Equal(
+            "\"\\u0001\\u0002\\t\\n\"", global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize("\x01\x02\t\n"));
 
     private sealed class ThrowingWorker : IWorkerWs
     {

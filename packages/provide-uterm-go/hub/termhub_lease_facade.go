@@ -32,10 +32,10 @@ func (h *TermHub) CleanupExpiredHijack(ctx context.Context, workerID string) (bo
 	}
 	if cleaned {
 		if hadRest {
-			h.emitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "rest"})
+			h.EmitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "rest"})
 		}
 		if hadDashboard {
-			h.emitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
+			h.EmitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
 		}
 	}
 	return cleaned, nil
@@ -53,14 +53,14 @@ func (h *TermHub) GetRestSession(ctx context.Context, workerID, hijackID string)
 // TryAcquireRestHijack reserves a REST hijack and emits acquire telemetry on
 // success. Port of core_delegates_lease.try_acquire_rest_hijack.
 func (h *TermHub) TryAcquireRestHijack(
-	ctx context.Context, workerID, owner string, leaseS int, hijackID string, now float64,
+	ctx context.Context, workerID, owner string, leaseS int, hijackID string, now float64, acquiredBy *string,
 ) (bool, string, error) {
-	ok, reason, err := h.Lease.TryAcquireRest(ctx, workerID, owner, leaseS, hijackID, now)
+	ok, reason, err := h.Lease.TryAcquireRest(ctx, workerID, owner, leaseS, hijackID, now, acquiredBy)
 	if err != nil {
 		return false, reason, err
 	}
 	if ok {
-		h.emitTelemetry(ctx, "hijack.acquired", workerID, strp(owner), nil,
+		h.EmitTelemetry(ctx, "hijack.acquired", workerID, strp(owner), nil,
 			map[string]any{"hijack_type": "rest", "lease_s": leaseS})
 	}
 	return ok, reason, nil
@@ -105,7 +105,7 @@ func (h *TermHub) TryAcquireWsHijack(ctx context.Context, workerID string, ws Br
 	}
 	ok, reason := true, ""
 	if ok {
-		h.emitTelemetry(ctx, "hijack.acquired", workerID, nil, nil,
+		h.EmitTelemetry(ctx, "hijack.acquired", workerID, nil, nil,
 			map[string]any{"hijack_type": "dashboard", "lease_s": h.Lease.DashboardHijackLeaseS()})
 	}
 	return ok, reason
@@ -113,13 +113,38 @@ func (h *TermHub) TryAcquireWsHijack(ctx context.Context, workerID string, ws Br
 
 // AcquireWsHijackAndPause reserves the complete pause/acquire transition, so
 // no release, reconnect, or competing acquire can interleave between the
-// worker pause and publishing the dashboard owner.
+// worker pause and publishing the dashboard owner. Its telemetry comes after:
+// a sink that is slow to answer holds up nobody else.
 func (h *TermHub) AcquireWsHijackAndPause(ctx context.Context, workerID string, ws BrowserConn) (bool, string) {
+	acquired, reason := h.acquireWsHijackAndPause(ctx, workerID, ws)
+	if acquired {
+		h.EmitTelemetry(ctx, "hijack.acquired", workerID, nil, nil,
+			map[string]any{"hijack_type": "dashboard", "lease_s": h.Lease.DashboardHijackLeaseS()})
+	}
+	return acquired, reason
+}
+
+// ReclaimWsHijack gives ws the hijack back that the browser it resumes held,
+// and pauses the worker for it. competing is that somebody else has it by now;
+// there is none to be had in a session that is open.
+func (h *TermHub) ReclaimWsHijack(ctx context.Context, workerID string, ws BrowserConn) (reclaimed, competing bool) {
+	reclaimed, reason := h.acquireWsHijackAndPause(ctx, workerID, ws)
+	return reclaimed, reason == "already_hijacked"
+}
+
+func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, ws BrowserConn) (bool, string) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
 	var lifecycle *LifecycleReservation
 	var worker WorkerWS
 	var workerGeneration uint64
+	isTunnel := false
+	pause := func() error {
+		if isTunnel {
+			return nil // It has no agent that could: the lease says who alone may type.
+		}
+		return h.Router.deliverWorker(opCtx, worker, false, dashboardPauseFrame(h.clock.Wall()))
+	}
 	for {
 		h.lock.Lock()
 		st := h.registry.Get(workerID)
@@ -138,24 +163,24 @@ func (h *TermHub) AcquireWsHijackAndPause(ctx context.Context, workerID string, 
 			h.lock.Unlock()
 			return false, "already_hijacked"
 		}
-		if st.IsTunnelWorker {
+		if st.InputMode == InputModeOpen {
 			h.lock.Unlock()
-			return false, OwnedInputUnsupported
+			return false, "open_mode"
 		}
-		worker = st.WorkerWS
+		worker, isTunnel = st.WorkerWS, st.IsTunnelWorker
 		workerGeneration = st.WorkerGeneration
 		lifecycle = h.beginLifecycleLocked(st, "ws_acquire_pause")
 		h.lock.Unlock()
 		break
 	}
 	defer h.finishLifecycle(workerID, lifecycle)
-	if err := h.Router.deliverWorker(opCtx, worker, false, pauseFrame("dashboard", "", h.clock.Wall())); err != nil {
+	if err := pause(); err != nil {
 		if opCtx.Err() != nil {
 			return false, "cancelled"
 		}
 		h.lock.Lock()
 		if st := h.registry.Get(workerID); st != nil && st.WorkerWS == worker && st.WorkerGeneration == workerGeneration {
-			st.WorkerWS = nil
+			st.clearWorker()
 			st.WorkerGeneration++
 		}
 		h.lock.Unlock()
@@ -176,12 +201,22 @@ func (h *TermHub) AcquireWsHijackAndPause(ctx context.Context, workerID string, 
 		return false, "resume_store"
 	}
 	h.lock.Unlock()
-	h.emitTelemetry(opCtx, "hijack.acquired", workerID, nil, nil,
-		map[string]any{"hijack_type": "dashboard", "lease_s": h.Lease.DashboardHijackLeaseS()})
 	return true, ""
 }
 
+// ReleaseWsHijack ends the hijack that ws holds and resumes the worker, unless
+// a REST lease keeps it paused. Its telemetry comes after, as on acquire.
 func (h *TermHub) ReleaseWsHijack(
+	ctx context.Context, workerID string, ws BrowserConn,
+) (released, restActive bool, err error) {
+	released, restActive, err = h.releaseWsHijack(ctx, workerID, ws)
+	if released && err == nil {
+		h.EmitTelemetry(ctx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
+	}
+	return released, restActive, err
+}
+
+func (h *TermHub) releaseWsHijack(
 	ctx context.Context, workerID string, ws BrowserConn,
 ) (released, restActive bool, err error) {
 	opCtx, cancel := boundedOperationContext(ctx)
@@ -222,7 +257,6 @@ func (h *TermHub) ReleaseWsHijack(
 			return true, restActive, context.Canceled
 		}
 	}
-	h.emitTelemetry(opCtx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
 	return true, restActive, nil
 }
 
@@ -272,7 +306,7 @@ func (h *TermHub) ReleaseRestHijackAndResume(
 func (h *TermHub) TryReleaseWsHijack(ctx context.Context, workerID string, ws BrowserConn) (bool, bool) {
 	released, restActive := h.Lease.TryReleaseWs(workerID, ws)
 	if released {
-		h.emitTelemetry(ctx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
+		h.EmitTelemetry(ctx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
 	}
 	return released, restActive
 }
@@ -327,9 +361,11 @@ func (h *TermHub) PrepareBrowserInput(workerID string, ws BrowserConn) bool {
 
 // -- Polling facade ----------------------------------------------------------
 
-// WaitForSnapshot requests a fresh snapshot and polls until one arrives.
-func (h *TermHub) WaitForSnapshot(ctx context.Context, workerID string, timeoutMs int) (map[string]any, error) {
-	return h.Polling.WaitForSnapshot(ctx, workerID, timeoutMs)
+// WaitForSnapshot waits for a screen that lease has not been given yet.
+func (h *TermHub) WaitForSnapshot(
+	ctx context.Context, workerID string, lease *HijackSession, timeoutMs int,
+) (map[string]any, error) {
+	return h.Polling.WaitForSnapshot(ctx, workerID, lease, timeoutMs)
 }
 
 // WaitForGuard polls until the snapshot satisfies the prompt-id/regex guards.

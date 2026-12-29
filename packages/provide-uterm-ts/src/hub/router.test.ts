@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   BROADCAST_SEND_TIMEOUT_S,
@@ -11,6 +11,7 @@ import {
   hijackOwnerLabel,
   MessageRouter,
   type RouterHubCallbacks,
+  type StartupBacklog,
   WorkerRegistry,
   WorkerTermState,
 } from "./index.ts";
@@ -56,7 +57,7 @@ class FakeBrowser {
 class FakeHub implements RouterHubCallbacks {
   readonly registry = new WorkerRegistry<WorkerTermState>();
   readonly startupPendingBrowsers = new Set<Connection>();
-  readonly startupPendingFrames = new Map<Connection, Record<string, unknown>[]>();
+  readonly startupPendingFrames = new Map<Connection, StartupBacklog>();
   readonly removedDead: Array<Set<Connection>> = [];
   readonly calls: string[] = [];
   /** What removeDeadBrowsers reports back. */
@@ -293,6 +294,38 @@ describe("MessageRouter.broadcast", () => {
     const router = new MessageRouter({ hub });
     await router.broadcast("w1", { type: "term", data: "hi" });
     expect(good.sent).toStrictEqual(["hi"]);
+  });
+});
+
+describe("MessageRouter.sendEach", () => {
+  it("gives each browser its own frame, or none", async () => {
+    const [admin, operator, viewer] = [new FakeBrowser("a"), new FakeBrowser("o"), new FakeBrowser("v")];
+    const { router } = build([
+      [admin, "admin"],
+      [operator, "operator"],
+      [viewer, "viewer"],
+    ]);
+    await router.sendEach("w1", (ws, role) => (role === "viewer" ? undefined : `${role} ${(ws as FakeBrowser).id}`));
+    expect([admin.sent, operator.sent, viewer.sent]).toEqual([["admin a"], ["operator o"], []]);
+  });
+
+  it("asks about nobody where there is no worker", async () => {
+    const { router } = build();
+    const payload = vi.fn(() => "x");
+    await router.sendEach("gone", payload);
+    expect(payload).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("takes out whoever cannot be reached: that changes the hijack is %s", async (changed) => {
+    const [dead, live] = [new FakeBrowser("d", "throw"), new FakeBrowser("l")];
+    const { hub, router } = build([
+      [dead, "admin"],
+      [live, "admin"],
+    ]);
+    hub.deadRemovalChanged = changed;
+    await router.sendEach("w1", () => "x");
+    expect(hub.removedDead).toEqual([new Set([dead])]);
+    expect(live.sent).toHaveLength(changed ? 2 : 1);
   });
 });
 

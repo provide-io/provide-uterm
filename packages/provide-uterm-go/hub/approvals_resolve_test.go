@@ -27,7 +27,7 @@ func registerActiveBrowser(t *testing.T, h *TermHub, workerID string, ws Browser
 	if _, err := h.RegisterBrowser(bg(), workerID, ws, role, true); err != nil {
 		t.Fatalf("RegisterBrowser: %v", err)
 	}
-	h.ActivateBrowserBroadcasts(bg(), workerID, ws)
+	_ = h.ActivateBrowserBroadcasts(bg(), workerID, ws)
 	if ok, reason := h.TryAcquireWsHijack(bg(), workerID, ws); !ok {
 		t.Fatalf("TryAcquireWsHijack: %s", reason)
 	}
@@ -180,6 +180,16 @@ func TestResolveApprovalReleasesHoldBuffer(t *testing.T) {
 	if decodeTerminalData(t, got[0]) != "cmd\n" || decodeTerminalData(t, got[1]) != "extra\n" {
 		t.Fatalf("replay order wrong: %q then %q", decodeTerminalData(t, got[0]), decodeTerminalData(t, got[1]))
 	}
+	// The approval is the command's event; the rest is typed input like any other.
+	var typed []any
+	for _, event := range h.GetRecentEvents(bg(), "w", 100) {
+		if event["type"] == "input_send" {
+			typed = append(typed, event["data"].(map[string]any)["keys"])
+		}
+	}
+	if !reflect.DeepEqual(typed, []any{decodeTerminalData(t, got[1])}) {
+		t.Fatalf("input_send events: %q", typed)
+	}
 }
 
 func TestResolveApprovalAfterOwnershipLossRefusesCommandAndReplay(t *testing.T) {
@@ -296,9 +306,9 @@ func TestApprovalCommandAndReplayCannotBeOvertakenByFreshInput(t *testing.T) {
 	freshDone := make(chan bool, 1)
 	waitCtx, reachedWait := WithReservationWaitBarrier(bg())
 	go func() {
-		sent, _ := h.SendBrowserOwnedInputAtGeneration(waitCtx, "w", b, generation,
+		result, _ := h.SendBrowserOwnedInputAtGeneration(waitCtx, "w", b, generation,
 			map[string]any{"type": "input", "data": "fresh\n"})
-		freshDone <- sent
+		freshDone <- result.Sent
 	}()
 	select {
 	case <-reachedWait:
@@ -431,7 +441,7 @@ func TestTryHoldBrowserInputAtomicallyDistinguishesUnparked(t *testing.T) {
 	if held, tooLong := h.TryHoldBrowserInput(b, "buffered"); !held || tooLong {
 		t.Fatalf("parked hold = held:%t tooLong:%t", held, tooLong)
 	}
-	if got := h.releaseParkedBrowser(&ApprovalRequest{OriginBrowser: b}, true); got != "buffered" {
+	if got := h.takeHeldInput(b); got != "buffered" {
 		t.Fatalf("atomic hold buffer = %q", got)
 	}
 }
@@ -466,20 +476,8 @@ func TestIsNoOpPolicyGate(t *testing.T) {
 	if custom.IsNoOpPolicyGate() {
 		t.Fatal("custom gate should not report as no-op")
 	}
-}
-
-func TestInterceptBrowserInputRunsGate(t *testing.T) {
-	h, _ := newTestHub(t, func(c *TermHubConfig) { c.PolicyGate = holdGate{} })
-	worker := &fakeWorkerWS{}
-	registerWorkerState(h, "w", worker)
-	b := newBrowserWS("b1")
-	registerActiveBrowser(t, h, "w", b, "admin")
-	dec, err := h.InterceptBrowserInput(bg(), "w", b, "ls")
-	if err != nil {
-		t.Fatalf("InterceptBrowserInput: %v", err)
-	}
-	if dec.Action != "hold" {
-		t.Fatalf("decision = %q, want hold", dec.Action)
+	if _, ok := custom.PolicyGate().(NoOpPolicyGate); ok {
+		t.Error("the custom gate is not the one the hub uses")
 	}
 }
 

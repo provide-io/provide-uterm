@@ -6,12 +6,16 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -30,6 +34,32 @@ func permissiveFanoutTestServer(t *testing.T) *testServer {
 	return newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
 		cfg.FanoutAllowUnknownMembers = true
 	})
+}
+
+// TestAuditCommandsCorpus replays fanout_routes_golden.json: the audit log quotes
+// the beginning of a command, and none of it that a cut has made unrecognizable
+// as a secret.
+func TestAuditCommandsCorpus(t *testing.T) {
+	var rows []struct{ Data, Command string }
+	decodeCorpus(t, "fanout_routes", "audit_commands", &rows)
+	var log bytes.Buffer
+	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
+		cfg.FanoutAllowUnknownMembers = true
+		deps.Audit = audit.NewTrail(slog.New(slog.NewJSONHandler(&log, nil)))
+	})
+	created := decodeBody(t, ts.do("POST", "/api/fanout/groups", `{"name":"g","worker_ids":["w1"]}`, adminHeaders()).Body.String())
+	path := "/api/fanout/groups/" + created.(map[string]any)["group_id"].(string) + "/send"
+	for _, row := range rows {
+		log.Reset()
+		body, _ := json.Marshal(map[string]any{"data": row.Data, "quiesce_ms": 1, "max_response_ms": 1})
+		if rec := ts.do("POST", path, string(body), adminHeaders()); rec.Code != 200 {
+			t.Fatalf("send: %d %s", rec.Code, rec.Body)
+		}
+		var line struct{ Detail struct{ Command string } }
+		if err := json.Unmarshal(log.Bytes(), &line); err != nil || line.Detail.Command != row.Command {
+			t.Errorf("%q is recorded as %q, want %q (%v)", row.Data, line.Detail.Command, row.Command, err)
+		}
+	}
 }
 
 func TestFanoutCreateListSendDelete(t *testing.T) {
@@ -185,22 +215,106 @@ func TestFanoutGroupGrantDoesNotBypassSessionAuthorization(t *testing.T) {
 	}
 
 	rec = ts.do("POST", "/api/fanout/groups/"+groupID+"/send", `{"data":"id"}`, grantee)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "admin role required") {
+	if rec.Code != http.StatusForbidden || decode(t, rec.Body.Bytes())["detail"] != "global admin role required" {
 		t.Fatalf("grantee send status/body = %d %s, want global-admin refusal", rec.Code, rec.Body.String())
 	}
 }
 
-func TestFanoutRefusesConfiguredUnsupportedGovernance(t *testing.T) {
-	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
-		cfg.FanoutAllowUnknownMembers = true
-		url := "https://policy.example.test/fanout"
-		cfg.Governance.PolicyWebhookURL = &url
-	})
+// governedGroup is a server that asks endpoint, with a connected worker w1 in the
+// group whose id it returns.
+func governedGroup(t *testing.T, endpoint *policyEndpoint) (*testServer, *fakeWorkerWS, string) {
+	t.Helper()
+	ts := newTestServer(t, governedBy(endpoint, nil))
+	worker := ts.setupWorker(t, "w1")
 	rec := ts.do("POST", "/api/fanout/groups", `{"name":"g","worker_ids":["w1"]}`, adminHeaders())
-	groupID := decodeBody(t, rec.Body.String()).(map[string]any)["group_id"].(string)
-	rec = ts.do("POST", "/api/fanout/groups/"+groupID+"/send", `{"data":"id"}`, adminHeaders())
-	if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "governance is not supported") {
-		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
+	groupID, _ := decode(t, rec.Body.Bytes())["group_id"].(string)
+	if groupID == "" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	return ts, worker, groupID
+}
+
+func sendToGroup(t *testing.T, ts *testServer, groupID string) map[string]any {
+	t.Helper()
+	rec := ts.do("POST", "/api/fanout/groups/"+groupID+"/send",
+		`{"data":"id\n","quiesce_ms":1,"max_response_ms":200}`, adminHeaders())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	return decode(t, rec.Body.Bytes())
+}
+
+func TestFanoutAsksThePolicyWebhook(t *testing.T) {
+	endpoint := newPolicyEndpoint(t, "")
+	ts, worker, groupID := governedGroup(t, endpoint)
+	for answer, why := range map[string]string{
+		"":                                    "Command blocked by fan-out policy",
+		`{"action":"deny","reason":"frozen"}`: "frozen",
+	} {
+		endpoint.say(answer)
+		got := sendToGroup(t, ts, groupID)
+		if got["error"] != why || got["approval_required"] != false || worker.typed(t) != "" {
+			t.Errorf("%q: %v, typed %q", answer, got, worker.typed(t))
+		}
+	}
+	endpoint.say(`{"action":"allow"}`)
+	if got := sendToGroup(t, ts, groupID); got["error"] != nil || worker.typed(t) != "id\n" {
+		t.Errorf("%v, typed %q", got, worker.typed(t))
+	}
+}
+
+func TestAHeldFanoutIsDecidedOverREST(t *testing.T) {
+	endpoint := newPolicyEndpoint(t, `{"action":"hold"}`)
+	ts, worker, groupID := governedGroup(t, endpoint)
+	hold := func() string {
+		got := sendToGroup(t, ts, groupID)
+		id, _ := got["approval_id"].(string)
+		if id == "" || got["approval_required"] != true || got["error"] != nil {
+			t.Fatalf("%v", got)
+		}
+		return id
+	}
+	decide := func(id, how, who string) (int, map[string]any) {
+		rec := ts.do("POST", "/api/approvals/"+id+"/"+how, "", as(who, "admin"))
+		return rec.Code, decode(t, rec.Body.Bytes())
+	}
+	id := hold()
+	if code, _ := decide(id, "approve", "admin1"); code != http.StatusForbidden {
+		t.Errorf("approved by who sent it: %d", code)
+	}
+	if code, body := decide(id, "reject", "somebody-else"); code != 200 || !reflect.DeepEqual(body, map[string]any{"status": "rejected"}) {
+		t.Errorf("reject: %d %v", code, body)
+	}
+	if code, body := decide(id, "approve", "somebody-else"); code != 400 || body["detail"] != "Approval request is not pending" {
+		t.Errorf("approve after the rejection: %d %v", code, body)
+	}
+
+	id = hold()
+	endpoint.say("")
+	code, body := decide(id, "approve", "somebody-else")
+	if code != 409 || body["detail"] != "Approval delivery refused: fanout_error:Command blocked by fan-out policy" {
+		t.Errorf("approve while the policy does not answer: %d %v", code, body)
+	}
+	if worker.typed(t) != "" {
+		t.Errorf("typed %q", worker.typed(t))
+	}
+
+	endpoint.say(`{"action":"hold"}`)
+	code, body = decide(hold(), "approve", "somebody-else")
+	if code != 200 || !reflect.DeepEqual(body, map[string]any{"status": "approved"}) || worker.typed(t) != "id\n" {
+		t.Errorf("approve: %d %v, typed %q", code, body, worker.typed(t))
+	}
+}
+
+func TestAnApprovedFanoutSaysWhomItMissed(t *testing.T) {
+	ts, _, _ := governedGroup(t, newPolicyEndpoint(t, `{"action":"hold"}`))
+	ts.reg.add("w2", "admin1", "public")
+	rec := ts.do("POST", "/api/fanout/groups", `{"name":"g","worker_ids":["w1","w2"]}`, adminHeaders())
+	groupID, _ := decode(t, rec.Body.Bytes())["group_id"].(string)
+	id, _ := sendToGroup(t, ts, groupID)["approval_id"].(string)
+	rec = ts.do("POST", "/api/approvals/"+id+"/approve", "", as("somebody-else", "admin"))
+	if body := decode(t, rec.Body.Bytes()); rec.Code != 200 || body["detail"] != "fanout_partial_failure:w2" {
+		t.Errorf("%d %v", rec.Code, body)
 	}
 }
 
@@ -244,7 +358,7 @@ func TestFanoutRequiresGlobalAdminBeforeParsingOrLookup(t *testing.T) {
 		for _, req := range requests {
 			t.Run(caller.name+"/"+req.method+req.path, func(t *testing.T) {
 				rec := ts.do(req.method, req.path, "{not-json", caller.headers)
-				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "admin role required") {
+				if rec.Code != http.StatusForbidden || decode(t, rec.Body.Bytes())["detail"] != "global admin role required" {
 					t.Fatalf("status/body = %d %s, want global-admin refusal", rec.Code, rec.Body.String())
 				}
 			})

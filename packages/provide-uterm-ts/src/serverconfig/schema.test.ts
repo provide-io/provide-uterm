@@ -4,10 +4,12 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { maskEgressProxyUrl } from "../egress/index.ts";
 import { TokenBucket } from "../ratelimit/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   type ConfigError,
+  coerceInt,
   coerceSection,
   SECTION_FIELD_SPECS,
   SERVER_CONFIG_DEFAULTS,
@@ -96,21 +98,27 @@ describe("what a section accepts", () => {
     expect(validateSection(record.model, record.kwargs)).toEqual(record.errors ?? []);
   });
 
-  it.each(
-    golden.cases.filter((record) => record.accepted !== undefined),
-  )("$model: $name — coerced as the reference coerced it", (record) => {
-    const coerced = coerceSection(record.model, record.kwargs);
-    for (const field of Object.keys(record.kwargs)) {
-      expect(coerced[field]).toEqual(record.accepted?.[field]);
-    }
-  });
+  it.each(golden.cases.filter((record) => record.accepted !== undefined))(
+    "$model: $name — coerced as the reference coerced it",
+    (record) => {
+      const coerced = coerceSection(record.model, record.kwargs);
+      if (typeof coerced.egress_proxy_url === "string") {
+        // Kept as written, and recorded as the reference shows it.
+        expect(coerced.egress_proxy_url).toBe(record.kwargs.egress_proxy_url);
+        coerced.egress_proxy_url = maskEgressProxyUrl(coerced.egress_proxy_url);
+      }
+      // What it leaves out is a default. Those are compared as a whole elsewhere.
+      expect(Object.keys(coerced)).toEqual(expect.arrayContaining(Object.keys(record.kwargs)));
+      expect(record.accepted).toMatchObject(coerced);
+    },
+  );
 
   it("refuses a name nobody defined", () => {
     // Every section forbids extras, so a typo is a startup failure rather than
     // a setting that silently does nothing — including a security setting the
     // operator believes is on.
-    expect(validateSection("SecurityConfig", { metrics_require_authh: true })).toEqual([
-      { type: "extra_forbidden", loc: ["metrics_require_authh"], msg: "Extra inputs are not permitted" },
+    expect(validateSection("SecurityConfig", { block_private_targets: true })).toEqual([
+      { type: "extra_forbidden", loc: ["block_private_targets"], msg: "Extra inputs are not permitted" },
     ]);
   });
 
@@ -120,7 +128,6 @@ describe("what a section accepts", () => {
     for (const [section, field, value] of [
       ["SecurityConfig", "mode", "relaxed"],
       ["AuthConfig", "identity_provider", "ldap"],
-      ["AuthConfig", "webhook_idp_on_failure", "allow"],
       ["ControlPlaneConfig", "backend", "postgres"],
       ["PamConfig", "mode", "record"],
     ] as const) {
@@ -137,18 +144,18 @@ describe("what a section accepts", () => {
   });
 
   it("reports every bad field, not only the first", () => {
-    expect(validateSection("SecurityConfig", { mode: "relaxed", metrics_require_auth: [] })).toHaveLength(2);
+    expect(validateSection("SecurityConfig", { mode: "relaxed", block_private_connector_targets: [] })).toHaveLength(2);
   });
 
   it("reports them in the order the model declares them", () => {
     // Not the order the document happens to write them in, so two operators
     // with the same mistakes read the same report.
-    const written = validateSection("SecurityConfig", { metrics_require_auth: [], mode: "relaxed" });
-    expect(written.map((error) => error.loc[0])).toEqual(["mode", "metrics_require_auth"]);
+    const written = validateSection("SecurityConfig", { block_private_connector_targets: [], mode: "relaxed" });
+    expect(written.map((error) => error.loc[0])).toEqual(["mode", "block_private_connector_targets"]);
   });
 
   it("reports a name nobody defined after the fields that exist", () => {
-    const errors = validateSection("SecurityConfig", { metrics_require_authh: true, mode: "relaxed" });
+    const errors = validateSection("SecurityConfig", { block_private_targets: true, mode: "relaxed" });
     expect(errors.map((error) => error.type)).toEqual(["literal_error", "extra_forbidden"]);
   });
 
@@ -218,8 +225,48 @@ describe("what a section accepts", () => {
     expect(coerceSection("AuthConfig", { api_keys_enabled: 0 }).api_keys_enabled).toBe(false);
   });
 
-  it("trims a boolean word before matching it", () => {
-    expect(coerceSection("AuthConfig", { api_keys_enabled: " true " }).api_keys_enabled).toBe(true);
+  it.each([" true", "true ", "\toff"])("refuses the boolean word %j, blanks and all", (word) => {
+    expect(validateSection("RecordingConfig", { enabled_by_default: word }).map((error) => error.type)).toStrictEqual([
+      "bool_parsing",
+    ]);
+  });
+
+  // Each as the reference's model reads it.
+  it.each([
+    ["5.0", 5],
+    ["+5.00", 5],
+    ["-1_000", -1000],
+    ["1_000_000", 1_000_000],
+    [" 5_0.0 ", 50],
+    ["5.", undefined],
+    ["5.01", undefined],
+    [".0", undefined],
+    ["_5", undefined],
+    ["5_", undefined],
+    ["5__0", undefined],
+    ["5.0_0", undefined],
+    ["5_.0", undefined],
+    ["+-5", undefined],
+    ["5 0", undefined],
+    ["5x0", undefined],
+    ["x5", undefined],
+    ["5.0x", undefined],
+  ])("reads the whole number %j as %s", (text, value) => {
+    expect(coerceInt(text)).toStrictEqual(value === undefined ? { error: "int_parsing" } : { value });
+  });
+
+  it.each([
+    [{ session_id: "s1", connector_config: "hunter2" }, "s1"], // pragma: allowlist secret
+    [{ session_id: "s1", connector_config: null }, "s1"],
+    [{ connector_config: ["hunter2"] }, "None"], // pragma: allowlist secret
+  ])("names the session of %j, and not what stands for its settings", (entry, named) => {
+    expect(validateSection("SessionDefinition", entry)).toStrictEqual([
+      {
+        type: "value_error",
+        loc: [],
+        msg: `Value error, invalid connector_config for ${named}: it must be a table`,
+      },
+    ]);
   });
 
   it("accepts an explicit plus sign on an integer", () => {

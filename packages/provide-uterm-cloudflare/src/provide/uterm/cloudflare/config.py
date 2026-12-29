@@ -1,20 +1,28 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
-_HMAC_ALGS = frozenset({"HS256", "HS384", "HS512"})
+from provide.telemetry import get_logger
+
+# The only algorithm the worker's Web Crypto path verifies.
+_JWT_ALGORITHM = "RS256"
 
 # Minimum length for the worker bearer token. 32 chars ≈ ≥128 bits of entropy
 # across the common encodings (raw bytes / hex / base64). CF is a separate
 # package and must not import from provide-uterm-server, so this mirrors the
 # FastAPI backend's _MIN_BEARER_TOKEN_CHARS locally.
-_MIN_BEARER_TOKEN_CHARS = 32
+_MIN_SECRET_CHARS = 32
 
-# Known placeholder bearer tokens (exact match, lowercased). The conservative
+# Known placeholder secrets (exact match, lowercased). The conservative
 # subset of the server's _PLACEHOLDER_AUTH_VALUES — short, generic words an
 # operator might leave in by mistake.
-_PLACEHOLDER_BEARER_VALUES = frozenset(
+_PLACEHOLDER_SECRET_VALUES = frozenset(
     {
         "change-me",
         "changeme",
@@ -34,7 +42,7 @@ _PLACEHOLDER_BEARER_VALUES = frozenset(
 
 # Compound placeholder phrases (substring match). Kept compound to avoid false
 # positives on legitimate high-entropy tokens that merely contain "token" etc.
-_PLACEHOLDER_BEARER_MARKERS = (
+_PLACEHOLDER_SECRET_MARKERS = (
     "change-me",
     "changeme",
     "placeholder",
@@ -44,60 +52,62 @@ _PLACEHOLDER_BEARER_MARKERS = (
 )
 
 
-def _reject_weak_bearer_token(value: str) -> None:
+_YES = frozenset({"1", "true", "yes", "y", "on"})
+_NO = frozenset({"0", "false", "no", "n", "off"})
+
+
+# One whole address in lower case, and nothing that could stand for others.
+_ADDRESS = re.compile(r"[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*")
+
+
+def _addresses(name: str, value: str) -> tuple[str, ...]:
+    """The e-mail addresses in a comma-separated setting. One that is none stops the Worker.
+
+    What it says of it is where it stands, for the log is no place for addresses.
+    """
+    entries = [entry.strip() for entry in value.split(",")]
+    for number, entry in enumerate(entries, start=1):
+        # Not every letter that another script has in lower case is the same address.
+        if entry and not (entry.isascii() and _ADDRESS.fullmatch(entry.lower())):
+            raise ValueError(f"{name} must be e-mail addresses with commas between them: number {number} is none")
+    return tuple(entry.lower() for entry in entries if entry)
+
+
+def _reject_weak_worker_token(value: str) -> None:
     """Fail closed on a placeholder or low-entropy worker bearer token.
 
-    Applied UNCONDITIONALLY whenever WORKER_BEARER_TOKEN is set: a CF Worker is
-    always internet-facing (no loopback concept), so the edge token must always
-    clear the entropy/placeholder floor — stronger than the FastAPI backend's
-    production-like gate, which is correct for the more-exposed edge.
+    Applied UNCONDITIONALLY: a CF Worker is always internet-facing (no loopback
+    concept), so the token must always clear the entropy/placeholder floor —
+    stronger than the FastAPI backend's production-like gate, which is correct
+    for the more-exposed edge.
     """
-    text = str(value).strip()
+    text = value.strip()
     lowered = text.lower()
-    if lowered in _PLACEHOLDER_BEARER_VALUES or any(m in lowered for m in _PLACEHOLDER_BEARER_MARKERS):
+    if lowered in _PLACEHOLDER_SECRET_VALUES or any(m in lowered for m in _PLACEHOLDER_SECRET_MARKERS):
         raise ValueError(
             "WORKER_BEARER_TOKEN uses a known placeholder value. Set a high-entropy runtime "
             "token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`)."
         )
-    if len(text) < _MIN_BEARER_TOKEN_CHARS:
+    if len(text) < _MIN_SECRET_CHARS:
         raise ValueError(
-            f"WORKER_BEARER_TOKEN must be at least {_MIN_BEARER_TOKEN_CHARS} characters of "
-            "high-entropy material. CF Workers are always internet-facing, so the worker "
-            "bearer token is an edge auth boundary — use a long random token."
+            f"WORKER_BEARER_TOKEN must be at least {_MIN_SECRET_CHARS} characters of "
+            "high-entropy material. CF Workers are always internet-facing, so the "
+            "worker bearer token is an edge auth boundary — use a long random token."
         )
 
 
-def _looks_like_asymmetric_key(pem: str | None) -> bool:
-    """Return True if *pem* carries an asymmetric public-key/certificate PEM marker.
+def _reject_unverifiable_jwt_settings(jwt: JwtConfig) -> None:
+    """Refuse settings with which the worker would answer every token with a 401.
 
-    A raw HMAC shared secret has no PEM header, so it is not treated as an
-    asymmetric key — only genuine PUBLIC KEY / CERTIFICATE blocks count.
+    It verifies RS256 alone, and with the keys of a JWKS URL alone.
     """
-    if not pem:
-        return False
-    return "PUBLIC KEY" in pem or "BEGIN CERTIFICATE" in pem
-
-
-def _reject_jwt_algorithm_confusion(
-    algorithms: tuple[str, ...], public_key_pem: str | None, jwks_url: str | None
-) -> None:
-    """Fail closed on JWT algorithm-confusion configurations.
-
-    If an HMAC algorithm (HS*) is configured together with an asymmetric
-    algorithm (RS*/ES*/PS*), a JWKS URL, or a PEM that is an asymmetric public
-    key, an attacker can forge an HS* token using the public key bytes as the
-    HMAC secret. Reject such configs loudly at startup.
-    """
-    has_hmac = any(a in _HMAC_ALGS for a in algorithms)
-    if not has_hmac:
-        return
-    has_asym_alg = any(a not in _HMAC_ALGS for a in algorithms)
-    has_asym_key = bool(jwks_url) or _looks_like_asymmetric_key(public_key_pem)
-    if has_asym_alg or has_asym_key:
+    if any(algorithm != _JWT_ALGORITHM for algorithm in jwt.algorithms):
         raise ValueError(
-            "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms "
-            "or an asymmetric public key / JWKS URL (algorithm-confusion risk)"
+            f"JWT_ALGORITHMS must be {_JWT_ALGORITHM}, the only algorithm the worker verifies "
+            f"(got: {','.join(jwt.algorithms)})"
         )
+    if jwt.public_key_pem and not jwt.jwks_url:
+        raise ValueError("JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone")
 
 
 @dataclass(slots=True)
@@ -111,8 +121,15 @@ class JwtConfig:
     clock_skew_seconds: int = 30
     # Parity with provide-uterm AuthConfig: configurable claim keys so that
     # IdP-specific tokens (Auth0, Okta, Azure AD) work without token transforms.
+    # Each may be a path: Cloudflare Access puts them below ``custom``, so that
+    # ``roles`` becomes ``custom.roles`` there.
     jwt_roles_claim: str = "roles"
     jwt_scopes_claim: str = "scope"
+    # Which tenant somebody is of. Whoever's token does not say is of none, and
+    # an admin of none is one of the whole deployment.
+    jwt_tenant_claim: str = "tenant_id"
+    # Which session an admin is one of, if only of one.
+    jwt_admin_session_scope_claim: str = "admin_session_scope"
     # Role to assign when the JWT contains no roles/scope claims.
     # Useful for Cloudflare Access JWTs which don't include roles by default.
     # Set JWT_DEFAULT_ROLE=operator to grant all CF Access users operator access.
@@ -126,6 +143,9 @@ class JwtConfig:
     # so a service-token-shaped JWT is never silently elevated to admin; set
     # JWT_SERVICE_TOKEN_ADMIN=1 only when service tokens are trusted automation.
     jwt_service_token_admin: bool = False
+    # Who is an admin by their address, in lower case. Cloudflare Access says who
+    # somebody is, and nothing of a role unless an identity provider does.
+    jwt_admin_emails: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -161,6 +181,7 @@ class CloudflareConfig:
     limits: LimitsConfig = field(default_factory=LimitsConfig)
     upstream: UpstreamConfig = field(default_factory=UpstreamConfig)
     worker_bearer_token: str | None = None
+    session_retention_s: int = 86400
     tunnel_token_ttl_s: int = 3600
     tunnel_token_transport: str = "cookie"  # noqa: S105 — legacy env knob; tunnel auth is cookie-only
     tunnel_ip_binding: bool = False
@@ -171,8 +192,12 @@ class CloudflareConfig:
     security_x_content_type_options: str | None = None
     security_referrer_policy: str | None = None
     security_permissions_policy: str | None = None
+    # Whether `fetch`, `render` and `cast` of a shell may ask addresses on the
+    # internet only. Off, an admin asks whatever Cloudflare lets a Worker reach.
+    security_ushell_block_private_addresses: bool = False
     deckmux_auto_transfer_idle_s: int = 30
     deckmux_keystroke_queue: str = "display"
+    deckmux_keystroke_replay_confirm: bool = True
     # Browser WS resume-token TTL (seconds). Consumed by create_resume_token /
     # _handle_resume via getattr(config, "resume_ttl_s", 300).
     resume_ttl_s: int = 300
@@ -194,8 +219,11 @@ class CloudflareConfig:
             return str(val)
 
         def _get_bool(name: str, default: bool) -> bool:
-            raw = _get(name, "1" if default else "0").strip().lower()
-            return raw in {"1", "true", "yes", "y", "on"}
+            """A switch. Any other word is refused: read as no it would leave a guard off."""
+            word = _get(name, "true" if default else "false").strip().lower()
+            if word not in _YES | _NO:
+                raise ValueError(f"{name} must be true or false")
+            return word in _YES
 
         def _get_optional(name: str) -> str | None:
             """Return the env var value if set (including empty string), else None."""
@@ -236,9 +264,8 @@ class CloudflareConfig:
         role_map_raw = _get("JWT_ROLE_MAP", "").strip()
         if role_map_raw:
             import json as _json
-            import logging as _logging
 
-            _log = _logging.getLogger(__name__)
+            _log = get_logger(__name__)
             try:
                 parsed = _json.loads(role_map_raw)
                 if isinstance(parsed, dict):
@@ -246,22 +273,32 @@ class CloudflareConfig:
                 else:
                     _log.warning("JWT_ROLE_MAP is valid JSON but not an object — ignored: %s", type(parsed).__name__)
             except (ValueError, TypeError):
-                _log.warning("JWT_ROLE_MAP contains invalid JSON — ignored: %r", role_map_raw[:200])
+                _log.warning("JWT_ROLE_MAP contains invalid JSON — ignored")
+        queue = _get("DECKMUX_KEYSTROKE_QUEUE", "display") or "display"
+        if queue not in ("display", "replay"):
+            raise ValueError("DECKMUX_KEYSTROKE_QUEUE must be 'display' or 'replay'")
+        retention = _get("SESSION_RETENTION_S", "86400")
+        if not re.fullmatch(r"[0-9]{1,10}", retention) or not 1 <= int(retention) <= 2147483647:
+            raise ValueError("SESSION_RETENTION_S must be a whole number between 1 and 2147483647")
         jwt = JwtConfig(
             mode=mode,
             issuer=_get("JWT_ISSUER") or None,
             audience=_get("JWT_AUDIENCE") or None,
             algorithms=algorithms or ("RS256",),
-            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") or None,
+            # Whitespace is no key.
+            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") if _get("JWT_PUBLIC_KEY_PEM").strip() else None,
             jwks_url=_get("JWT_JWKS_URL") or None,
             clock_skew_seconds=max(0, int(_get("JWT_CLOCK_SKEW_SECONDS", "30"))),
             jwt_roles_claim=_get("JWT_ROLES_CLAIM", "roles") or "roles",
             jwt_scopes_claim=_get("JWT_SCOPES_CLAIM", "scope") or "scope",
+            jwt_tenant_claim=_get("JWT_TENANT_CLAIM", "tenant_id") or "tenant_id",
+            jwt_admin_session_scope_claim=_get("JWT_ADMIN_SESSION_SCOPE_CLAIM") or "admin_session_scope",
             jwt_default_role=_get("JWT_DEFAULT_ROLE", "viewer") or "viewer",
             jwt_role_map=jwt_role_map,
             jwt_service_token_admin=_get_bool("JWT_SERVICE_TOKEN_ADMIN", default=False),
+            jwt_admin_emails=_addresses("JWT_ADMIN_EMAILS", _get("JWT_ADMIN_EMAILS")),
         )
-        _reject_jwt_algorithm_confusion(jwt.algorithms, jwt.public_key_pem, jwt.jwks_url)
+        _reject_unverifiable_jwt_settings(jwt)
         worker_bearer_token = _get("WORKER_BEARER_TOKEN") or None
         if mode == "jwt" and not worker_bearer_token:
             raise ValueError("WORKER_BEARER_TOKEN is required when AUTH_MODE='jwt'")
@@ -270,7 +307,7 @@ class CloudflareConfig:
         # The presence check above already guarantees a token in jwt mode (the
         # only mode reachable here), so the falsy branch is unreachable.
         if worker_bearer_token:  # pragma: no branch
-            _reject_weak_bearer_token(worker_bearer_token)
+            _reject_weak_worker_token(worker_bearer_token)
         security_mode = _get("SECURITY_MODE", "strict").strip().lower() or "strict"
         if security_mode not in {"strict", "dev"}:
             security_mode = "strict"
@@ -282,6 +319,7 @@ class CloudflareConfig:
             limits=limits,
             upstream=upstream,
             worker_bearer_token=worker_bearer_token,
+            session_retention_s=int(retention),
             tunnel_token_ttl_s=max(60, int(_get("TUNNEL_TOKEN_TTL_S", "3600"))),
             tunnel_token_transport=_get("TUNNEL_TOKEN_TRANSPORT", "cookie") or "cookie",
             tunnel_ip_binding=_get_bool("TUNNEL_IP_BINDING", default=False),
@@ -292,8 +330,10 @@ class CloudflareConfig:
             security_x_content_type_options=_get_optional("SECURITY_X_CONTENT_TYPE_OPTIONS"),
             security_referrer_policy=_get_optional("SECURITY_REFERRER_POLICY"),
             security_permissions_policy=_get_optional("SECURITY_PERMISSIONS_POLICY"),
-            deckmux_auto_transfer_idle_s=max(1, int(_get("DECKMUX_AUTO_TRANSFER_IDLE_S", "30"))),
-            deckmux_keystroke_queue=_get("DECKMUX_KEYSTROKE_QUEUE", "display") or "display",
+            security_ushell_block_private_addresses=_get_bool("SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES", default=False),
+            deckmux_auto_transfer_idle_s=max(0, int(_get("DECKMUX_AUTO_TRANSFER_IDLE_S", "30"))),
+            deckmux_keystroke_queue=queue,
+            deckmux_keystroke_replay_confirm=_get_bool("DECKMUX_KEYSTROKE_REPLAY_CONFIRM", True),
             resume_ttl_s=max(30, int(_get("RESUME_TTL_S", "300"))),
             hijack_lease_s=max(1, min(3600, int(_get("HIJACK_LEASE_S", "60")))),
             resume_enabled=_get_bool("RESUME_ENABLED", default=True),

@@ -10,9 +10,11 @@
  * out of the main class keeps hijack.ts focused on DOM/event wiring.
  */
 
+import { getLogger } from "@provide-io/telemetry";
 import { closeInfo, isFinalCloseCode } from "./connection-events.js";
 import { _RECONNECT_ANIM_FRAMES, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import type { HijackHandlers, HijackState } from "./hijack-state.js";
+import { whenClosed } from "./socket-refusal.js";
 
 // Backoff schedule for reconnect attempts (seconds). Final value reused for all
 // subsequent attempts.
@@ -49,8 +51,8 @@ export function withAuthToken(_state: HijackState, path: string): string {
 export function saveResumeToken(state: HijackState, token: string): void {
   try {
     sessionStorage.setItem(`uterm_resume_${state.workerId}`, token);
-  } catch (err) {
-    console.debug("ProvideHijack: failed to persist resume token to sessionStorage (best-effort)", err);
+  } catch {
+    getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: failed to persist resume token to sessionStorage (best-effort)");
   }
 }
 
@@ -137,8 +139,8 @@ export function startReconnectAnim(state: HijackState): void {
     i++;
     try {
       state.term.write(`\x1b7\x1b[B\x1b[G\x1b[2;36m${ch}\x1b[0m\x1b8`);
-    } catch (err) {
-      console.debug("ProvideHijack: term.write failed during reconnect animation (best-effort)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: term.write failed during reconnect animation (best-effort)");
     }
   }, RECONNECT_ANIM_INTERVAL_MS);
 }
@@ -150,8 +152,8 @@ export function stopReconnectAnim(state: HijackState): void {
   if (state.term) {
     try {
       state.term.write("\x1b7\x1b[B\x1b[G \x1b8");
-    } catch (err) {
-      console.debug("ProvideHijack: term.write failed clearing reconnect animation (best-effort)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: term.write failed clearing reconnect animation (best-effort)");
     }
   }
 }
@@ -170,8 +172,8 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
     state.ws = null;
     try {
       old.close();
-    } catch (err) {
-      console.debug("ProvideHijack: ws.close() failed replacing stale socket (best-effort cleanup)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed replacing stale socket (best-effort cleanup)");
     }
     handlers.onSocketReplaced?.();
   }
@@ -181,6 +183,7 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
   // (State is correctly reset to false in ws.onclose when the connection drops.)
 
   let ws: WebSocket;
+  let wasOpen = false;
   try {
     ws = new WebSocket(resolveWsUrl(state));
   } catch (e) {
@@ -196,6 +199,7 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
 
   ws.onopen = () => {
     if (ws !== state.ws) return; // stale handler — a newer socket replaced this one
+    wasOpen = true;
     stopReconnectAnim(state);
     state.reconnectAttempt = 0;
     state.wakingTimedOut = false;
@@ -213,7 +217,7 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
     if (storedToken) {
       wsSend(state, { type: "resume", token: storedToken });
     }
-    wsSend(state, { type: "snapshot_req" });
+    // The server coalesces joining browsers into one screen request.
     startHeartbeat(state);
     handlers.onSocketOpen?.();
   };
@@ -232,12 +236,15 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
           handlers.handleMessage(msg);
         }
       }
-    } catch (_) {
+    } catch {
+      // Either the stream is corrupt or this page failed to handle a good frame;
+      // the status line cannot tell which, and the reconnect hides it.
+      getLogger("provide.uterm.frontend").error({}, "ProvideHijack: closing the socket, a frame could not be handled");
       handlers.setStatus("bad", "Protocol error");
       try {
         ws.close();
-      } catch (err) {
-        console.debug("ProvideHijack: ws.close() failed after protocol error (best-effort cleanup)", err);
+      } catch {
+        getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed after protocol error (best-effort cleanup)");
       }
       return;
     }
@@ -269,22 +276,26 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
     // codes still end the stream.
     const info = closeInfo(event);
     const epoch = state.epoch;
-    const reconnect = handlers.onSocketClose ? handlers.onSocketClose(info) : !isFinalCloseCode(info.code);
-    // A listener may have disconnected, removed or reconnected the element
-    // meanwhile; then this close no longer decides anything.
-    if (state.epoch !== epoch) return;
-    if (reconnect) {
-      scheduleReconnect(state, handlers);
-    } else {
-      handlers.setStatus("bad", isFinalCloseCode(info.code) ? "Access revoked" : "Disconnected");
-    }
+    whenClosed(ws.url, info, wasOpen, (status) => {
+      // Disconnected, removed or reconnected while the server was asked.
+      if (state.epoch !== epoch) return;
+      const reconnect = handlers.onSocketClose ? handlers.onSocketClose(info, status) : !isFinalCloseCode(info.code);
+      // A listener may have done the same; then this close no longer decides anything.
+      if (state.epoch !== epoch) return;
+      if (reconnect) {
+        scheduleReconnect(state, handlers);
+      } else {
+        const over = handlers.refusal?.() ?? "Disconnected";
+        handlers.setStatus("bad", isFinalCloseCode(info.code) ? "Access revoked" : over);
+      }
+    });
   };
 
   ws.onerror = () => {
     try {
       ws.close();
-    } catch (err) {
-      console.debug("ProvideHijack: ws.close() failed in onerror handler (best-effort cleanup)", err);
+    } catch {
+      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed in onerror handler (best-effort cleanup)");
     }
   };
 }

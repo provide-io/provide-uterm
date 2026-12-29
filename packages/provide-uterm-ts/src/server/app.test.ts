@@ -25,31 +25,11 @@ import { BAD_TOKEN } from "../conformance/transport.ts";
 import * as egress from "../egress/index.ts";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
-import {
-  createServerApp,
-  parseListQuery,
-  SERVED_ROUTES,
-  stampSnapshotFreshness,
-  UNAUTHENTICATED_DETAIL,
-  unservedCapability,
-} from "./app.ts";
+import { stillSessions } from "../testing/sessions.ts";
+import { createServerApp } from "./app.ts";
 import { bootstrapServer } from "./bootstrap.ts";
-import { SessionHub } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
-
-/**
- * The connectors of a server that has started none.
- *
- * Every app in this file is built to answer *reads*, and a read never reaches
- * a connector. A mode change would, and the tests that make one build a server
- * that has actually started something.
- */
-const noConnectors = {
-  setMode: async () => {
-    // Nothing is running, so there is nothing to tell.
-  },
-};
 
 /** No recordings: the no-op store, which holds none. */
 const noRecordings = {
@@ -175,42 +155,12 @@ describe("the reference's own answers, probe by probe", () => {
       expect(response.status).toBe(probe.status);
       expect(mask(await response.json(), VOLATILE_PATHS[probe.id] ?? [])).toEqual(probe.body);
       expect(response.headers.get("content-type")).toBe(probe.headers["content-type"]);
+      expect(response.headers.get("allow")).toBe(probe.headers.allow ?? null);
     });
   }
 });
 
 describe("where this port answers differently, and why", () => {
-  it("advertises only the verbs it binds when it refuses a method", async () => {
-    // The reference binds the whole session family, so its Allow header on
-    // this path names three verbs. This port omits DELETE, and a
-    // router that advertised operations it cannot serve would send a client
-    // to a verb that 404s. Stated as an assertion so the gap cannot close by
-    // accident and go unnoticed.
-    const reference = CORPUS.probes.find((probe) => probe.id === "wrong_method_session") as Probe;
-    expect(reference.headers.allow).toBe("DELETE, GET, PATCH");
-
-    const { app, token } = server();
-    const response = await app.handle(
-      new Request(`${BASE}/api/sessions/provide-shell`, {
-        method: "PUT",
-        headers: authHeader("token", token),
-        body: "{}",
-      }),
-    );
-    expect(response.status).toBe(reference.status);
-    expect(response.headers.get("allow")).toBe("GET, PATCH");
-    expect(SERVED_ROUTES.map((route) => route.capability)).toEqual([
-      "sessions.list",
-      "sessions.get",
-      "sessions.update",
-      "sessions.set_mode",
-      "sessions.snapshot",
-      "sessions.recording",
-      "sessions.recording_entries",
-      "sessions.recording_download",
-    ]);
-  });
-
   it("matches the reference's Allow header where it binds the same verbs", async () => {
     const reference = CORPUS.probes.find((probe) => probe.id === "wrong_method_health") as Probe;
     const { app } = server();
@@ -254,7 +204,7 @@ describe("the orderings the refusals depend on", () => {
   it("names the refusal exactly once, so no port invents its own wording", async () => {
     const { app } = server();
     expect(await (await app.handle(new Request(`${BASE}/api/sessions`))).json()).toEqual({
-      detail: UNAUTHENTICATED_DETAIL,
+      detail: "authentication required",
     });
   });
 });
@@ -302,11 +252,9 @@ describe("listing sessions", () => {
     return createServerApp({
       registry,
       auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 1,
       now: () => 1_700_000_001,
     });
@@ -360,11 +308,9 @@ describe("listing sessions", () => {
     const app = createServerApp({
       registry,
       auth: shared.auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 1,
       now: () => 1_700_000_001,
     });
@@ -439,11 +385,9 @@ describe("fetching one session", () => {
     const app = createServerApp({
       registry,
       auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 0,
       now: () => 1_700_000_001,
     });
@@ -464,92 +408,17 @@ describe("fetching one session", () => {
 
   it("reports an uptime of zero when nothing recorded a start", async () => {
     const { auth } = server();
+    const registry = new SessionRegistry([], false);
     const app = createServerApp({
-      registry: new SessionRegistry([], false),
+      registry,
       auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 0,
     });
     const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as { uptime_s: number };
     expect(health.uptime_s).toBe(0);
-  });
-});
-
-describe("a capability nobody bound", () => {
-  it("raises rather than answering, because reaching it is a fault in the wiring", async () => {
-    // Every capability in the shared inventory needs an entry or the binding
-    // refuses outright. The ones this server does not serve are never
-    // selected, so nothing can reach this — and if something did, a status
-    // code would tell a client the wrong story about why.
-    await expect(unservedCapability()).rejects.toThrow("unregistered shared API capability invoked");
-  });
-});
-
-describe("reading a list query", () => {
-  it("takes the reference's own defaults when nothing was asked for", () => {
-    expect(parseListQuery(new URLSearchParams())).toEqual({
-      tag: [],
-      connector_type: undefined,
-      visibility: undefined,
-      state: undefined,
-      q: undefined,
-      sort: "created_at",
-      order: "desc",
-      limit: 50,
-      offset: 0,
-    });
-  });
-});
-
-describe("saying how old a snapshot is, and where it came from", () => {
-  // A cached screen is byte-identical to a live one, so an idle terminal and a
-  // worker that stopped answering an hour ago render exactly the same. These
-  // three fields are the only thing that tells them apart.
-
-  it("dates a snapshot from its timestamp, in milliseconds", () => {
-    const stamped = stampSnapshotFreshness({ ts: Date.now() / 1000 - 30 });
-    expect(stamped.snapshot_age_ms as number).toBeGreaterThanOrEqual(29_000);
-    expect(stamped.snapshot_age_ms as number).toBeLessThan(60_000);
-  });
-
-  it("clamps a timestamp from the future to zero", () => {
-    // Clock skew between the worker and this process. A negative age says
-    // nothing, and would sail past any staleness threshold a caller compares
-    // against.
-    expect(stampSnapshotFreshness({ ts: Date.now() / 1000 + 60 }).snapshot_age_ms).toBe(0);
-  });
-
-  it.each([
-    ["absent", undefined],
-    ["zero, the not-set default rather than 1970", 0],
-    ["negative", -1],
-    ["a string", "1700000000"],
-    ["null", null],
-    ["NaN", Number.NaN],
-    ["Infinity", Number.POSITIVE_INFINITY],
-  ])("reports an unknown age when the timestamp is %s", (_label, ts) => {
-    // Unknown, not zero: zero would claim the snapshot had just arrived.
-    expect(stampSnapshotFreshness({ ts }).snapshot_age_ms).toBeNull();
-  });
-
-  it("says the screen came from cache, and that nobody asked the worker", () => {
-    // This hub has no waitForSnapshot, so a caller cannot force a round trip.
-    // That matches what the reference answers for a read with no `wait_ms` —
-    // but `snapshot_requested` has to stay honest about it either way, or a
-    // timed-out poll becomes indistinguishable from a plain cache read.
-    const stamped = stampSnapshotFreshness({ ts: Date.now() / 1000 });
-    expect(stamped.snapshot_source).toBe("cache");
-    expect(stamped.snapshot_requested).toBe(false);
-  });
-
-  it("leaves the screen it was handed alone", () => {
-    const stamped = stampSnapshotFreshness({ type: "snapshot", screen: "hi", ts: 1 });
-    expect(stamped.type).toBe("snapshot");
-    expect(stamped.screen).toBe("hi");
   });
 });
 
@@ -567,8 +436,8 @@ describe("PATCH /api/sessions/{session_id}", () => {
       built.app.handle(
         new Request(`${BASE}/api/sessions/${id}`, {
           method: "PATCH",
-          headers: { Authorization: `Bearer ${token}` },
-          body: JSON.stringify(body),
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         }),
       );
     return { ...built, patch };
@@ -604,11 +473,12 @@ describe("PATCH /api/sessions/{session_id}", () => {
   });
 
   it.each([
-    [{ visibility: "bad", tags: [1], input_mode: "wrong" }, "Value error, invalid input_mode for one: wrong"],
-    [{ visibility: "bad", tags: [1] }, "Input should be a valid string"],
+    [{ visibility: "bad", tags: [1], input_mode: "wrong" }, "tags must be a list of strings"],
+    [{ visibility: "bad", input_mode: "wrong" }, "Value error, invalid input_mode for one: wrong"],
+    [{ visibility: "bad", tags: [1] }, "tags must be a list of strings"],
     [{ visibility: "bad" }, "Value error, invalid visibility for one: 'bad'"],
     [{ connector_config: null }, "connector_config must be an object"],
-  ] as const)("rejects the entire update in schema order for %j", async (body, detail) => {
+  ] as const)("rejects the entire update in validation order for %j", async (body, detail) => {
     const { patch, registry } = fixture();
     const original = registry.definition("one");
     const response = await patch({ owner: "another", display_name: "changed", ...body });
@@ -637,6 +507,7 @@ describe("PATCH /api/sessions/{session_id}", () => {
     ["websocket", {}],
     ["websocket", { url: "ws:///missing" }],
     ["websocket", { url: "ws://[invalid]" }],
+    ["websocket", { url: "ws://127.0.0.1:invalid/" }],
     ["telnet", { host: { toString: null } }],
   ] as const)("checks the %s replacement target before committing", async (connector_type, connector_config) => {
     const { patch, registry } = fixture({ connector_type }, true);
@@ -647,25 +518,8 @@ describe("PATCH /api/sessions/{session_id}", () => {
   });
 
   it("allows a hostless configuration in a server without running connectors", async () => {
-    const { auth, registry, hub, token } = fixture({ connector_type: "telnet" });
-    const app = createServerApp({
-      registry,
-      auth,
-      hub,
-      connectors: noConnectors,
-      recordings: noRecordings,
-      version: "0.0.0",
-      controlPlaneBackend: "memory",
-      startupTime: 1,
-      now: () => 1_700_000_001,
-    });
-    const result = await app.handle(
-      new Request(`${BASE}/api/sessions/one`, {
-        method: "PATCH",
-        headers: authHeader("token", token),
-        body: JSON.stringify({ connector_config: {} }),
-      }),
-    );
+    const { patch } = fixture({ connector_type: "telnet" });
+    const result = await patch({ connector_config: {} });
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ config_pending_restart: false });
   });
@@ -688,12 +542,16 @@ describe("PATCH /api/sessions/{session_id}", () => {
   });
 
   it("replaces a stopped connector's full config and serializes concurrent updates", async () => {
-    const { patch, registry } = fixture({ connector_type: "ssh", connector_config: { host: "old", port: 22 } });
+    const { patch, registry } = fixture({
+      connector_type: "ssh",
+      connector_config: { host: "127.0.0.2", port: 22 },
+    });
     const [first, second] = await Promise.all([
       patch({ connector_config: { host: "127.0.0.1" } }),
       patch({ tags: ["a"] }),
     ]);
     expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
     expect(await second.json()).toMatchObject({ config_pending_restart: false, tags: ["a"] });
     expect(registry.definition("one")?.connector_config).toEqual({ host: "127.0.0.1" });
   });

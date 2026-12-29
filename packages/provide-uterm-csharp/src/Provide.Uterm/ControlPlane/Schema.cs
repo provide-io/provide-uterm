@@ -9,8 +9,8 @@ namespace Provide.Uterm.ControlPlane;
 /// Control-plane schema DDL.
 ///
 /// The constants below are copied VERBATIM from the Python source
-/// (control.plane.sqlite.schema.v0001_initial / v0002_audit_head /
-/// v0003_graphical_targets and control.plane.sqlite.migration), exactly as the
+/// (control.plane.sqlite.schema.v0001_initial to
+/// v0005_resume_holder and control.plane.sqlite.migration), exactly as the
 /// Go port does. SQLite records each CREATE statement's literal text in
 /// sqlite_master.sql, so keeping the text byte-identical is what makes a
 /// database created here indistinguishable from one created by Python or Go —
@@ -125,15 +125,57 @@ CREATE INDEX IF NOT EXISTS ix_cp_graphical_targets_tenant
     ON cp_graphical_targets(tenant_id);
 ";
 
+    /// <summary>control.plane.sqlite.schema.v0004_ssh_keys.SQL (verbatim).</summary>
+    internal const string V0004 = @"
+CREATE TABLE IF NOT EXISTS cp_ssh_keys (
+    fingerprint TEXT PRIMARY KEY,
+    public_key TEXT NOT NULL,
+    key_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    tenant_id TEXT,
+    role TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    created_by TEXT NOT NULL,
+    last_seen_at REAL NOT NULL,
+    last_used_at REAL,
+    expires_at REAL
+);
+
+CREATE INDEX IF NOT EXISTS ix_cp_ssh_keys_subject
+    ON cp_ssh_keys(tenant_id, subject_id);
+";
+
+    /// <summary>
+    /// control.plane.sqlite.schema.v0005_resume_holder.SQL (verbatim): who a resume token was
+    /// given to. Those given out before do not say, and are good for minutes only: they go.
+    /// </summary>
+    internal const string V0005 = @"
+DROP TABLE IF EXISTS cp_resume_tokens;
+
+CREATE TABLE cp_resume_tokens (
+    token_value TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    was_hijack_owner INTEGER NOT NULL DEFAULT 0,
+    revoked_at REAL,
+    holder TEXT
+);
+";
+
     /// <summary>
     /// Ordered migration list. Port of control.plane.sqlite.migration.MIGRATIONS:
-    /// ((1, V0001_SQL), (2, V0002_SQL), (3, V0003_SQL)).
+    /// ((1, V0001_SQL), ..., (5, V0005_SQL)).
     /// </summary>
     internal static readonly (int Version, string Sql)[] Migrations =
     [
         (1, Lf(V0001)),
         (2, Lf(V0002)),
         (3, Lf(V0003)),
+        (4, Lf(V0004)),
+        (5, Lf(V0005)),
     ];
 
     /// <summary>

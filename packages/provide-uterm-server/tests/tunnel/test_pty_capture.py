@@ -10,7 +10,9 @@ import asyncio
 import os
 import pty
 import signal
+import time
 from contextlib import suppress
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -94,6 +96,45 @@ class TestSpawnPty:
         finally:
             sp.close()
 
+    async def _read_to_the_end(self, sp: SpawnedPty) -> bytes:
+        output = b""
+        try:
+            while data := await asyncio.wait_for(sp.read(4096), timeout=5):
+                output += data
+        except TimeoutError:
+            raise
+        except OSError:
+            pass  # how a terminal ends on Linux
+        return output
+
+    async def test_the_last_output_is_read_by_a_busy_client(self) -> None:
+        sp = spawn_pty(["echo", "hello"])
+        try:
+            await asyncio.sleep(1.0)  # macOS drops it after 0.6 s when nobody else has the terminal open
+            assert await self._read_to_the_end(sp) == b"hello\r\n"
+        finally:
+            sp.close()
+
+    def test_a_program_that_is_not_there(self) -> None:
+        before = len(list(Path("/dev/fd").iterdir()))
+        with pytest.raises(FileNotFoundError):
+            spawn_pty(["/no/such/program"])
+        assert len(list(Path("/dev/fd").iterdir())) == before
+
+    def test_closing_ends_the_program(self) -> None:
+        sp = spawn_pty(["sleep", "60"])
+        sp.close()
+        for _ in range(100):
+            try:
+                os.kill(sp.child_pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("it still runs")
+        assert sp.slave is not None
+        assert sp.slave.closed
+
     def test_close_idempotent(self) -> None:
         sp = spawn_pty(["true"])
         sp.close()
@@ -125,8 +166,6 @@ class TestSpawnPty:
 
     def test_close_child_already_reaped(self) -> None:
         """close() handles ChildProcessError when child was already waited."""
-        import time
-
         sp = spawn_pty(["true"])
         time.sleep(0.1)
         with suppress(ChildProcessError):
@@ -213,11 +252,27 @@ class TestTtyProxy:
             await proxy.read()
 
     @pytest.mark.asyncio
-    async def test_write_local(self) -> None:
-        """write_local() doesn't raise."""
+    async def test_a_read_that_fails_says_why(self) -> None:
+        read_end, write_end = os.pipe()
+        os.close(read_end)
         proxy = TtyProxy()
-        proxy._fd = 1  # stdout
-        await proxy.write_local(b"")
+        proxy._fd = write_end
+        try:
+            with pytest.raises(OSError, match="Bad file descriptor"):
+                await proxy.read()
+        finally:
+            os.close(write_end)
+
+    @pytest.mark.asyncio
+    async def test_what_a_viewer_types_is_shown_at_once(self) -> None:
+        read_end, write_end = os.pipe()
+        os.set_blocking(read_end, False)
+        try:
+            with open(write_end, "w") as shown, patch("sys.stdout", shown):  # noqa: PTH123  # it is no path
+                await TtyProxy().write_local(b"typed")
+                assert os.read(read_end, 100) == b"typed"
+        finally:
+            os.close(read_end)
 
     def test_not_a_tty_with_pipe_fd(self) -> None:
         """start() raises OSError when fd is valid but not a TTY."""

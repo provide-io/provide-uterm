@@ -6,6 +6,7 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"net/http"
@@ -410,7 +411,7 @@ func TestSweepTunnelInvites(t *testing.T) {
 	// Issue an invite that expires at 1010, then advance the clock past it.
 	share, _ := ts.srv.deps.TunnelStore.IssueInvites("swp", "s", "c", 1010, 1000, nil)
 	ts.srv.clock.(*hub.ManualClock).SetWall(2000)
-	ts.srv.sweepTunnelInvites(t.Context())
+	ts.srv.sweepTunnels(t.Context())
 	if inv := ts.srv.deps.TunnelStore.ConsumeInvite(share, "swp", 2000); inv != nil {
 		t.Fatal("sweep should have dropped the expired invite")
 	}
@@ -448,4 +449,31 @@ func bodyList(t *testing.T, raw []byte) []map[string]any {
 		t.Fatalf("decode list: %v (%s)", err, raw)
 	}
 	return out
+}
+
+// goneOnPut is a tunnel store whose session is deleted while its new tokens
+// are being stored.
+type goneOnPut struct {
+	tunnel.Store
+	gone func()
+}
+
+func (s goneOnPut) PutToken(id string, rec tunnel.TokenRecord) {
+	s.gone()
+	s.Store.PutToken(id, rec)
+}
+
+// Tokens rotated while the session is being deleted do not outlive it.
+func TestRotationLosesToADelete(t *testing.T) {
+	ts := newTestServer(t, nil)
+	ts.reg.add("tun", "op1", "private")
+	store := ts.srv.deps.TunnelStore
+	store.PutToken("tun", tunnel.TokenRecord{ExpiresAt: farFuture})
+	ts.srv.deps.TunnelStore = goneOnPut{store, func() { _ = ts.reg.DeleteSession(context.Background(), "tun") }}
+	if rec := ts.do("POST", "/api/tunnels/tun/tokens/rotate", "", adminHeaders()); rec.Code != http.StatusNotFound {
+		t.Errorf("rotation answers %d %s", rec.Code, rec.Body)
+	}
+	if _, kept := store.GetToken("tun"); kept {
+		t.Error("the tokens outlive the session")
+	}
 }

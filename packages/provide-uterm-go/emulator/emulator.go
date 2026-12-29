@@ -36,11 +36,10 @@ const rawTailMax = 4096
 type TerminalEmulator struct {
 	cols, rows int
 	term       string
-	encoding   Encoding
-	// utf8 is the decoder for the whole stream in a UTF-8 session: a
-	// transport hands over whatever its last read returned, which can end
-	// inside a multibyte character.
-	utf8    screen.UTF8Decoder
+	// decode is for the whole stream: a transport hands over whatever its last
+	// read returned, which can end inside a multibyte character.
+	decode  func(data []byte) string
+	finish  func() string
 	screen  *vt.Screen
 	stream  *vt.Stream
 	dirty   bool
@@ -73,43 +72,46 @@ func NewWithEncoding(cols, rows int, term string, encoding Encoding) *TerminalEm
 	// mode. A CP437 session keeps the default, so a stray SO in ANSI art
 	// stays inert.
 	stream.UseUTF8 = encoding != UTF8
-	return &TerminalEmulator{
-		cols:     cols,
-		rows:     rows,
-		term:     term,
-		encoding: encoding,
-		screen:   s,
-		stream:   stream,
-		dirty:    true,
+	e := &TerminalEmulator{
+		cols:   cols,
+		rows:   rows,
+		term:   term,
+		decode: encoding.Decode,
+		screen: s,
+		stream: stream,
+		dirty:  true,
 	}
+	if encoding == UTF8 {
+		decoder := new(screen.UTF8Decoder)
+		e.decode, e.finish = decoder.Decode, decoder.End
+	}
+	return e
 }
 
 // Process feeds raw bytes through the emulator, decoded with its encoding,
 // retaining a bounded tail of the decoded stream (ANSI/control intact).
 func (e *TerminalEmulator) Process(data []byte) {
-	var text string
-	if e.encoding == UTF8 {
-		text = e.utf8.Decode(data)
-	} else {
-		text = screen.DecodeCP437(data)
-	}
-	e.stream.Feed(text)
-	if text != "" {
-		combined := e.rawTail + text
-		if len(combined) > rawTailMax {
-			// Trim to the byte budget without splitting a rune.
-			cut := len(combined) - rawTailMax
-			for cut < len(combined) && !isRuneStart(combined[cut]) {
-				cut++
-			}
-			combined = combined[cut:]
-		}
-		e.rawTail = combined
-	}
-	e.dirty = true
+	e.feed(e.decode(data))
 }
 
-func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
+// Finish displays a trailing incomplete character once, at end of stream.
+func (e *TerminalEmulator) Finish() bool {
+	if e.finish == nil {
+		return false
+	}
+	text := e.finish()
+	if text == "" {
+		return false
+	}
+	e.feed(text)
+	return true
+}
+
+func (e *TerminalEmulator) feed(text string) {
+	e.stream.Feed(text)
+	e.rawTail = screen.LastChars(e.rawTail+text, rawTailMax)
+	e.dirty = true
+}
 
 // RawTail returns the bounded rolling tail of raw decoded output (ANSI
 // intact).

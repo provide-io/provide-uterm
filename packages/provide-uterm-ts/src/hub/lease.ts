@@ -29,8 +29,10 @@
  */
 
 import { encodeWorkerFrame } from "./frames.ts";
-import type { Connection, HijackSession, WorkerTermState } from "./models.ts";
+import type { Connection, HijackLease, HijackSession, WorkerSocket, WorkerTermState } from "./models.ts";
+import { type OutputRecipient, type OutputRules, redactEventsForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
+import { WORKER_SEND_TIMEOUT_S, withTimeout } from "./router.ts";
 
 /** Shortest dashboard lease the hub will grant, in seconds. */
 export const DASHBOARD_LEASE_MIN_SECONDS = 1;
@@ -43,6 +45,29 @@ export const DASHBOARD_LEASE_MIN_SECONDS = 1;
  * lapsed.
  */
 export const DASHBOARD_LEASE_MAX_SECONDS = 600;
+
+/** Why a tunnel is not stepped: it has no agent that could be. */
+export const TUNNEL_NOT_STEPPED = "a tunnel cannot be stepped";
+
+/** How a worker is told whose `lease` is. */
+export function heldBy({ session }: HijackLease): Record<string, unknown> {
+  return session === undefined
+    ? { owner: "dashboard", lease_s: 0 }
+    : { owner: session.owner, hijack_id: session.hijackId };
+}
+
+/**
+ * Tell a worker to pause, because somebody has it.
+ *
+ * A tunnel has no agent that could, and is told nothing: there a lease says
+ * only who alone may type.
+ */
+export async function tellToPause(ws: WorkerSocket, holder: Record<string, unknown>, ts: number): Promise<void> {
+  if (!ws.isTunnel) {
+    const pause = encodeWorkerFrame({ type: "control", action: "pause", ...holder, ts });
+    await withTimeout(ws.sendText(pause), WORKER_SEND_TIMEOUT_S);
+  }
+}
 
 /** The hub surface the lease manager calls back into. */
 export interface LeaseHubCallbacks {
@@ -66,8 +91,12 @@ export interface LeaseHubCallbacks {
   appendEvent(workerId: string, eventType: string): Promise<Record<string, unknown>>;
   /** Drop worker state that no longer has connections or leases. */
   pruneIfIdle(workerId: string): Promise<void>;
+  /** A lease of `kind` ran out. Told last, when everybody else has been. */
+  leaseExpired?(workerId: string, kind: "rest" | "dashboard"): void;
   /** Re-check for a concurrent acquire, then resume the worker if still free. */
   recheckAndResume(workerId: string, now: number): Promise<void>;
+  /** What each reader's output policy redacts; absent when there is none. */
+  readonly outputRules?: OutputRules | undefined;
 }
 
 /** Construction options for {@link HijackLeaseManager}. */
@@ -94,6 +123,13 @@ export interface AcquireRestOptions {
   hijackId: string;
   /** Monotonic time the lease is measured from. */
   now: number;
+  /**
+   * The authenticated subject the lease belongs to, when there is one.
+   *
+   * Part of the lease from the moment it exists, so nobody else can release it
+   * in between.
+   */
+  acquiredBy?: string | undefined;
 }
 
 /** The outcome of an acquire attempt. */
@@ -103,6 +139,9 @@ export interface AcquireResult {
   /** Why it was refused; surfaced by the API, so the exact string matters. */
   reason?: string;
 }
+
+/** Why what a browser typed did not reach the worker. */
+export type OwnedSendFailure = "invalid_owner" | "no_worker";
 
 /** Which halves of a lease have lapsed. */
 export interface LeaseExpirations {
@@ -205,15 +244,7 @@ export class HijackLeaseManager {
     try {
       // Phase 2 — pause the worker, outside the reservation's critical section.
       try {
-        await workerWs.sendText(
-          encodeWorkerFrame({
-            type: "control",
-            action: "pause",
-            owner: options.owner,
-            hijack_id: options.hijackId,
-            ts: this.#wallNow(),
-          }),
-        );
+        await tellToPause(workerWs, { owner: options.owner, hijack_id: options.hijackId }, this.#wallNow());
       } catch {
         // A worker that cannot be paused is gone. Clearing the socket stops
         // the next acquire believing there is still a worker there.
@@ -226,7 +257,7 @@ export class HijackLeaseManager {
 
       // Phase 3 — finalise, unless something superseded this reservation.
       const current = this.#registry.get(workerId);
-      if (current === undefined || current.hijackPending !== options.hijackId) {
+      if (current?.workerWs === undefined || current.hijackPending !== options.hijackId) {
         return { ok: false, reason: "no_worker" };
       }
       current.hijackSession = {
@@ -235,8 +266,10 @@ export class HijackLeaseManager {
         acquiredAt: options.now,
         leaseExpiresAt: options.now + options.leaseSeconds,
         lastHeartbeat: options.now,
+        acquiredBy: options.acquiredBy,
       };
       current.hijackPending = undefined;
+      await this.pauseSuccessor(workerId, workerWs);
     } finally {
       // Roll back a reservation that is still this acquire's own. On success
       // phase 3 already cleared it; a competing acquire's reservation carries
@@ -271,6 +304,21 @@ export class HijackLeaseManager {
     state.hijackOwner = ws;
     state.hijackOwnerExpiresAt = this.#now() + this.#dashboardLeaseSeconds;
     return { ok: true };
+  }
+
+  /**
+   * Tell the worker that has taken the place of `told` to pause.
+   *
+   * For whoever has just taken a lease: one that came while `told` was told to
+   * pause came before there was a lease. One that comes later is told when it
+   * registers.
+   */
+  async pauseSuccessor(workerId: string, told: WorkerSocket): Promise<void> {
+    const state = this.#registry.get(workerId);
+    if (state?.workerWs !== undefined && state.workerWs !== told) {
+      // One that cannot be told is gone already, and will be taken off.
+      await tellToPause(state.workerWs, heldBy(state.lease), this.#wallNow()).catch(() => undefined);
+    }
   }
 
   /** Extend whoever holds the dashboard lease; returns the new expiry. */
@@ -420,6 +468,12 @@ export class HijackLeaseManager {
     }
     await this.#hub.broadcastHijackState(workerId);
     await this.#hub.pruneIfIdle(workerId);
+    if (restExpired) {
+      this.#hub.leaseExpired?.(workerId, "rest");
+    }
+    if (dashExpired) {
+      this.#hub.leaseExpired?.(workerId, "dashboard");
+    }
     return true;
   }
 
@@ -455,7 +509,7 @@ export class HijackLeaseManager {
     const state = this.#registry.get(workerId);
     if (state !== undefined) {
       for (const ws of dead) {
-        state.browsers.delete(ws);
+        state.removeBrowser(ws);
         if (this.#hub.isDashboardHijackActive(state) && state.hijackOwner === ws) {
           state.hijackOwner = undefined;
           state.hijackOwnerExpiresAt = undefined;
@@ -517,11 +571,99 @@ export class HijackLeaseManager {
   }
 
   /**
+   * The generation `ws` may type under, or nothing when it may not type.
+   *
+   * Handed back to {@link sendOwned} with what was typed, so that whatever is
+   * awaited in between — a policy, an approval — cannot end with the keys in a
+   * terminal somebody else has taken.
+   */
+  captureInputOwnership(workerId: string, ws: Connection): number | undefined {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || !this.#hub.canSendInput(state, ws)) {
+      return undefined;
+    }
+    this.#extendFor(state, ws);
+    return state.ownershipGeneration;
+  }
+
+  /** As {@link captureInputOwnership}, for the holder of the dashboard lease only. */
+  captureDashboardOwnership(workerId: string, ws: Connection): number | undefined {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || !this.#extendFor(state, ws)) {
+      return undefined;
+    }
+    return state.ownershipGeneration;
+  }
+
+  /**
+   * Send what `ws` typed under `generation`, if that is still how things are.
+   *
+   * Nothing is awaited between looking and writing.
+   */
+  async sendOwned(
+    workerId: string,
+    message: Record<string, unknown>,
+    ws: Connection,
+    generation: number,
+  ): Promise<OwnedSendFailure | undefined> {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || !this.#hub.canSendInput(state, ws) || state.ownershipGeneration !== generation) {
+      return "invalid_owner";
+    }
+    this.#extendFor(state, ws);
+    return (await this.#hub.sendWorker(workerId, message)) ? undefined : "no_worker";
+  }
+
+  /** Send a control frame, unless somebody holds the worker by now. */
+  async sendIfUnowned(workerId: string, message: Record<string, unknown>): Promise<boolean> {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || this.#hub.isHijacked(state)) {
+      return false;
+    }
+    return this.#hub.sendWorker(workerId, message);
+  }
+
+  /**
+   * Give the dashboard lease back to a browser that had it before it broke off.
+   *
+   * Only when nobody has it, and never in open mode, where there is none to
+   * have. `competing` says that somebody else is the reason it was not given.
+   */
+  tryReclaimWs(workerId: string, ws: Connection): { ok: boolean; competing: boolean } {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || this.#hub.isHijacked(state)) {
+      return { ok: false, competing: state !== undefined };
+    }
+    if (
+      state.workerWs === undefined ||
+      state.inputMode === "open" ||
+      state.hijackOwner !== undefined ||
+      state.hijackPending !== undefined
+    ) {
+      return { ok: false, competing: false };
+    }
+    state.hijackOwner = ws;
+    state.hijackOwnerExpiresAt = this.#now() + this.#dashboardLeaseSeconds;
+    return { ok: true, competing: false };
+  }
+
+  /** Extend the dashboard lease if `ws` holds it, and say whether it does. */
+  #extendFor(state: WorkerTermState, ws: Connection): boolean {
+    if (!this.#hub.isDashboardHijackActive(state) || state.hijackOwner !== ws) {
+      return false;
+    }
+    state.hijackOwnerExpiresAt = this.#now() + this.#dashboardLeaseSeconds;
+    return true;
+  }
+
+  /**
    * The events a REST poller has not seen yet.
    *
    * Filtering by sequence happens before the limit is applied: limiting first
    * would return rows the caller already has and silently drop the ones it
    * does not.
+   *
+   * @param reader Who asks: the rows are what its output policy lets it read.
    */
   async getEventsData(
     workerId: string,
@@ -529,6 +671,7 @@ export class HijackLeaseManager {
     fallback: HijackSession,
     afterSeq: number,
     limit: number,
+    reader: Omit<OutputRecipient, "workerId">,
   ): Promise<EventsData> {
     const state = this.#registry.get(workerId);
     if (state === undefined) {
@@ -539,12 +682,14 @@ export class HijackLeaseManager {
       .filter((event) => Number(event.seq ?? 0) > afterSeq)
       .slice(0, limit);
     const session = state.hijackSession;
-    return {
-      rows,
+    // One moment, before the policy is waited for: a later sequence than the
+    // rows go up to would make the caller skip what came in between.
+    const window = {
       latestSeq: state.eventSeq,
       minEventSeq: state.minEventSeq,
       freshExpires:
         session !== undefined && session.hijackId === hijackId ? session.leaseExpiresAt : fallback.leaseExpiresAt,
     };
+    return { ...window, rows: await redactEventsForRecipient(this.#hub.outputRules, rows, { ...reader, workerId }) };
   }
 }

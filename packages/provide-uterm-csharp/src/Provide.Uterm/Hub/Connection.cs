@@ -46,17 +46,38 @@ public sealed partial class ConnectionManager
     public bool RegisterWorker(string workerId, IWorkerWs ws) =>
         RegisterWorkerAsync(workerId, ws).GetAwaiter().GetResult();
 
+    private static long _arrivals;
+
+    /// <summary>
+    /// The next number in the order in which the connections of workers arrive. A route
+    /// takes one before it answers the upgrade, for the answer may take longer than the
+    /// worker waits: it comes back, and its older connection is registered after the newer.
+    /// </summary>
+    internal static long NextArrival() => Interlocked.Increment(ref _arrivals);
+
+    /// <summary>
+    /// Make <paramref name="ws"/> the worker of a session, in place of any other. False if
+    /// there are too many workers. A lease lives on until it ends, whoever comes and goes: a
+    /// worker that connects meanwhile is told to pause before anything else reaches it.
+    /// </summary>
+    /// <param name="workerId">The session.</param>
+    /// <param name="ws">The connection.</param>
+    /// <param name="ct">Ends the wait for what another one still does.</param>
+    /// <param name="arrival">What <see cref="NextArrival"/> gave the connection; without one it arrives now.</param>
+    /// <exception cref="WorkerReplacedException">One that arrived later stands, and is not to be displaced.</exception>
     public async Task<bool> RegisterWorkerAsync(
         string workerId,
         IWorkerWs ws,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        long? arrival = null)
     {
+        var arrived = arrival ?? NextArrival();
         var reservation = "worker-replacement-" + Guid.NewGuid().ToString("N");
         TaskCompletionSource? completion = null;
         PendingLifecycleTransition? lifecycleTransition = null;
         IWorkerWs? predecessor = null;
-        var mustResume = false;
-        var ownershipLost = false;
+        HijackLease? pausedFor = null;
+        var isLeased = false;
         OwnershipPublicationToken? ownershipPublication = null;
         var replacementReady = false;
         try
@@ -77,6 +98,7 @@ public sealed partial class ConnectionManager
                     // waits: it is preserveOnWorkerClear (a worker clear re-activates
                     // rather than clears it) and only this method completes it.
                     if (ReferenceEquals(st.WorkerWs, ws)) return true;
+                    if (st.WorkerWs is not null && arrived < st.WorkerArrival) throw new WorkerReplacedException();
                     if (st.DisconnectResumeCompletion is { IsCompleted: false } lifecycleCompletion
                         && (completion is null
                             || !ReferenceEquals(lifecycleCompletion, completion.Task)))
@@ -112,40 +134,58 @@ public sealed partial class ConnectionManager
                     }
                     else
                     {
+                        var lease = st.Lease();
+                        _ = lease.Expire(_hub.Clock.Monotonic());
+                        isLeased = lease.IsActive(_hub.Clock.Monotonic());
                         predecessor = st.WorkerWs;
-                        if (predecessor is not null)
+                        if (predecessor is not null && completion is null)
                         {
-                            mustResume = st.HijackSession is not null
-                                || st.HijackOwner is not null
-                                || st.PendingPauseObligation is not null;
-                            ownershipLost = st.HijackSession is not null || st.HijackOwner is not null;
-                            st.HijackSession = null;
-                            st.HijackOwner = null;
-                            st.HijackOwnerExpiresAt = null;
-                            st.PendingDashboardBrowser = null;
-                            st.PendingDashboardOwnershipVersion = null;
-                            st.PendingPauseReservation = null;
-                            st.PendingPauseObligation = null;
-                            st.HijackOwnershipVersion++;
-                            if (ownershipLost)
-                            {
-                                ownershipPublication = OwnershipPublicationToken.Released(
-                                    workerId, st.HijackOwnershipVersion);
-                            }
-                            if (completion is null)
-                            {
-                                lifecycleTransition = LifecycleTransitionCoordinator.ReserveActive(
-                                    st, reservation, preserveOnWorkerClear: true);
-                                completion = lifecycleTransition.Completion;
-                            }
+                            lifecycleTransition = LifecycleTransitionCoordinator.ReserveActive(
+                                st, reservation, preserveOnWorkerClear: true);
+                            completion = lifecycleTransition.Completion;
                         }
-                        st.WorkerWs = ws;
-                        st.LastActivityAt = _hub.Clock.Monotonic();
-                        break;
+
+                        if (!isLeased || ws.IsTunnel || pausedFor is not null)
+                        {
+                            var wasLeased = !st.Lease().IsIdle;
+                            st.ApplyLease(isLeased ? lease : new HijackLease());
+                            if (!isLeased && predecessor is not null)
+                            {
+                                st.PendingDashboardBrowser = null;
+                                st.PendingDashboardOwnershipVersion = null;
+                                st.PendingPauseReservation = null;
+                                st.PendingPauseObligation = null;
+                                st.HijackOwnershipVersion++;
+                                if (wasLeased)
+                                {
+                                    ownershipPublication = OwnershipPublicationToken.Released(
+                                        workerId, st.HijackOwnershipVersion);
+                                }
+                            }
+
+                            if (st.IsTunnelWorker || ws.IsTunnel) st.LastSnapshot = null;
+                            st.WorkerWs = ws;
+                            ScreenForOne.ForgetWhoWaits(st); // It is asked for a screen for everybody.
+                            st.WorkerArrival = arrived;
+                            st.LastActivityAt = _hub.Clock.Monotonic();
+                            break;
+                        }
+
+                        pausedFor = lease;
                     }
                 }
 
-                await pendingCompletion!.WaitAsync(ct).ConfigureAwait(false);
+                if (pendingCompletion is null)
+                {
+                    // Before it stands, so that nothing else reaches it first. Not under the
+                    // lock, for it may take a while: what changed meanwhile is looked at again.
+                    // Until then the transition keeps everybody waiting who types or lets go.
+                    await TellAsync(ws, PauseFrame(pausedFor!), ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    continue;
+                }
+
+                await pendingCompletion.WaitAsync(ct).ConfigureAwait(false);
                 if (waitedForPause
                     && AfterReplacementPauseFenceWait is { } afterPauseWait)
                 {
@@ -162,6 +202,13 @@ public sealed partial class ConnectionManager
             }
         }
 
+        if (pausedFor is not null && !isLeased)
+        {
+            // The lease ran out while it was told of it, and nobody else has it go on.
+            await TellAsync(ws, HijackLeaseManager.ResumeFrame("lease-expired", _hub.Clock.Wall()), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+
         if (predecessor is null)
         {
             if (completion is not null)
@@ -172,30 +219,14 @@ public sealed partial class ConnectionManager
         }
         try
         {
-            if (mustResume)
-            {
-                using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                bounded.CancelAfter(_hub.BrowserSendTimeout);
-                try
-                {
-                    var encoded = ControlChannelCodec.EncodeControlFrame(
-                        HijackLeaseManager.ResumeFrame("worker-replaced", _hub.Clock.Wall()));
-                    await predecessor.SendTextAsync(encoded, bounded.Token)
-                        .WaitAsync(_hub.BrowserSendTimeout, ct).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // Replacement remains authoritative even if the displaced transport cannot resume.
-                }
-            }
-        }
-        finally
-        {
             if (ownershipPublication is not null)
             {
                 await PublishOwnershipLostAsync(ownershipPublication).ConfigureAwait(false);
             }
-            if (predecessor is IAbortableBrowserWs abortable) abortable.Abort();
+            predecessor.Replaced();
+        }
+        finally
+        {
             lock (_hub.SharedLock)
             {
                 var st = _hub.Registry.Get(workerId);
@@ -210,6 +241,40 @@ public sealed partial class ConnectionManager
             completion?.TrySetResult();
         }
         return true;
+    }
+
+    /// <summary>Tells a worker that has just connected of the lease that lives.</summary>
+    private Dictionary<string, object?> PauseFrame(HijackLease lease)
+    {
+        if (lease.IsRestActive(_hub.Clock.Monotonic()))
+        {
+            return HijackLeaseManager.PauseFrame(lease.Session!.Owner, lease.Session.HijackId, _hub.Clock.Wall());
+        }
+
+        return new()
+        {
+            ["type"] = "control",
+            ["action"] = "pause",
+            ["owner"] = "dashboard",
+            ["lease_s"] = 0,
+            ["ts"] = _hub.Clock.Wall(),
+        };
+    }
+
+    /// <summary>Send a worker that has just connected a control frame. One that is gone already ends soon.</summary>
+    private async Task TellAsync(IWorkerWs worker, Dictionary<string, object?> frame, CancellationToken ct)
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(_hub.BrowserSendTimeout);
+        try
+        {
+            await worker.SendTextAsync(ControlChannelCodec.EncodeControlFrame(frame), bounded.Token)
+                .WaitAsync(_hub.BrowserSendTimeout, ct).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            _hub.Log("debug", $"worker_not_told action={frame["action"]} error={error.GetType().Name}");
+        }
     }
 
     private void CompleteWorkerReplacementReservation(
@@ -344,6 +409,9 @@ public sealed partial class ConnectionManager
             blocked = wouldLower && (st.InputModeSetByOperator || _hub.State.IsHijacked(st));
             if (!blocked)
             {
+                // Raising the mode over an operator's decision retires it: the mode is the
+                // worker's now, which may take it back. Agreeing leaves the decision standing.
+                if (mode != st.InputMode) st.InputModeSetByOperator = false;
                 st.InputMode = mode;
                 if (protocolVersion is not null)
                 {
@@ -390,59 +458,45 @@ public sealed partial class ConnectionManager
         }
     }
 
-    public void UpdateLastSnapshot(string workerId, Dictionary<string, object?> snapshot)
-    {
-        lock (_hub.SharedLock)
-        {
-            var st = _hub.Registry.Get(workerId);
-            if (st is null) return;
-            st.LastSnapshot = new Dictionary<string, object?>(snapshot);
-            st.LastActivityAt = _hub.Clock.Monotonic();
-        }
-    }
-
-    public bool UpdateLastSnapshot(
+    /// <summary>
+    /// Keep a worker's screen as the current one and record it as an event. Returns the
+    /// frame to broadcast, with its <c>event_seq</c>; null when the worker was replaced.
+    /// </summary>
+    public Dictionary<string, object?>? CommitSnapshot(
         string workerId,
         IWorkerWs worker,
-        Dictionary<string, object?> snapshot)
-    {
-        lock (_hub.SharedLock)
-        {
-            var st = _hub.Registry.Get(workerId);
-            if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
-            st.LastSnapshot = new Dictionary<string, object?>(snapshot);
-            st.LastActivityAt = _hub.Clock.Monotonic();
-            return true;
-        }
-    }
-
-    /// <summary>Apply a tunnel worker's announced mode only while that transport is current.</summary>
-    public bool TrySetWorkerInputMode(string workerId, IWorkerWs worker, string mode)
-    {
-        lock (_hub.SharedLock)
-        {
-            var st = _hub.Registry.Get(workerId);
-            if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
-            st.InputMode = mode;
-            return true;
-        }
-    }
+        Dictionary<string, object?> snapshot) => _hub.Router.CommitSnapshot(workerId, worker, snapshot);
 
     /// <summary>
-    /// Append an event and touch activity in the same worker-identity critical section.
+    /// Append an event of the worker that stands here, false if another one does. Output keeps
+    /// the session from being idle; that a worker says how it is does not.
     /// </summary>
     public bool TryAppendWorkerEvent(
         string workerId,
         IWorkerWs worker,
         string eventType,
-        Dictionary<string, object?> data)
+        Dictionary<string, object?> data,
+        bool isActivity = true,
+        bool shareScreen = false)
     {
+        var prepared = _hub.Router.Prepare(eventType, data);
         lock (_hub.SharedLock)
         {
             var st = _hub.Registry.Get(workerId);
             if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
-            _hub.Router.AppendEvent(workerId, eventType, data);
-            st.LastActivityAt = _hub.Clock.Monotonic();
+            _hub.Router.Append(workerId, prepared);
+            // A terminal tunnel answers no snapshot requests. Keep a bounded screen
+            // for late joiners without adding a second event to history.
+            if (shareScreen && st.IsTunnelWorker && eventType == "term" && data.GetValueOrDefault("data") is string output)
+            {
+                var before = st.LastSnapshot?.GetValueOrDefault("screen") as string;
+                st.LastSnapshot = new()
+                {
+                    ["type"] = "snapshot", ["screen"] = CodePoints.Last(before + output, 32768), ["ts"] = _hub.Clock.Wall(),
+                };
+            }
+
+            if (isActivity) st.LastActivityAt = _hub.Clock.Monotonic();
             return true;
         }
     }
@@ -477,6 +531,8 @@ public sealed partial class ConnectionManager
         // Neither broadcast below can throw: per-browser send failures are
         // absorbed (and pruned) inside, and CancellationToken.None leaves
         // nothing to cancel, so teardown publication cannot strand successors.
+        // A tunnel's lease ends before the tunnel does, a worker's after it.
+        if (ws.IsTunnel) await TellLeaseEndedAsync().ConfigureAwait(false);
         await BroadcastToBrowsersAsync(
             workerId,
             new Dictionary<string, object?>
@@ -486,21 +542,23 @@ public sealed partial class ConnectionManager
                 ["ts"] = _hub.Clock.Wall(),
             },
             CancellationToken.None).ConfigureAwait(false);
+        if (!ws.IsTunnel) await TellLeaseEndedAsync().ConfigureAwait(false);
+        return result;
 
-        try
+        async Task TellLeaseEndedAsync()
         {
-            if (ownershipPublication is not null)
+            if (ownershipPublication is null) return;
+            try
             {
                 _hub.State.NotifyHijackChanged(ownershipPublication);
             }
-        }
-        catch
-        {
-            // Host callbacks cannot make authoritative teardown fail.
-        }
+            catch
+            {
+                // Host callbacks cannot make authoritative teardown fail.
+            }
 
-        await BroadcastHijackStateAsync(workerId, CancellationToken.None).ConfigureAwait(false);
-        return result;
+            await BroadcastHijackStateAsync(workerId, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     private (bool Reconciled, bool WasHijacked) DeregisterWorkerLocked(
@@ -517,7 +575,9 @@ public sealed partial class ConnectionManager
         }
 
         var wasHijacked = st.HijackSession is not null || st.HijackOwner is not null;
+        if (st.IsTunnelWorker) st.LastSnapshot = null;
         st.WorkerWs = null;
+        ScreenForOne.ForgetWhoWaits(st);
         st.HijackSession = null;
         st.HijackOwner = null;
         st.HijackOwnerExpiresAt = null;
@@ -552,7 +612,15 @@ public sealed partial class ConnectionManager
         // replacement. Its route's subsequent online mark therefore wins.
         LifecycleTransitionCoordinator.Clear(st);
         pendingPauseCompletion?.TrySetResult();
+        EndStreams(workerId);
         return (true, wasHijacked);
+    }
+
+    /// <summary>Tell whoever follows the events of a worker that it has gone.</summary>
+    private void EndStreams(string workerId)
+    {
+        _hub.EventBus.CloseWorker(workerId);
+        _hub.OperationBus.CloseWorker(workerId);
     }
 
     public bool DisconnectWorker(string workerId)
@@ -561,8 +629,14 @@ public sealed partial class ConnectionManager
         {
             var st = _hub.Registry.Get(workerId);
             if (st?.WorkerWs is null) return false;
+            if (st.IsTunnelWorker) st.LastSnapshot = null;
             st.WorkerWs = null;
+            ScreenForOne.ForgetWhoWaits(st);
+            EndStreams(workerId);
             return true;
         }
     }
 }
+
+/// <summary>A newer connection of the worker stands.</summary>
+public sealed class WorkerReplacedException() : Exception("a newer connection of the worker stands");

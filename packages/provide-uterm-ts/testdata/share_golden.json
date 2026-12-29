@@ -731,37 +731,32 @@
   ],
   "bridges": [
     {
-      "name": "both sides quiet",
+      "name": "the pty ending",
       "reads": [
         ""
       ],
-      "receives": [
-        ""
-      ],
+      "receives": [],
       "is_attach": false,
+      "lost": false,
       "log": [
         [
           "read",
           4096,
           ""
-        ],
-        [
-          "recv",
-          ""
         ]
       ]
     },
     {
-      "name": "a byte each way",
+      "name": "the pty ending after a byte each way",
       "reads": [
         "hi",
         ""
       ],
       "receives": [
-        "there",
-        ""
+        "01007468657265"
       ],
       "is_attach": false,
+      "lost": false,
       "log": [
         [
           "read",
@@ -773,74 +768,103 @@
           "01006869"
         ],
         [
-          "read",
-          4096,
-          ""
-        ],
-        [
           "recv",
-          "there"
+          "01007468657265"
         ],
         [
           "write",
           "there"
         ],
         [
-          "recv",
+          "read",
+          4096,
           ""
         ]
       ]
     },
     {
-      "name": "the pty closing first",
+      "name": "the pty ending, attached",
       "reads": [
+        "hi",
         ""
       ],
       "receives": [
-        "a",
-        "b",
-        ""
+        "01007468657265"
       ],
-      "is_attach": false,
+      "is_attach": true,
+      "lost": false,
       "log": [
         [
           "read",
           4096,
-          ""
+          "hi"
+        ],
+        [
+          "send",
+          "01006869"
         ],
         [
           "recv",
-          "a"
+          "01007468657265"
         ],
         [
-          "write",
-          "a"
+          "write_local",
+          "there"
         ],
         [
-          "recv",
-          "b"
-        ],
-        [
-          "write",
-          "b"
-        ],
-        [
-          "recv",
+          "read",
+          4096,
           ""
         ]
       ]
     },
     {
-      "name": "the socket closing first",
+      "name": "the pty failing",
       "reads": [
         "a",
-        "b",
-        ""
+        null
+      ],
+      "receives": [
+        "010062"
+      ],
+      "is_attach": false,
+      "lost": false,
+      "log": [
+        [
+          "read",
+          4096,
+          "a"
+        ],
+        [
+          "send",
+          "010061"
+        ],
+        [
+          "recv",
+          "010062"
+        ],
+        [
+          "write",
+          "b"
+        ],
+        [
+          "read",
+          4096,
+          null
+        ]
+      ]
+    },
+    {
+      "name": "the socket ending",
+      "reads": [
+        "a",
+        "b"
       ],
       "receives": [
         ""
       ],
       "is_attach": false,
+      "lost": true,
       "log": [
         [
           "read",
@@ -861,32 +885,6 @@
           "010062"
         ],
         [
-          "read",
-          4096,
-          ""
-        ],
-        [
-          "recv",
-          ""
-        ]
-      ]
-    },
-    {
-      "name": "the pty failing",
-      "reads": [
-        null
-      ],
-      "receives": [
-        ""
-      ],
-      "is_attach": false,
-      "log": [
-        [
-          "read",
-          4096,
-          null
-        ],
-        [
           "recv",
           ""
         ]
@@ -894,18 +892,21 @@
     },
     {
       "name": "the socket failing",
-      "reads": [
-        ""
-      ],
+      "reads": [],
       "receives": [
+        "010061",
         null
       ],
       "is_attach": false,
+      "lost": true,
       "log": [
         [
-          "read",
-          4096,
-          ""
+          "recv",
+          "010061"
+        ],
+        [
+          "write",
+          "a"
         ],
         [
           "recv",
@@ -915,23 +916,17 @@
     },
     {
       "name": "attached, so the terminal is written to",
-      "reads": [
-        ""
-      ],
+      "reads": [],
       "receives": [
-        "there",
+        "01007468657265",
         ""
       ],
       "is_attach": true,
+      "lost": true,
       "log": [
         [
-          "read",
-          4096,
-          ""
-        ],
-        [
           "recv",
-          "there"
+          "01007468657265"
         ],
         [
           "write_local",
@@ -945,23 +940,17 @@
     },
     {
       "name": "not attached, so the pty is written to",
-      "reads": [
-        ""
-      ],
+      "reads": [],
       "receives": [
-        "there",
+        "01007468657265",
         ""
       ],
       "is_attach": false,
+      "lost": true,
       "log": [
         [
-          "read",
-          4096,
-          ""
-        ],
-        [
           "recv",
-          "there"
+          "01007468657265"
         ],
         [
           "write",
@@ -976,14 +965,14 @@
     {
       "name": "text outside ASCII",
       "reads": [
-        "héllo ☃",
-        ""
+        "héllo ☃"
       ],
       "receives": [
-        "☃",
+        "0100e29883",
         ""
       ],
       "is_attach": false,
+      "lost": true,
       "log": [
         [
           "read",
@@ -995,17 +984,114 @@
           "010068c3a96c6c6f20e29883"
         ],
         [
-          "read",
-          4096,
-          ""
-        ],
-        [
           "recv",
-          "☃"
+          "0100e29883"
         ],
         [
           "write",
           "☃"
+        ],
+        [
+          "recv",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "frames that are not for the terminal",
+      "reads": [],
+      "receives": [
+        "00007b7d",
+        "02006162",
+        "03007b2274797065223a22687474705f616374696f6e227d",
+        "010078",
+        ""
+      ],
+      "is_attach": false,
+      "lost": true,
+      "log": [
+        [
+          "recv",
+          "00007b7d"
+        ],
+        [
+          "recv",
+          "02006162"
+        ],
+        [
+          "recv",
+          "03007b2274797065223a22687474705f616374696f6e227d"
+        ],
+        [
+          "recv",
+          "010078"
+        ],
+        [
+          "write",
+          "x"
+        ],
+        [
+          "recv",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "messages without a payload, or without a header",
+      "reads": [],
+      "receives": [
+        "0100",
+        "0101",
+        "01",
+        "010078",
+        ""
+      ],
+      "is_attach": false,
+      "lost": true,
+      "log": [
+        [
+          "recv",
+          "0100"
+        ],
+        [
+          "recv",
+          "0101"
+        ],
+        [
+          "recv",
+          "01"
+        ],
+        [
+          "recv",
+          "010078"
+        ],
+        [
+          "write",
+          "x"
+        ],
+        [
+          "recv",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "a payload that looks like a frame",
+      "reads": [],
+      "receives": [
+        "0100020078",
+        ""
+      ],
+      "is_attach": false,
+      "lost": true,
+      "log": [
+        [
+          "recv",
+          "0100020078"
+        ],
+        [
+          "write",
+          "\u0002\u0000x"
         ],
         [
           "recv",

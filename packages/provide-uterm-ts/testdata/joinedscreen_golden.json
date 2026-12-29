@@ -1,0 +1,736 @@
+{
+  "first": "first",
+  "lost_after_s": 5.0,
+  "scenarios": [
+    {
+      "name": "the stored screen is old",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "present",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 2,
+          "last": "first",
+          "output": "more",
+          "shown": {
+            "a": [
+              [
+                "term",
+                "more"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "during the hijack of somebody else",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "holder",
+          "last": "first",
+          "shown": {
+            "holder": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "first",
+          "shown": {
+            "holder": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "hijacks": "holder",
+          "last": "first",
+          "shown": {}
+        },
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 1,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "present",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 2,
+          "last": "for everybody",
+          "screen": "for everybody",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "for everybody"
+              ]
+            ],
+            "holder": [
+              [
+                "snapshot",
+                "for everybody"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "output on the way to the answer",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "here",
+          "last": "first",
+          "shown": {
+            "here": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 2,
+          "last": "first",
+          "output": "x",
+          "shown": {
+            "a": [
+              [
+                "term",
+                "x"
+              ]
+            ],
+            "here": [
+              [
+                "term",
+                "x"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 2,
+          "last": "first",
+          "screen": "with x",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "with x"
+              ]
+            ],
+            "here": [
+              [
+                "snapshot",
+                "with x"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 3,
+          "last": "first",
+          "output": "y",
+          "shown": {
+            "a": [
+              [
+                "term",
+                "y"
+              ]
+            ],
+            "here": [
+              [
+                "term",
+                "y"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "many at once",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "joins": "b",
+          "last": "first",
+          "shown": {
+            "b": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "joins": "c",
+          "last": "first",
+          "shown": {
+            "c": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "present",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ],
+            "b": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ],
+            "c": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "d",
+          "last": "first",
+          "shown": {
+            "d": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 1,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "later",
+          "shown": {
+            "d": [
+              [
+                "snapshot",
+                "later"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a question that is lost",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "seconds": 4.5,
+          "shown": {}
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "joins": "b",
+          "last": "first",
+          "shown": {
+            "b": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "seconds": 0.5,
+          "shown": {}
+        },
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "c",
+          "last": "first",
+          "shown": {
+            "c": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "present",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ],
+            "b": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ],
+            "c": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 1,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "again",
+          "shown": {}
+        }
+      ]
+    },
+    {
+      "name": "whoever asked left again",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "leaves": "a",
+          "shown": {}
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "joins": "b",
+          "last": "first",
+          "shown": {
+            "b": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "present",
+          "shown": {
+            "b": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "nobody waits any more",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "leaves": "a",
+          "shown": {}
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "present",
+          "shown": {}
+        }
+      ]
+    },
+    {
+      "name": "a worker that does not say what it answers",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "here",
+          "last": "first",
+          "shown": {
+            "here": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "x",
+          "shown": {
+            "here": [
+              [
+                "snapshot",
+                "x"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 2,
+          "last": "present",
+          "screen": "present",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ],
+            "here": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ids of other questions",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": "r1",
+          "asked": 0,
+          "events": 2,
+          "last": "1",
+          "screen": "1",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": "",
+          "asked": 0,
+          "events": 3,
+          "last": "2",
+          "screen": "2",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": "Join:x",
+          "asked": 0,
+          "events": 4,
+          "last": "3",
+          "screen": "3",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "3"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": "join:",
+          "asked": 0,
+          "events": 4,
+          "last": "3",
+          "screen": "4",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "4"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 0,
+          "asked": 0,
+          "events": 4,
+          "last": "3",
+          "screen": "5",
+          "shown": {}
+        }
+      ]
+    },
+    {
+      "name": "another worker",
+      "steps": [
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "a",
+          "last": "first",
+          "shown": {
+            "a": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "shown": {},
+          "worker_again": true
+        },
+        {
+          "asked": 1,
+          "events": 1,
+          "joins": "b",
+          "last": "first",
+          "shown": {
+            "b": [
+              [
+                "snapshot",
+                "first"
+              ]
+            ]
+          }
+        },
+        {
+          "answers": 1,
+          "asked": 0,
+          "events": 1,
+          "last": "first",
+          "screen": "present",
+          "shown": {
+            "b": [
+              [
+                "snapshot",
+                "present"
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

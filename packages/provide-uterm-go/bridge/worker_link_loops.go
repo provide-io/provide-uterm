@@ -14,6 +14,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // enqueueHello queues the worker_hello handshake frame. Port of the
@@ -24,9 +25,12 @@ func (b *TermBridge) enqueueHello() {
 		"max":       MaxProtocolVersion,
 		"preferred": PreferredProtocolVersion,
 	}
+	b.mu.Lock()
+	mode := b.inputMode
+	b.mu.Unlock()
 	payload := map[string]any{
 		"type":       "worker_hello",
-		"input_mode": b.inputMode,
+		"input_mode": mode,
 		"ts":         nowTS(),
 		"protocol":   protocol,
 	}
@@ -88,6 +92,27 @@ func (b *TermBridge) settleLoop(ctx context.Context, cancel context.CancelFunc) 
 	}
 }
 
+// endLoop ends the connection when the worker's session has ended by itself, once
+// everything it said was sent, and its last screen after that.
+func (b *TermBridge) endLoop(ctx context.Context, ended <-chan struct{}) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-ended:
+	}
+	last := []queuedFrame{{last: true}}
+	if frame := b.snapshotFrame(); frame != nil && !b.screensOnRequest {
+		last = []queuedFrame{{control: frame}, {last: true}}
+	}
+	for _, frame := range last {
+		select {
+		case b.sendQ <- frame:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 // sendLoop drains the send queue onto the socket. Port of _send_loop.
 func (b *TermBridge) sendLoop(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn) {
 	defer cancel()
@@ -96,6 +121,11 @@ func (b *TermBridge) sendLoop(ctx context.Context, cancel context.CancelFunc, co
 		case <-ctx.Done():
 			return
 		case f := <-b.sendQ:
+			if f.last {
+				b.setConnErr(ErrUpstreamEnded)
+				_ = conn.Close(websocket.StatusNormalClosure, "")
+				return
+			}
 			payload, err := encodeQueuedFrame(f)
 			if err != nil {
 				// Serialization failure: skip the bad message rather than
@@ -134,9 +164,12 @@ func (b *TermBridge) recvLoop(ctx context.Context, cancel context.CancelFunc, co
 
 	decoder := controlchannel.NewDecoder(controlchannel.DecoderOptions{MaxControlPayloadBytes: b.maxWSMessageBytes})
 	for {
-		msgType, raw, err := conn.Read(ctx)
+		msgType, raw, err := wsalive.Read(ctx, conn)
 		if err != nil {
 			b.logger.Debug("recv_loop_read_error", "worker_id", b.workerID, "error", err.Error())
+			if websocket.CloseStatus(err) == WorkerReplacedCloseCode {
+				err = ErrReplaced
+			}
 			b.setConnErr(err)
 			return
 		}
@@ -184,7 +217,7 @@ func (b *TermBridge) dispatchControl(ctx context.Context, msg map[string]any) {
 	mtype, _ := msg["type"].(string)
 	switch mtype {
 	case "snapshot_req":
-		b.sendSnapshot()
+		b.sendScreen(msg["req_id"])
 	case "control":
 		switch action, _ := msg["action"].(string); action {
 		case "pause":
@@ -217,12 +250,74 @@ func (b *TermBridge) dispatchControl(ctx context.Context, msg map[string]any) {
 	}
 }
 
-// sendSnapshot queues a snapshot frame from the live emulator or the cached
-// latest snapshot. Port of _send_snapshot (routed through the send queue).
-func (b *TermBridge) sendSnapshot() {
-	if frame := b.snapshotFrame(); frame != nil {
+// Repaint sends the screen as it is: for a change that no output made.
+func (b *TermBridge) Repaint() { b.sendSnapshot() }
+
+// Say sends frames of the worker's own, in their order: control frames, and "term" for
+// what a terminal is to print.
+func (b *TermBridge) Say(frames []map[string]any) {
+	for _, frame := range frames {
+		if output, printed := frame["data"].(string); printed && frame["type"] == "term" {
+			b.enqueueOutput(output)
+			continue
+		}
 		b.enqueue(queuedFrame{control: frame})
 	}
+}
+
+// stepper is a session that says when its screen is as its output so far has it: it
+// neither prints nor says anything while do runs.
+type stepper interface{ InStep(do func()) }
+
+// sendSnapshot has the screen sent, of which nobody asked for in particular.
+func (b *TermBridge) sendSnapshot() { b.sendScreen(nil) }
+
+// sendScreen queues a snapshot frame from the live emulator or the cached
+// latest snapshot, and with it reqID, that of the question that it answers, if it is an
+// answer. What it shows is before it in the queue and nothing else is, so that a viewer
+// neither misses anything nor has it twice. Port of _send_snapshot (routed through the
+// send queue).
+func (b *TermBridge) sendScreen(reqID any) {
+	send := func() {
+		frame := b.snapshotFrame()
+		if frame == nil {
+			return
+		}
+		if reqID != nil {
+			frame["req_id"] = reqID
+		}
+		b.enqueue(queuedFrame{control: frame})
+	}
+	if session, steps := b.worker.Session().(stepper); steps {
+		session.InStep(send)
+		return
+	}
+	send()
+}
+
+// defaultPushDelay is defaults.SnapshotPushDebounceS as a duration.
+var defaultPushDelay = time.Duration(defaults.SnapshotPushDebounceS * float64(time.Second))
+
+// screenChanged has the screen sent once pushDelay is over, unasked: what the
+// hub answers a reader with is the last screen it was sent. The changes until
+// then are on that screen; one that comes while it is taken has it sent again.
+// Port of _schedule_snapshot_push.
+func (b *TermBridge) screenChanged() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.screensOnRequest || b.pushArmed || !b.running {
+		return
+	}
+	b.pushArmed = true
+	time.AfterFunc(b.pushDelay, func() {
+		b.mu.Lock()
+		b.pushArmed = false
+		running := b.running
+		b.mu.Unlock()
+		if running {
+			b.sendSnapshot()
+		}
+	})
 }
 
 // snapshotFrame is the snapshot frame sendSnapshot sends, from the live

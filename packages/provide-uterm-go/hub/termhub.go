@@ -9,6 +9,10 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
 
 // TermHubConfig configures a [TermHub]. Every field is optional; a zero value
@@ -25,20 +29,25 @@ type TermHubConfig struct {
 	BrowserControlRateLimitPerSec float64
 	RestAcquireRateLimitPerSec    float64
 	RestSendRateLimitPerSec       float64
-	WorkerToken                   *string
-	WorkerFrameOnInvalid          string
-	EventDequeMaxlen              int
-	ResumeStore                   ResumeTokenStore
-	ResumeTTLS                    float64
-	EventBus                      *EventBus
-	WSIdleTimeoutS                float64
-	PolicyGate                    PolicyGate
-	IdentityProvider              IdentityProvider
+	// WorkerToken is what a worker has to present; nil or blank is none.
+	WorkerToken *string
+	// AllowWorkersWithoutToken admits every worker while there is no WorkerToken.
+	// Whoever reaches such a hub can then answer for any session; without it the
+	// hub admits none.
+	AllowWorkersWithoutToken bool
+	JoinScreenTimeout        string
+	WorkerFrameOnInvalid     string
+	EventDequeMaxlen         int
+	ResumeStore              ResumeTokenStore
+	ResumeTTLS               float64
+	EventBus                 *EventBus
+	WSIdleTimeoutS           float64
+	PolicyGate               PolicyGate
+	IdentityProvider         IdentityProvider
 	// DelegateRoles selects principal-role passthrough (Python default True).
 	// nil → true.
 	DelegateRoles              *bool
 	OutputPolicyGate           OutputPolicyGate
-	Redactor                   Redactor
 	BehavioralAuditGate        BehavioralAuditGate
 	BehavioralThresholds       BehavioralThresholds
 	BehavioralAuditIntervalS   float64
@@ -79,8 +88,15 @@ type TermHub struct {
 	Conn      *ConnectionManager
 	Presence  *PresenceManager
 
+	// MayDecide reports whether the approval routes would let the principal of a
+	// browser decide about a request; nil lets nobody. An admin of the one session, by
+	// a share link say, is not one of them. Set it before the hub serves. It runs
+	// outside the lock.
+	MayDecide func(BrowserConn, *ApprovalRequest) bool
+
 	lock     *sync.Mutex
 	registry *WorkerRegistry
+	arrivals atomic.Uint64
 	clock    Clock
 	logger   *slog.Logger
 
@@ -91,6 +107,7 @@ type TermHub struct {
 	maxEventDataChars             int
 	browserRateLimitPerSec        float64
 	browserControlRateLimitPerSec float64
+	joinScreenTimeout             string
 	workerFrameOnInvalid          string
 	eventDequeMaxlen              int
 	resumeTTLS                    float64
@@ -99,6 +116,7 @@ type TermHub struct {
 	maxWorkers                    int
 	behavioralAuditIntervalS      float64
 	workerToken                   *string
+	allowWorkersWithoutToken      bool
 	delegateRoles                 bool
 
 	// Optional collaborators.
@@ -106,7 +124,6 @@ type TermHub struct {
 	resumeStore         ResumeTokenStore
 	policyGate          PolicyGate
 	outputPolicyGate    OutputPolicyGate
-	redactor            Redactor
 	behavioralAuditGate BehavioralAuditGate
 	behavioralThresh    BehavioralThresholds
 	telemetrySink       TelemetrySink
@@ -122,10 +139,7 @@ type TermHub struct {
 	wsToResumeToken        map[BrowserConn]string
 	resumeTokenDetached    map[string]chan struct{}
 	startupPendingBrowsers map[BrowserConn]bool
-	// Frames that arrived while a browser was still inside its startup
-	// window, in arrival order. See survivesStartupWindow for which frames
-	// are held and why the rest are still dropped.
-	startupPendingFrames   map[BrowserConn][]map[string]any
+	startupPendingFrames   map[BrowserConn]*startupBacklog
 	pausedBrowsers         map[BrowserConn]bool
 	holdBuffers            map[BrowserConn]string
 	principalBrowserCounts map[string]int
@@ -169,6 +183,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 	lock := &sync.Mutex{}
 	registry := NewWorkerRegistry()
 	clock := orDefaultClock(cfg.Clock)
+	registry.Now = clock.Monotonic
 	logger := loggerOrDefault(cfg.Logger)
 
 	delegate := true
@@ -201,9 +216,10 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		maxWSMessageBytes:             clampMin(defInt(cfg.MaxWSMessageBytes, 1_048_576), 1024),
 		maxInputChars:                 maxInputChars,
 		maxBufferChars:                maxBufferChars,
-		maxEventDataChars:             clampMin(defInt(cfg.MaxEventDataChars, 8192), 256),
+		maxEventDataChars:             clampMin(defInt(cfg.MaxEventDataChars, defaults.MaxEventDataChars), 256),
 		browserRateLimitPerSec:        defF(cfg.BrowserRateLimitPerSec, 30),
 		browserControlRateLimitPerSec: clampMinF(defF(cfg.BrowserControlRateLimitPerSec, 10), 0.1),
+		joinScreenTimeout:             orString(cfg.JoinScreenTimeout, "keep"),
 		workerFrameOnInvalid:          orString(cfg.WorkerFrameOnInvalid, "drop"),
 		eventDequeMaxlen:              clampMin(defInt(cfg.EventDequeMaxlen, 2000), 1),
 		resumeTTLS:                    clampMinF(defF(cfg.ResumeTTLS, 300), 1),
@@ -212,13 +228,13 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		maxWorkers:                    clampMin(defInt(cfg.MaxWorkers, 10000), 1),
 		behavioralAuditIntervalS:      clampMinF(defF(cfg.BehavioralAuditIntervalS, 30), 1),
 		workerToken:                   cfg.WorkerToken,
+		allowWorkersWithoutToken:      cfg.AllowWorkersWithoutToken,
 		delegateRoles:                 delegate,
 
 		eventBus:            cfg.EventBus,
 		resumeStore:         cfg.ResumeStore,
 		policyGate:          policyGate,
 		outputPolicyGate:    cfg.OutputPolicyGate,
-		redactor:            cfg.Redactor,
 		behavioralAuditGate: auditGate,
 		behavioralThresh:    cfg.BehavioralThresholds,
 		telemetrySink:       cfg.TelemetrySink,
@@ -232,7 +248,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		wsToResumeToken:        map[BrowserConn]string{},
 		resumeTokenDetached:    map[string]chan struct{}{},
 		startupPendingBrowsers: map[BrowserConn]bool{},
-		startupPendingFrames:   map[BrowserConn][]map[string]any{},
+		startupPendingFrames:   map[BrowserConn]*startupBacklog{},
 		pausedBrowsers:         map[BrowserConn]bool{},
 		holdBuffers:            map[BrowserConn]string{},
 		principalBrowserCounts: map[string]int{},
@@ -245,6 +261,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		clock,
 	)
 	h.Approvals = NewInMemoryApprovalStore(clock)
+	h.Approvals.OnExpired = h.settleExpiredApproval
 	h.State = NewStateStore(StateStoreConfig{
 		Registry:           registry,
 		Lock:               lock,
@@ -279,11 +296,19 @@ func (h *TermHub) EventBus() *EventBus { return h.eventBus }
 // ResumeStore returns the configured resume-token store (nil when unset).
 func (h *TermHub) ResumeStore() ResumeTokenStore { return h.resumeStore }
 
+// ResumeTTLS is how long a resume token is good for, in seconds.
+func (h *TermHub) ResumeTTLS() float64 { return h.resumeTTLS }
+
 // WorkerFrameOnInvalid returns the malformed-worker-frame policy ("drop"|"reject").
 func (h *TermHub) WorkerFrameOnInvalid() string { return h.workerFrameOnInvalid }
 
 // MaxWSMessageBytes returns the configured inbound WS frame cap.
 func (h *TermHub) MaxWSMessageBytes() int { return h.maxWSMessageBytes }
+
+// WSIdleTimeout is how long a WebSocket may be idle.
+func (h *TermHub) WSIdleTimeout() time.Duration {
+	return time.Duration(h.wsIdleTimeoutS * float64(time.Second))
+}
 
 // MaxInputChars returns the configured per-input-frame char cap.
 func (h *TermHub) MaxInputChars() int { return h.maxInputChars }

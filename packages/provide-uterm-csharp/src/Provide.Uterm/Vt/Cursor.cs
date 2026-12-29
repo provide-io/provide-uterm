@@ -174,8 +174,15 @@ public partial class Screen
         }
     }
 
+    internal int SavepointCount => _savepoints.Count;
+
     public void SaveCursor()
     {
+        if (_savepoints.Count == Limits.MaxSavepoints)
+        {
+            _savepoints.RemoveAt(0);
+        }
+
         _savepoints.Add(new Savepoint
         {
             Cursor = _cursor,

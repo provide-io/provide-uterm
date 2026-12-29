@@ -7,7 +7,7 @@
 Part of the ``tunnels.py`` 4.98% repair (see the header of
 ``test_routes_tunnels_connect_mutation_killing.py`` for why this whole module
 went unmutated until 9bc4dd0c un-decorated it). Split three ways for the
-777-line cap: scrubbing + quick-connect, this file, and the revoke/rotate pair.
+777-line cap: quick-connect, this file, and the revoke/rotate pair.
 
 ``create_tunnel`` mints the bearer tokens that grant access to a shared
 terminal, so most of what is pinned here is security-load-bearing:
@@ -35,6 +35,8 @@ import pytest
 from fastapi import HTTPException
 
 from provide.uterm.server.registry import SessionValidationError
+
+from .tenant_helpers import authz_in_tenant
 
 MODULE = "provide.uterm.server.routes.tunnels"
 _FIXED_UUID = uuid_mod.UUID("0123456789abcdef0123456789abcdef")
@@ -83,14 +85,14 @@ def _request(
         uterm_tunnel_tokens=tokens if tokens is not None else {},
         uterm_tunnel_invites=invites if invites is not None else {},
     )
-    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=subject_id))
+    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id="globex", subject_id=subject_id))
     req.base_url = base_url
     req.client = SimpleNamespace(host=client_host) if client_host is not None else None
     return req
 
 
 def _authz(*, can_create: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_create_session = AsyncMock(return_value=can_create)
     return az
 
@@ -274,9 +276,9 @@ class TestCreateTunnelNaming:
         env = await _run_create({})
         assert env.result["tunnel_type"] == "terminal"
 
-    async def test_tunnel_type_is_taken_from_the_payload_and_stripped(self) -> None:
+    async def test_tunnel_type_is_taken_from_the_payload_as_it_is(self) -> None:
         env = await _run_create({"tunnel_type": "  http  "})
-        assert env.result["tunnel_type"] == "http"
+        assert env.result["tunnel_type"] == "  http  "
 
     async def test_display_name_defaults_to_tunnel(self) -> None:
         env = await _run_create({})
@@ -429,6 +431,7 @@ class TestCreateTunnelSession:
             "auto_start": False,
             "ephemeral": True,
             "owner": "carol",
+            "tenant_id": "globex",
             "visibility": "private",
             "recording_enabled": True,
         }
@@ -497,7 +500,9 @@ class TestCreateTunnelAudit:
         env.audit.assert_called_once_with(
             "tunnel.create",
             principal="dana",
+            tenant_id="globex",
             session_id=_FIXED_TID,
+            session_tenant_id="globex",
             source_ip="10.0.0.9",
             detail={"tunnel_type": "http", "ttl_s": 900},
         )

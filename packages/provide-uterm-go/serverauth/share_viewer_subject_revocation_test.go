@@ -28,7 +28,7 @@ func TestASubjectCutoffRefusesThatSubjectsTokensUpToIt(t *testing.T) {
 		revoked bool
 	}{{499, true}, {500, true}, {500.5, true}, {501, false}}
 	for _, c := range cases {
-		s := &AuthorizationService{}
+		s := NewAuthorizationService()
 		if cutoff, err := s.RevokeShareViewerSubject("s1", "share:s1:a", 500.5); err != nil || cutoff != 500.5 {
 			t.Fatalf("revoke = %v, %v", cutoff, err)
 		}
@@ -42,7 +42,7 @@ func TestASubjectCutoffRefusesThatSubjectsTokensUpToIt(t *testing.T) {
 }
 
 func TestASubjectCutoffLeavesTheSessionsOtherViewersAlone(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 500)
 	if s.ShareViewerRevoked(share("share:s1:b", 1.0), "s1") {
 		t.Error("another subject of the session was refused")
@@ -59,7 +59,7 @@ func TestASubjectCutoffLeavesTheSessionsOtherViewersAlone(t *testing.T) {
 }
 
 func TestASubjectCutoffRefusesATokenWithoutANumericIat(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 500)
 	if !s.ShareViewerRevoked(share("share:s1:a", nil), "s1") {
 		t.Error("a token without iat was admitted")
@@ -67,7 +67,7 @@ func TestASubjectCutoffRefusesATokenWithoutANumericIat(t *testing.T) {
 }
 
 func TestASubjectCutoffNeverRefusesAnyoneButAShareViewer(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 500)
 	operator := share("share:s1:a", 1.0)
 	operator.Roles = NewSet("viewer", "operator")
@@ -77,7 +77,7 @@ func TestASubjectCutoffNeverRefusesAnyoneButAShareViewer(t *testing.T) {
 }
 
 func TestTheLaterOfTheSessionAndSubjectCutoffsDecides(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewers("s1", 300)
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 500)
 	if !s.ShareViewerRevoked(share("share:s1:a", 400.0), "s1") {
@@ -93,7 +93,7 @@ func TestTheLaterOfTheSessionAndSubjectCutoffsDecides(t *testing.T) {
 }
 
 func TestAFullSessionRefusesANewSubjectButMovesAHeldOneForward(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	for n := 0; n < ShareViewerSubjectRevocationsPerSessionMax; n++ {
 		if _, err := s.RevokeShareViewerSubject("s1", fmt.Sprintf("share:s1:%d", n), 100+float64(n)); err != nil {
 			t.Fatal(err)
@@ -120,7 +120,7 @@ func TestAFullSessionRefusesANewSubjectButMovesAHeldOneForward(t *testing.T) {
 }
 
 func TestSubjectCutoffsOlderThanTheTTLAgeOut(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 10)
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:b", 20)
 	// Exactly the TTL old is kept; older goes.
@@ -134,7 +134,7 @@ func TestSubjectCutoffsOlderThanTheTTLAgeOut(t *testing.T) {
 }
 
 func TestAnAgedOutSubjectFreesItsSessionsSlot(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	for n := 0; n < ShareViewerSubjectRevocationsPerSessionMax; n++ {
 		_, _ = s.RevokeShareViewerSubject("s1", fmt.Sprintf("share:s1:%d", n), float64(n))
 	}
@@ -147,7 +147,7 @@ func TestAnAgedOutSubjectFreesItsSessionsSlot(t *testing.T) {
 }
 
 func TestAReRevokedSubjectAgesOutFromItsNewestCutoff(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 10)
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:b", 20)
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 30)
@@ -161,7 +161,7 @@ func TestAReRevokedSubjectAgesOutFromItsNewestCutoff(t *testing.T) {
 }
 
 func TestForgettingASessionDropsItsSubjectCutoffsOnly(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 10)
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:b", 11)
 	_, _ = s.RevokeShareViewerSubject("s2", "share:s2:a", 12)
@@ -208,7 +208,7 @@ func TestIsShareSubjectOf(t *testing.T) {
 }
 
 func TestAWholeSessionRevokeDropsTheSubjectCutoffsItSubsumes(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:a", 100)
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:b", 200)
 	_, _ = s.RevokeShareViewerSubject("s1", "share:s1:c", 300)
@@ -231,7 +231,7 @@ func TestAWholeSessionRevokeDropsTheSubjectCutoffsItSubsumes(t *testing.T) {
 }
 
 func TestAWholeSessionRevokeByAPrincipalAlsoFreesTheSessionsSlots(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	for n := 0; n < ShareViewerSubjectRevocationsPerSessionMax; n++ {
 		_, _ = s.RevokeShareViewerSubject("s1", fmt.Sprintf("share:s1:%d", n), 100)
 	}
@@ -242,7 +242,7 @@ func TestAWholeSessionRevokeByAPrincipalAlsoFreesTheSessionsSlots(t *testing.T) 
 }
 
 func TestARefusedWholeSessionRevokeDropsNoSubjectCutoff(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	for n := 0; n < ShareViewerRevocationsMax; n++ {
 		_, _ = s.RevokeShareViewers(fmt.Sprintf("other-%d", n), 100)
 	}
@@ -256,7 +256,7 @@ func TestARefusedWholeSessionRevokeDropsNoSubjectCutoff(t *testing.T) {
 }
 
 func TestAFullSubjectTableRefusesANewSubjectButMovesAHeldOneForward(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	per := ShareViewerSubjectRevocationsPerSessionMax
 	for n := 0; n < ShareViewerSubjectRevocationsMax; n++ {
 		if _, err := s.RevokeShareViewerSubject(fmt.Sprintf("s%d", n/per), fmt.Sprintf("share:s%d:%d", n/per, n%per), 100); err != nil {
@@ -289,7 +289,7 @@ func TestAFullSubjectTableRefusesANewSubjectButMovesAHeldOneForward(t *testing.T
 // spinning on every core that interleaving shows up within a few thousand
 // revokes.
 func TestAWholeSessionRevokeNeverLetsACheckSeeNeitherCutoff(t *testing.T) {
-	s := &AuthorizationService{}
+	s := NewAuthorizationService()
 	const checkers = 4
 	for i := 0; i < 5000; i++ {
 		sessionID := fmt.Sprintf("s%d", i)
@@ -319,5 +319,20 @@ func TestAWholeSessionRevokeNeverLetsACheckSeeNeitherCutoff(t *testing.T) {
 		if admitted.Load() {
 			t.Fatalf("iteration %d: a token refused before and after the revoke was admitted during it", i)
 		}
+	}
+}
+
+func TestRevokedSessionsAreNamedOnce(t *testing.T) {
+	s := NewAuthorizationService()
+	if _, err := s.RevokeShareViewers("both", 100); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"both", "subject"} {
+		if _, err := s.RevokeShareViewerSubject(id, "share:"+id+":1", 200); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.ShareViewerRevokedSessions(); len(got) != 2 || got[0] != "both" || got[1] != "subject" {
+		t.Errorf("held for %v", got)
 	}
 }

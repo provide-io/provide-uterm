@@ -62,10 +62,10 @@
    "has_state": true,
    "rest_expiry": null,
    "has_owner": true,
-   "prev_was_hijacked": true,
+   "prev_was_hijacked": false,
    "session_cleared": true,
    "session_after": null,
-   "owner_cleared": true,
+   "owner_cleared": false,
    "worker_attached": true
   },
   {
@@ -84,11 +84,218 @@
    "has_state": true,
    "rest_expiry": 940.0,
    "has_owner": true,
-   "prev_was_hijacked": true,
+   "prev_was_hijacked": false,
    "session_cleared": true,
    "session_after": null,
-   "owner_cleared": true,
+   "owner_cleared": false,
    "worker_attached": true
+  }
+ ],
+ "arrivals": [
+  {
+   "name": "in the order they arrived",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    }
+   ],
+   "refused": [],
+   "stands": "b",
+   "closed": {
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the older one last",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    }
+   ],
+   "refused": [
+    "a"
+   ],
+   "stands": "b",
+   "closed": {
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the older one after the newer ended",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    },
+    {
+     "action": "end",
+     "connection": "b",
+     "arrival": null
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    }
+   ],
+   "refused": [],
+   "stands": "a",
+   "closed": {}
+  },
+  {
+   "name": "three, the newest first",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "c",
+     "arrival": 3
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    }
+   ],
+   "refused": [
+    "a",
+    "b"
+   ],
+   "stands": "c",
+   "closed": {
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ],
+    "b": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
+  },
+  {
+   "name": "three, the middle one first",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "c",
+     "arrival": 3
+    }
+   ],
+   "refused": [
+    "a"
+   ],
+   "stands": "c",
+   "closed": {
+    "b": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ],
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
+  },
+  {
+   "name": "one registered twice",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    }
+   ],
+   "refused": [],
+   "stands": "a",
+   "closed": {}
+  }
+ ],
+ "inactive": [
+  {
+   "name": "another took its place",
+   "known": true,
+   "stands": "b",
+   "closed": [
+    {
+     "code": 4409,
+     "reason": "another connection of this worker took over"
+    }
+   ]
+  },
+  {
+   "name": "it was disconnected",
+   "known": true,
+   "stands": null,
+   "closed": [
+    {
+     "code": 1000,
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "name": "it was forgotten",
+   "known": false,
+   "stands": null,
+   "closed": [
+    {
+     "code": 1000,
+     "reason": ""
+    }
+   ]
   }
  ],
  "worker_caps": [
@@ -247,7 +454,7 @@
   "named subject": {
    "counted": true,
    "tracked": {
-    "alice": 1
+    "/alice": 1
    }
   }
  },

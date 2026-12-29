@@ -5,10 +5,14 @@
 
 import { DeckMuxControlPanel } from "./control-panel.js";
 import { DeckMuxCursorOverlay } from "./cursor-overlay.js";
+import { bringDeckMuxStyles } from "./deckmux-styles.js";
 import { DeckMuxEdgeIndicators } from "./edge-indicators.js";
 import { DeckMuxGhostOverlay } from "./ghost-overlay.js";
 import { DeckMuxPresenceBar } from "./presence-bar.js";
 import type { ContextAction, DeckMuxConfig, DeckMuxUser } from "./types.js";
+
+/** Where the keys that wait are shown: in the terminal, which begins where the bar ends. */
+const UNDER_THE_BAR = { x: 8, y: 4 };
 
 /**
  * DeckMux — Main coordinator for collaborative terminal presence.
@@ -43,13 +47,15 @@ export class DeckMux {
     if (this._enabled) return;
     this._enabled = true;
     this._config = config;
+    bringDeckMuxStyles(this._terminalContainer);
 
     // Build a bar container above the terminal
     const barContainer = document.createElement("div");
     barContainer.className = "dm-bar-host";
     this._barContainer = barContainer;
-    const parent = this._terminalContainer.parentElement ?? this._terminalContainer;
-    parent.insertBefore(barContainer, this._terminalContainer);
+    // before(), not parentElement: <uterm-session> keeps its terminal at the top
+    // of a shadow root, which is a parent node but not an element.
+    this._terminalContainer.before(barContainer);
 
     this._presenceBar = new DeckMuxPresenceBar(barContainer, config);
     this._edgeIndicators = new DeckMuxEdgeIndicators(this._terminalContainer);
@@ -209,8 +215,8 @@ export class DeckMux {
     }
 
     if (typeof msg.queued_keys === "string" && this._config?.keystrokeQueue === "display") {
-      const pos = this._avatarPosition(userId);
-      if (pos) this._controlPanel?.showKeystrokeQueue(userId, msg.queued_keys as string, pos);
+      if (msg.queued_keys) this._controlPanel?.showKeystrokeQueue(userId, msg.queued_keys, UNDER_THE_BAR);
+      else this._controlPanel?.hideKeystrokeQueue(userId);
     }
   }
 
@@ -389,24 +395,17 @@ export class DeckMux {
     this._edgeIndicators?.setUser(user.userId, user.color, { top, height }, edgeOptions);
   }
 
-  private _avatarPosition(_userId: string): { x: number; y: number } | null {
-    // Position near the bar; a real implementation would query the avatar element.
-    const barRect = this._barContainer?.getBoundingClientRect();
-    if (!barRect) return null;
-    return { x: barRect.left + 8, y: barRect.bottom + 4 };
-  }
-
   private _sendControlResponse(toUserId: string, response: "accept" | "deny"): void {
     this._presenceBar?.setUserRequesting(toUserId, false);
-    // The actual send is handled by the integration layer that owns the WS
-    // connection. We expose the wsConnection reference so callers can set a
-    // delegate, but for now the message is dispatched as a custom DOM event
-    // on the terminal container so the host app can intercept it.
-    const event = new CustomEvent("deckmux:control_response", {
-      bubbles: true,
-      detail: { toUserId, response },
-    });
-    this._terminalContainer.dispatchEvent(event);
+    this._announce("deckmux:control_response", { toUserId, response });
+  }
+
+  /**
+   * Tell the page what somebody asked for; it owns the connection and sends it.
+   * Composed: the terminal can be in a shadow root, and the page listens outside.
+   */
+  private _announce(name: string, detail: Record<string, unknown>): void {
+    this._terminalContainer.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }));
   }
 
   private _handleAvatarClick(userId: string): void {
@@ -422,8 +421,7 @@ export class DeckMux {
         icon: "↗",
         label: "Jump to view",
         onClick: () => {
-          const event = new CustomEvent("deckmux:jump_to_view", { bubbles: true, detail: { userId } });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:jump_to_view", { userId });
         },
       },
     ];
@@ -435,8 +433,7 @@ export class DeckMux {
         label: "Hand off control",
         sublabel: `Transfer to ${user.name}`,
         onClick: () => {
-          const event = new CustomEvent("deckmux:hand_off", { bubbles: true, detail: { toUserId: userId } });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:hand_off", { toUserId: userId });
         },
       });
     }
@@ -446,8 +443,7 @@ export class DeckMux {
         icon: "⚡",
         label: "Request control",
         onClick: () => {
-          const event = new CustomEvent("deckmux:request_control", { bubbles: true, detail: {} });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:request_control", {});
         },
       });
     }
@@ -458,8 +454,7 @@ export class DeckMux {
         icon: "👑",
         label: "Claim control",
         onClick: () => {
-          const event = new CustomEvent("deckmux:request_control", { bubbles: true, detail: {} });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:request_control", {});
         },
       });
     }
@@ -470,8 +465,7 @@ export class DeckMux {
         label: "Kick user",
         danger: true,
         onClick: () => {
-          const event = new CustomEvent("deckmux:kick_user", { bubbles: true, detail: { userId } });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:kick_user", { userId });
         },
       });
     }

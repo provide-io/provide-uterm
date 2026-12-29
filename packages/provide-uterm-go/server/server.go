@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,15 +22,23 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	uterm "github.com/provide-io/provide-uterm/packages/provide-uterm-go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bodylimit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gatewaylogin"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // WebhookManager is the optional session-webhook surface. When nil, the webhook
@@ -39,7 +48,9 @@ import (
 type WebhookManager interface {
 	ValidateURL(url string) error
 	ValidatePattern(pattern string) error
-	Register(sessionID, url string, eventTypes []string, pattern, secret string) (map[string]any, error)
+	// Register adds a webhook. view is how whoever registers it may see the
+	// session's events, pattern included; nil when no output policy applies.
+	Register(sessionID, url string, eventTypes []string, pattern, secret string, view *hub.EventView) (map[string]any, error)
 	ListWebhooks(sessionID string) []map[string]any
 	GetWebhook(webhookID string) (map[string]any, bool)
 	Unregister(webhookID string) bool
@@ -72,12 +83,18 @@ type Deps struct {
 	Profiles ProfileStore
 	// Webhooks backs the session-webhook routes. nil → 503.
 	Webhooks WebhookManager
+	// Egress is the SSRF guard of the outbound connections the routes and the
+	// discovery heartbeat make, and holds the egress proxy. nil → one with the
+	// defaults, which has no proxy.
+	Egress *EgressGuard
 	// Recording backs the /api/sessions/{id}/recording routes (meta, entries,
 	// download). nil → a NullStore (recording reported unavailable/empty).
 	Recording recording.Store
 	// CaptureState backs /api/previous-sessions ([session_persistence]). nil
 	// → none are kept, and the routes list none.
 	CaptureState *capturestate.Store
+	// Audit records what is done through the routes. nil → into Logger alone.
+	Audit *audit.Trail
 	// Metrics is the shared counter map. nil → a fresh one. For hub counters to
 	// appear in /api/metrics, the CLI must pass this same instance as the hub's
 	// OnMetric sink.
@@ -91,6 +108,12 @@ type Deps struct {
 	FrontendDir string
 	// Logger is the base structured logger. nil → the telemetry logger.
 	Logger *slog.Logger
+	// ControlPlane holds the SSH keys that people log in with through one of
+	// Config.Auth.Gateways. nil → one in memory.
+	ControlPlane controlplane.Engine
+	// Reap deletes the control-plane rows that ended longer than retentionS
+	// before now, and says how many. nil → nothing to delete.
+	Reap func(ctx context.Context, now float64, retentionS int) (int, error)
 	// OnStarted is everything that has to happen once the server is listening
 	// but before it serves its first request — in practice, bringing up the
 	// auto_start sessions. Keeping it here is what stops the two ways of
@@ -122,14 +145,18 @@ type Server struct {
 	clock   hub.Clock
 	logger  *slog.Logger
 	handler http.Handler
+	routes  *routetable.Table
 
 	// ui renders the HTML dashboard/session pages, caching the built-frontend
 	// Vite + vanilla manifests. Built in registerPageRoutes from deps.FrontendDir.
 	ui *uiManifests
 
-	// viewerStreams are the open event streams of share viewers, which a
-	// viewer revoke ends (routes_sse.go, routes_viewers.go).
-	viewerStreams shareViewerStreams
+	// visits is what is open with a right, and ends with it (open_doors.go).
+	visits *withdrawal.Visits
+
+	// browserPaces are how far the browsers of each session are behind
+	// (browser_outbox.go).
+	browserPaces sessionPaces
 
 	// browserCloseGraceOverride, when non-zero, replaces the default grace a
 	// browser socket's Close waits on its peer (ws_conn.go).
@@ -147,13 +174,17 @@ type Server struct {
 	allowedOrigins map[string]struct{}
 	originWildcard bool
 
-	httpSrv *http.Server
+	httpSrv *webserver.Server
+	sockets webserver.Sockets
+	// shutdownLimit is how long Shutdown waits for what is open; a test makes it shorter.
+	shutdownLimit time.Duration
 
 	sweepWG   sync.WaitGroup
 	sweepOnce sync.Once
 
 	// DeckMux collaborative-presence service, lazily built on first browser
 	// connect (see (*Server).deck) and wired to the hub browser broadcast.
+	turns        deckTurns
 	deckOnce     sync.Once
 	deckPresence *deckmux.DeckMuxPresence
 
@@ -167,6 +198,16 @@ type Server struct {
 	// relay webhook announcers (port of provide.uterm.server.egress). Always
 	// constructed with the default (real DNS) resolver + the server clock.
 	egress *EgressGuard
+
+	// logins are the people who come through an SSH gateway; nil without one.
+	logins *gatewaylogin.Logins
+
+	// sharePatterns are the paths that a session's share cookie is good for.
+	sharePatterns []*regexp.Regexp
+
+	// configuredAt is when each session of the configuration was made, which is with
+	// this server.
+	configuredAt map[string]time.Time
 }
 
 // fanoutAuthorizer adapts the server's current registry and authorization
@@ -185,7 +226,7 @@ func (a fanoutAuthorizer) CanReadMember(ctx context.Context, p *serverauth.Princ
 		return false
 	}
 	definition, ok := a.registry.GetDefinition(ctx, workerID)
-	return ok && a.authz.CanReadSession(p, definition)
+	return ok && a.authz.Belongs(p, definition) && a.authz.CanReadSession(p, definition)
 }
 
 // New assembles a Server from deps. It validates required dependencies, builds
@@ -217,6 +258,10 @@ func New(deps Deps) (*Server, error) {
 	if deps.Logger == nil {
 		deps.Logger = ptel.GetLogger(context.Background(), "provide.uterm.server")
 	}
+	if deps.Audit == nil {
+		deps.Audit = audit.NewTrail(deps.Logger)
+	}
+	deps.Logger = diagnostics.Protect(deps.Logger)
 	if deps.TunnelStore == nil {
 		deps.TunnelStore = tunnel.NewMemStore()
 	}
@@ -227,6 +272,10 @@ func New(deps Deps) (*Server, error) {
 		deps.GraphicalTargets = graphical.NewInMemoryRegistry()
 	}
 
+	posture := postureOf(deps.Config)
+	deps.Logger.Info("security_posture", "environment", posture.Environment, "bind", posture.BindHost,
+		"auth_mode", posture.AuthMode, "dev_opt_outs", posture.DevOptOuts, "secure", posture.Secure)
+
 	s := &Server{
 		deps:      deps,
 		cfg:       deps.Config,
@@ -234,13 +283,37 @@ func New(deps Deps) (*Server, error) {
 		clock:     deps.Clock,
 		logger:    deps.Logger,
 		startTime: deps.Clock.Wall(),
+
+		shutdownLimit: webserver.ShutdownLimit,
+
+		sharePatterns: shareSessionPatterns(&deps.Config.UI),
+		configuredAt:  make(map[string]time.Time, len(deps.Config.Sessions)),
 	}
+	for _, session := range deps.Config.Sessions {
+		s.configuredAt[session.SessionID] = session.CreatedAt
+	}
+	deps.Hub.MayDecide = s.mayDecide
+	deps.Hub.State.TenantOf = s.sessionTenant
+	s.watchOver()
 	s.computeAllowedOrigins()
+	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
+	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {
+		return nil, errors.New("governance.policy_webhook_url is set, but the hub does not ask it: " +
+			"give hub.TermHubConfig a server.NewPolicyWebhook")
+	}
 	s.fanout = fanout.NewController(deps.Hub, fanout.Config{
 		Clock:      deps.Clock,
 		Authorizer: fanoutAuthorizer{registry: deps.Registry, authz: deps.Authz},
+		Policy:     policy,
+		Approvals:  deps.Hub.Approvals,
 	})
-	s.egress = NewEgressGuard(nil, func() float64 { return deps.Clock.Wall() })
+	s.egress = deps.Egress
+	if s.egress == nil {
+		s.egress = NewEgressGuard(nil, deps.Clock.Wall)
+	}
+	if err := s.openGateways(); err != nil {
+		return nil, err
+	}
 	s.handler = s.buildHandler()
 	return s, nil
 }
@@ -261,9 +334,10 @@ func (s *Server) computeAllowedOrigins() {
 
 // buildHandler registers every route on a ServeMux and wraps it in the
 // middleware chain (outermost → innermost: request-logging/metrics, security
-// headers, CORS/origin).
+// headers, the length of a body, CORS/origin).
 func (s *Server) buildHandler() http.Handler {
-	mux := http.NewServeMux()
+	mux := routetable.New()
+	s.routes = mux
 	s.registerHealthRoutes(mux)
 	s.registerAPIRoutes(mux)
 	s.registerSessionRoutes(mux)
@@ -279,7 +353,8 @@ func (s *Server) buildHandler() http.Handler {
 	s.registerFanoutRoutes(mux)
 	s.registerWSRoutes(mux)
 	s.registerPageRoutes(mux)
-	return s.requestLogging(s.securityHeaders(s.corsAndOrigin(routeFallback(mux))))
+	s.registerGatewayRoutes(mux)
+	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(wholeFingerprints(webserver.Routes(mux.ServeMux))))))
 }
 
 // Handler returns the fully-wrapped HTTP handler for in-process testing via
@@ -314,13 +389,26 @@ func (s *Server) Run(ctx context.Context) error {
 
 // Serve runs the server on an already-bound listener. Same lifecycle as Run.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	flight, err := startFlight(s.logger)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	handler := s.handler
+	if flight != nil {
+		defer flight.stop()
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), flightKey{}, flight)))
+		})
+	}
 	s.StartSweeps(ctx)
 	s.MarkReady()
 	s.runOnStarted(ctx, OnStartedTimeout)
-	s.httpSrv = &http.Server{
-		Handler:           s.handler,
+	s.httpSrv = webserver.New(&http.Server{
+		Handler:           handler,
 		ReadHeaderTimeout: 30 * time.Second,
-	}
+	})
+
 	errCh := make(chan error, 1)
 	go func() { errCh <- s.httpSrv.Serve(ln) }()
 	s.logger.Info("uterm_server_listening", "addr", ln.Addr().String())
@@ -334,7 +422,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 
 	select {
 	case <-ctx.Done():
-		return s.Shutdown()
+		s.Shutdown()
+		return nil
 	case err := <-errCh:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
@@ -366,17 +455,22 @@ func (s *Server) runOnStarted(ctx context.Context, timeout time.Duration) {
 	}
 }
 
-// Shutdown drains in-flight HTTP requests, stops sweeps, and shuts the hub
-// down. It mirrors the Python lifespan shutdown sequence (ready=false first).
-func (s *Server) Shutdown() error {
+// Shutdown lets the open HTTP requests finish or ends them, ends the open sockets, stops
+// sweeps, and shuts the hub down: who calls it may close the stores afterwards. It
+// mirrors the Python lifespan shutdown sequence (ready=false first).
+func (s *Server) Shutdown() {
 	s.ready.Store(false)
-	var httpErr error
+	left := make(chan bool, 1)
+	go func() { left <- s.sockets.End(s.shutdownLimit) }()
 	if s.httpSrv != nil {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		httpErr = s.httpSrv.Shutdown(shutdownCtx)
+		s.httpSrv.Shutdown(s.shutdownLimit)
+	}
+	if !<-left {
+		s.logger.Warn("uterm_server_sockets_do_not_end")
 	}
 	s.sweepWG.Wait()
+	for _, visit := range s.visits.All() {
+		visit.Close()
+	}
 	s.deps.Hub.Shutdown()
-	return httpErr
 }

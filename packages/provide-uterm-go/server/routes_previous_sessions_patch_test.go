@@ -156,7 +156,7 @@ func TestAChangeIsAuditedAndARefusedOneIsNot(t *testing.T) {
 	patchPrevious(ts, alicePrivate, `{"colour":"red"}`, rootAdmin)
 	text := logs.String()
 	if strings.Count(text, "previous_session.update") != 1 || !strings.Contains(text, "principal=root") ||
-		!strings.Contains(text, "session_id:"+alicePrivate) || !strings.Contains(text, "owner:blackbetty:7") {
+		!strings.Contains(text, "session_id="+alicePrivate) || !strings.Contains(text, "owner:blackbetty:7") {
 		t.Fatalf("audit log %s", text)
 	}
 }
@@ -352,27 +352,6 @@ func TestThePatchRouteIsOnlyPatch(t *testing.T) {
 	for _, method := range []string{"PUT", "POST", "DELETE"} {
 		if rec := ts.do(method, "/api/previous-sessions/"+alicePrivate, `{"owner":"x"}`, rootAdmin); rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s: %d", method, rec.Code)
-		}
-	}
-}
-
-// A refusal quotes the value as the reference's repr() writes it.
-func TestPythonReprQuotesAsPythonDoes(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain": `'plain'`, "it's": `"it's"`, `say "hi"`: `'say "hi"'`, `both ' and "`: `'both \' and "'`,
-		"back\\slash": `'back\\slash'`, "a\nb\rc\td": `'a\nb\rc\td'`, "\x01\x7f": `'\x01\x7f'`, "é": `'é'`,
-	} {
-		if got := pythonRepr(in); got != want {
-			t.Errorf("%q: %s, want %s", in, got, want)
-		}
-	}
-	for in, want := range map[string]string{`null`: "None", `true`: "True", `false`: "False", `1.5`: "1.5", `[1]`: "[1]"} {
-		var v any
-		dec := json.NewDecoder(strings.NewReader(in))
-		dec.UseNumber()
-		_ = dec.Decode(&v)
-		if got := pythonRepr(v); got != want {
-			t.Errorf("%s: %s, want %s", in, got, want)
 		}
 	}
 }

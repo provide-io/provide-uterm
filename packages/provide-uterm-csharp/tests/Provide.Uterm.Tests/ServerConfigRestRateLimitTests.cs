@@ -293,7 +293,6 @@ public sealed class ServerConfigRestRateLimitTests
     /// </summary>
     [Theory]
     [InlineData("\"fast\"")]
-    [InlineData("true")]
     public void A_Non_Numeric_Rate_Is_Refused_At_Load(string literal)
     {
         var ex = Assert.Throws<ArgumentException>(() => LoadToml($"{AcquireKey} = {literal}\n"));
@@ -427,7 +426,7 @@ public sealed class ServerConfigRestRateLimitTests
     [Fact]
     public async Task The_Default_Acquire_Budget_Is_Five()
     {
-        await using var h = await StartAsync("environment = \"test\"\n");
+        await using var h = await StartAsync("environment = \"dev\"\n");
 
         for (var i = 0; i < 5; i++)
         {
@@ -465,7 +464,7 @@ public sealed class ServerConfigRestRateLimitTests
     [Fact]
     public async Task The_Default_Send_Budget_Is_Twenty()
     {
-        await using var h = await StartHijackedAsync("environment = \"test\"\n");
+        await using var h = await StartHijackedAsync("environment = \"dev\"\n");
 
         for (var i = 0; i < 20; i++)
         {

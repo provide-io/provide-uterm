@@ -8,13 +8,21 @@ package hub
 import (
 	"context"
 	"errors"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 const (
 	OwnedInputInvalidHijack = "invalid_hijack"
 	OwnedInputNoWorker      = "no_worker"
 	OwnedInputSendFailed    = "send_failed"
-	OwnedInputUnsupported   = "unsupported"
+	// A step is for the agent of a worker, and a tunnel has none.
+	TunnelNotStepped   = "a tunnel cannot be stepped"
+	OwnedInputNotOwner = "not_owner"
+
+	// What a browser typed while its command waited was refused, or is held in turn.
+	replayBlocked = "replay_blocked"
+	replayPending = "replay_pending"
 )
 
 var errOwnedInputUnsupported = errors.New("worker transport does not support this input operation")
@@ -47,96 +55,140 @@ type ownedInputClaim struct {
 // worker, delivers msg outside the hub lock, and releases the reservation.
 func (h *TermHub) SendBrowserOwnedInput(
 	ctx context.Context, workerID string, browser BrowserConn, msg map[string]any,
-) (bool, error) {
+) (OwnedInputResult, error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
-	result, err := h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{browser: browser, source: browser})
-	return result.Sent, err
+	return h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{browser: browser, source: browser})
 }
 
 // SendBrowserOwnedInputAtGeneration additionally requires the ownership
 // generation captured before a policy await or approval hold.
 func (h *TermHub) SendBrowserOwnedInputAtGeneration(
 	ctx context.Context, workerID string, browser BrowserConn, generation uint64, msg map[string]any,
-) (bool, error) {
+) (OwnedInputResult, error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
-	result, err := h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{
+	return h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{
 		browser: browser, browserGeneration: &generation, source: browser,
 	})
-	return result.Sent, err
 }
 
-// SendBrowserOwnedInputBatchAtGeneration reserves ownership once for an
-// approved command and its buffered replay, so lifecycle transitions cannot
-// interleave between those sends.
-func (h *TermHub) SendBrowserOwnedInputBatchAtGeneration(
-	ctx context.Context, workerID string, browser BrowserConn, generation uint64, msgs []map[string]any,
-) (OwnedInputBatchResult, error) {
-	opCtx, cancel := boundedOperationContext(ctx)
-	defer cancel()
-	batch := OwnedInputBatchResult{Total: len(msgs)}
-	claim := ownedInputClaim{browser: browser, browserGeneration: &generation, source: browser}
-	reservation, result, err := h.reserveOwnedInput(opCtx, workerID, claim)
-	if err != nil || reservation == nil {
-		batch.Reason = result.Reason
-		return batch, err
-	}
-	return h.deliverBrowserOwnedInputBatch(opCtx, workerID, claim, reservation, msgs, batch)
-}
-
-// SendApprovedBrowserInputAtGeneration reserves the worker before unparking
-// the browser and taking its replay buffer. Fresh input therefore either joins
-// the replay buffer or waits behind the same reservation; it cannot overtake
-// the approved command/replay batch.
+// SendApprovedBrowserInputAtGeneration sends the approved command and then what
+// the browser typed while it waited. Only the command was approved: the rest goes
+// through the policy like any input, and may be held in its turn.
+//
+// One reservation covers it all, and the browser stays parked until its buffer is
+// empty. Fresh input therefore either joins the buffer or waits behind the same
+// reservation; it cannot overtake the command or the replay.
 func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 	ctx context.Context, workerID string, browser BrowserConn, generation uint64, command map[string]any,
 ) (OwnedInputBatchResult, error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
+	batch := OwnedInputBatchResult{Total: 1}
 	claim := ownedInputClaim{browser: browser, browserGeneration: &generation, source: browser}
 	reservation, result, err := h.reserveOwnedInput(opCtx, workerID, claim)
 	if err != nil || reservation == nil {
-		h.releaseParkedBrowser(&ApprovalRequest{OriginBrowser: browser}, false)
-		return OwnedInputBatchResult{Total: 1, Reason: result.Reason}, err
+		h.releaseParkedBrowser(browser)
+		batch.Reason = result.Reason
+		return batch, err
 	}
-	h.lock.Lock()
-	delete(h.pausedBrowsers, browser)
-	replay := h.holdBuffers[browser]
-	delete(h.holdBuffers, browser)
-	h.lock.Unlock()
-	msgs := []map[string]any{command}
-	if replay != "" {
-		msgs = append(msgs, map[string]any{"type": "input", "data": replay, "ts": h.clock.Wall()})
+	send := func(msg map[string]any) error {
+		h.Router.RecordKeystroke(browser)
+		return h.Router.deliverWorker(opCtx, reservation.Worker, reservation.IsTunnel, msg)
 	}
-	return h.deliverBrowserOwnedInputBatch(opCtx, workerID, claim, reservation, msgs,
-		OwnedInputBatchResult{Total: len(msgs)})
-}
-
-func (h *TermHub) deliverBrowserOwnedInputBatch(
-	ctx context.Context,
-	workerID string,
-	claim ownedInputClaim,
-	reservation *InputSendReservation,
-	msgs []map[string]any,
-	batch OwnedInputBatchResult,
-) (OwnedInputBatchResult, error) {
-	var sendErr error
-	for _, msg := range msgs {
-		if claim.source != nil && str(msg["type"]) == "input" {
-			h.Router.RecordKeystroke(claim.source)
-		}
-		if sendErr = h.Router.deliverWorker(ctx, reservation.Worker, reservation.IsTunnel, msg); sendErr != nil {
-			break
-		}
+	var held *InputVerdict
+	sendErr := send(command)
+	if sendErr == nil {
 		batch.Delivered++
 	}
-	finished, err := h.finishOwnedInput(ctx, workerID, claim, reservation, sendErr)
-	if batch.Delivered == batch.Total && finished.Sent {
-		return batch, nil
+	for sendErr == nil && held == nil {
+		typed := h.takeHeldInput(browser)
+		if typed == "" {
+			break
+		}
+		verdict, ok := h.judgeReplay(opCtx, workerID, browser, typed)
+		switch {
+		case verdict.Buffered: // no complete line yet: it waits for the rest
+		case !ok:
+			batch.Total++
+			batch.Reason = replayBlocked
+		case verdict.Allowed():
+			batch.Total++
+			if sendErr = send(map[string]any{"type": "input", "data": verdict.Command, "ts": h.clock.Wall()}); sendErr == nil {
+				batch.Delivered++
+				h.RecordBrowserInput(opCtx, workerID, verdict.Command)
+			}
+		default:
+			batch.Total++
+			held = &verdict
+		}
 	}
-	batch.Reason = finished.Reason
-	return batch, err
+	finished, err := h.finishOwnedInput(opCtx, workerID, claim, reservation, sendErr)
+	switch {
+	case held != nil:
+		// Parked again only now: telling the browsers may prune a dead one, which
+		// waits for the reservation.
+		batch.Reason = replayPending
+		if id, perr := h.ParkBrowserForApproval(opCtx, workerID, browser, held.Command, held.Decision, generation); id == "" {
+			h.logger.Debug("park_for_approval_failed", "worker_id", workerID, "error", perr)
+			h.releaseParkedBrowser(browser)
+		}
+	case sendErr != nil:
+		h.releaseParkedBrowser(browser)
+	}
+	if !finished.Sent {
+		batch.Reason = finished.Reason
+		return batch, err
+	}
+	return batch, nil
+}
+
+// maxEventKeys is how much of what was typed an event has, in characters.
+const maxEventKeys = 120
+
+// EventKeys is what an event has of what was typed: its beginning, without
+// secrets.
+func EventKeys(typed string) string { return screen.FirstChars(WithoutSecrets(typed), maxEventKeys) }
+
+// RecordBrowserInput has the session's events say that a dashboard typed data.
+func (h *TermHub) RecordBrowserInput(ctx context.Context, workerID, data string) {
+	_, _ = h.AppendEventData(ctx, workerID, "input_send",
+		map[string]any{"owner": "dashboard_ws", "keys": EventKeys(data)})
+}
+
+// takeHeldInput takes what a parked browser typed. When that is nothing, the
+// browser is released in the same step, so no input can be held for nobody.
+func (h *TermHub) takeHeldInput(browser BrowserConn) string {
+	h.lock.Lock()
+	defer h.lock.Unlock()
+	typed := h.holdBuffers[browser]
+	delete(h.holdBuffers, browser)
+	if typed == "" {
+		delete(h.pausedBrowsers, browser)
+	}
+	return typed
+}
+
+// judgeReplay asks the policy about input that was held, telling the browser
+// when it is refused, which is ok=false. A policy that fails refuses.
+func (h *TermHub) judgeReplay(
+	ctx context.Context, workerID string, browser BrowserConn, typed string,
+) (verdict InputVerdict, ok bool) {
+	if runeLen(typed) > h.maxInputChars {
+		tellBrowser(ctx, browser, "Input too long.")
+		return InputVerdict{}, false
+	}
+	verdict, err := h.JudgeBrowserInput(ctx, workerID, browser, typed)
+	if err != nil {
+		h.logger.Debug("intercept_input_failed", "worker_id", workerID, "error", err)
+		return InputVerdict{}, false
+	}
+	if verdict.Buffered || verdict.Allowed() || verdict.Decision.Action == "hold" {
+		return verdict, true
+	}
+	tellBrowser(ctx, browser, verdict.Refusal())
+	return verdict, false
 }
 
 // BrowserInputFence captures a browser's current authorization generation.
@@ -144,7 +196,7 @@ func (h *TermHub) BrowserInputFence(workerID string, browser BrowserConn) (uint6
 	h.lock.Lock()
 	defer h.lock.Unlock()
 	st := h.registry.Get(workerID)
-	if st == nil || st.WorkerWS == nil || st.HijackPending != nil {
+	if st == nil || st.HijackPending != nil {
 		return 0, false
 	}
 	if _, registered := st.Browsers[browser]; !registered || !h.CanSendInput(st, browser) {
@@ -175,7 +227,7 @@ func (h *TermHub) sendOwnedInput(
 	}
 
 	sendErr := error(nil)
-	if reservation.IsTunnel && !tunnelSupportsOwnedMessage(msg) {
+	if reservation.IsTunnel && !tunnelTakes(msg) {
 		sendErr = errOwnedInputUnsupported
 	} else {
 		sendErr = h.Router.deliverWorker(ctx, reservation.Worker, reservation.IsTunnel, msg)
@@ -183,7 +235,8 @@ func (h *TermHub) sendOwnedInput(
 	return h.finishOwnedInput(ctx, workerID, claim, reservation, sendErr)
 }
 
-func tunnelSupportsOwnedMessage(msg map[string]any) bool {
+// tunnelTakes reports whether msg is anything that is sent into a tunnel.
+func tunnelTakes(msg map[string]any) bool {
 	msgType := str(msg["type"])
 	return msgType == "input" || httpInspectControlTypes[msgType]
 }
@@ -275,7 +328,7 @@ func (h *TermHub) finishOwnedInput(
 				result.LeaseExpiresAt = &expires
 			}
 		} else if sendErr != nil && !unsupported && ctx.Err() == nil && st.WorkerWS == reservation.Worker && st.WorkerGeneration == reservation.WorkerGeneration {
-			st.WorkerWS = nil
+			st.clearWorker()
 		}
 	}
 	close(reservation.Done)
@@ -284,7 +337,7 @@ func (h *TermHub) finishOwnedInput(
 		return result, nil
 	}
 	if errors.Is(sendErr, errOwnedInputUnsupported) {
-		result.Reason = OwnedInputUnsupported
+		result.Reason = TunnelNotStepped
 		return result, nil
 	}
 	result.Reason = OwnedInputSendFailed
@@ -298,7 +351,7 @@ func (claim ownedInputClaim) invalidReason() string {
 	if claim.restID != "" {
 		return OwnedInputInvalidHijack
 	}
-	return "not_owner"
+	return OwnedInputNotOwner
 }
 
 func waitInputReservation(ctx context.Context, done <-chan struct{}) error {

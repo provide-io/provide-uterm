@@ -105,6 +105,7 @@ describe("the token vectors the reference recorded", () => {
         expect(principal.tenant_id).toBe(expected.tenant_id);
         expect([...principal.roles].sort()).toEqual(expected.roles);
         expect([...principal.scopes].sort()).toEqual(expected.scopes);
+        expect(principal.tenant_id).toBe(expected.tenant_id ?? null);
       });
       continue;
     }
@@ -168,7 +169,7 @@ describe("the shapes only a hand-built token has", () => {
   const now = () => (CORPUS.past_exp + CORPUS.future_exp) / 2;
 
   it("covers every edge vector, so a corpus that shrank is visible", () => {
-    expect(CORPUS.edge_vectors.length).toBe(21);
+    expect(CORPUS.edge_vectors.length).toBe(36);
   });
 
   for (const vector of CORPUS.edge_vectors) {
@@ -180,6 +181,7 @@ describe("the shapes only a hand-built token has", () => {
         expect(principal.subject_id).toBe(expected.subject_id);
         expect([...principal.roles].sort()).toEqual(expected.roles);
         expect([...principal.scopes].sort()).toEqual(expected.scopes);
+        expect(principal.tenant_id).toBe(expected.tenant_id ?? null);
       });
       continue;
     }
@@ -196,6 +198,12 @@ describe("the shapes only a hand-built token has", () => {
       expect((thrown as JwtError).message).toBe(expected.error);
     });
   }
+
+  it("finds no claim that nobody made", () => {
+    const token = CORPUS.vectors[0]?.token as string;
+    const settings = { ...SETTINGS, jwt_tenant_claim: "constructor" };
+    expect(principalFromJwtToken(token, settings, now).tenant_id).toBeNull();
+  });
 
   it("refuses an asymmetric algorithm even against a key shaped like a public one", () => {
     // The corpus reaches this with a shared secret, which is what a dev_token

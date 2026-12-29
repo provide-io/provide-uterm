@@ -1,0 +1,322 @@
+{
+  "log_lines": [
+    {
+      "line": "\u2190 200 GET /a?b=1&c=[2]#d (1ms, 0B)",
+      "method": "GET",
+      "name": "ordinary",
+      "url": "/a?b=1&c=[2]#d"
+    },
+    {
+      "line": "\u2190 200 GET /a%1b%5D0;t%07 (1ms, 0B)",
+      "method": "GET",
+      "name": "already encoded",
+      "url": "/a%1b%5D0;t%07"
+    },
+    {
+      "line": "\u2190 200 GET /%1B]0;owned%07 (1ms, 0B)",
+      "method": "GET",
+      "name": "a title sequence",
+      "url": "/\u001b]0;owned\u0007"
+    },
+    {
+      "line": "\u2190 200 GET /a%0D%0A%E2%86%90 200 GET /forged (1ms, 0B)",
+      "method": "GET",
+      "name": "a line break",
+      "url": "/a\r\n\u2190 200 GET /forged"
+    },
+    {
+      "line": "\u2190 200 GET /%C2%9B2J%C2%85 (1ms, 0B)",
+      "method": "GET",
+      "name": "an eight-bit control",
+      "url": "/\u009b2J\u0085"
+    },
+    {
+      "line": "\u2190 200 GET /%E2%80%AEgnp.exe (1ms, 0B)",
+      "method": "GET",
+      "name": "a direction override",
+      "url": "/\u202egnp.exe"
+    },
+    {
+      "line": "\u2190 200 GET /caf%C3%A9/%F0%9F%98%80 (1ms, 0B)",
+      "method": "GET",
+      "name": "letters outside ASCII",
+      "url": "/caf\u00e9/\ud83d\ude00"
+    },
+    {
+      "line": "\u2190 200 GET /a b (1ms, 0B)",
+      "method": "GET",
+      "name": "a space",
+      "url": "/a b"
+    },
+    {
+      "line": "\u2190 200 GET /%7F (1ms, 0B)",
+      "method": "GET",
+      "name": "delete",
+      "url": "/\u007f"
+    },
+    {
+      "line": "\u2190 200 GET%1B[2J / (1ms, 0B)",
+      "method": "GET\u001b[2J",
+      "name": "a method with an escape",
+      "url": "/"
+    }
+  ],
+  "request_headers": [
+    {
+      "forwarded": {
+        "accept": "*/*",
+        "cookie": "a=1",
+        "x-custom": "1"
+      },
+      "headers": {
+        "accept": "*/*",
+        "cookie": "a=1",
+        "x-custom": "1"
+      },
+      "name": "ordinary"
+    },
+    {
+      "forwarded": {
+        "content-type": "text/plain"
+      },
+      "headers": {
+        "content-length": "5",
+        "content-type": "text/plain"
+      },
+      "name": "a length"
+    },
+    {
+      "forwarded": {
+        "X-A": "1"
+      },
+      "headers": {
+        "Content-Length": "5",
+        "X-A": "1"
+      },
+      "name": "a length in capitals"
+    },
+    {
+      "forwarded": {
+        "x-a": "1"
+      },
+      "headers": {
+        "host": "proxy",
+        "transfer-encoding": "chunked",
+        "x-a": "1"
+      },
+      "name": "what belongs to this connection"
+    }
+  ],
+  "request_paths": [
+    {
+      "forwarded": "/a/b",
+      "name": "ordinary",
+      "path": "/a/b",
+      "raw": "/a/b"
+    },
+    {
+      "forwarded": "/%1b[2J",
+      "name": "an escape",
+      "path": "/\u001b[2J",
+      "raw": "/%1b[2J"
+    },
+    {
+      "forwarded": "/a%3Fb",
+      "name": "a question mark",
+      "path": "/a?b",
+      "raw": "/a%3Fb"
+    },
+    {
+      "forwarded": "/a%23b",
+      "name": "a fragment mark",
+      "path": "/a#b",
+      "raw": "/a%23b"
+    },
+    {
+      "forwarded": "/a%2Fb",
+      "name": "a slash",
+      "path": "/a/b",
+      "raw": "/a%2Fb"
+    },
+    {
+      "forwarded": "/a%252Fb",
+      "name": "a percent sign",
+      "path": "/a%2Fb",
+      "raw": "/a%252Fb"
+    },
+    {
+      "forwarded": "/%FF",
+      "name": "a byte that is not ASCII",
+      "path": "/\ufffd",
+      "raw": "/\u00ff"
+    },
+    {
+      "forwarded": "/a%3Fb",
+      "name": "only decoded, a question mark",
+      "path": "/a?b",
+      "raw": null
+    },
+    {
+      "forwarded": "/a%252Fb",
+      "name": "only decoded, a percent sign",
+      "path": "/a%2Fb",
+      "raw": null
+    },
+    {
+      "forwarded": "/%1B%5B2J",
+      "name": "only decoded, an escape",
+      "path": "/\u001b[2J",
+      "raw": null
+    },
+    {
+      "forwarded": "/caf%C3%A9",
+      "name": "only decoded, a letter outside ASCII",
+      "path": "/caf\u00e9",
+      "raw": null
+    }
+  ],
+  "response_headers": [
+    {
+      "forwarded": [
+        [
+          "Set-Cookie",
+          "a=1; Expires=Wed, 09 Jun 2027 10:18:14 GMT"
+        ],
+        [
+          "Set-Cookie",
+          "b=2"
+        ]
+      ],
+      "headers": [
+        [
+          "Set-Cookie",
+          "a=1; Expires=Wed, 09 Jun 2027 10:18:14 GMT"
+        ],
+        [
+          "Set-Cookie",
+          "b=2"
+        ]
+      ],
+      "name": "two cookies"
+    },
+    {
+      "forwarded": [
+        [
+          "set-cookie",
+          "a=1"
+        ],
+        [
+          "x-a",
+          "1"
+        ],
+        [
+          "Set-Cookie",
+          "b=2"
+        ]
+      ],
+      "headers": [
+        [
+          "set-cookie",
+          "a=1"
+        ],
+        [
+          "x-a",
+          "1"
+        ],
+        [
+          "Set-Cookie",
+          "b=2"
+        ]
+      ],
+      "name": "cookies apart"
+    },
+    {
+      "forwarded": [
+        [
+          "Via",
+          "one"
+        ],
+        [
+          "Via",
+          "two"
+        ]
+      ],
+      "headers": [
+        [
+          "Via",
+          "one"
+        ],
+        [
+          "Via",
+          "two"
+        ]
+      ],
+      "name": "any other repeat"
+    },
+    {
+      "forwarded": [
+        [
+          "Content-Length",
+          "2"
+        ],
+        [
+          "Content-Type",
+          "text/plain"
+        ]
+      ],
+      "headers": [
+        [
+          "Content-Length",
+          "2"
+        ],
+        [
+          "Content-Type",
+          "text/plain"
+        ]
+      ],
+      "name": "a length"
+    },
+    {
+      "forwarded": [
+        [
+          "ETag",
+          "x"
+        ]
+      ],
+      "headers": [
+        [
+          "Content-Length",
+          "29"
+        ],
+        [
+          "Content-Encoding",
+          "gzip"
+        ],
+        [
+          "ETag",
+          "x"
+        ]
+      ],
+      "name": "an encoded body"
+    },
+    {
+      "forwarded": [
+        [
+          "ETag",
+          "x"
+        ]
+      ],
+      "headers": [
+        [
+          "Transfer-Encoding",
+          "chunked"
+        ],
+        [
+          "ETag",
+          "x"
+        ]
+      ],
+      "name": "a chunked body"
+    }
+  ]
+}

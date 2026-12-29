@@ -11,6 +11,11 @@ import shutil
 from pathlib import Path
 from typing import Final
 
+try:
+    from scripts.mutation_own_suites import OWN_SUITES
+except ModuleNotFoundError:
+    from mutation_own_suites import OWN_SUITES  # type: ignore[no-redef]
+
 BAD_MUTANT_STATES: Final[tuple[str, ...]] = (
     "not checked",
     "survived",
@@ -74,6 +79,10 @@ MUTATION_SUPPORT_FILES: Final[tuple[str, ...]] = (
     # Loaded by path from the root conftest and packages/provide-uterm/conftest.py
     # in every test run, so it is part of the pytest bootstrap too.
     "hypothesis_profiles.py",
+    # Loaded by path from every conftest: it moves the dev token of a test run.
+    "scripts/dev_token_isolation.py",
+    # And from those of the server, core and platform: it refuses a second event loop.
+    "scripts/one_loop_per_app.py",
     ".github/workflows/ci.yml",
     ".github/workflows/mutation-shards.yml",
     "ci/prepare_mutation_args.sh",
@@ -81,6 +90,7 @@ MUTATION_SUPPORT_FILES: Final[tuple[str, ...]] = (
     "ci/mutation_gate_verdict.sh",
     "scripts/run_mutation_gate.py",
     "scripts/mutation_gate_config.py",
+    "scripts/mutation_own_suites.py",
     "scripts/mutation_change_scope.py",
 )
 #: The ci.yml jobs that make up the Python gate: the target list, the per-target
@@ -113,6 +123,7 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_process_additional.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_process_extra.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_process_worker_token_scope.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_process_authority.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_process.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_process_windows.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_monitor.py",
@@ -120,6 +131,16 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing_2.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_agent_limit.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_cancelled_batch.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_end_of_the_fleet.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_every_process_is_known.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_manager_stops.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_second_life.py",
+)
+
+OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
+    dict.fromkeys(suite for suites in OWN_SUITES.values() for suite in suites)
 )
 
 BRIDGE_COORDINATOR_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
@@ -153,6 +174,7 @@ BRIDGE_HUB_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
         "src/provide/uterm/server/bridge/hub/approvals.py",
         "src/provide/uterm/server/bridge/hub/router_broadcast.py",
         "src/provide/uterm/deckmux/_service.py",
+        "src/provide/uterm/identity.py",
         "src/provide/uterm/bridge/schemas.py",
         *BRIDGE_COORDINATOR_SOURCE_PATHS,
     }
@@ -178,6 +200,10 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/test_rest_gui.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_gui_mutation_killing.py",
     "packages/provide-uterm-server/tests/server/test_gui_routes_integration.py",
+    # Every reader of the events (ring, long-poll, SSE, hijack route, webhooks)
+    # against the output policy of its role, in process and without a socket.
+    "packages/provide-uterm-server/tests/server/test_event_output_policy.py",
+    "packages/provide-uterm-server/tests/bridge/test_rest_input_policy.py",
     "packages/provide-uterm-server/tests/server/test_gui_principal_bind.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_handlers_mutations.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_handlers_coverage.py",
@@ -196,6 +222,7 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/test_resume.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_consume_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_control_plane_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_resume_holder.py",
     "packages/provide-uterm-server/tests/bridge/test_dispatch_browser_event_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_worker_on_disconnect_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_build_worker_frame_mutation_killing.py",
@@ -206,10 +233,15 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/test_rest_hijack_step_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_hijack_release_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_hijack_lease_reads_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/test_rest_hijack_lease_privacy.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_worker_term_early_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_worker_term_loop_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/test_worker_arrivals.py",
+    "packages/provide-uterm-server/tests/server/test_reads_that_cannot_be_answered.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_early_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_loop_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/test_behind_an_outbox.py",
+    "packages/provide-uterm-server/tests/bridge/test_departure.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_core_delegates_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_semantics_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_redaction_kill.py",
@@ -253,6 +285,8 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm/tests/deckmux/test_names.py",
     "packages/provide-uterm/tests/deckmux/test_edge.py",
     "packages/provide-uterm/tests/deckmux/test_service_mutants.py",
+    "packages/provide-uterm/tests/deckmux/test_connections.py",
+    "packages/provide-uterm/tests/test_identity.py",
     "packages/provide-uterm-server/tests/bridge/test_presence_protocol.py",
     "packages/provide-uterm/tests/bridge/test_coordinator_units.py",
     "packages/provide-uterm-server/tests/bridge/test_hub_polling_coverage.py",
@@ -280,7 +314,7 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/hub/test_router.py",
     "packages/provide-uterm-server/tests/bridge/test_heuristics.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_router_behavioral_kill.py",
-    # approvals.py — the approval_store service. CLAUDE.md describes it as one of
+    # approvals.py — the approval_store service. AGENTS.md describes it as one of
     #   the nine hub services on the perimeter; it was never in source_paths.
     "packages/provide-uterm-server/tests/bridge/test_approvals.py",
     "packages/provide-uterm-server/tests/bridge/test_approval_claim.py",
@@ -295,6 +329,7 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_hijack_recovery_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_policy_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
     "packages/provide-uterm-server/tests/bridge/test_snapshot_egress_fence.py",
     "packages/provide-uterm-server/tests/bridge/test_snapshot_broadcast_trace.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_quota_leak_m5.py",
@@ -368,6 +403,8 @@ def scoped_test_selection(source_paths: list[str] | None) -> tuple[str, ...] | N
     selected = set(source_paths)
     if selected and selected <= PROCESS_MANAGER_SOURCE_PATHS:
         return PROCESS_MANAGER_MUTATION_TESTS
+    if selected and selected <= OWN_SUITES.keys():
+        return tuple(dict.fromkeys(suite for path in source_paths for suite in OWN_SUITES[path]))
     if selected and selected <= BRIDGE_HUB_SOURCE_PATHS:
         return BRIDGE_HUB_MUTATION_TESTS
     return None

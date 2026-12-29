@@ -17,14 +17,6 @@ namespace Provide.Uterm.Tests.Server;
 /// <summary>M7: MCP endpoint rejects query tokens and requires authentication.</summary>
 public class McpAuthTests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
 
     private static async Task<(UtermServer Server, string BaseUrl)> StartAsync()
     {
@@ -83,9 +75,7 @@ public class McpAuthTests
         {
             using var http = new HttpClient { BaseAddress = new Uri(baseUrl) };
             var resp = await http.GetAsync("/mcp?token=leak");
-            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-            var body = await resp.Content.ReadAsStringAsync();
-            Assert.Contains("token query parameter is not allowed", body, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
         }
     }
 

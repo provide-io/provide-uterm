@@ -37,6 +37,11 @@ expects as ``?colormode=…``.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from provide.uterm.colors import ColorMode
+
 # ---------------------------------------------------------------------------
 # Telnet byte vocabulary (RFC 854 + option codes)
 # ---------------------------------------------------------------------------
@@ -72,7 +77,7 @@ _MAX_SB_BYTES = 4096
 # ---------------------------------------------------------------------------
 
 
-def derive_colormode(term: str | None, env: dict[str, str] | None) -> str | None:
+def derive_colormode(term: str | None, env: dict[str, str] | None) -> ColorMode | None:
     """Pick the best ``?colormode=…`` value from a ``TERM`` + env map.
 
     Precedence (first match wins; ``None`` when nothing applies):
@@ -223,12 +228,16 @@ class IacNegotiator:
         while i < n:
             # Inside a subnegotiation? Buffer everything up to IAC SE.
             if self._sb_option is not None:
-                if data[i] == _IAC and i + 1 < n and data[i + 1] == _SE:
+                if data[i] == _IAC and i + 1 == n:
+                    # The next byte decides between a literal IAC and the end of the answer.
+                    self._pending.append(_IAC)
+                    break
+                if data[i] == _IAC and data[i + 1] == _SE:
                     self._finish_sb()
                     i += 2
                     continue
                 # Literal IAC inside SB is escaped as IAC IAC.
-                if data[i] == _IAC and i + 1 < n and data[i + 1] == _IAC:
+                if data[i] == _IAC and data[i + 1] == _IAC:
                     self._append_sb(_IAC)
                     i += 2
                     continue
@@ -279,7 +288,7 @@ class IacNegotiator:
         env_ok = not self._new_environ_requested or self._new_environ_received
         return ttype_ok and env_ok
 
-    def derived_colormode(self) -> str | None:
+    def derived_colormode(self) -> ColorMode | None:
         """Shorthand for :func:`derive_colormode` over the captured hints."""
         return derive_colormode(self.term, self.env)
 

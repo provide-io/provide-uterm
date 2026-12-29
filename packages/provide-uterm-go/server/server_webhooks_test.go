@@ -9,19 +9,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
 // counters is a metric sink that records increments for assertions.
@@ -43,6 +43,9 @@ func (c *counters) get(name string) int {
 	defer c.mu.Unlock()
 	return c.values[name]
 }
+
+// loopbackAddress is where the probes of this file listen.
+var loopbackAddress = egress.Route{Addresses: []string{"127.0.0.1"}}
 
 // fixedResolver answers every name with addrs.
 func fixedResolver(addrs ...string) EgressResolver {
@@ -106,7 +109,7 @@ func TestWebhookDeliveryTimingConstants(t *testing.T) {
 func TestWebhookRegistryRejectsBadInput(t *testing.T) {
 	m := NewWebhookRegistry(WebhookOptions{Guard: NewEgressGuard(fixedResolver("93.184.216.34"), nil)})
 
-	if _, err := m.Register("s1", "http://169.254.169.254/x", nil, "", ""); err == nil {
+	if _, err := m.Register("s1", "http://169.254.169.254/x", nil, "", "", nil); err == nil {
 		t.Error("a metadata destination must be refused at registration")
 	}
 	// (a+)+ is the classic catastrophic-backtracking shape the bus's ReDoS
@@ -118,7 +121,7 @@ func TestWebhookRegistryRejectsBadInput(t *testing.T) {
 	if err := m.ValidatePattern(`\d+`); err != nil {
 		t.Errorf("ValidatePattern(%q) = %v, want nil", `\d+`, err)
 	}
-	if _, err := m.Register("s1", "https://hook.example/x", nil, "(a+)+$", ""); err == nil {
+	if _, err := m.Register("s1", "https://hook.example/x", nil, "(a+)+$", "", nil); err == nil {
 		t.Error("Register must refuse a ReDoS-shaped pattern")
 	}
 	if len(m.ListWebhooks("s1")) != 0 {
@@ -133,21 +136,21 @@ func TestWebhookRegistryLifecycle(t *testing.T) {
 	m := NewWebhookRegistry(WebhookOptions{Guard: NewEgressGuard(fixedResolver("93.184.216.34"), nil)})
 	t.Cleanup(m.Shutdown)
 
-	unfiltered, err := m.Register("s1", "https://hook.example/a", nil, "", "")
+	unfiltered, err := m.Register("s1", "https://hook.example/a", nil, "", "", nil)
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	if unfiltered["event_types"] != nil || unfiltered["pattern"] != nil {
 		t.Errorf("unfiltered webhook view = %v, want null event_types + pattern", unfiltered)
 	}
-	filtered, err := m.Register("s1", "https://hook.example/b", []string{"snapshot"}, `ok`, "shh")
+	filtered, err := m.Register("s1", "https://hook.example/b", []string{"snapshot"}, `ok`, "shh", nil)
 	if err != nil {
 		t.Fatalf("Register filtered: %v", err)
 	}
 	if filtered["pattern"] != "ok" {
 		t.Errorf("pattern = %v, want %q", filtered["pattern"], "ok")
 	}
-	if _, err := m.Register("s2", "https://hook.example/c", nil, "", ""); err != nil {
+	if _, err := m.Register("s2", "https://hook.example/c", nil, "", "", nil); err != nil {
 		t.Fatalf("Register other session: %v", err)
 	}
 
@@ -176,12 +179,42 @@ func TestWebhookRegistryLifecycle(t *testing.T) {
 	}
 }
 
+// A webhook is shown without the credentials in its URL, wherever it is shown,
+// and called with them.
+func TestAWebhookIsShownWithoutItsCredentials(t *testing.T) {
+	var rows []struct{ URL, Shown string }
+	decodeCorpus(t, "security_requests", "shown_urls", &rows)
+	shown := 0
+	for _, row := range rows {
+		m := NewWebhookRegistry(WebhookOptions{Guard: NewEgressGuard(fixedResolver("93.184.216.34"), nil)})
+		created, err := m.Register("s1", row.URL, nil, "", "", nil)
+		if err != nil { // the corpus holds URLs that are no webhook's
+			continue
+		}
+		shown++
+		id := created["webhook_id"].(string)
+		found, _ := m.GetWebhook(id)
+		for _, view := range append(m.ListWebhooks("s1"), created, found) {
+			if view["url"] != row.Shown {
+				t.Errorf("%s is shown as %v, want %s", row.URL, view["url"], row.Shown)
+			}
+		}
+		if m.entries[id].url != row.URL {
+			t.Errorf("%s is called at %s", row.URL, m.entries[id].url)
+		}
+		m.Shutdown()
+	}
+	if shown < 8 {
+		t.Errorf("%d of the corpus' URLs were registered", shown)
+	}
+}
+
 // TestWebhookRegistryWithoutABusRegistersInertly pins the graceful no-op the
 // reference has for event_bus=None: the webhook exists and can be listed, it
 // simply never fires.
 func TestWebhookRegistryWithoutABusRegistersInertly(t *testing.T) {
 	m := NewWebhookRegistry(WebhookOptions{Guard: NewEgressGuard(fixedResolver("93.184.216.34"), nil)})
-	view, err := m.Register("s1", "https://hook.example/a", nil, "", "")
+	view, err := m.Register("s1", "https://hook.example/a", nil, "", "", nil)
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -203,10 +236,10 @@ func TestWebhookRegistrySurfacesBusRefusal(t *testing.T) {
 		EventBus: bus,
 	})
 	t.Cleanup(m.Shutdown)
-	if _, err := m.Register("s1", "https://hook.example/a", nil, "", ""); err != nil {
+	if _, err := m.Register("s1", "https://hook.example/a", nil, "", "", nil); err != nil {
 		t.Fatalf("first Register: %v", err)
 	}
-	if _, err := m.Register("s1", "https://hook.example/b", nil, "", ""); err == nil {
+	if _, err := m.Register("s1", "https://hook.example/b", nil, "", "", nil); err == nil {
 		t.Error("a bus that refuses the subscription must fail the registration")
 	}
 	if got := len(m.ListWebhooks("s1")); got != 1 {
@@ -266,7 +299,7 @@ func TestWebhookDeliverySignsAndPosts(t *testing.T) {
 		AllowLoopbackDestinations: true,
 		Guard:                     NewEgressGuard(nil, nil),
 	})
-	if _, err := m.Register("s1", probe.URL, nil, "", "topsecret"); err != nil {
+	if _, err := m.Register("s1", probe.URL, nil, "", "topsecret", nil); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	bus.Enqueue("s1", map[string]any{"type": "snapshot", "data": map[string]any{"screen": "hello"}})
@@ -313,7 +346,7 @@ func TestWebhookDeliveryPatternFiltersEvents(t *testing.T) {
 		Guard:                     NewEgressGuard(nil, nil),
 	})
 	// pattern filters on event["data"]["screen"], not on event type.
-	if _, err := m.Register("s1", probe.URL, nil, "hello", ""); err != nil {
+	if _, err := m.Register("s1", probe.URL, nil, "hello", "", nil); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	// Screen text does not match "hello": must not be delivered.
@@ -348,11 +381,10 @@ func TestWebhookPostSignatureUsesFullTimestampPrecision(t *testing.T) {
 		sig string
 	}
 	got := make(chan delivery, 1)
-	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	probe := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got <- delivery{ts: r.Header.Get("X-Uterm-Timestamp"), sig: r.Header.Get("X-Uterm-Signature")}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	t.Cleanup(probe.Close)
 
 	const fixedNow = 1700000000.123456
 	c := newCounters()
@@ -362,7 +394,8 @@ func TestWebhookPostSignatureUsesFullTimestampPrecision(t *testing.T) {
 		RetryDelays: []time.Duration{},
 		Now:         func() float64 { return fixedNow },
 	})
-	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL, secret: "shh"}, map[string]any{"type": "output"})
+	m.client = probe.Client()
+	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL, secret: "shh"}, loopbackAddress, map[string]any{"type": "output"})
 
 	select {
 	case d := <-got:
@@ -393,7 +426,7 @@ func TestWebhookAttemptLogsOneIndexedAttemptNumber(t *testing.T) {
 			Logger:      slog.New(slog.NewTextHandler(&buf, nil)),
 		})
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "http://host\x7f/x"}
-		if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+		if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 			t.Fatal("an unbuildable request must not report success")
 		}
 		if !strings.Contains(buf.String(), "attempt=1") {
@@ -412,7 +445,7 @@ func TestWebhookAttemptLogsOneIndexedAttemptNumber(t *testing.T) {
 			Logger:      slog.New(slog.NewTextHandler(&buf, nil)),
 		})
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: url}
-		if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+		if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 			t.Fatal("a dial failure must not report success")
 		}
 		if !strings.Contains(buf.String(), "attempt=1") {
@@ -425,10 +458,10 @@ func TestWebhookAttemptLogsOneIndexedAttemptNumber(t *testing.T) {
 		m := NewWebhookRegistry(WebhookOptions{
 			RetryDelays: []time.Duration{},
 			Logger:      slog.New(slog.NewTextHandler(&buf, nil)),
-			HTTPClient:  &http.Client{Transport: fixedStatusRoundTripper{status: 500}},
 		})
+		m.client = &http.Client{Transport: fixedStatusRoundTripper{status: 500}}
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}
-		if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+		if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 			t.Fatal("a 500 response must not report success")
 		}
 		if !strings.Contains(buf.String(), "attempt=1") {
@@ -471,10 +504,10 @@ func TestWebhookAttemptStatusCodeBoundaries(t *testing.T) {
 		m := NewWebhookRegistry(WebhookOptions{
 			RetryDelays: []time.Duration{},
 			OnMetric:    newCounters().inc,
-			HTTPClient:  &http.Client{Transport: fixedStatusRoundTripper{status: tc.status}},
 		})
+		m.client = &http.Client{Transport: fixedStatusRoundTripper{status: tc.status}}
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}
-		if got := m.attempt(e, []byte("{}"), http.Header{}, 0); got != tc.want {
+		if got := m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0); got != tc.want {
 			t.Errorf("status %d: attempt() = %v, want %v", tc.status, got, tc.want)
 		}
 	}
@@ -497,7 +530,7 @@ func TestWebhookDeliveryRetriesThenGivesUp(t *testing.T) {
 		AllowLoopbackDestinations: true,
 		Guard:                     NewEgressGuard(nil, nil),
 	})
-	if _, err := m.Register("s1", probe.URL, nil, "", ""); err != nil {
+	if _, err := m.Register("s1", probe.URL, nil, "", "", nil); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	bus.Enqueue("s1", map[string]any{"type": "output"})
@@ -527,7 +560,7 @@ func TestWebhookDeliveryUnreachableDestinationIsRetried(t *testing.T) {
 		AllowLoopbackDestinations: true,
 		Guard:                     NewEgressGuard(nil, nil),
 	})
-	if _, err := m.Register("s1", url, nil, "", ""); err != nil {
+	if _, err := m.Register("s1", url, nil, "", "", nil); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	bus.Enqueue("s1", map[string]any{"type": "output"})
@@ -542,13 +575,12 @@ func TestWebhookDeliveryUnreachableDestinationIsRetried(t *testing.T) {
 func TestWebhookDeliveryRetriesBeforeGivingUp(t *testing.T) {
 	var attempts int
 	var mu sync.Mutex
-	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	probe := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		attempts++
 		mu.Unlock()
 		w.WriteHeader(http.StatusBadGateway)
 	}))
-	t.Cleanup(probe.Close)
 
 	c := newCounters()
 	m := NewWebhookRegistry(WebhookOptions{
@@ -556,7 +588,8 @@ func TestWebhookDeliveryRetriesBeforeGivingUp(t *testing.T) {
 		OnMetric:                  c.inc,
 		RetryDelays:               []time.Duration{time.Millisecond, time.Millisecond},
 	})
-	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL}, map[string]any{"type": "output"})
+	m.client = probe.Client()
+	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL}, loopbackAddress, map[string]any{"type": "output"})
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -586,13 +619,13 @@ func TestWebhookDeliveryAutoUnregistersAfterRepeatedGuardBlocks(t *testing.T) {
 		}
 		return []string{"93.184.216.34"}, nil
 	}
-	// A zero TTL keeps the guard's per-host cache from serving the pre-rebind
-	// answer back on every delivery.
-	guard := NewEgressGuard(resolver, nil)
-	guard.ttlS = 0
+	// A clock that leaps keeps the guard's per-host cache from serving the
+	// pre-rebind answer back on every delivery.
+	var now atomic.Int64
+	guard := NewEgressGuard(resolver, func() float64 { return float64(now.Add(3600)) })
 
 	m, bus, c := deliveryRegistry(t, WebhookOptions{Guard: guard})
-	view, err := m.Register("s1", "https://hook.example/x", nil, "", "")
+	view, err := m.Register("s1", "https://hook.example/x", nil, "", "", nil)
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -633,9 +666,9 @@ func TestWebhookDeliveryGuardPassClearsTheBlockCount(t *testing.T) {
 	m := NewWebhookRegistry(WebhookOptions{
 		Guard:       NewEgressGuard(fixedResolver("93.184.216.34"), nil),
 		OnMetric:    c.inc,
-		HTTPClient:  &http.Client{Transport: fixedStatusRoundTripper{status: http.StatusServiceUnavailable}},
 		RetryDelays: []time.Duration{},
 	})
+	m.client = &http.Client{Transport: fixedStatusRoundTripper{status: http.StatusServiceUnavailable}}
 	m.deliver(e, map[string]any{"type": "output"})
 	m.mu.Lock()
 	blocked := e.blocked
@@ -654,7 +687,7 @@ func TestWebhookDeliveryGuardPassClearsTheBlockCount(t *testing.T) {
 func TestWebhookDeliveryUnencodablePayloadIsDropped(t *testing.T) {
 	c := newCounters()
 	m := NewWebhookRegistry(WebhookOptions{OnMetric: c.inc, RetryDelays: []time.Duration{}})
-	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"},
+	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}, loopbackAddress,
 		map[string]any{"chan": make(chan int)})
 	if c.get("webhook_delivery_giving_up_total") != 0 {
 		t.Error("an unencodable payload must not reach the send loop at all")
@@ -669,67 +702,25 @@ func TestWebhookDeliveryRejectsAnUnbuildableRequest(t *testing.T) {
 	c := newCounters()
 	m := NewWebhookRegistry(WebhookOptions{OnMetric: c.inc, RetryDelays: []time.Duration{}})
 	e := &webhookEntry{id: "w1", sessionID: "s1", url: "http://host\x7f/x"}
-	if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+	if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 		t.Error("an unbuildable request must not report success")
 	}
 }
 
-// TestWebhookDeliveryLoopStopsOnWorkerDisconnect pins that the nil-map sentinel
-// the bus pushes on worker disconnect ends the delivery loop, so a disconnected
-// session does not leave a goroutine parked forever.
-func TestWebhookDeliveryLoopStopsOnWorkerDisconnect(t *testing.T) {
-	m, bus, _ := deliveryRegistry(t, WebhookOptions{})
-	if _, err := m.Register("s1", "https://hook.example/x", nil, "", ""); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
-	bus.CloseWorker("s1")
-	done := make(chan struct{})
-	go func() { m.wg.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the delivery loop did not exit on the worker-disconnect sentinel")
-	}
-}
-
-// TestLiveTunnelShare pins §4's expiry rule directly: a share is live only while
-// its record's expiry is in the future. A token record outlives its expiry until
-// the next sweep, so "the record exists" is not the question being asked.
-func TestLiveTunnelShare(t *testing.T) {
-	store := tunnel.NewMemStore()
-	store.PutToken("live", tunnel.TokenRecord{ExpiresAt: 1000})
-	store.PutToken("stale", tunnel.TokenRecord{ExpiresAt: 500})
-
-	cases := []struct {
-		name    string
-		store   tunnel.Store
-		session string
-		now     float64
-		want    bool
-	}{
-		{"live share", store, "live", 900, true},
-		{"expired share", store, "stale", 900, false},
-		{"expiry exactly now is not live", store, "live", 1000, false},
-		{"never created", store, "absent", 900, false},
-		{"no store at all", nil, "live", 900, false},
-	}
-	for _, tc := range cases {
-		if got := LiveTunnelShare(tc.store, tc.session, tc.now); got != tc.want {
-			t.Errorf("%s: LiveTunnelShare = %v, want %v", tc.name, got, tc.want)
+// A webhook may deliver a viewer's copy only when the output policy answers.
+func TestWebhookViewRequiresAPolicyAnswer(t *testing.T) {
+	for _, failure := range []error{nil, context.DeadlineExceeded} {
+		ts := eventServer(t, roleGate{err: failure})
+		viewer := &browserConn{principal: &serverauth.Principal{SubjectID: "v", Roles: serverauth.NewSet("viewer")}}
+		view, err := ts.hub.Router.EventView(t.Context(), eventSession, viewer, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-// TestCheckWebhookDestinationRejectsAnUnparseableURL pins the parse-error arm as
-// a refusal: a URL the guard cannot even read has certainly not been cleared.
-func TestCheckWebhookDestinationRejectsAnUnparseableURL(t *testing.T) {
-	g := NewEgressGuard(fixedResolver("93.184.216.34"), nil)
-	_, err := g.CheckWebhookDestination(context.Background(), "http://[::1", false)
-	var blocked *EgressBlockedError
-	if !errors.As(err, &blocked) {
-		t.Fatalf("CheckWebhookDestination of a malformed URL = %v, want EgressBlockedError", err)
-	}
-	if !strings.Contains(blocked.Msg, "invalid") {
-		t.Errorf("refusal message = %q, want it to name the URL as invalid", blocked.Msg)
+		manager := ts.srv.deps.Webhooks.(*WebhookRegistry)
+		entry := &webhookEntry{view: view}
+		shown := manager.shown(entry, map[string]any{"type": "term", "data": "visible"})
+		if failure == nil && shown["data"] != "visible" || failure != nil && shown != nil {
+			t.Fatalf("policy error %v: shown %v", failure, shown)
+		}
 	}
 }

@@ -11,8 +11,10 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // nonexistentSocketPath is an absolute path whose parent directory does not
@@ -123,7 +125,7 @@ func TestCaptureConnectorBufferAndConnectLogCaps(t *testing.T) {
 	defer func() { _ = c.Stop(context.Background()) }()
 
 	// One stdout frame larger than the buffer cap → buffer trimmed to the cap.
-	big := bytes.Repeat([]byte("a"), captureBufferCap+2048)
+	big := []byte(strings.Repeat("é", captureBufferCap+2048))
 	c.capture.handleConn(bytes.NewReader(makeFrame(ChannelStdout, big)), 0)
 	// 101 connect frames → connectLog trimmed to the last 100.
 	var connBlob []byte
@@ -134,7 +136,7 @@ func TestCaptureConnectorBufferAndConnectLogCaps(t *testing.T) {
 
 	c.PollMessages() // drains everything and applies both caps
 	c.mu.Lock()
-	bufLen := len(c.buffer)
+	bufLen := utf8.RuneCountInString(c.buffer)
 	logLen := len(c.connectLog)
 	c.mu.Unlock()
 	if bufLen != captureBufferCap {
@@ -374,10 +376,12 @@ func TestHandleInputWriteErrorMarksDisconnected(t *testing.T) {
 	}
 	defer func() { _ = r.Close() }()
 	_ = w.Close() // writing to a closed file errors deterministically
-	c.master = w
-	c.connected = true
+	c.hasMaster(w)
 	if !anyType(c.HandleInput(context.Background(), "data"), "snapshot") {
 		t.Fatal("handle_input should still return a snapshot on write error")
+	}
+	for deadline := time.Now().Add(5 * time.Second); c.IsConnected() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
 	}
 	if c.IsConnected() {
 		t.Fatal("a write error should mark the connector disconnected")
@@ -538,7 +542,7 @@ func TestSpawnPTYWithCredential(t *testing.T) {
 	_ = child.master.Close()
 	if child.cmd.Process != nil {
 		_ = child.cmd.Process.Kill()
-		_ = child.cmd.Wait()
+		<-child.ended
 	}
 }
 
@@ -564,7 +568,7 @@ func TestFromUIDUnknownSyntheticWithExplicitGID(t *testing.T) {
 
 func TestResolveSpecGIDParseError(t *testing.T) {
 	// Valid uid, non-numeric gid in the "uid:gid" spec → gid parse error.
-	_, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: "1000:notagid"})
+	_, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: strPtr("1000:notagid")})
 	assertErr(t, err, "invalid gid in spec")
 }
 
@@ -572,7 +576,7 @@ func TestResolveNameWithGIDOverride(t *testing.T) {
 	u, uid, gid := currentUser(t)
 	// A name spec (non-numeric, no colon) resolves via fromUserRecord; the
 	// RunAsGID override replaces the record's primary gid.
-	r, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: u.Username, RunAsGID: intPtr(gid)})
+	r, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: strPtr(u.Username), RunAsGID: intPtr(gid)})
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

@@ -6,11 +6,11 @@
 package serverauth
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	jwt "github.com/golang-jwt/jwt/v5"
@@ -38,8 +38,8 @@ func TestReplayCacheBounded(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		c.seenOrRecord("sig-"+itoa(i), 1000.0+float64(i))
 	}
-	if c.len() > 8 {
-		t.Errorf("cache size %d exceeds bound 8", c.len())
+	if c.len() != 8 || !c.contains("sig-92") || !c.contains("sig-99") {
+		t.Errorf("knows %v, want the newest 8", c.seen)
 	}
 }
 
@@ -66,10 +66,30 @@ func itoa(i int) string {
 
 // --- dev idp ---
 
+func TestDevIDPUsesConfiguredLocation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "dev-token")
+	t.Setenv("UTERM_DEV_TOKEN_PATH", path)
+	auth := serverconfig.DefaultServerConfig().Auth
+	issued, err := SetupDevIDP(&auth, DevIDPOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, ok := ReadDevToken(path); !ok || saved != issued {
+		t.Fatal("the issued token was not saved in the configured location")
+	}
+}
+
 func TestSetupDevIDP(t *testing.T) {
 	dir := t.TempDir()
 	tokPath := filepath.Join(dir, "tok")
 	auth := serverconfig.DefaultServerConfig().Auth // mode dev_token
+	// One from before that others can read.
+	if err := os.WriteFile(tokPath, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(tokPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	token, err := SetupDevIDP(&auth, DevIDPOptions{TokenPath: tokPath})
 	if err != nil {
@@ -98,7 +118,7 @@ func TestSetupDevIDP(t *testing.T) {
 	}
 
 	// The token validates via the mutated config (round-trip through the jwt path).
-	idp := NewLocalIdentityProvider(&auth, nil)
+	idp := NewLocalIdentityProvider(&auth, nil, nil)
 	p, err := idp.PrincipalFromJWTToken(token)
 	if err != nil || p.SubjectID != "dev-user" || !p.Roles.Has("admin") {
 		t.Fatalf("dev token not valid via config: %v %+v", err, p)
@@ -204,46 +224,23 @@ func headerMap(h []HeaderPair) map[string]string {
 
 // --- egress webhook guard ---
 
-func TestAssertWebhookTargetAllowed(t *testing.T) {
-	ctx := context.Background()
-
-	// Metadata IP literal → blocked.
-	err := AssertWebhookTargetAllowed(ctx, "http://169.254.169.254/latest", nil)
-	var blocked *EgressBlockedError
-	if !errors.As(err, &blocked) {
-		t.Errorf("metadata IP not blocked: %v", err)
+// Requests are authenticated side by side: one of those that bring the same
+// signature is the first, and all others are replays.
+func TestReplayCacheIsAskedByManyAtOnce(t *testing.T) {
+	c := newBoundedReplayCache(300.0, 64)
+	var first atomic.Int64
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for i := range 64 {
+				if !c.seenOrRecord("sig-"+itoa(i), 1000.0) {
+					first.Add(1)
+				}
+			}
+		})
 	}
-
-	// Private IP literal → allowed.
-	if err := AssertWebhookTargetAllowed(ctx, "https://10.0.0.5/hook", nil); err != nil {
-		t.Errorf("private IP blocked: %v", err)
-	}
-
-	// DNS name resolving to a metadata IP → blocked.
-	metaResolver := func(context.Context, string) ([]string, error) { return []string{"169.254.169.254"}, nil }
-	if err := AssertWebhookTargetAllowed(ctx, "https://evil.example.com/x", metaResolver); !errors.As(err, &blocked) {
-		t.Errorf("DNS→metadata not blocked: %v", err)
-	}
-
-	// Resolution failure → fail closed.
-	failResolver := func(context.Context, string) ([]string, error) { return nil, errors.New("nxdomain") }
-	if err := AssertWebhookTargetAllowed(ctx, "https://nope.example.com/x", failResolver); !errors.As(err, &blocked) {
-		t.Errorf("resolution failure not fail-closed: %v", err)
-	}
-
-	// Empty resolve → fail closed.
-	emptyResolver := func(context.Context, string) ([]string, error) { return nil, nil }
-	if err := AssertWebhookTargetAllowed(ctx, "https://nope.example.com/x", emptyResolver); !errors.As(err, &blocked) {
-		t.Errorf("empty resolve not fail-closed: %v", err)
-	}
-
-	// No host → allowed (noop).
-	if err := AssertWebhookTargetAllowed(ctx, "not a url", nil); err != nil {
-		t.Errorf("hostless url errored: %v", err)
-	}
-
-	// NAT64-wrapped metadata IP → blocked (embedded decode).
-	if err := AssertWebhookTargetAllowed(ctx, "https://[64:ff9b::a9fe:a9fe]/x", nil); !errors.As(err, &blocked) {
-		t.Errorf("NAT64-wrapped metadata not blocked: %v", err)
+	wg.Wait()
+	if first.Load() != 64 {
+		t.Errorf("%d signatures were first seen, of 64", first.Load())
 	}
 }

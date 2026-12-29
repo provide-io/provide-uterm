@@ -9,7 +9,6 @@ import (
 	"context"
 	"log/slog"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,10 +18,13 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/annotation"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane/bootstrap"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -46,6 +48,13 @@ type serverBundle struct {
 	// tunnelStore is shared by the tunnel routes and the webhook deliverer's
 	// live-share check; the bundle keeps it so both see one store.
 	tunnelStore tunnel.Store
+	// stopPam stops listening to logins, and returns once their socket is gone.
+	stopPam func()
+	// closeAudit stores the head of the audit log.
+	closeAudit func()
+	// telemetry has events left to deliver when everything else has ended; nil
+	// without a webhook for them.
+	telemetry *server.TelemetryWebhook
 }
 
 // newServerCmd registers the `server` subcommand — the primary command. It
@@ -53,6 +62,7 @@ type serverBundle struct {
 func newServerCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "server",
+		Args:         cobra.NoArgs,
 		Short:        "run the reference hosted terminal server",
 		Long:         "Run the provide-uterm reference server (Go port of the FastAPI + TermHub stack).",
 		SilenceUsage: true,
@@ -89,20 +99,20 @@ func applyServerOverrides(cfg *serverconfig.UtermServerConfig, host string, port
 		if strings.HasPrefix(cfg.Server.PublicBaseURL, "https://") {
 			scheme = "https"
 		}
-		cfg.Server.PublicBaseURL = scheme + "://" + cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port)
+		cfg.Server.AssumePublicBaseURL(cfg.Server.ListensAt(scheme))
 	}
 }
 
 // buildSeams holds the collaborators buildServerFromConfig would otherwise
-// resolve to a production default. It exists for one reason: the webhook egress
-// guard resolves DNS, and a test that proves "a name resolving into private
+// resolve to a production default. It exists for one reason: the egress guard
+// resolves DNS, and a test that proves "a name resolving into private
 // space is refused" must not depend on a real resolver's answer for a name
 // somebody else controls. Production callers pass nothing and get the defaults.
 // The two constructor seams exist so tests can fail steps that cannot fail
 // from a config: telemetry setup is process-global and succeeds once done, and
 // server.New only refuses the nil dependencies this function never passes.
 type buildSeams struct {
-	// webhookResolver replaces net.DefaultResolver in the webhook egress guard.
+	// webhookResolver replaces net.DefaultResolver in the egress guard.
 	webhookResolver server.EgressResolver
 	// setupTelemetry replaces ptel.SetupTelemetry when non-nil.
 	setupTelemetry func() error
@@ -113,7 +123,7 @@ type buildSeams struct {
 // buildOption mutates [buildSeams].
 type buildOption func(*buildSeams)
 
-// withWebhookResolver injects the DNS resolver the webhook egress guard uses.
+// withWebhookResolver injects the DNS resolver the egress guard uses.
 func withWebhookResolver(r server.EgressResolver) buildOption {
 	return func(s *buildSeams) { s.webhookResolver = r }
 }
@@ -158,50 +168,44 @@ func buildServerFromConfig(
 	if err := setupTelemetry(); err != nil {
 		return nil, err
 	}
-	logger := ptel.GetLogger(ctx, "provide.uterm")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm")
+	tellOfUnservedSettings(cfg, logger)
 
 	apiKeys := serverauth.NewApiKeyStore()
-	auth, devToken, err := buildAuthenticator(cfg, apiKeys)
+	clock := hub.NewRealClock()
+	guard := server.NewEgressGuard(seams.webhookResolver, clock.Wall)
+	if proxy := cfg.Security.EgressProxyURL; proxy != nil {
+		parsed, err := egress.ParseProxyURL(*proxy)
+		if err != nil {
+			return nil, err
+		}
+		guard.Proxy = parsed
+	}
+	trail := audit.NewTrail(ptel.GetLogger(ctx, "provide.uterm.audit"))
+	auth, devToken, err := buildAuthenticator(cfg, apiKeys, guard, trail)
 	if err != nil {
 		return nil, err
 	}
 
 	metrics := server.NewMetrics()
-	clock := hub.NewRealClock()
 	// The bus takes the same metric sink as the hub, or its subscriber-drop
 	// counter never reaches /api/metrics.
 	bus := hub.NewEventBus(hub.EventBusOptions{OnMetric: metrics.Inc})
-	h := hub.NewTermHub(hub.TermHubConfig{
-		Clock:                      clock,
-		Logger:                     logger,
-		EventBus:                   bus,
-		OnMetric:                   metrics.Inc,
-		WorkerToken:                cfg.Auth.WorkerBearerToken,
-		WorkerFrameOnInvalid:       cfg.WorkerFrameOnInvalid,
-		BrowserRateLimitPerSec:     cfg.BrowserRateLimitPerSec,
-		RestAcquireRateLimitPerSec: cfg.RestAcquireRateLimitPerSec,
-		RestSendRateLimitPerSec:    cfg.RestSendRateLimitPerSec,
-		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal,
-		MaxWorkers:                 cfg.MaxWorkers,
-		// auth.delegate_roles is a privilege control (principal-role passthrough).
-		// The hub field is *bool where nil means "default true", so pass the
-		// address of the resolved config bool: an explicit false must not read as
-		// unset. serverconfig defaults it to true, matching the hub default.
-		DelegateRoles: &cfg.Auth.DelegateRoles,
-		// governance.behavioral_audit_interval_s, mirroring the Python factory.
-		// NOTE: no consumer reads this yet in the Go port — there is no port of
-		// run_behavioral_audit_loop, so the value is currently inert either way.
-		BehavioralAuditIntervalS: cfg.Governance.BehavioralAuditIntervalS,
-		// Match Python create_server_app: mint resume tokens on browser connect.
-		ResumeStore: hub.NewInMemoryResumeStore(clock, nil),
-		ResumeTTLS:  300,
-		// Wire the real StreamRedactor as the output-redaction seam. It stays
-		// dormant until an OutputPolicyGate yields rules (none by default, matching
-		// the Python NoOp-gate default), so live output is unchanged unless a gate
-		// is configured; when one is, snapshots + broadcasts redact per recipient.
-		Redactor: hub.RedactFrameFields,
-	})
-
+	var policy hub.PolicyGate
+	if webhook := server.NewPolicyWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
+		policy = webhook
+	}
+	var behavior hub.BehavioralAuditGate
+	if webhook := server.NewBehavioralAuditWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
+		behavior = webhook
+	}
+	var telemetry hub.TelemetrySink
+	telemetryWebhook := server.NewTelemetryWebhook(cfg, guard.Guard, clock.Wall, logger)
+	if telemetryWebhook != nil {
+		telemetry = telemetryWebhook
+	}
+	registry := NewSessionRegistry(cfg)
+	registry.SetUshellWeb(server.UshellWeb(cfg.Security, guard))
 	engine, err := bootstrap.New(controlPlaneConfig(cfg))
 	if err != nil {
 		return nil, err
@@ -217,31 +221,70 @@ func buildServerFromConfig(
 		return nil, err
 	}
 
+	h := hub.NewTermHub(hub.TermHubConfig{
+		OnWorkerEmpty:       registry.RemoveIfDeserted,
+		PolicyGate:          policy,
+		BehavioralAuditGate: behavior,
+		TelemetrySink:       telemetry,
+		BehavioralThresholds: hub.BehavioralThresholds{
+			MaxCPS: cfg.Governance.BehavioralMaxCPS, MinJitter: cfg.Governance.BehavioralMinJitter,
+		},
+		Clock:                      clock,
+		Logger:                     logger,
+		EventBus:                   bus,
+		OnMetric:                   metrics.Inc,
+		WorkerToken:                cfg.Auth.WorkerBearerToken,
+		JoinScreenTimeout:          cfg.JoinScreenTimeout,
+		WorkerFrameOnInvalid:       cfg.WorkerFrameOnInvalid,
+		BrowserRateLimitPerSec:     cfg.BrowserRateLimitPerSec,
+		RestAcquireRateLimitPerSec: cfg.RestAcquireRateLimitPerSec,
+		RestSendRateLimitPerSec:    cfg.RestSendRateLimitPerSec,
+		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal,
+		MaxWorkers:                 cfg.MaxWorkers,
+		// auth.delegate_roles is a privilege control (principal-role passthrough).
+		// The hub field is *bool where nil means "default true", so pass the
+		// address of the resolved config bool: an explicit false must not read as
+		// unset. serverconfig defaults it to true, matching the hub default.
+		DelegateRoles: &cfg.Auth.DelegateRoles,
+		// governance.behavioral_audit_interval_s, mirroring the Python factory.
+		BehavioralAuditIntervalS: cfg.Governance.BehavioralAuditIntervalS,
+		// Match Python create_server_app: mint resume tokens on browser connect.
+		ResumeStore: hub.NewControlPlaneResumeStore(engine, clock),
+		ResumeTTLS:  300,
+	})
+
+	// Before anybody can do anything that belongs into the log.
+	if cfg.Audit.ChainEnabled {
+		if err := trail.Open(ctx, *cfg.Audit.ChainFile, engine, clock); err != nil {
+			_ = engine.Close(ctx)
+			return nil, err
+		}
+	}
+
 	// The tunnel store is built here rather than left to server.New's nil
-	// default because two collaborators have to share the *same* one: the tunnel
-	// routes that mint shares, and the webhook deliverer that has to know
-	// whether a session holds one (see webhookManagerFor).
+	// default because three collaborators have to share the *same* one: the
+	// tunnel routes that mint shares, the webhook deliverer that has to know
+	// whether a session holds one (see webhookManagerFor), and the registry,
+	// which drops a session's shares with the session.
 	tunnelStore := tunnel.NewMemStore()
 
-	registry := NewSessionRegistry(cfg)
-	// Long-poll events/watch uses the same EventBus as SSE.
-	registry.SetEventBus(bus)
+	registry.SetTunnelStore(tunnelStore)
 	// Every started session attaches itself to this hub as a worker, dialing
 	// back into this same server on public_base_url — the reference's
 	// HostedSessionRuntime arrangement, and what gives the hijack routes a
 	// worker to lease.
-	registry.SetHubLink(ctx, h, cfg.Server.PublicBaseURL, workerBearerToken(cfg))
+	registry.SetHubLink(ctx, h, cfg.Server.PublicBaseURL, *cfg.Auth.WorkerBearerToken)
 	// One recording store, shared: the sessions write into the same instance
 	// the recording routes read from (for a memory store, the only way the
 	// routes can see anything at all).
 	// And one detector: the reference's factory hands every hosted session
 	// the same PatternDetector, which is stateless.
-	recordings := buildRecordingStore(cfg)
+	recordings := buildRecordingStore(cfg, guard)
 	registry.SetRecording(recordings, annotation.NewPatternDetector(nil))
 	// PAM capture sessions kept across a restart ([session_persistence]):
 	// re-created now, after the migration and before the auto_start sessions
 	// come up with them, each socket confined as PAM confines it.
-	captureState, err := capturestate.Build(cfg, ptel.GetLogger(ctx, "provide.uterm.server.capture_state"))
+	captureState, err := capturestate.Build(cfg, diagnostics.GetLogger(ctx, "provide.uterm.server.capture_state"))
 	if err != nil {
 		_ = engine.Close(ctx)
 		return nil, err
@@ -262,29 +305,43 @@ func buildServerFromConfig(
 		return nil, err
 	}
 
-	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, seams.webhookResolver)
+	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, guard)
+	registry.SetWebhooks(webhooks)
+
+	pam := server.NewPamIntegration(cfg.Pam, registry, h, guard, logger)
+	pam.OnMetric = metrics.Inc
 
 	srv, err := newServer(server.Deps{
 		Hub:              h,
 		Auth:             auth,
-		Authz:            serverauth.NewAuthorizationServiceFromConfig(cfg),
+		Authz:            serverauth.NewAuthorizationServiceFromConfig(cfg, guard.Guard),
 		Config:           cfg,
 		Registry:         registry,
 		APIKeys:          apiKeys,
 		GraphicalTargets: graphicalTargets,
 		TunnelStore:      tunnelStore,
 		Webhooks:         webhooks,
+		Egress:           guard,
+		Audit:            trail,
 		Metrics:          metrics,
 		Clock:            clock,
 		Version:          Version,
 		Logger:           logger,
 		Recording:        recordings,
 		CaptureState:     captureState,
+		Profiles:         serverconfig.NewFileProfileStore(cfg.Profiles.Directory),
+		ControlPlane:     engine,
+		Reap:             engine.Reap,
 		FrontendDir:      frontendDir,
 		// The one boot step: bring up the auto_start sessions once the socket is
 		// bound. Every way of starting this server goes through Serve, so no
 		// entry point can quietly ship without it.
-		OnStarted: registry.StartAutoStartSessions,
+		OnStarted: func(ctx context.Context) {
+			// Logins that opened while no server was there, whose sessions then
+			// start with the others.
+			pam.AdoptLogins(ctx)
+			registry.StartAutoStartSessions(ctx)
+		},
 	})
 	if err != nil {
 		_ = engine.Close(ctx)
@@ -293,19 +350,49 @@ func buildServerFromConfig(
 
 	// PAM integration (opt-in): a no-op unless pam.notify_socket is set. Started
 	// on the server context so it stops on shutdown. Port of run_pam_integration.
+	stopPam := func() {}
 	if cfg.Pam.NotifySocket != nil && *cfg.Pam.NotifySocket != "" {
-		pam := server.NewPamIntegration(cfg.Pam, registry, nil, logger)
+		pamCtx, cancel := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		stopPam = func() {
+			cancel()
+			<-stopped
+		}
 		go func() {
-			if err := pam.Run(ctx); err != nil {
+			defer close(stopped)
+			if err := pam.Run(pamCtx); err != nil {
 				logger.Warn("pam_integration_error", "error", err)
 			}
 		}()
 	}
+	if behavior != nil {
+		h.StartBehavioralAudit()
+	}
+	closeAudit := func() {}
+	if cfg.Audit.ChainEnabled {
+		closeAudit = trail.KeepHead(engine, time.Duration(cfg.ControlPlane.ReapIntervalS)*time.Second)
+	}
 	return &serverBundle{
 		srv: srv, hub: h, engine: engine, cfg: cfg,
 		logger: logger, devToken: devToken, registry: registry,
-		webhooks: webhooks, tunnelStore: tunnelStore,
+		webhooks: webhooks, tunnelStore: tunnelStore, stopPam: stopPam, closeAudit: closeAudit,
+		telemetry: telemetryWebhook,
 	}, nil
+}
+
+// shutdown releases what the server used, once nothing is served: it stops
+// listening to logins, then stops every session, settling any recording a connection could not close (reported
+// if it still cannot be written), then the webhook delivery loops, so that
+// nothing is sent to a third party once the server has stopped, and last the
+// control plane, which the end of the audit log is stored in.
+func (b *serverBundle) shutdown() error {
+	ctx := context.Background()
+	b.stopPam()
+	b.registry.Shutdown(ctx)
+	b.webhooks.Shutdown()
+	b.telemetry.Drain()
+	b.closeAudit()
+	return b.engine.Close(ctx)
 }
 
 // webhookManagerFor builds the session-webhook manager. Without this the
@@ -329,13 +416,11 @@ func webhookManagerFor(
 	clock hub.Clock,
 	metrics *server.Metrics,
 	logger *slog.Logger,
-	resolver server.EgressResolver,
+	guard *server.EgressGuard,
 ) *server.WebhookRegistry {
 	allowLoopback := cfg.Webhooks.AllowLoopbackDestinations || serverconfig.IsLoopbackHost(cfg.Server.Host)
 	return server.NewWebhookRegistry(server.WebhookOptions{
-		// A guard of its own, sharing the hub's clock: the webhook DNS cache is
-		// then bounded on the same timeline the tunnel-share expiry is read on.
-		Guard:                     server.NewEgressGuard(resolver, clock.Wall),
+		Guard:                     guard,
 		EventBus:                  bus,
 		AllowLoopbackDestinations: allowLoopback,
 		OnMetric:                  metrics.Inc,
@@ -347,22 +432,12 @@ func webhookManagerFor(
 	})
 }
 
-// workerBearerToken resolves the hub's worker token, which hosted sessions
-// present on their own worker handshake. Empty when the deployment configures
-// none (the default — the worker endpoint is then open on the bind address).
-func workerBearerToken(cfg *serverconfig.UtermServerConfig) string {
-	if cfg.Auth.WorkerBearerToken == nil {
-		return ""
-	}
-	return *cfg.Auth.WorkerBearerToken
-}
-
 // buildRecordingStore selects the recording store from config, as the
 // reference's build_recording_store does: a webhook store when store_type is
 // "webhook" and there is a URL to deliver to, an in-memory store, a NullStore
 // for "null", and otherwise — including "webhook" with no URL — the local JSONL
-// store rooted at the configured directory.
-func buildRecordingStore(cfg *serverconfig.UtermServerConfig) recording.Store {
+// store rooted at the configured directory. guard rules on where the webhook is.
+func buildRecordingStore(cfg *serverconfig.UtermServerConfig, guard *server.EgressGuard) recording.Store {
 	rc := cfg.Recording
 	switch {
 	case rc.StoreType == "webhook" && rc.WebhookURL != nil && *rc.WebhookURL != "":
@@ -371,7 +446,7 @@ func buildRecordingStore(cfg *serverconfig.UtermServerConfig) recording.Store {
 			secret = *rc.WebhookSecret
 		}
 		timeout := time.Duration(rc.WebhookTimeoutS * float64(time.Second))
-		return server.NewWebhookRecordingStore(*rc.WebhookURL, secret, timeout, server.NewEgressGuard(nil, nil))
+		return server.NewWebhookRecordingStore(*rc.WebhookURL, secret, timeout, guard)
 	case rc.StoreType == "memory":
 		return recording.NewInMemoryStore()
 	case rc.StoreType == "null":
@@ -404,27 +479,16 @@ func runServer(ctx context.Context, configPath, host string, port int, frontendD
 	if err != nil {
 		return err
 	}
-	defer func() { _ = bundle.engine.Close(context.Background()) }()
+	defer func() { _ = bundle.shutdown() }()
 
 	bundle.logger.Info("uterm_server_start",
 		"addr", bundle.srv.Addr(),
 		"public_base_url", bundle.cfg.Server.PublicBaseURL,
 		"auth_mode", bundle.cfg.Auth.Mode)
-	if bundle.devToken != "" {
-		bundle.logger.Info("uterm_dev_token_issued", "token", bundle.devToken)
-	}
-
-	// Release the webhook delivery loops on the way out, after the HTTP drain,
-	// so nothing POSTs to a third party once the server has stopped serving.
-	defer bundle.webhooks.Shutdown()
 
 	// auto_start sessions are spawned by the server's OnStarted hook, once the
 	// listener is bound (see buildServerFromConfig) — not here, so that this
 	// entry point and the live-conformance one cannot disagree about whether a
 	// configured session comes up.
-	err = bundle.srv.Run(sigCtx)
-	// Once nothing is served: stop every session, settling any recording a
-	// connection could not close (reported if it still cannot be written).
-	bundle.registry.Shutdown(context.Background())
-	return err
+	return bundle.srv.Run(sigCtx)
 }

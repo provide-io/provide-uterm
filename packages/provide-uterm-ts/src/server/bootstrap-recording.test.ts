@@ -14,20 +14,23 @@
 import { describe, expect, it } from "vitest";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { InMemoryRecordingStore, LocalFileRecordingStore } from "../recording/index.ts";
-import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
+import { noopLogger } from "../telemetry/index.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { OutboundWire } from "../testing/outbound-wire.ts";
+import { bootstrapServer } from "./bootstrap.ts";
 
 const SESSION = { session_id: "one", connector_type: "shell", auto_start: true };
 
 describe("recording from the configuration", () => {
   it("records to local files by default, as the reference does", () => {
-    const { runtimes } = bootstrapServer({ authMode: "jwt" });
+    const { runtimes } = bootstrapServer({ document: { auth: JWT_AUTH } });
     expect(runtimes.recordingStore).toBeInstanceOf(LocalFileRecordingStore);
   });
 
   it("records a session the configuration enables, with the configured flush", async () => {
     const { runtimes, registry } = bootstrapServer({
-      authMode: "jwt",
       document: {
+        auth: JWT_AUTH,
         sessions: [SESSION],
         recording: { enabled_by_default: true, store_type: "memory", flush_batch_size: 1 },
       },
@@ -47,8 +50,7 @@ describe("recording from the configuration", () => {
 
   it("records nothing for a session the configuration leaves off", async () => {
     const { runtimes, registry } = bootstrapServer({
-      authMode: "jwt",
-      document: { sessions: [SESSION], recording: { store_type: "memory" } },
+      document: { auth: JWT_AUTH, sessions: [SESSION], recording: { store_type: "memory" } },
     });
     await runtimes.startAutoStart();
     await runtimes.stopAll();
@@ -58,8 +60,7 @@ describe("recording from the configuration", () => {
 
   it("annotates what it records, as the reference's factory does for every runtime", async () => {
     const { runtimes, hub } = bootstrapServer({
-      authMode: "jwt",
-      document: { sessions: [SESSION], recording: { enabled_by_default: true, store_type: "memory" } },
+      document: { auth: JWT_AUTH, sessions: [SESSION], recording: { enabled_by_default: true, store_type: "memory" } },
     });
     await runtimes.startAutoStart();
     await hub.registry.get("one")?.workerWs?.sendText(encodeTerminalData("sudo ls\r"));
@@ -69,12 +70,32 @@ describe("recording from the configuration", () => {
     await runtimes.stopAll();
   });
 
-  it("refuses to start with a webhook store it cannot deliver to", () => {
-    expect(() =>
-      bootstrapServer({
-        authMode: "jwt",
-        document: { recording: { store_type: "webhook", webhook_url: "https://hooks.example/r" } },
-      }),
-    ).toThrow(ServerBootstrapError);
+  it("hands them to a service when that is asked for, and the last of it before it ends", async () => {
+    const wire = new OutboundWire(["rec.example"]);
+    await wire.listen();
+    const { runtimes, metrics } = bootstrapServer({
+      document: {
+        auth: JWT_AUTH,
+        sessions: [SESSION],
+        recording: {
+          enabled_by_default: true,
+          store_type: "webhook",
+          webhook_url: "https://rec.example/in",
+          webhook_secret: "s3", // pragma: allowlist secret
+        },
+      },
+      outbound: { resolve: async () => ["10.0.0.1"], dial: wire.dialler(true), ca: wire.ca },
+      logger: noopLogger,
+    });
+    await runtimes.startAutoStart();
+    wire.answer = ({ body }) => ({ status: body.includes('"end"') ? 500 : 200 });
+    await runtimes.stopAll();
+    const written = wire.arrived.filter(({ method }) => method === "POST");
+    const actions = written.map(({ body }) => JSON.parse(body).action);
+    expect([actions[0], actions.at(-1)]).toEqual(["start", "end"]);
+    expect(actions).toContain("append");
+    expect(written[0]?.headers.authorization).toBe("Bearer s3");
+    expect(metrics.get("recording_webhook_writes_lost_total")).toBe(1);
+    await wire.close();
   });
 });

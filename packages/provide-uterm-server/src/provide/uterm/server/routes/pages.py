@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from fastapi import APIRouter, HTTPException, Path, Request
 from fastapi.responses import HTMLResponse
 
-from provide.uterm.server.auth import extract_bearer_token, resolve_http_principal
+from provide.uterm.server.auth import extract_bearer_token, name_in_cookie, resolve_http_principal
 from provide.uterm.server.config_schema import mount_prefix
+from provide.uterm.server.routes._helpers import sid_not_found
 from provide.uterm.server.ui import (
     connect_page_html,
     inspect_page_html,
@@ -67,7 +68,7 @@ def _set_page_cookies(
     secure: bool,
     session_id: str | None = None,
 ) -> None:
-    _set_auth_cookie(response, cfg.auth.principal_cookie, principal_name, secure=secure)
+    _set_auth_cookie(response, cfg.auth.principal_cookie, name_in_cookie(principal_name), secure=secure)
     _set_auth_cookie(response, cfg.auth.surface_cookie, surface, secure=secure)
     if cfg.auth.mode == "jwt" and principal_name != "anonymous":
         token = extract_bearer_token(request.headers)
@@ -108,6 +109,7 @@ def create_page_router() -> APIRouter:
                 cfg.server.title,
                 mount_prefix(cfg.ui.app_path),
                 cfg.ui.assets_path,
+                ssh_keys=bool(cfg.auth.gateways),
                 xterm_cdn=cfg.ui.xterm_cdn,
                 fitaddon_cdn=cfg.ui.fitaddon_cdn,
                 fonts_cdn=cfg.ui.fonts_cdn,
@@ -121,13 +123,13 @@ def create_page_router() -> APIRouter:
 
     @router.get("/session/{session_id}", response_class=HTMLResponse)
     async def session_view(request: Request, session_id: _SessionId) -> HTMLResponse:
-        session = await request.app.state.uterm_registry.get_definition(session_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         cfg = request.app.state.uterm_config
         secure = _is_secure_request(request)
         principal = getattr(request.state, "uterm_principal", None) or await resolve_http_principal(request, cfg.auth)
         authz = request.app.state.uterm_authz
+        session = await request.app.state.uterm_registry.get_definition(session_id)
+        if session is None or not await authz.can_know_of(principal, session):
+            raise sid_not_found(session_id)
         if not await authz.can_read_session(principal, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         html = session_page_html(
@@ -149,13 +151,13 @@ def create_page_router() -> APIRouter:
 
     @router.get("/operator/{session_id}", response_class=HTMLResponse)
     async def operator_session(request: Request, session_id: _SessionId) -> HTMLResponse:
-        session = await request.app.state.uterm_registry.get_definition(session_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         cfg = request.app.state.uterm_config
         secure = _is_secure_request(request)
         principal = getattr(request.state, "uterm_principal", None) or await resolve_http_principal(request, cfg.auth)
         authz = request.app.state.uterm_authz
+        session = await request.app.state.uterm_registry.get_definition(session_id)
+        if session is None or not await authz.can_know_of(principal, session):
+            raise sid_not_found(session_id)
         if not await authz.can_read_session(principal, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         html = session_page_html(
@@ -177,13 +179,13 @@ def create_page_router() -> APIRouter:
 
     @router.get("/replay/{session_id}", response_class=HTMLResponse)
     async def replay_view(request: Request, session_id: _SessionId) -> HTMLResponse:
-        session = await request.app.state.uterm_registry.get_definition(session_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         cfg = request.app.state.uterm_config
         secure = _is_secure_request(request)
         principal = getattr(request.state, "uterm_principal", None) or await resolve_http_principal(request, cfg.auth)
         authz = request.app.state.uterm_authz
+        session = await request.app.state.uterm_registry.get_definition(session_id)
+        if session is None or not await authz.can_know_of(principal, session):
+            raise sid_not_found(session_id)
         if not await authz.can_read_session(principal, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         html = replay_page_html(
@@ -204,13 +206,13 @@ def create_page_router() -> APIRouter:
 
     @router.get("/inspect/{session_id}", response_class=HTMLResponse)
     async def inspect_view(request: Request, session_id: _SessionId) -> HTMLResponse:
-        session = await request.app.state.uterm_registry.get_definition(session_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         cfg = request.app.state.uterm_config
         secure = _is_secure_request(request)
         principal = getattr(request.state, "uterm_principal", None) or await resolve_http_principal(request, cfg.auth)
         authz = request.app.state.uterm_authz
+        session = await request.app.state.uterm_registry.get_definition(session_id)
+        if session is None or not await authz.can_know_of(principal, session):
+            raise sid_not_found(session_id)
         if not await authz.can_read_session(principal, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         html = inspect_page_html(

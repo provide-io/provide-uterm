@@ -25,6 +25,7 @@
  */
 
 import type { HijackResponse, HijackTransport } from "../client/hijack-client.ts";
+import { quoteNoCredentials } from "../egress/display-url.ts";
 
 /** Which token a step presents. */
 export type AuthMode = "token" | "none" | "bad";
@@ -69,13 +70,16 @@ export interface FetchTransportOptions {
  * The cause is spelt out when there is one, because Node's `fetch` rejects
  * with `fetch failed` and puts the reason underneath: without it, a server
  * that refused the connection, one whose name did not resolve and one whose
- * certificate was wrong are the same line in the matrix.
+ * certificate was wrong are the same line in the matrix. The credentials of a
+ * URL it quotes are masked.
  */
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) {
-    return error.cause instanceof Error ? `${error.message}: ${error.cause.message}` : error.message;
+    return quoteNoCredentials(
+      error.cause instanceof Error ? `${error.message}: ${error.cause.message}` : error.message,
+    );
   }
-  return String(error);
+  return quoteNoCredentials(String(error));
 }
 
 /**
@@ -126,7 +130,8 @@ export class FetchTransport implements HijackTransport {
     this.attempt.error = null;
 
     const headers: Record<string, string> = { ...this.#headers };
-    const init: RequestInit = { method, headers };
+    // Its token is for this server, and not for whoever that names.
+    const init: RequestInit = { method, headers, redirect: "manual" };
     if (options.json !== undefined) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(options.json);

@@ -29,6 +29,8 @@ def built(tmp_path: Path) -> tuple[Path, Path]:
     native_dir.mkdir(parents=True)
     lib = native_dir / "libuterm_capture.so"
     lib.write_bytes(b"\x7fELF")
+    # Explicit times also order writes that fall in one filesystem clock tick.
+    os.utime(lib, (2, 2))
     for name in _build._CAPTURE_SOURCES:
         source = source_dir / name
         source.write_text("/* source */")
@@ -61,7 +63,7 @@ def test_a_library_older_than_its_sources_names_them(built, monkeypatch) -> None
 
     lib, source_dir = built
     monkeypatch.setattr(_build, "_source_dir", lambda: source_dir)
-    os.utime(source_dir / "capture.c", None)  # edited after the build
+    os.utime(source_dir / "capture.c", (4, 4))  # edited after the build
 
     events: list[tuple[str, dict[str, object]]] = []
 

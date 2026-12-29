@@ -17,8 +17,19 @@
  * allowed to say.
  */
 
+import {
+  canonicalTenantId,
+  identityOf,
+  isOfOneTenant,
+  isOwnerIn,
+  type OfATenant,
+  type TenantMember,
+} from "../auth/tenancy.ts";
+import { parseJson } from "../control-channel/index.ts";
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
-import type { JwtConfig } from "./config.ts";
+import { pyStr, pyStrip } from "../pycompat/str.ts";
+import { isAscii, type JwtConfig } from "./config.ts";
+import { readCookie } from "./http.ts";
 
 /** A token that cannot be trusted, whatever the reason. */
 export class JwtValidationError extends Error {}
@@ -26,7 +37,102 @@ export class JwtValidationError extends Error {}
 /** Who a verified token says it is. */
 export interface Principal {
   subjectId: string;
+  /** What they are everywhere. An admin of one session only is none here. */
   roles: readonly string[];
+  /** The one session that they are an admin of, if their issuer confined them to it. */
+  adminOf?: string | undefined;
+  /** The tenant that they are of, if any. */
+  tenantId?: string | undefined;
+  /** Who says so. Two of them may each have somebody of one name. */
+  issuer?: string | undefined;
+  /** When their sign-in is over, in seconds since the epoch. Nothing if that is too far off to count. */
+  signedInUntil?: number | undefined;
+}
+
+/** Whether somebody is an admin of the whole deployment. One with a tenant is an admin of that. */
+export const isAdmin = ({ roles, tenantId }: Principal): boolean => tenantId === undefined && roles.includes("admin");
+
+/** Somebody, as the rule goes by them that every implementation has in common. */
+const memberOf = ({ subjectId, tenantId }: Principal): TenantMember => ({ subject_id: subjectId, tenant_id: tenantId });
+
+/** Whether somebody has the role of an admin, or has it for this session. */
+const hasAdminRole = ({ roles, adminOf }: Principal, { session_id }: OfATenant): boolean =>
+  roles.includes("admin") || (session_id !== undefined && adminOf === session_id);
+
+/**
+ * Whether a session or a profile is within reach of somebody, who reaches
+ * nothing of another tenant.
+ *
+ * Asked ahead of every other rule, so that none can let anybody else in. Unlike
+ * the servers the Worker takes nobody for a link's holder by their name.
+ */
+export const reaches = (principal: Principal, thing: OfATenant): boolean =>
+  isOfOneTenant(memberOf(principal), thing) || (principal.tenantId === undefined && hasAdminRole(principal, thing));
+
+/** Whether somebody is an admin of a session or a profile: of all there are, of its tenant, or of it alone. */
+export const isAdminOf = (principal: Principal, thing: OfATenant): boolean =>
+  reaches(principal, thing) && hasAdminRole(principal, thing);
+
+/** Whether a session or a profile is somebody's own. */
+export const isOwnerOf = (principal: Principal, thing: OfATenant & { owner?: unknown }): boolean =>
+  isOwnerIn(memberOf(principal), { ...thing, owner: thing.owner as string | null });
+
+/** Who somebody is among the people of every tenant. */
+export const nameOf = (principal: Principal): string => identityOf(memberOf(principal));
+
+/**
+ * Whether to answer somebody about a session, and not as for an id that there is not.
+ *
+ * One that nobody described is as good as none, except to an admin of it.
+ */
+export const isThereFor = (principal: Principal, session: OfATenant & { visibility?: unknown }): boolean =>
+  session.visibility === "public" ||
+  ((Boolean(session.visibility) || hasAdminRole(principal, session)) && reaches(principal, session));
+
+/** Whether somebody may make sessions, and what they are made from. An admin of one session may, and a viewer only watches. */
+export const mayMake = (principal: Principal): boolean =>
+  principal.adminOf !== undefined || resolveRole(principal) !== FALLBACK_ROLE;
+
+/** Whether a session is somebody's own to say what becomes of. An owner who is a viewer now only watches. */
+export const runsOwn = (principal: Principal, session: OfATenant & { owner?: unknown }): boolean =>
+  mayMake(principal) && isOwnerOf(principal, session);
+
+/**
+ * The tenant that a token says somebody is of, or nothing if it is of none.
+ *
+ * @throws {JwtValidationError} For one that is said and is no tenant's name:
+ *   without it they would be somebody else.
+ */
+export function tenantOf(claims: unknown, { jwt_tenant_claim: name }: JwtConfig): string | undefined {
+  const said = pyStrip(pyStr(claimAt(claims, name) ?? ""));
+  const tenant = canonicalTenantId(said);
+  if (said !== "" && tenant === undefined) {
+    throw new JwtValidationError(`invalid ${name} claim`);
+  }
+  return tenant;
+}
+
+const ADMIN_SESSION_SCOPE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * The only session that a token's admin role is for, or nothing if it is for all.
+ *
+ * @throws {JwtValidationError} For a claim that is there, null included, and
+ *   names no session: it was meant to confine too.
+ */
+export function adminSessionScope(
+  claims: unknown,
+  { jwt_admin_session_scope_claim: name }: JwtConfig,
+): string | undefined {
+  const raw = claimAt(claims, name);
+  if (raw === undefined) {
+    return undefined;
+  }
+  const scope = typeof raw === "string" ? pyStrip(raw) : undefined;
+  if (scope === undefined || !ADMIN_SESSION_SCOPE.test(scope)) {
+    throw new JwtValidationError(`invalid ${name} claim`);
+  }
+  return scope;
 }
 
 /** A token split into the parts a verifier needs. */
@@ -72,8 +178,8 @@ export function parseJwtParts(token: string): JwtParts {
     // Not checked for being an object: nothing downstream does either, and a
     // header that is a list simply reads its fields as absent and fails the
     // algorithm check.
-    header: JSON.parse(Buffer.from(b64urlDecode(header)).toString("utf8")),
-    payload: JSON.parse(Buffer.from(b64urlDecode(payload)).toString("utf8")),
+    header: parseJson(Buffer.from(b64urlDecode(header)).toString("utf8")),
+    payload: parseJson(Buffer.from(b64urlDecode(payload)).toString("utf8")),
     signature: b64urlDecode(signature),
     // The bytes as they arrived. Re-encoding the header from the parsed
     // object would change them, and every signature would fail.
@@ -84,6 +190,25 @@ export function parseJwtParts(token: string): JwtParts {
 /** Read a field off a claims object, whatever shape it arrived in. */
 function claim(source: unknown, name: string): unknown {
   return typeof source === "object" && source !== null ? (source as Record<string, unknown>)[name] : undefined;
+}
+
+/**
+ * The claim of a name, which may be the path to one below others, as `custom.roles`.
+ *
+ * Cloudflare Access puts what an identity provider says below `custom`. A name
+ * may have dots of its own, as that of `https://example.com/roles`: a claim
+ * whose name is all that is left of the path comes first.
+ */
+function claimAt(claims: unknown, name: string): unknown {
+  if (typeof claims !== "object" || claims === null || Array.isArray(claims)) {
+    return undefined;
+  }
+  const own = new Map(Object.entries(claims));
+  const dot = name.indexOf(".");
+  if (own.has(name) || dot === -1) {
+    return own.get(name);
+  }
+  return claimAt(own.get(name.slice(0, dot)), name.slice(dot + 1));
 }
 
 /**
@@ -124,15 +249,49 @@ export function checkExp(payload: unknown, now: number, leeway: number): void {
   if (exp === undefined || exp === null) {
     throw new JwtValidationError("missing exp claim");
   }
-  if (now > (exp as number) + leeway) {
+  if (typeof exp !== "number") {
+    throw new JwtValidationError("invalid exp claim");
+  }
+  if (now > exp + leeway) {
     throw new JwtValidationError("token has expired");
   }
 }
 
+/**
+ * How much the clocks may differ, in seconds.
+ *
+ * Never negative: the setting means tolerance, and read literally a
+ * negative one would expire a token *early*, which is the opposite.
+ */
+const leewayOf = (config: JwtConfig): number => Math.max(0, Math.trunc(config.clock_skew_seconds));
+
+/**
+ * When a sign-in is over that a token stands for, in seconds since the epoch.
+ *
+ * To the whole second, in every implementation, and nothing if a number cannot
+ * say it. Whatever was opened with the token ends then, so from then on it
+ * opens nothing.
+ */
+export function signInEndOf(payload: unknown, config: JwtConfig): number | undefined {
+  const end = Math.trunc(claim(payload, "exp") as number) + leewayOf(config);
+  return Number.isSafeInteger(end) ? end : undefined;
+}
+
+/** Who issued a token, if it says so. */
+export function issuerOf(payload: unknown): string | undefined {
+  const issuer = claim(payload, "iss");
+  return typeof issuer === "string" ? issuer : undefined;
+}
+
+/** Whether two principals are one person, whom one issuer knows by one name in one tenant. */
+export const isSamePerson = (one: Principal, other: Principal): boolean =>
+  nameOf(one) === nameOf(other) && one.issuer === other.issuer;
+
 /** Refuse a token that is not valid yet. */
 export function checkNbf(payload: unknown, now: number, leeway: number): void {
   const nbf = claim(payload, "nbf");
-  if (nbf !== undefined && nbf !== null && now < (nbf as number) - leeway) {
+  // Without one there is no number to be below, and `null` is the epoch.
+  if (now < (nbf as number) - leeway) {
     throw new JwtValidationError("token not yet valid");
   }
 }
@@ -164,9 +323,7 @@ export function checkAudience(payload: unknown, config: JwtConfig): void {
  * pin it from the outside.
  */
 export function validateClaims(payload: unknown, config: JwtConfig, now: number = Date.now() / 1000): void {
-  // Never negative: the setting means tolerance, and read literally a
-  // negative one would expire a token *early*, which is the opposite.
-  const leeway = Math.max(0, Math.trunc(config.clock_skew_seconds));
+  const leeway = leewayOf(config);
   checkExp(payload, now, leeway);
   checkNbf(payload, now, leeway);
   checkIssuer(payload, config);
@@ -195,7 +352,7 @@ export function parseRolesClaim(raw: unknown): readonly string[] {
 /** Apply the deployment's group mapping, then its default. */
 function applyRoleMap(roles: readonly string[], config: JwtConfig): readonly string[] {
   const roleMap = config.jwt_role_map;
-  const mapped = Object.keys(roleMap).length > 0 ? roles.map((role) => roleMap[role] ?? role) : roles;
+  const mapped = roles.map((role) => (Object.hasOwn(roleMap, role) ? (roleMap[role] as string) : role));
   // A Cloudflare Access token carries no roles at all, so without a default
   // every such user would have none.
   return mapped.length > 0 ? mapped : [config.jwt_default_role || FALLBACK_ROLE];
@@ -208,14 +365,31 @@ function applyRoleMap(roles: readonly string[], config: JwtConfig): readonly str
  * a roles claim, and that is the authoritative one.
  */
 export function extractRoles(claims: unknown, config: JwtConfig): readonly string[] {
-  let roles = parseRolesClaim(claim(claims, config.jwt_roles_claim));
+  let roles = parseRolesClaim(claimAt(claims, config.jwt_roles_claim));
   if (roles.length === 0) {
-    const scope = claim(claims, config.jwt_scopes_claim);
-    if (typeof scope === "string" && scope !== "") {
+    const scope = claimAt(claims, config.jwt_scopes_claim);
+    if (typeof scope === "string") {
       roles = scope.split(" ").filter((part) => part !== "");
     }
   }
   return applyRoleMap(roles, config);
+}
+
+/**
+ * Whether a person's token has one of the addresses that `JWT_ADMIN_EMAILS` lists.
+ *
+ * Whole addresses are compared, in lower case. One that the identity provider
+ * says it did not verify is anybody's, and a service has none.
+ */
+export function isAdminByAddress(claims: unknown, { jwt_admin_emails: admins }: JwtConfig): boolean {
+  const email = claim(claims, "email");
+  if (typeof email !== "string" || !isAscii(email) || claim(claims, "common_name")) {
+    return false;
+  }
+  const isVerified = ["email_verified", "custom.email_verified"].every((name) =>
+    [undefined, null, true, "true"].includes(claimAt(claims, name) as string),
+  );
+  return isVerified && admins.includes(pyStrip(email).toLowerCase());
 }
 
 /**
@@ -231,23 +405,6 @@ export function resolveRole(principal: Principal): string {
 }
 
 /**
- * Read one header, or nothing if the request cannot answer.
- *
- * The callable check cannot change an answer — a request with no header bag
- * would throw instead, and both callers already swallow that. It is here so
- * the absent case reads as a fact about the request rather than as an
- * exception nobody meant to raise.
- */
-function header(request: unknown, name: string): string {
-  const headers = claim(request, "headers");
-  const get = claim(headers, "get");
-  if (typeof get !== "function") {
-    return "";
-  }
-  return String((get as (key: string) => unknown).call(headers, name) ?? "");
-}
-
-/**
  * Find the token on a request.
  *
  * The bearer header first, then the Cloudflare Access cookie — a browser
@@ -259,8 +416,10 @@ function header(request: unknown, name: string): string {
  * a request that simply had no token into a 500.
  */
 export function extractBearerOrCookie(request: unknown): string | undefined {
+  // Whatever it is that has none throws below, and is a request without a token.
+  const header = (name: string): string | null => (request as Request).headers.get(name);
   try {
-    const authorization = header(request, "Authorization");
+    const authorization = String(header("Authorization"));
     if (authorization.toLowerCase().startsWith(BEARER_PREFIX)) {
       const token = authorization.slice(BEARER_PREFIX.length).trim();
       if (token !== "") {
@@ -271,21 +430,7 @@ export function extractBearerOrCookie(request: unknown): string | undefined {
     // Falls through to the cookie, which may still carry one.
   }
   try {
-    for (const part of header(request, "Cookie").split(";")) {
-      const trimmed = part.trim();
-      const separator = trimmed.indexOf("=");
-      if (separator === -1) {
-        continue;
-      }
-      // The whole name, so a cookie merely ending in it does not match. The
-      // value keeps any equals sign of its own.
-      if (trimmed.slice(0, separator).trim() === ACCESS_COOKIE) {
-        const value = trimmed.slice(separator + 1).trim();
-        if (value !== "") {
-          return value;
-        }
-      }
-    }
+    return readCookie(header("Cookie"), ACCESS_COOKIE);
   } catch {
     // No token, rather than a failed request.
   }

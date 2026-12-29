@@ -8,7 +8,6 @@
   "allow_over_limit": {
     "packages/provide-uterm-csharp/src/Provide.Uterm/Vt/CharsetTables.cs": 1051,
     "packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/CoverageTo95Tests.cs": 1196,
-    "packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/CoverageTo97Wave5Tests.cs": 783,
-    "packages/provide-uterm-go/embed/embed.go": 831
+    "packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/CoverageTo97Wave5Tests.cs": 783
   }
 }

@@ -10,9 +10,9 @@ import {
   DEFAULT_NEGOTIATE_TIMEOUT_S,
   DEFAULT_TELNET_HOST,
   DEFAULT_TELNET_PORT,
+  type GatewayClient,
   type RunningTelnetGateway,
   TelnetGateway,
-  type UpstreamSession,
 } from "./index.ts";
 
 const IAC = 255;
@@ -37,6 +37,7 @@ interface Opened {
   colormode: string | undefined;
   term: string;
   env: Record<string, string>;
+  client: GatewayClient;
   sent: string[];
   closed: boolean;
 }
@@ -45,19 +46,13 @@ interface Opened {
 function gatewayWith(options: Partial<ConstructorParameters<typeof TelnetGateway>[0]> = {}) {
   const opened: Opened[] = [];
   const gateway = new TelnetGateway({
-    wsUrl: "ws://upstream.test/session",
-    connect: async (details) => {
-      const record: Opened = { ...details, sent: [], closed: false };
+    serve: async (client, details) => {
+      const record: Opened = { ...details, client, sent: [], closed: false };
       opened.push(record);
-      const session: UpstreamSession = {
-        send: async (data) => {
-          record.sent.push(new TextDecoder().decode(data));
-        },
-        close: async () => {
-          record.closed = true;
-        },
-      };
-      return session;
+      for (let data = await client.read(); data !== undefined; data = await client.read()) {
+        record.sent.push(new TextDecoder().decode(data));
+      }
+      record.closed = true;
     },
     ...options,
   });
@@ -168,14 +163,14 @@ describe("a listener somebody connects to", () => {
   });
 
   it("opens the session anyway when a client says nothing", async () => {
-    // A client that never answers is still a client; it gets the configured
-    // colour mode rather than a connection that hangs.
-    await withGateway({ iacNegotiateTimeoutS: 0.01, colorMode: "16" }, async (running, opened) => {
+    // A client that never answers is still a client, and not a connection that
+    // hangs. Its colours are the upstream's to decide.
+    await withGateway({ iacNegotiateTimeoutS: 0.01 }, async (running, opened) => {
       const socket = await client(running.port);
       expect(await until(() => opened.length === 1)).toBe(true);
       socket.destroy();
       expect(opened[0]?.term).toBe("");
-      expect(opened[0]?.colormode).toBe("16");
+      expect(opened[0]?.colormode).toBeUndefined();
     });
   });
 
@@ -244,6 +239,49 @@ describe("a listener somebody connects to", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       socket.destroy();
       expect(opened[0]?.sent.join("")).toBe("hello");
+    });
+  });
+
+  it("reads a client that never answered once, not twice", async () => {
+    // The reader that waits for the answers has to stop when the window runs
+    // out: with two of them a lone IAC is held twice, and the pair reads as an
+    // escaped one.
+    await withGateway({ iacNegotiateTimeoutS: 0.01 }, async (running, opened) => {
+      const socket = await client(running.port);
+      await until(() => opened.length === 1);
+      socket.write(Buffer.from([104, 105, IAC]));
+      await until(() => (opened[0]?.sent.join("") ?? "").includes("hi"));
+      socket.write(Buffer.from([244, 33]));
+      expect(await until(() => (opened[0]?.sent.join("") ?? "").includes("!"))).toBe(true);
+      socket.destroy();
+      expect(opened[0]?.sent.join("")).toBe("hi\x03!");
+    });
+  });
+
+  it("keeps what a client types while the session is being opened", async () => {
+    const sent: string[] = [];
+    let open = (): void => {};
+    const opening = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let asked = false;
+    const serveSlowly = async (client: GatewayClient): Promise<void> => {
+      asked = true;
+      await opening;
+      for (let data = await client.read(); data !== undefined; data = await client.read()) {
+        sent.push(new TextDecoder().decode(data));
+      }
+    };
+    await withGateway({ serve: serveSlowly }, async (running) => {
+      const socket = await client(running.port);
+      socket.write(ttypeIs("vt100"));
+      socket.write(environIs);
+      expect(await until(() => asked)).toBe(true);
+      socket.write(Buffer.from("typed"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      open();
+      expect(await until(() => sent.join("") === "typed")).toBe(true);
+      socket.destroy();
     });
   });
 
@@ -373,9 +411,8 @@ describe("a listener somebody connects to", () => {
   it("survives an upstream that refuses to open", async () => {
     // A session server that is down should not take the listener with it.
     const gateway = new TelnetGateway({
-      wsUrl: "ws://upstream.test/session",
       iacNegotiate: false,
-      connect: async () => {
+      serve: async () => {
         throw new Error("upstream is down");
       },
     });
@@ -389,6 +426,54 @@ describe("a listener somebody connects to", () => {
     } finally {
       await running.close();
     }
+  });
+
+  it("shows a client what it is given, with the line ends of telnet", async () => {
+    await withGateway({ iacNegotiate: false }, async (running, opened) => {
+      const socket = await client(running.port);
+      const chunks: Buffer[] = [];
+      socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+      await until(() => opened.length === 1);
+      await opened[0]?.client.write(Buffer.from("one\ntwo\r\n\xff", "latin1"));
+      expect(await until(() => Buffer.concat(chunks).toString("latin1") === "one\r\ntwo\r\n\xff")).toBe(true);
+      socket.destroy();
+      expect(await until(() => opened[0]?.closed === true)).toBe(true);
+      await expect(opened[0]?.client.write(Buffer.from("too late"))).rejects.toThrow();
+    });
+  });
+
+  it("opens no session for a client that has left before it answered", async () => {
+    await withGateway({ iacNegotiateTimeoutS: 30 }, async (running, opened) => {
+      const socket = await client(running.port);
+      expect(await until(() => running.connections === 1)).toBe(true);
+      socket.end();
+      expect(await until(() => running.connections === 0)).toBe(true);
+      expect(opened).toEqual([]);
+    });
+  });
+
+  it("stops asking a client that types and types", async () => {
+    await withGateway({ iacNegotiateTimeoutS: 30 }, async (running, opened) => {
+      const socket = await client(running.port);
+      socket.write("x".repeat(200_000));
+      expect(await until(() => opened[0]?.sent.join("").length === 200_000)).toBe(true);
+      socket.destroy();
+    });
+  });
+
+  it("lets one address have only so many clients", async () => {
+    await withGateway({ iacNegotiate: false, maxConnectionsPerIp: 1 }, async (running, opened) => {
+      const first = await client(running.port);
+      await until(() => opened.length === 1);
+      const second = await client(running.port);
+      expect(await until(() => second.destroyed)).toBe(true);
+      expect(opened).toHaveLength(1);
+      first.destroy();
+      expect(await until(() => running.connections === 0)).toBe(true);
+      const third = await client(running.port);
+      expect(await until(() => opened.length === 2)).toBe(true);
+      third.destroy();
+    });
   });
 
   it("forwards nothing when a client sends only protocol", async () => {

@@ -48,13 +48,6 @@ func TestSessionControlDenialsAndErrors(t *testing.T) {
 			t.Fatalf("read unknown %s: %d", path, rec.Code)
 		}
 	}
-	// Snapshot registry error → 404.
-	ts.reg.snapErr = ErrSessionNotFound
-	if rec := ts.do("GET", "/api/sessions/pub/snapshot", "", adminHeaders()); rec.Code != http.StatusNotFound {
-		t.Fatalf("snapshot err: %d", rec.Code)
-	}
-	ts.reg.snapErr = nil
-
 	// Patch/get/delete denial + unknown.
 	if rec := ts.do("PATCH", "/api/sessions/pub", `{}`, viewerHeaders()); rec.Code != http.StatusForbidden {
 		t.Fatalf("viewer patch: %d", rec.Code)

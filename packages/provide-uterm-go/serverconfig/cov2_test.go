@@ -24,19 +24,18 @@ func TestValidatorHelpersDirect(t *testing.T) {
 	if _, err := validateVisibility("secret", ""); err == nil || !strings.Contains(err.Error(), "<unknown>") {
 		t.Errorf("visibility unknown label: %v", err)
 	}
+	// A terminal on the server's own machine is a kind that a configuration can name.
+	for _, kind := range []string{"pty", "pty_capture"} {
+		if ct, err := validateConnectorType(kind, "s1"); err != nil || ct != kind {
+			t.Fatalf("%s: %q, %v", kind, ct, err)
+		}
+	}
 	if _, err := validateConnectorType("bogus", ""); err == nil || !strings.Contains(err.Error(), "<unknown>") {
 		t.Errorf("connector_type unknown label: %v", err)
 	}
 	// displayName empty→sessionID and non-empty passthrough
 	if validateDisplayName("", "s1") != "s1" || validateDisplayName("Name", "s1") != "Name" {
 		t.Errorf("validateDisplayName wrong")
-	}
-	// displayNameInput nil branch
-	if displayNameInput(map[string]any{"display_name": nil}) != "" {
-		t.Errorf("displayNameInput nil branch")
-	}
-	if displayNameInput(map[string]any{"display_name": "X"}) != "X" {
-		t.Errorf("displayNameInput value branch")
 	}
 }
 
@@ -48,21 +47,6 @@ func TestValidateRecordingStoreAndWebhook(t *testing.T) {
 		ControlChannelMode: "exclude", StoreType: "webhook", WebhookURL: sp("http://evil.com/x"),
 	}); err == nil {
 		t.Errorf("insecure recording webhook_url accepted")
-	}
-}
-
-func TestDeepMergeNested(t *testing.T) {
-	base := map[string]any{"a": map[string]any{"x": 1, "y": 2}, "b": 3}
-	over := map[string]any{"a": map[string]any{"y": 20, "z": 30}, "c": 4}
-	got := deepMerge(base, over)
-	inner := got["a"].(map[string]any)
-	if inner["x"] != 1 || inner["y"] != 20 || inner["z"] != 30 || got["b"] != 3 || got["c"] != 4 {
-		t.Errorf("deepMerge nested wrong: %+v", got)
-	}
-	// override replaces when base value is not a map
-	got2 := deepMerge(map[string]any{"a": 1}, map[string]any{"a": map[string]any{"x": 1}})
-	if _, ok := got2["a"].(map[string]any); !ok {
-		t.Errorf("deepMerge non-map base replace wrong")
 	}
 }
 

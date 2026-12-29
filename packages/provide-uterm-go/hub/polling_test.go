@@ -58,7 +58,7 @@ func TestCompileGuardRegex(t *testing.T) {
 
 	re, err = compileGuardRegex("^ab+c")
 	mustTrue(t, err == "" && re != nil, "valid compiles")
-	mustTrue(t, re.MatchString("XX\nABBBC"), "ignorecase + multiline applied")
+	mustTrue(t, re.IsOn("XX\nABBBC"), "ignorecase + multiline applied")
 
 	re, err = compileGuardRegex("(unclosed")
 	mustTrue(t, re == nil && err != "", "invalid errors")
@@ -67,20 +67,20 @@ func TestCompileGuardRegex(t *testing.T) {
 
 func TestWaitForSnapshotReturnsFresh(t *testing.T) {
 	f := makePolling(map[string]map[string]any{"w": {"screen": "fresh", "ts": 5001.0}})
-	out, err := f.p.WaitForSnapshot(context.Background(), "w", 1500)
+	out, err := f.p.WaitForSnapshot(context.Background(), "w", nil, 1500)
 	mustTrue(t, err == nil && out != nil, "fresh returned")
 	mustDeepEqual(t, *f.requests, []string{"w"}, "requested worker (not nil)")
 }
 
 func TestWaitForSnapshotMissingWorker(t *testing.T) {
 	f := makePolling(nil)
-	out, _ := f.p.WaitForSnapshot(context.Background(), "ghost", 1500)
+	out, _ := f.p.WaitForSnapshot(context.Background(), "ghost", nil, 1500)
 	mustTrue(t, out == nil, "missing worker -> nil")
 }
 
 func TestWaitForSnapshotDeadlineArithmetic(t *testing.T) {
 	f := makePolling(map[string]map[string]any{"w": {"screen": "stale", "ts": 1.0}})
-	out, _ := f.p.WaitForSnapshot(context.Background(), "w", 1001000)
+	out, _ := f.p.WaitForSnapshot(context.Background(), "w", nil, 1001000)
 	mustTrue(t, out == nil, "never fresh -> nil")
 	mustEqual(t, len(f.clock.Sleeps()), 1001, "timeout/1000 polls")
 	mustEqual(t, f.clock.Sleeps()[0], 0.08, "sleep constant 0.08")
@@ -88,7 +88,7 @@ func TestWaitForSnapshotDeadlineArithmetic(t *testing.T) {
 
 func TestWaitForSnapshotMissingTSDefaultsZero(t *testing.T) {
 	f := makePolling(map[string]map[string]any{"w": {"screen": "no-ts"}})
-	out, _ := f.p.WaitForSnapshot(context.Background(), "w", 2000)
+	out, _ := f.p.WaitForSnapshot(context.Background(), "w", nil, 2000)
 	mustTrue(t, out == nil, "no-ts never fresh")
 	mustEqual(t, len(f.clock.Sleeps()), 2, "2 polls")
 }
@@ -96,15 +96,38 @@ func TestWaitForSnapshotMissingTSDefaultsZero(t *testing.T) {
 func TestWaitForSnapshotMissingTSBelowReqTS(t *testing.T) {
 	f := makePolling(map[string]map[string]any{"w": {"screen": "no-ts"}})
 	f.clock.SetWall(0.5)
-	out, _ := f.p.WaitForSnapshot(context.Background(), "w", 2000)
+	out, _ := f.p.WaitForSnapshot(context.Background(), "w", nil, 2000)
 	mustTrue(t, out == nil, "default 0 not > 0.5")
 }
 
 func TestWaitForSnapshotTSEqualReqNotFresh(t *testing.T) {
 	f := makePolling(map[string]map[string]any{"w": {"screen": "boundary", "ts": 1234.0}})
 	f.clock.SetWall(1234.0)
-	out, _ := f.p.WaitForSnapshot(context.Background(), "w", 2000)
+	out, _ := f.p.WaitForSnapshot(context.Background(), "w", nil, 2000)
 	mustTrue(t, out == nil, "ts == req not fresh (strict >)")
+}
+
+func TestWaitForSnapshotNewToTheLease(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		snapshot map[string]any
+		served   int
+		given    bool
+		after    int
+	}{
+		{"one it has not", map[string]any{"ts": 1.0, "event_seq": 6}, 5, true, 6},
+		{"the one it has", map[string]any{"ts": 9999.0, "event_seq": 5}, 5, false, 5},
+		{"an older one", map[string]any{"ts": 9999.0, "event_seq": 4}, 5, false, 5},
+		{"one without a number, of now", map[string]any{"ts": 5001.0}, 5, true, 5},
+		{"one without a number, of before", map[string]any{"ts": 1.0}, 5, false, 5},
+		{"none", nil, 0, false, 0},
+	} {
+		f := makePolling(map[string]map[string]any{"w": c.snapshot})
+		lease := &HijackSession{LastServedEventSeq: c.served}
+		out, err := f.p.WaitForSnapshot(context.Background(), "w", lease, 1000)
+		mustTrue(t, err == nil && (out != nil) == c.given, c.name)
+		mustEqual(t, lease.LastServedEventSeq, c.after, c.name+": last served")
+	}
 }
 
 func TestWaitForGuardRegexErrorShortCircuits(t *testing.T) {
@@ -217,7 +240,7 @@ func TestWaitForSnapshotRequestError(t *testing.T) {
 	p := NewPollingCoordinator(reg, &sync.Mutex{}, NewManualClock(5000), func(context.Context, string) error {
 		return boom
 	})
-	_, err := p.WaitForSnapshot(context.Background(), "w", 1000)
+	_, err := p.WaitForSnapshot(context.Background(), "w", nil, 1000)
 	mustTrue(t, err == error(boom), "request error propagates")
 }
 
@@ -225,7 +248,7 @@ func TestWaitForSnapshotSleepError(t *testing.T) {
 	reg := newRegistryWithSnap(map[string]any{"screen": "stale", "ts": 1.0})
 	clk := &errSleepClock{ManualClock: NewManualClock(5000), err: errString("sleep boom")}
 	p := NewPollingCoordinator(reg, &sync.Mutex{}, clk, func(context.Context, string) error { return nil })
-	_, err := p.WaitForSnapshot(context.Background(), "w", 1000)
+	_, err := p.WaitForSnapshot(context.Background(), "w", nil, 1000)
 	mustTrue(t, err != nil, "sleep error propagates")
 }
 

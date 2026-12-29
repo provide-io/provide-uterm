@@ -10,14 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"strconv"
 	"sync"
 	"time"
 
-	ptel "github.com/provide-io/provide-telemetry/go"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/internal/diagnostics"
 )
 
 // SSHTransport is an SSH client implementing ConnectionTransport, using the
@@ -119,6 +121,9 @@ func hostKeyCallback(o SSHOptions) (ssh.HostKeyCallback, error) {
 	}
 	cb, err := knownhosts.New(o.KnownHostsFiles...)
 	if err != nil {
+		if unread := new(fs.PathError); !errors.As(err, &unread) {
+			err = &SettingsError{Err: err}
+		}
 		return nil, fmt.Errorf("ssh: load known_hosts: %w", err)
 	}
 	return cb, nil
@@ -127,6 +132,7 @@ func hostKeyCallback(o SSHOptions) (ssh.HostKeyCallback, error) {
 // authMethods assembles the auth methods from the options (key then password).
 func authMethods(o SSHOptions) ([]ssh.AuthMethod, error) {
 	var methods []ssh.AuthMethod
+	var signers []ssh.Signer
 	if len(o.Key.PrivateKeyPEM) > 0 {
 		var signer ssh.Signer
 		var err error
@@ -138,7 +144,11 @@ func authMethods(o SSHOptions) ([]ssh.AuthMethod, error) {
 		if err != nil {
 			return nil, fmt.Errorf("ssh: parse private key: %w", err)
 		}
-		methods = append(methods, ssh.PublicKeys(signer))
+		signers = append(signers, signer)
+	}
+	signers = append(signers, o.Signers...)
+	if len(signers) > 0 {
+		methods = append(methods, ssh.PublicKeys(signers...))
 	}
 	if o.Password != "" {
 		methods = append(methods, ssh.Password(o.Password))
@@ -149,9 +159,10 @@ func authMethods(o SSHOptions) ([]ssh.AuthMethod, error) {
 	return methods, nil
 }
 
-// Connect dials SSH, authenticates, requests a PTY, and starts a shell.
+// Connect dials SSH, authenticates, requests a PTY, and starts a shell, all of it within
+// opts.Timeout: a server that says nothing is given up on too.
 func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts ConnectOptions) error {
-	logger := ptel.GetLogger(ctx, "provide.uterm.transports.ssh")
+	logger := diagnostics.GetLogger(ctx, "provide.uterm.transports.ssh")
 	opts = opts.withDefaults()
 
 	hkcb, err := hostKeyCallback(opts.SSH)
@@ -171,46 +182,26 @@ func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts 
 	}
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	dialer := net.Dialer{Timeout: opts.Timeout}
-	netConn, err := dialer.DialContext(ctx, "tcp", addr)
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+	netConn, err := dialer(ctx, opts.Timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to connect to %s: %w", addr, err)
 	}
-	sshConn, chans, reqs, err := ssh.NewClientConn(netConn, addr, cfg)
+	release := closeWhenDone(ctx, netConn)
+	shell, err := login(netConn, addr, cfg, opts)
+	if late := release(); late != nil {
+		err = fmt.Errorf("ssh login to %s: %w", addr, late)
+	}
 	if err != nil {
 		_ = netConn.Close()
-		return fmt.Errorf("ssh handshake to %s failed: %w", addr, err)
-	}
-	client := ssh.NewClient(sshConn, chans, reqs)
-
-	session, err := client.NewSession()
-	if err != nil {
-		_ = client.Close()
-		return fmt.Errorf("ssh new session: %w", err)
-	}
-
-	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400}
-	if err := session.RequestPty(opts.Term, opts.Rows, opts.Cols, modes); err != nil {
-		_ = session.Close()
-		_ = client.Close()
-		return fmt.Errorf("ssh request pty: %w", err)
-	}
-	stdin, stdout, err := openSessionPipes(session)
-	if err != nil {
-		_ = session.Close()
-		_ = client.Close()
 		return err
-	}
-	if err := session.Shell(); err != nil {
-		_ = session.Close()
-		_ = client.Close()
-		return fmt.Errorf("ssh shell: %w", err)
 	}
 
 	t.mu.Lock()
-	t.client = client
-	t.session = session
-	t.stdin = stdin
+	t.client = shell.client
+	t.session = shell.session
+	t.stdin = shell.stdin
 	t.rxCh = make(chan []byte)
 	t.closed = make(chan struct{})
 	t.quit = make(chan struct{})
@@ -219,10 +210,43 @@ func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts 
 	rxCh, closed, quit, end := t.rxCh, t.closed, t.quit, t.end
 	t.mu.Unlock()
 
-	go t.readLoop(stdout, session, rxCh, closed, quit, end)
+	go t.readLoop(shell.stdout, shell.session, rxCh, closed, quit, end)
 
 	logger.Debug("ssh_transport connected", "host", host, "port", port, "user", opts.SSH.User)
 	return nil
+}
+
+// sshShell is a shell on an SSH server, and what it is reached by.
+type sshShell struct {
+	client  *ssh.Client
+	session *ssh.Session
+	stdin   io.WriteCloser
+	stdout  io.Reader
+}
+
+// login opens a shell over conn, which is the caller's to close when that fails.
+func login(conn net.Conn, addr string, cfg *ssh.ClientConfig, opts ConnectOptions) (*sshShell, error) {
+	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("ssh handshake to %s failed: %w", addr, err)
+	}
+	client := ssh.NewClient(sshConn, chans, reqs)
+	session, err := client.NewSession()
+	if err != nil {
+		return nil, fmt.Errorf("ssh new session: %w", err)
+	}
+	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400}
+	if err := session.RequestPty(opts.Term, opts.Rows, opts.Cols, modes); err != nil {
+		return nil, fmt.Errorf("ssh request pty: %w", err)
+	}
+	stdin, stdout, err := openSessionPipes(session)
+	if err != nil {
+		return nil, err
+	}
+	if err := session.Shell(); err != nil {
+		return nil, fmt.Errorf("ssh shell: %w", err)
+	}
+	return &sshShell{client, session, stdin, stdout}, nil
 }
 
 // openSessionPipes wires the session's stdin/stdout pipes. A package variable
@@ -273,9 +297,21 @@ func (t *SSHTransport) readLoop(stdout io.Reader, w sshWaiter, rxCh chan []byte,
 // Disconnect closes the session and client. Idempotent.
 func (t *SSHTransport) Disconnect(ctx context.Context) error {
 	t.mu.Lock()
+	quit := t.quit
+	t.mu.Unlock()
+	t.hangUp(ctx, quit)
+	return nil
+}
+
+// hangUp ends the connection that quit is of, if that is the one still.
+func (t *SSHTransport) hangUp(ctx context.Context, quit chan struct{}) {
+	t.mu.Lock()
+	if t.quit != quit {
+		t.mu.Unlock()
+		return
+	}
 	session := t.session
 	client := t.client
-	quit := t.quit
 	t.session = nil
 	t.client = nil
 	t.stdin = nil
@@ -286,7 +322,7 @@ func (t *SSHTransport) Disconnect(ctx context.Context) error {
 		close(quit) // unblock a parked readLoop goroutine
 	}
 	if session == nil && client == nil {
-		return nil
+		return
 	}
 	if session != nil {
 		_ = session.Close()
@@ -294,18 +330,18 @@ func (t *SSHTransport) Disconnect(ctx context.Context) error {
 	if client != nil {
 		_ = client.Close()
 	}
-	ptel.GetLogger(ctx, "provide.uterm.transports.ssh").Debug("ssh_transport disconnected")
-	return nil
+	diagnostics.GetLogger(ctx, "provide.uterm.transports.ssh").Debug("ssh_transport disconnected")
 }
 
 // Send writes data to the session stdin. A write failure is reported as a
 // *TransportClosedError: the reader's close when it has already seen the
 // stream end, else remote for EOF (the peer closed the channel) and unknown
-// with the error as detail for anything else.
+// with the error as detail for anything else. After it, Receive still hands out what came
+// in before, for LastOutputFor at most.
 func (t *SSHTransport) Send(ctx context.Context, data []byte) error {
 	t.mu.Lock()
 	stdin := t.stdin
-	closed, end := t.closed, t.end
+	closed, end, quit := t.closed, t.end, t.quit
 	t.mu.Unlock()
 	if stdin == nil {
 		return fmt.Errorf("%w: ssh send", ErrNotConnected)
@@ -320,7 +356,7 @@ func (t *SSHTransport) Send(ctx context.Context, data []byte) error {
 			tc = *end
 		default:
 		}
-		_ = t.Disconnect(ctx)
+		time.AfterFunc(LastOutputFor, func() { t.hangUp(context.WithoutCancel(ctx), quit) })
 		return closedError("send failed", tc, err)
 	}
 	return nil

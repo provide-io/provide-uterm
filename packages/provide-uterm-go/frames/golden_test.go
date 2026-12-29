@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
-	"slices"
 	"testing"
 )
 
@@ -22,12 +21,7 @@ import (
 // (see the script header for its exact location and contents).
 //
 // Comparison is semantic: both sides are parsed and compared as maps, so key
-// order is irrelevant. The Python builders make_snapshot_frame,
-// make_analysis_frame and make_hijack_state_frame dump exclude_none=False
-// and emit explicit nulls for unset optionals; the Go marshalers omit those
-// keys, so null-valued keys are stripped from the golden before comparing —
-// and each stripped key must appear in wantNullStripped so the deviation
-// stays visible.
+// order is irrelevant.
 
 // goldenGoFrames maps each golden case to the Go frame that must produce
 // semantically-equal wire JSON.
@@ -44,11 +38,6 @@ func goldenGoFrames() map[string]Frame {
 	hello.WorkerOnline = Ptr(true)
 	hello.InputMode = Ptr("raw")
 	hello.Protocol = map[string]int{"selected": 2, "server_min": 1, "server_max": 2}
-
-	identityFull := NewIdentityFrame("user:alice")
-	identityFull.Claims = map[string]any{"role": "admin", "n": 3}
-	identityFull.Fingerprint = "SHA256:fp"
-	identityFull.Transport = "ws"
 
 	return map[string]Frame{
 		"error":               MakeErrorFrame("boom"),
@@ -87,8 +76,6 @@ func goldenGoFrames() map[string]Frame {
 		"hijack_state_on":   MakeHijackStateFrame(true, Ptr("alice"), Ptr(99.5), "cooked"),
 		"hello":             hello,
 		"status":            CoerceWorkerStatusFrame(map[string]any{"cpu": 12.5, "tag": "ok", "ts": 6.5}),
-		"identity_defaults": NewIdentityFrame("user:bob"),
-		"identity_full":     identityFull,
 		"session_token": SessionTokenFrame{
 			Type: TypeSessionToken, Token: "tok", PlayerID: Ptr(3),
 		},
@@ -116,36 +103,6 @@ func goldenGoFrames() map[string]Frame {
 			Extra:  map[string]any{"scroll_line": 5, "typing": true},
 		},
 	}
-}
-
-// wantNullStripped lists, per golden case, the keys the Python builder emits
-// as explicit null (exclude_none=False) that the Go marshaler omits.
-var wantNullStripped = map[string][]string{
-	// bytes_read/chunks_read arrive as explicit nulls from the Python builder
-	// (SnapshotFrame in bridge/schemas.py); the Go marshaler omits them, being
-	// nil pointers with omitzero -- the same treatment prompt_detected and
-	// raw_tail already get. Added when the corpus was re-recorded: it had been
-	// stale since 2a6e9dbb introduced the counters, and that staleness was ALSO
-	// hiding that SnapshotFrame carried no fields for them at all, so decoding a
-	// real snapshot failed outright on an unknown field.
-	"snapshot_minimal":  {"bytes_read", "chunks_read", "prompt_detected", "raw_tail"},
-	"snapshot_full":     {"bytes_read", "chunks_read"},
-	"analysis_null_raw": {"raw"},
-	"hijack_state_off":  {"lease_expires_at", "owner"},
-}
-
-// stripNulls removes top-level null-valued keys, returning the sorted list of
-// stripped keys.
-func stripNulls(m map[string]any) []string {
-	var stripped []string
-	for k, v := range m {
-		if v == nil {
-			delete(m, k)
-			stripped = append(stripped, k)
-		}
-	}
-	slices.Sort(stripped)
-	return stripped
 }
 
 func loadGolden(t *testing.T) map[string]json.RawMessage {
@@ -176,10 +133,6 @@ func TestGoldenAgainstPythonBuilders(t *testing.T) {
 			var want map[string]any
 			if err := json.Unmarshal(rawGolden, &want); err != nil {
 				t.Fatalf("parse golden case: %v", err)
-			}
-			stripped := stripNulls(want)
-			if !slices.Equal(stripped, wantNullStripped[name]) {
-				t.Fatalf("null-stripped keys %v, want %v", stripped, wantNullStripped[name])
 			}
 			data, err := EncodeFrame(frame)
 			if err != nil {

@@ -16,8 +16,8 @@
  * ## The transport is in-process, and everything either side of it is real
  *
  * The reference's `HostedSessionRuntime` dials its own server over a
- * WebSocket: `ws://.../ws/worker/{id}/term`. This port binds no WebSocket
- * server, so the same two ends are joined directly instead — the hub writes an
+ * WebSocket: `ws://.../ws/worker/{id}/term`. Here the same two ends are joined
+ * directly instead — the hub writes an
  * encoded frame, this decodes it, and {@link WorkerLink} — the real worker-side
  * protocol, ported and tested in `bridge/worker-link.ts` — decides what it
  * means. What comes back goes through the hub's real inbound handling.
@@ -33,21 +33,18 @@
  * poll that is waiting for it reads again.
  */
 
-import { WorkerLink, type WorkerLinkTarget } from "../bridge/index.ts";
+import { WORKER_REPLACED_CLOSE_CODE, WorkerLink, type WorkerLinkTarget } from "../bridge/index.ts";
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
-import { makeSnapshotFrame } from "../frames/index.ts";
-import { type InputMode, safeFloat, type WorkerSocket } from "../hub/index.ts";
-import { safeInt } from "../pycompat/index.ts";
+import type { InputMode, WorkerSocket } from "../hub/index.ts";
+import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { rawErrorText } from "./error-text.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRecording } from "./session-recording.ts";
-
-/** Columns assumed when a connector's snapshot says nothing usable. */
-const DEFAULT_COLS = 80;
-
-/** Rows assumed when a connector's snapshot says nothing usable. */
-const DEFAULT_ROWS = 25;
+import { acceptWorkerFrame, acceptWorkerOutput } from "./worker-inbound.ts";
+import { workerJoined, workerLeft } from "./worker-presence.ts";
+import { watchLeases } from "./ws/housekeeping.ts";
 
 /**
  * How long to wait after a poll that found nothing, in milliseconds.
@@ -110,15 +107,26 @@ function idle(ms: number): Promise<void> {
   });
 }
 
-/** What went wrong, as a recorded `runtime_error` carries it. */
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+/**
+ * What ended an attachment: the hub closed the connection, another worker took
+ * its place, or there is no program or peer behind the connector any more.
+ */
+export type Dropped = "closed" | "replaced" | "ended";
 
 /** A connector attached to the hub, and the way to take it back off. */
 export interface AttachedWorker {
   /** Detach from the hub. The connector itself is the runtime's to stop. */
   detach(): Promise<void>;
+  /** Hand the hub what the connector answered to something it was asked outside the terminal. */
+  deliver(messages: readonly WorkerMessage[]): Promise<void>;
+  /** Settles when the attachment has ended by itself, with what ended it. */
+  readonly dropped: Promise<Dropped>;
+}
+
+/** What is told of a connector's output, and asked now and then whether to keep its screen. */
+export interface AttachedKeeper {
+  noteOutput(): void;
+  saveIfDue(): void;
 }
 
 /** Options for {@link attachConnector}. Defaults are the real clock. */
@@ -134,6 +142,8 @@ export interface AttachOptions {
    * handed one that is not open, or none.
    */
   recording?: SessionRecording | undefined;
+  /** What keeps the screen of a captured session, whether or not it is recorded. */
+  keeper?: AttachedKeeper | undefined;
   /** How the poll loop waits. A real, unreferenced timer unless a test says otherwise. */
   sleep?: ((ms: number) => Promise<void>) | undefined;
   /**
@@ -142,6 +152,8 @@ export interface AttachOptions {
    * reference's run loop stores the same text as the runtime's `_last_error`.
    */
   onError?: ((error: string) => void) | undefined;
+  /** Told that polling goes well again after it had failed. */
+  onRecovered?: (() => void) | undefined;
   /**
    * Stops an attachment that has not finished yet. Aborted, the attachment
    * stops waiting for its first screen, takes its worker back off the hub
@@ -154,56 +166,6 @@ export interface AttachOptions {
    * that stopped writing goes unnoticed.
    */
   logger?: Logger | undefined;
-}
-
-/**
- * Build the wire frame for a worker's snapshot message.
- *
- * The reference builds it in `websockets_worker._build_worker_frame` on the
- * way *in*, not in the connector on the way out — which is why `raw_tail` is
- * on every stored snapshot even though no connector sets it, and why a
- * connector that sent nonsense for `cols` gets a usable number rather than
- * poisoning every client that renders the screen.
- */
-/**
- * Coerce to an integer but preserve absence as `null`.
- *
- * Ports `_opt_int` from websockets_worker.py, and deliberately NOT `safeInt`,
- * which substitutes a default: a worker predating the ingest counters has to
- * stay distinguishable from one reporting a genuine zero. Collapsing the two
- * would make "nothing was ever read" and "this build cannot tell you" the same
- * value — the exact ambiguity these counters exist to remove.
- *
- * Non-integers are rejected rather than rounded, matching the reference's
- * `isinstance(value, int)`. Booleans fall out for free here: `typeof true` is
- * `"boolean"`, where Python needed an explicit `not isinstance(value, bool)`
- * because bool subclasses int.
- */
-function optionalInt(value: unknown): number | null {
-  return typeof value === "number" && Number.isInteger(value) ? value : null;
-}
-
-export function workerSnapshotFrame(message: WorkerMessage, now: number): Record<string, unknown> {
-  return makeSnapshotFrame({
-    screen: String(message.screen ?? ""),
-    cursor: (message.cursor ?? { x: 0, y: 0 }) as Record<string, number>,
-    cols: safeInt(message.cols, DEFAULT_COLS, { minVal: 1 }),
-    rows: safeInt(message.rows, DEFAULT_ROWS, { minVal: 1 }),
-    screenHash: String(message.screen_hash ?? ""),
-    cursorAtEnd: Boolean(message.cursor_at_end ?? true),
-    hasTrailingSpace: Boolean(message.has_trailing_space ?? false),
-    promptDetected: (message.prompt_detected ?? null) as Record<string, unknown> | null,
-    rawTail: (message.raw_tail ?? null) as string | null,
-    // Forwarded from the worker, never synthesised: these count what the
-    // worker's own reader loop ingested before any emulator work, so only it
-    // can know them. The reference forwards them the same way
-    // (`_opt_int(msg.get("chunks_read"))` in websockets_worker.py). A worker
-    // predating the counters omits both and they stay null, which reads as
-    // "unknown" rather than as a wrong zero.
-    chunksRead: optionalInt(message.chunks_read),
-    bytesRead: optionalInt(message.bytes_read),
-    ts: safeFloat(message.ts, now),
-  }) as unknown as Record<string, unknown>;
 }
 
 /**
@@ -226,15 +188,26 @@ export async function attachConnector(
   const logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   /** Set on detach. The poll loop checks it after every await. */
   let detached = false;
-  /** The last screen the connector produced, for the link's synchronous read. */
-  let lastSnapshot: WorkerMessage | undefined;
+  let drop!: (why: Dropped) => void;
+  const dropped = new Promise<Dropped>((resolve) => {
+    drop = resolve;
+  });
+  /** What the connector shows as it is asked to, for the link's synchronous read. */
+  let screen: WorkerMessage | undefined;
+
+  /** Another worker may have taken this session while a poll or delivery was in flight. */
+  function current(): boolean {
+    if (hub.registry.get(sessionId)?.workerWs !== socket) {
+      detached = true;
+      drop("closed");
+    }
+    return !detached;
+  }
 
   /**
    * Hand everything a connector produced to the hub, then to the recording.
    *
-   * A snapshot is recorded and logged; anything else is only broadcast. The
-   * reference's `_dispatch_worker_frame`, with its ordering: stored before it
-   * is announced, so nothing can observe the event without the screen.
+   * Through the same door as a worker that connected over a socket.
    *
    * Each message is logged after it is broadcast, as the reference's
    * `_send_outbound_frame` logs a frame after its socket write. A recording
@@ -244,15 +217,15 @@ export async function attachConnector(
    */
   async function inbound(messages: readonly WorkerMessage[]): Promise<void> {
     for (const message of messages) {
-      if (String(message.type ?? "") !== "snapshot") {
-        await hub.router.broadcast(sessionId, message);
+      if (!current()) {
+        return;
+      }
+      const source = { hub, workerId: sessionId, socket, now: now() };
+      if (message.type === "term") {
+        options.keeper?.noteOutput();
+        await acceptWorkerOutput(source, String(message.data));
       } else {
-        lastSnapshot = message;
-        const frame = workerSnapshotFrame(message, now());
-        const committed = await hub.commitSnapshotEvent(sessionId, frame, socket);
-        if (committed !== undefined) {
-          await hub.router.broadcast(sessionId, committed, socket, Number(committed.event_seq));
-        }
+        await acceptWorkerFrame(source, message);
       }
       // The worker's message, not the hub's frame.
       await record(() => recording?.logOutbound(message));
@@ -281,7 +254,7 @@ export async function attachConnector(
     requestStep: async () => {
       await inbound(await connector.handleControl("step"));
     },
-    getSnapshot: () => lastSnapshot as Record<string, unknown> | undefined,
+    getSnapshot: () => screen as Record<string, unknown> | undefined,
   };
 
   /**
@@ -298,13 +271,14 @@ export async function attachConnector(
    * one it would be written to, and its failing again is logged, not thrown.
    */
   async function report(error: unknown): Promise<void> {
-    const text = errorText(error);
-    logger.warn({ session_id: sessionId, error: text }, "hosted_session_runtime_failed");
+    // As it is, for whoever is told of it and for the recording, which both take the secrets out of it.
+    const text = rawErrorText(error);
+    logger.warn({ session_id: sessionId, error: diagnosticCode(error) }, "hosted_session_runtime_failed");
     options.onError?.(text);
     try {
       await recording?.logEvent("runtime_error", { error: text });
     } catch (recordError) {
-      logger.warn({ session_id: sessionId, error: errorText(recordError) }, "hosted_session_recording_failed");
+      logger.warn({ session_id: sessionId, error: diagnosticCode(recordError) }, "hosted_session_recording_failed");
     }
   }
 
@@ -325,7 +299,7 @@ export async function attachConnector(
     try {
       await write();
     } catch (error) {
-      const text = errorText(error);
+      const text = rawErrorText(error);
       const at = now();
       if (lastRecordingReport?.text === text && at - lastRecordingReport.at < RECORDING_REPORT_INTERVAL_S) {
         return;
@@ -335,7 +309,8 @@ export async function attachConnector(
     }
   }
 
-  const link = new WorkerLink({ workerId: sessionId, managerUrl: "http://in-process", worker: target, now });
+  // This link stays in process. It never connects to a manager.
+  const link = new WorkerLink({ workerId: sessionId, managerUrl: "", worker: target, now });
   // What the link decides to send back travels the same path a worker's own
   // socket write would: straight into the hub's inbound handling. Nothing
   // awaits it, so a failure on the way is reported here rather than left to
@@ -358,23 +333,47 @@ export async function attachConnector(
       // order: the raw chunk, then each thing it decoded to. A recording that
       // fails is reported and the input still reaches the connector: a full
       // disk must not swallow what an operator types.
+      // Closing or replacing this socket can interrupt any recording write
+      // or screen read. Do not resume a stale command after that wait.
+      if (detached) {
+        return;
+      }
       await record(() => recording?.logWireRecv(payload));
       for (const chunk of decoder.feed(payload)) {
+        if (detached) {
+          return;
+        }
+        await record(() =>
+          chunk.kind === "data" ? recording?.logSend(chunk.data) : recording?.logControlRecv(chunk.control),
+        );
+        if (detached) {
+          return;
+        }
         if (chunk.kind === "data") {
-          await record(() => recording?.logSend(chunk.data));
           await link.handleData(chunk.data);
         } else {
-          await record(() => recording?.logControlRecv(chunk.control));
+          if (chunk.control.type === "snapshot_req") {
+            screen = await connector.getSnapshot();
+            if (detached) {
+              return;
+            }
+          }
           await link.handleControl(chunk.control);
         }
       }
+    },
+    close: (code) => {
+      detached = true;
+      drop(code === WORKER_REPLACED_CLOSE_CODE ? "replaced" : "closed");
     },
   };
 
   // An attachment stopped before it began registers nothing.
   options.signal?.throwIfAborted();
-  hub.registerWorker(sessionId, socket, mode);
+  const leaseEnded = hub.registerWorker(sessionId, socket, mode);
+  const stopWatching = watchLeases(hub, sessionId);
   try {
+    await untilAborted(workerJoined(hub, sessionId, leaseEnded), options.signal);
     // The reference's `runtime_started`, written as its worker connects and
     // before the first screen it sends. A recording that cannot take it is
     // reported, as it would be later: the session still comes up.
@@ -398,8 +397,8 @@ export async function attachConnector(
     // polling. The poll loop has not started yet, so there is nothing else to
     // stop. A cleanup that fails as well does not replace the failure that
     // caused it.
-    hub.connections.deregisterWorker(sessionId, socket);
-    await hub.pruneIfIdle(sessionId).catch(() => undefined);
+    stopWatching();
+    await workerLeft(hub, sessionId, socket).catch(() => undefined);
     throw error;
   }
 
@@ -428,24 +427,49 @@ export async function attachConnector(
    * would throttle a live session's output to the slowest step because its
    * disk is full.
    *
+   * The first output comes after the first screen, which a shell has nothing
+   * to show on. So the screen is asked for once more behind that output, as
+   * the reference's hub asks a worker that has just connected: a browser that
+   * comes later is shown the welcome, and not an empty page.
+   *
+   * It is over with the program or the peer behind the connector.
+   *
    * Detaching stops it. A poll still in flight then is not waited for — the
    * reference cancels it — and what it returns afterwards is dropped.
    */
   async function poll(): Promise<void> {
     let failures = 0;
+    let isFirstOutput = true;
     while (!detached) {
+      if (!connector.isConnected()) {
+        // What it said last has been sent.
+        drop("ended");
+        return;
+      }
       try {
         const messages = await connector.pollMessages();
-        if (detached) {
+        await inbound(messages);
+        // Check even on a quiet poll, when no frame went through inbound.
+        if (!current()) {
           return;
         }
-        if (messages.length === 0) {
-          failures = 0;
-          await sleep(POLL_IDLE_MS);
-          continue;
+        const kinds = new Set(messages.map((message) => message.type));
+        if (isFirstOutput && kinds.has("term") && !kinds.has("snapshot") && connector.isConnected()) {
+          isFirstOutput = false;
+          await inbound([await connector.getSnapshot()]);
+          if (!current()) {
+            return;
+          }
         }
-        await inbound(messages);
-        failures = 0;
+        options.keeper?.saveIfDue();
+        await record(() => recording?.logSettledScreen(() => connector.getSnapshot()));
+        if (failures > 0) {
+          failures = 0;
+          options.onRecovered?.();
+        }
+        if (messages.length === 0 && connector.isConnected()) {
+          await sleep(POLL_IDLE_MS);
+        }
       } catch (error) {
         if (detached) {
           return;
@@ -461,8 +485,10 @@ export async function attachConnector(
   return {
     detach: async () => {
       detached = true;
-      hub.connections.deregisterWorker(sessionId, socket);
-      await hub.pruneIfIdle(sessionId);
+      stopWatching();
+      await workerLeft(hub, sessionId, socket);
     },
+    deliver: inbound,
+    dropped,
   };
 }

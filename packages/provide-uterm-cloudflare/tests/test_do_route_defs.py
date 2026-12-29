@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from contextlib import nullcontext
@@ -9,9 +10,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from cf_js_values import JsNull
+from cf_reader_double import Reader
+from cf_session_doubles import Edge, for_everybody, signed_in
 from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
+from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
+from provide.uterm.cloudflare.do.session_runtime.withdrawal import _WithdrawalMixin
 from provide.uterm.cloudflare.state.store import SqliteStateStore
 
 
@@ -23,7 +29,7 @@ class _Request:
         self._body = json.dumps(body or {})
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(self) -> None:
         self.worker_id = "session-1"
         self.meta = {"visibility": "public", "owner": "owner"}
@@ -35,14 +41,19 @@ class _Runtime:
         self.last_analysis = None
         self.browser_hijack_owner: dict[str, str] = {}
         self._deleted_at = None
+        self._entry_lock = asyncio.Lock()
+        self._credentials_at = 0.0
+        self.env = SimpleNamespace()
         self.actions: list[str] = []
         self.store = SimpleNamespace(
-            list_events_since=lambda *_args: [{"seq": 2, "type": "snapshot"}],
+            newest_events=lambda *_args: iter([{"seq": 2, "type": "snapshot", "data": {}}]),
             current_event_seq=lambda *_args: 2,
             min_event_seq=lambda *_args: 1,
             load_session=lambda *_args: None,
             save_input_mode=lambda *_args: None,
         )
+
+    report_to_registry = _SessionRuntimeIoMixin.report_to_registry
 
     def input_delivery_guard(self):
         return nullcontext()
@@ -53,7 +64,7 @@ class _Runtime:
     async def browser_role_for_request(self, _request: object) -> str:
         return "admin"
 
-    async def browser_subject_for_request(self, _request: object) -> str:
+    async def identity_for_request(self, _request: object) -> str:
         return "owner"
 
     async def push_worker_control(self, action: str, *, owner: str, lease_s: int) -> bool:
@@ -77,7 +88,7 @@ async def test_do_route_defs_dispatch_connect_disconnect_and_events_watch() -> N
     assert connect.status == 200
     assert disconnect.status == 200
     assert json.loads(watch.body) == {
-        "events": [{"seq": 2, "type": "snapshot"}],
+        "events": [{"seq": 2, "type": "snapshot", "data": {}}],
         "dropped_count": 0,
         "timed_out": False,
     }
@@ -137,7 +148,7 @@ async def test_session_route_validation_and_event_filters() -> None:
 async def test_session_mutation_routes_reject_non_owner(suffix: str) -> None:
     runtime = _Runtime()
     runtime.browser_role_for_request = AsyncMock(return_value="viewer")
-    runtime.browser_subject_for_request = AsyncMock(return_value="different-owner")
+    runtime.identity_for_request = AsyncMock(return_value="different-owner")
 
     response = await route_http(runtime, _Request(f"/api/sessions/session-1/{suffix}", "POST"))
 
@@ -147,7 +158,7 @@ async def test_session_mutation_routes_reject_non_owner(suffix: str) -> None:
 async def test_session_update_rejects_non_owner() -> None:
     runtime = _Runtime()
     runtime.browser_role_for_request = AsyncMock(return_value="viewer")
-    runtime.browser_subject_for_request = AsyncMock(return_value="different-owner")
+    runtime.identity_for_request = AsyncMock(return_value="different-owner")
     response = await route_http(runtime, _Request("/api/sessions/session-1", "PATCH", {"tags": []}))
     assert response.status == 403
 
@@ -192,111 +203,40 @@ async def test_do_dispatches_every_session_route_def_to_its_declared_capability(
     assert all(handler.await_count == 0 for handler in global_handlers.values())
 
 
-async def test_connect_does_not_claim_an_unstarted_ushell_is_connected() -> None:
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = object()
-
-    response = await route_http(runtime, _Request("/api/sessions/session-1/connect", "POST"))
-
-    assert response.status == 409
-    assert json.loads(response.body) == {"error": "no_worker"}
-
-
-async def test_started_ushell_is_connected_and_connect_is_idempotent() -> None:
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(stop=AsyncMock())
-    runtime._ushell_started = True
-
-    status = await route_http(runtime, _Request("/api/sessions/session-1"))
-    connect = await route_http(runtime, _Request("/api/sessions/session-1/connect", "POST"))
-
-    assert json.loads(status.body)["connected"] is True
-    assert connect.status == 200
-    assert json.loads(connect.body)["connected"] is True
-
-
-async def test_disconnect_stops_started_ushell_and_reflects_stopped_state() -> None:
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(stop=AsyncMock())
-    runtime._ushell_started = True
-
-    response = await route_http(runtime, _Request("/api/sessions/session-1/disconnect", "POST"))
-
-    runtime._ushell.stop.assert_awaited_once_with()
-    assert runtime._ushell_started is False
-    assert runtime.lifecycle_state == "stopped"
-    assert json.loads(response.body)["connected"] is False
-
-
-async def test_browser_start_transitions_native_ushell_to_running() -> None:
-    from provide.uterm.cloudflare.do.ushell import on_browser_connected
-
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(start=AsyncMock(), poll_messages=AsyncMock(return_value=[]))
-    runtime._ushell_started = False
-    runtime.lifecycle_state = "stopped"
-    runtime.broadcast_worker_frame = AsyncMock()
-    runtime.broadcast_to_browsers = AsyncMock()
-    runtime.env = SimpleNamespace(SESSION_REGISTRY=_Kv())
-
-    await on_browser_connected(runtime)
-
-    runtime._ushell.start.assert_awaited_once_with()
-    assert runtime._ushell_started is True
-    assert runtime.lifecycle_state == "running"
-    assert json.loads(runtime.env.SESSION_REGISTRY.values["session:session-1"])["lifecycle_state"] == "running"
-
-
 async def test_native_ushell_disconnect_remains_fleet_listed_offline_after_alarm() -> None:
-    from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
-    from provide.uterm.cloudflare.do.ushell import on_browser_connected
+    edge = Edge("ushell-1", for_everybody("ushell-1", owner="someone"))
+    await edge.browser()
+    listed = edge.registry.entry("ushell-1")
+    assert listed is not None and listed["connected"] is True
 
-    runtime = _persistent_runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(start=AsyncMock(), stop=AsyncMock(), poll_messages=AsyncMock(return_value=[]))
-    runtime._ushell_started = False
-    runtime.broadcast_worker_frame = AsyncMock()
-    runtime.broadcast_to_browsers = AsyncMock()
+    assert (await edge.ask("/api/sessions/ushell-1/disconnect", method="POST", headers=signed_in()))[0] == 200
+    await edge.runtime.alarm()
 
-    await on_browser_connected(runtime)
-    assert json.loads(runtime.env.SESSION_REGISTRY.values["session:session-1"])["connected"] is True
-
-    await route_http(runtime, _Request("/api/sessions/session-1/disconnect", "POST"))
-    await _SessionRuntimeIoMixin.alarm(runtime)
-
-    fleet_row = json.loads(runtime.env.SESSION_REGISTRY.values["session:session-1"])
-    assert fleet_row["connected"] is False
-    assert fleet_row["lifecycle_state"] == "stopped"
-    assert fleet_row["owner"] == "owner"
+    listed = edge.registry.entry("ushell-1")
+    assert listed is not None
+    assert (listed["connected"], listed["lifecycle_state"], listed["owner"]) == (False, "stopped", "someone")
 
 
 async def test_deleted_runtime_alarm_does_not_recreate_fleet_kv_or_reschedule() -> None:
-    from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
-
     runtime = _persistent_runtime()
     set_alarm = Mock()
     runtime.ctx = SimpleNamespace(storage=SimpleNamespace(setAlarm=set_alarm))
     runtime.browser_sockets = {"browser": object()}
     runtime.raw_sockets = {"raw": object()}
-    runtime._ushell = SimpleNamespace(stop=AsyncMock())
-    runtime._ushell_started = True
+    shell = runtime._ushell = SimpleNamespace(stop=AsyncMock())
 
     deleted = await route_http(runtime, _Request("/api/sessions/session-1", "DELETE"))
     assert deleted.status == 200
-    runtime._ushell.stop.assert_awaited_once_with()
+    shell.stop.assert_awaited_once_with()
     assert runtime.worker_ws is None
     assert runtime.browser_sockets == {}
     assert runtime.raw_sockets == {}
-    assert runtime._ushell_started is False
+    assert runtime._ushell is None
     # The Worker boundary removes the fleet record after this successful DO
     # response; alarm must not recreate it from stale in-memory socket state.
     runtime.env.SESSION_REGISTRY.values.pop("session:session-1")
 
-    await _SessionRuntimeIoMixin.alarm(runtime)
+    await _WithdrawalMixin.alarm(runtime)
 
     assert "session:session-1" not in runtime.env.SESSION_REGISTRY.values
     set_alarm.assert_not_called()
@@ -306,8 +246,8 @@ class _Kv:
     def __init__(self) -> None:
         self.values: dict[str, str] = {}
 
-    async def get(self, key: str) -> str | None:
-        return self.values.get(key)
+    async def get(self, key: str) -> str | JsNull:
+        return self.values.get(key, JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self.values[key] = value

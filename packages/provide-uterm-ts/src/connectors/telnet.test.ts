@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { EgressBlockedError } from "../egress/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import {
+  overlaySnapshot,
   TELNET_COLS,
   TELNET_CONNECTOR_KEYS,
   TELNET_ROWS,
@@ -58,7 +59,6 @@ function latin1(data: Uint8Array): string {
 /** A transport that answers from a script rather than a socket. */
 class ScriptedTransport implements TelnetConnectorTransport {
   readonly sent: Uint8Array[] = [];
-  connected = false;
   disconnects = 0;
   #chunks: Uint8Array[];
   #peerIp: string | undefined;
@@ -70,17 +70,10 @@ class ScriptedTransport implements TelnetConnectorTransport {
     this.#failReceive = failReceive;
   }
 
-  async connect(): Promise<void> {
-    this.connected = true;
-  }
+  async connect(): Promise<void> {}
 
   async disconnect(): Promise<void> {
-    this.connected = false;
     this.disconnects += 1;
-  }
-
-  isConnected(): boolean {
-    return this.connected;
   }
 
   peerIp(): string | undefined {
@@ -153,6 +146,7 @@ function stepsFor(record: DriveCase): ((connector: TelnetSessionConnector) => Pr
     "more output than the screen holds": [poll],
     "more output than the buffer holds": [poll],
     "a line wider than the screen": [poll],
+    "line breaks that are neither CR nor LF": [poll],
     "more lines than the screen has, with no overlay": [poll],
   };
   return scripts[record.name] as ((connector: TelnetSessionConnector) => Promise<Record<string, unknown>[]>)[];
@@ -361,6 +355,10 @@ describe("a telnet session that goes wrong", () => {
     }
   });
 
+  it("counts the cursor's column in characters, not UTF-16 units", () => {
+    expect(overlaySnapshot("one\n\u{1F3AE}\u{1F3AE}", "telnet_stream", 0)).toMatchObject({ cursor: { x: 2, y: 1 } });
+  });
+
   it("says nothing once it is not connected", async () => {
     const connector = connectorFor({});
     expect(await connector.pollMessages()).toEqual([]);
@@ -387,11 +385,24 @@ describe("a telnet session that goes wrong", () => {
     }
   });
 
-  it("knows it is disconnected when the transport goes down under it", async () => {
-    const transport = new ScriptedTransport();
-    const connector = connectorFor({}, transport);
+  it("is over once a transport that went down has been read out", async () => {
+    // A transport that is down may still hold what the endpoint said last.
+    class DownTransport extends ScriptedTransport {
+      #left: Uint8Array | undefined = bytes("last words");
+      override async receive(): Promise<Uint8Array> {
+        const left = this.#left;
+        this.#left = undefined;
+        if (left === undefined) {
+          throw new Error("closed");
+        }
+        return left;
+      }
+    }
+    const connector = connectorFor({}, new DownTransport());
     await connector.start();
-    transport.connected = false;
+    expect(await connector.pollMessages()).toMatchObject([{ type: "term", data: "last words" }, { type: "snapshot" }]);
+    expect(connector.isConnected()).toBe(true);
+    expect(await connector.pollMessages()).toEqual([]);
     expect(connector.isConnected()).toBe(false);
   });
 
@@ -413,7 +424,7 @@ describe("a telnet session that goes wrong", () => {
     const connector = connectorFor({}, transport);
     await connector.start();
     await connector.stop();
-    expect(transport.isConnected()).toBe(true);
+    expect(transport.disconnects).toBe(1);
     expect(connector.isConnected()).toBe(false);
   });
 

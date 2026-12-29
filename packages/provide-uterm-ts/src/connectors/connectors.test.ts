@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { PyFloat } from "../pycompat/json.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   BUILTIN_CONNECTOR_TYPES,
@@ -17,6 +18,7 @@ import {
   ShellSessionConnector,
   type WorkerMessage,
 } from "./index.ts";
+import { pyTruthy } from "./overlay.ts";
 
 interface ConnectorsGolden {
   session_id: string;
@@ -159,6 +161,15 @@ describe("the snapshot", () => {
     const one = connector();
     const two = connector();
     expect((await one.getSnapshot()).screen_hash).toBe((await two.getSnapshot()).screen_hash);
+  });
+
+  it("puts the cursor where the reference counts it, by its line breaks", async () => {
+    // Read off the reference: a vertical tab and a line separator end a line.
+    const shell = connector();
+    const said = await shell.handleInput("/say one\x0btwo\u2028three");
+    expect(said.at(-1)?.cursor).toEqual({ x: 6, y: 14 });
+    const named = await shell.handleInput("/nick a\x85b");
+    expect(named.at(-1)?.cursor).toEqual({ x: 3, y: 18 });
   });
 
   it("keeps the cursor on the screen", async () => {
@@ -324,5 +335,23 @@ describe("the registry", () => {
     expect(original).toBeInstanceOf(ShellSessionConnector);
     registerConnector("shell", (sessionId, displayName) => new ShellSessionConnector(sessionId, displayName));
     expect(buildConnector("w9", "name", "shell", {})).toBeInstanceOf(ShellSessionConnector);
+  });
+});
+
+describe("a setting counts as set", () => {
+  it.each([
+    [{ a: 1 }, true],
+    [["a"], true],
+    [{}, false],
+    [[], false],
+    ["", false],
+    [0, false],
+    [null, false],
+    [undefined, false],
+    ["no", true],
+    [new PyFloat(0), false],
+    [new PyFloat(0.5), true],
+  ])("as Python counts it: %j", (value, isTrue) => {
+    expect(pyTruthy(value)).toBe(isTrue);
   });
 });

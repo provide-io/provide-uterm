@@ -3,9 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Security.Cryptography;
-using System.Text;
-
 namespace Provide.Uterm.CtrlMsg;
 
 /// <summary>
@@ -14,62 +11,12 @@ namespace Provide.Uterm.CtrlMsg;
 /// </summary>
 public static class Builders
 {
-    private const int IdentityVersion = 1;
-
     private static readonly string[] ValidLinkActions = ["cmd", "focus", "key", "url"];
 
     private static readonly HashSet<string> LinkPatternFields =
     [
         "pattern", "action", "id", "flags", "group", "payload", "hover", "line_contains", "class",
     ];
-
-    /// <summary>
-    /// Build an "identity" control message. When <paramref name="secret"/> is
-    /// non-empty, adds a lowercase hex HMAC-SHA256 signature over the canonical
-    /// payload "{version}:{subject}:{fingerprint}:{transport}:{claims_json}".
-    /// </summary>
-    public static Dictionary<string, object?> MakeIdentity(
-        string subject,
-        IReadOnlyDictionary<string, object?>? claims = null,
-        bool includeClaims = false,
-        string fingerprint = "",
-        string transport = "ssh",
-        byte[]? secret = null)
-    {
-        if (string.IsNullOrEmpty(subject))
-        {
-            throw new ArgumentException("make_identity: 'subject' must be a non-empty string", nameof(subject));
-        }
-
-        var msg = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = IdentityVersion,
-            ["subject"] = subject,
-            ["fingerprint"] = fingerprint,
-            ["transport"] = transport,
-        };
-
-        if (includeClaims)
-        {
-            msg["claims"] = claims is null
-                ? new Dictionary<string, object?>()
-                : new Dictionary<string, object?>(claims);
-        }
-
-        if (secret is { Length: > 0 })
-        {
-            var claimsForSig = claims is null
-                ? new Dictionary<string, object?>()
-                : new Dictionary<string, object?>(claims);
-            var claimsJson = CanonicalJson.Serialize(claimsForSig);
-            var payload = $"{IdentityVersion}:{subject}:{fingerprint}:{transport}:{claimsJson}";
-            var hash = HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(payload));
-            msg["signature"] = Convert.ToHexString(hash).ToLowerInvariant();
-        }
-
-        return msg;
-    }
 
     public static Dictionary<string, object?> MakeSessionToken(string token, int? playerId = null)
     {
@@ -160,6 +107,11 @@ public static class Builders
         foreach (var k in keys)
         {
             var v = entry[k];
+            if (v is null && k is not ("pattern" or "action"))
+            {
+                continue; // an optional field sent as null is a field not sent
+            }
+
             var err = ValidateField(k, v);
             if (err is not null)
             {

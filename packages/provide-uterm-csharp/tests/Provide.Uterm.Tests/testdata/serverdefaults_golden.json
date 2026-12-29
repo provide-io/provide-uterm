@@ -11,6 +11,7 @@
       "cf_access_team_domain": null,
       "clock_skew_seconds": 15,
       "delegate_roles": true,
+      "gateways": [],
       "header_mode_acknowledged": false,
       "identity_provider": "local",
       "jwt_algorithms": [
@@ -28,18 +29,16 @@
       "principal_cookie": "uterm_principal",
       "principal_header": "x-uterm-principal",
       "require_jwt_in_production": false,
-      "require_upstream_proxy_secret": false,
       "role_cookie": "uterm_role",
       "role_header": "x-uterm-role",
+      "ssh_key_max_idle_days": 30,
       "surface_cookie": "uterm_surface",
       "tenant_cookie": "uterm_tenant",
       "tenant_header": "x-uterm-tenant",
       "token_cookie": "uterm_token",
       "trusted_proxy_ips": [],
-      "upstream_proxy_secret": null,
       "webhook_idp_forward_cookies": [],
       "webhook_idp_forward_headers": [],
-      "webhook_idp_on_failure": "deny",
       "webhook_idp_require_response_nonce": false,
       "webhook_idp_require_signed_response": true,
       "webhook_idp_secret": null,
@@ -79,6 +78,7 @@
       "telemetry_webhook_url": null
     },
     "graphical_targets": [],
+    "join_screen_timeout": "keep",
     "max_connections_per_principal": 25,
     "max_workers": 10000,
     "pam": {
@@ -94,7 +94,8 @@
       "notify_socket": null,
       "relay_token": null,
       "relay_url": null,
-      "require_peer_uids": null
+      "require_peer_uids": null,
+      "tenant_id": null
     },
     "profiles": {
       "directory": ".uterm-profiles"
@@ -121,11 +122,12 @@
       "csp": null,
       "default_session_visibility": "public",
       "dev_mode_acknowledged": false,
+      "egress_proxy_url": null,
       "hsts": null,
-      "metrics_require_auth": false,
       "mode": "strict",
       "permissions_policy": null,
       "referrer_policy": null,
+      "ushell_block_private_addresses": false,
       "x_content_type_options": null,
       "x_frame_options": null
     },
@@ -156,6 +158,7 @@
         "ephemeral": false,
         "input_mode": "open",
         "keystroke_queue": "display",
+        "keystroke_replay_confirm": true,
         "owner": null,
         "presence": false,
         "recording_enabled": null,
@@ -164,6 +167,7 @@
           "shell",
           "reference"
         ],
+        "tenant_id": null,
         "visibility": "public"
       }
     ],
@@ -208,6 +212,7 @@
     "browser_rate_limit_per_sec",
     "environment",
     "fanout_allow_unknown_members",
+    "join_screen_timeout",
     "max_connections_per_principal",
     "max_workers",
     "rest_acquire_rate_limit_per_sec",

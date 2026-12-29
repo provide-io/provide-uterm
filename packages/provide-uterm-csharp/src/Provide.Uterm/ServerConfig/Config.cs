@@ -42,16 +42,46 @@ public sealed class AuthConfig
     /// </summary>
     public string? CfAccessTeamDomain { get; set; }
     public string? WorkerBearerToken { get; set; }
+
+    /// <summary>
+    /// Whether anybody but a global admin may watch a worker without a registered
+    /// session. There is no visibility to consult for one, so the default is no.
+    /// </summary>
+    public bool AllowAdhocBrowserObservers { get; set; }
+
     public bool ApiKeysEnabled { get; set; }
     public bool HeaderModeAcknowledged { get; set; }
+    /// <summary>Hold the secrets to their floor on a loopback bind too.</summary>
+    public bool RequireJwtInProduction { get; set; }
     public List<string> TrustedProxyIps { get; set; } = new();
     public string IdentityProvider { get; set; } = "local";
-    public bool DelegateRoles { get; set; } = true;
     public string? WebhookIdpUrl { get; set; }
     public string? WebhookIdpSecret { get; set; }
     public double WebhookIdpTimeoutS { get; set; } = 2.0;
-    public string WebhookIdpOnFailure { get; set; } = "deny";
+    /// <summary>Believe only an answer signed with <see cref="WebhookIdpSecret"/>.</summary>
+    public bool WebhookIdpRequireSignedResponse { get; set; } = true;
+    /// <summary>
+    /// Believe only an answer that names the nonce of its request. One replayed to
+    /// this process is refused either way; one replayed to another is not.
+    /// </summary>
+    public bool WebhookIdpRequireResponseNonce { get; set; }
+    /// <summary>Headers sent to the identity provider besides those that carry credentials.</summary>
+    public List<string> WebhookIdpForwardHeaders { get; set; } = new();
+    /// <summary>Cookies sent to it besides those that carry credentials.</summary>
+    public List<string> WebhookIdpForwardCookies { get; set; } = new();
+
+    /// <summary>The SSH gateways that people may log in through.</summary>
+    public List<GatewayConfig> Gateways { get; set; } = [];
+
+    /// <summary>For how long somebody's own SSH key is good after they last signed in.</summary>
+    public int SshKeyMaxIdleDays { get; set; } = 30;
 }
+
+/// <summary>An SSH gateway that people may log in through.</summary>
+/// <param name="Id">What it goes by.</param>
+/// <param name="PublicKey">The PEM of the P-256 key that proves its passes.</param>
+/// <param name="AllowAdmin">Whether an admin who comes through it is one.</param>
+public sealed record GatewayConfig(string Id, string PublicKey, bool AllowAdmin = false);
 
 public sealed class ServerBindConfig
 {
@@ -59,16 +89,29 @@ public sealed class ServerBindConfig
     public int Port { get; set; } = TerminalDefaults.ServerPort;
     public string PublicBaseUrl { get; set; } = "";
     public string Title { get; set; } = "provide-uterm-server";
-    public string NodeId { get; set; } = "default";
     public List<string> AllowedOrigins { get; set; } = new();
     public int? MaxSessions { get; set; }
 
+    // What PublicBaseUrl says when nobody wrote it out.
+    private string? _assumedBaseUrl;
+
+    /// <summary>Whether <see cref="PublicBaseUrl"/> was written out.</summary>
+    internal bool NamesPublicAddress => PublicBaseUrl != _assumedBaseUrl;
+
+    /// <summary>Have an address, if nobody wrote one out.</summary>
     public void DerivePublicBaseUrl()
     {
-        if (string.IsNullOrWhiteSpace(PublicBaseUrl))
-        {
-            PublicBaseUrl = $"http://{Host}:{Port}";
-        }
+        if (string.IsNullOrWhiteSpace(PublicBaseUrl)) AssumeListeningAddress();
+    }
+
+    /// <summary>
+    /// Take where the server listens for its address, though nobody has said that it is. It
+    /// stays <c>https</c> where that was.
+    /// </summary>
+    public void AssumeListeningAddress()
+    {
+        var scheme = PublicBaseUrl.StartsWith("https://", StringComparison.Ordinal) ? "https" : "http";
+        PublicBaseUrl = _assumedBaseUrl = $"{scheme}://{(Host.Contains(':') ? $"[{Host}]" : Host)}:{Port}";
     }
 }
 
@@ -76,12 +119,13 @@ public sealed class UiConfig
 {
     public string AppPath { get; set; } = "/app";
     public string AssetsPath { get; set; } = "/_terminal";
-    /// <summary>Optional jsDelivr (or other) base for xterm CSS/JS when no frontend dir is baked.</summary>
-    public string? XtermCdn { get; set; }
-    /// <summary>SRI hash for xterm.css (sha384-…); empty disables integrity.</summary>
-    public string? XtermCdnIntegrity { get; set; }
-    public string? FitAddonCdn { get; set; }
-    public string? FitAddonCdnIntegrity { get; set; }
+    /// <summary>Base of the xterm CSS and JS every page loads (jsDelivr or another); empty loads none.</summary>
+    public string XtermCdn { get; set; } = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0";
+    public string FitAddonCdn { get; set; } = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0";
+    public string FontsCdn { get; set; } = "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap";
+    /// <summary>SRI hash of xterm.js (sha384-…); empty disables integrity.</summary>
+    public string XtermCdnIntegrity { get; set; } = "";
+    public string FitAddonCdnIntegrity { get; set; } = "";
 }
 
 /// <summary>
@@ -127,22 +171,46 @@ public sealed class RecordingConfig
 {
     public bool EnabledByDefault { get; set; }
     public string Directory { get; set; } = ".uterm-recordings";
+    public long MaxBytes { get; set; }
+
+    /// <summary>After how many seconds without a write a recording on file is deleted; 0 keeps them all.</summary>
+    public long RetentionS { get; set; }
     public string ControlChannelMode { get; set; } = "exclude";
     public bool RedactSensitive { get; set; } = true;
     public string StoreType { get; set; } = "local";
-
-    /// <summary>Seconds between recorded screens of a changing session; 0 records
-    /// only the screens sent to a viewer. This port has no capture connector, so
-    /// the value is carried for config parity and nothing reads it yet.</summary>
-    public double ScreenIntervalS { get; set; }
 }
 
 public sealed class ControlPlaneConfig
 {
     public string Backend { get; set; } = "memory";
     public string? DatabaseUrl { get; set; }
-    public int ReapIntervalS { get; set; } = 3600;
-    public int ReapRetentionS { get; set; } = 604800;
+    /// <summary>How often the head of the audit chain is written to it, in seconds.</summary>
+    public long ReapIntervalS { get; set; } = 3600;
+
+    /// <summary>How many seconds a row that has expired is kept.</summary>
+    public long ReapRetentionS { get; set; } = 604_800;
+}
+
+/// <summary>What stays of the sessions of captured logins, and where; see docs/operations/recording-data-handling.md.</summary>
+public sealed class SessionPersistenceConfig
+{
+    public bool PersistCapture { get; set; }
+
+    /// <summary>For how many days a session that has ended can be read; 0 keeps none.</summary>
+    public int PreviousKeepDays { get; set; } = TerminalDefaults.PreviousKeepDays;
+
+    /// <summary>How many of the rows that have gone off above its last screen are kept with it.</summary>
+    public int PreviousScrollbackLines { get; set; } = TerminalDefaults.PreviousScrollbackLines;
+
+    /// <summary>The directory of the files, for the server's user alone.</summary>
+    public string? StateDir { get; set; }
+}
+
+/// <summary>The tamper-evident log of audited actions; see docs/worm-audit.md.</summary>
+public sealed class AuditConfig
+{
+    public bool ChainEnabled { get; set; }
+    public string? ChainFile { get; set; }
 }
 
 public sealed class SecurityConfig
@@ -155,18 +223,31 @@ public sealed class SecurityConfig
     public string? ReferrerPolicy { get; set; }
     public string? PermissionsPolicy { get; set; }
     public bool DevModeAcknowledged { get; set; }
-    public bool MetricsRequireAuth { get; set; }
     public bool BlockPrivateConnectorTargets { get; set; }
+
+    /// <summary>
+    /// Whether <c>fetch</c>, <c>render</c> and <c>cast</c> of a <c>ushell</c> session reach the
+    /// internet only. Off, they reach whatever the server does: switch it on in a cloud, where
+    /// the metadata address hands out the server's own credentials.
+    /// </summary>
+    public bool UshellBlockPrivateAddresses { get; set; }
+
     public string DefaultSessionVisibility { get; set; } = "public";
+    public EgressProxy? EgressProxyUrl { get; set; }
 }
 
 public sealed class TunnelConfig
 {
     public int TokenTtlS { get; set; } = 3600;
-    public string TokenTransport { get; set; } = "cookie";
     public bool CookieSecure { get; set; } = true;
     public string CookieSamesite { get; set; } = "lax";
     public bool IpBinding { get; set; }
+}
+
+/// <summary>Where connection profiles are kept (Python <c>ProfileStoreConfig</c>).</summary>
+public sealed class ProfileStoreConfig
+{
+    public string Directory { get; set; } = ".uterm-profiles";
 }
 
 /// <summary>
@@ -181,28 +262,6 @@ public sealed class TunnelConfig
 public sealed class WebhooksConfig
 {
     public bool AllowLoopbackDestinations { get; set; }
-}
-
-/// <summary>
-/// <c>[session_persistence]</c>: PAM capture sessions kept across a restart, and
-/// after they end. This port has no capture connector, so it keeps none; the
-/// values are carried for config parity and nothing reads them.
-/// </summary>
-public sealed class SessionPersistenceConfig
-{
-    /// <summary>The most days a previous session may be kept.</summary>
-    public const int MaxPreviousKeepDays = TerminalDefaults.MaxPreviousKeepDays;
-
-    /// <summary>The most rows of scrollback a previous session may keep.</summary>
-    public const int MaxPreviousScrollbackLines = TerminalDefaults.MaxPreviousScrollbackLines;
-
-    public bool PersistCapture { get; set; }
-    public int PreviousKeepDays { get; set; } = TerminalDefaults.PreviousKeepDays;
-    public int PreviousScrollbackLines { get; set; } = TerminalDefaults.PreviousScrollbackLines;
-
-    /// <summary>Where the files would go: an absolute path, as the reference
-    /// normalises it; null until one is named.</summary>
-    public string? StateDir { get; set; }
 }
 
 /// <summary>Governance section — external policy/authz webhooks (Go GovernanceConfig subset).</summary>
@@ -222,16 +281,44 @@ public sealed class GovernanceConfig
 /// <c>serverconfig.SessionDefinition</c>), field for field.
 ///
 /// Every field here is one an operator can write in a <c>[[sessions]]</c>
-/// entry. A field this class does not carry is a setting that can be written
-/// down and silently not applied, which is worse than one that is refused.
+/// entry and that has an effect here; <see cref="SettingTable"/> has the others.
 /// </summary>
 public sealed class SessionDefinition
 {
+    /// <summary>What <see cref="Visibility"/> may be.</summary>
+    public static readonly IReadOnlyList<string> Visibilities = ["public", "operator", "private"];
+
+    /// <summary>
+    /// The connectors whose commands work with the server's own rights: ushell fetches
+    /// whatever address it is told. Nobody else has anything to do with such a session.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AdminOnlyConnectorTypes = ["ushell"];
+
+    /// <summary>
+    /// The connectors that reach the machine of the server itself. Only an admin of the whole
+    /// server makes or configures such a session; who may watch it, type there, restart or
+    /// share it is as for any other.
+    /// </summary>
+    public static readonly IReadOnlyList<string> HostConnectorTypes = ["pty", "pty_capture"];
+
+    /// <summary>Whether a session of this type is a connection to another server.</summary>
+    internal static bool ConnectsElsewhere(string connectorType) => connectorType is "ssh" or "telnet" or "websocket";
+
+    /// <summary>What <see cref="ConnectorType"/> may be.</summary>
+    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "pty_capture", "shell", "ssh", "telnet", "ushell", "websocket"];
+
     public string SessionId { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string ConnectorType { get; set; } = "shell";
     public string Visibility { get; set; } = "public";
     public string? Owner { get; set; }
+
+    /// <summary>
+    /// Whose the session is: people of another tenant do not reach it, and its owner is
+    /// somebody of this one. Without it, it belongs to no tenant.
+    /// </summary>
+    public string? TenantId { get; set; }
+
     public List<string> Tags { get; set; } = new();
 
     /// <summary>
@@ -254,15 +341,10 @@ public sealed class SessionDefinition
 
     /// <summary>Whether the session is discarded once nobody holds it.</summary>
     public bool Ephemeral { get; set; }
-
-    /// <summary>Whether collaborative presence is published for this session.</summary>
     public bool Presence { get; set; }
-
-    /// <summary>Idle seconds before an operator lease may transfer. Reference default is 30.</summary>
-    public int AutoTransferIdleS { get; set; } = 30;
-
-    /// <summary>How queued keystrokes are surfaced: <c>display</c> or <c>replay</c>.</summary>
+    public long AutoTransferIdleS { get; set; } = 30;
     public string KeystrokeQueue { get; set; } = "display";
+    public bool KeystrokeReplayConfirm { get; set; } = true;
 }
 
 public sealed class GraphicalTargetDefinition
@@ -271,13 +353,10 @@ public sealed class GraphicalTargetDefinition
     public string TenantId { get; set; } = "";
     public string Protocol { get; set; } = "rfb";
     public string TargetAddress { get; set; } = "";
-    public string? VmName { get; set; }
     public string Name { get; set; } = "";
-    public string? Description { get; set; }
     public bool Enabled { get; set; } = true;
     public int Width { get; set; } = 640;
     public int Height { get; set; } = 480;
-    public bool IsStatic { get; set; }
 
     // Generic protocol-specific parameters (TOML [graphical_targets.config]).
     public Dictionary<string, object?> Config { get; set; } = new();
@@ -286,23 +365,29 @@ public sealed class GraphicalTargetDefinition
 /// <summary>Top-level server configuration model matching server.toml shape.</summary>
 public sealed class UtermServerConfig
 {
+    /// <summary>What the file asks for and this server does not do.</summary>
+    internal IReadOnlyList<UnservedSetting> Unserved { get; set; } = [];
+
     public string Environment { get; set; } = "production";
     public ServerBindConfig Server { get; set; } = new();
     public AuthConfig Auth { get; set; } = new();
     public ControlPlaneConfig ControlPlane { get; set; } = new();
+    public AuditConfig Audit { get; set; } = new();
+    public PamConfig Pam { get; set; } = new();
+    public SessionPersistenceConfig SessionPersistence { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
+    public ProfileStoreConfig Profiles { get; set; } = new();
     public SecurityConfig Security { get; set; } = new();
     public TunnelConfig Tunnel { get; set; } = new();
     public GovernanceConfig Governance { get; set; } = new();
     public WebhooksConfig Webhooks { get; set; } = new();
-    public SessionPersistenceConfig SessionPersistence { get; set; } = new();
     public List<SessionDefinition> Sessions { get; set; } = new();
     public List<GraphicalTargetDefinition> GraphicalTargets { get; set; } = new();
     /// <summary>Permit dormant fan-out members at creation; send-time authz still applies.</summary>
     public bool FanoutAllowUnknownMembers { get; set; }
-    public int SessionIdleTimeoutS { get; set; }
-    public int SessionRetentionS { get; set; }
+    /// <summary>Resume a browser whose hijack somebody else has by now, without the hijack.</summary>
+    public bool AllowStaleOwnerRoleResume { get; set; }
 
     private double _browserRateLimitPerSec = 300;
     private double _restAcquireRateLimitPerSec = 5;
@@ -414,9 +499,12 @@ public sealed class UtermServerConfig
         return value;
     }
 
-    public string WorkerFrameOnInvalid { get; set; } = "drop";
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public int MaxWorkers { get; set; } = 10000;
+
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    public string WorkerFrameOnInvalid { get; set; } = "drop";
+    public string JoinScreenTimeout { get; set; } = "keep";
 
     public static UtermServerConfig Default()
     {
@@ -447,4 +535,22 @@ public sealed class UtermServerConfig
         Visibility = "public",
         Owner = null,
     };
+}
+
+public sealed class PamConfig
+{
+    public string Mode { get; set; } = "notify";
+    public bool AutoSession { get; set; }
+    public string AutoSessionCommand { get; set; } = "/bin/bash";
+    public string? NotifySocket { get; set; }
+    public List<long>? RequirePeerUids { get; set; }
+    public string? CaptureSocketDir { get; set; }
+    public int CaptureSocketMode { get; set; } = TerminalDefaults.OwnerOnlyCaptureSocketMode;
+    public string? RelayUrl { get; set; }
+    public string? RelayToken { get; set; }
+    public string? CaptureOwnerHookUrl { get; set; }
+    public string? CaptureOwnerHookSecret { get; set; }
+    public double CaptureOwnerHookTimeoutS { get; set; } = 1;
+    public string CaptureOwner { get; set; } = "pam_user";
+    public string? TenantId { get; set; }
 }

@@ -9,21 +9,17 @@ that runs on every intercepted HTTP request/response.
 
 Workload: 5_000 intercepted requests, each cycled through await_decision +
 resolve with a ``modify`` action that carries headers + a base64 body.
-Run via: python -m memray run -o intercept_stress.bin scripts/memray_intercept_stress.py
+Run with the same telemetry settings as CI using
+`pytest tests/memray/test_intercept_stress.py -m memray --no-cov`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
-import logging
 from typing import Any
 
 from provide.uterm.tunnel.intercept import InterceptGate, parse_action_message
-
-# The intercept module logs once per denylisted-header batch. Without this the
-# allocation count is dominated by logging noise rather than the dispatch path.
-logging.getLogger("provide.uterm.tunnel.intercept").setLevel(logging.ERROR)
 
 NUM_REQUESTS = 5_000
 

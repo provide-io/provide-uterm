@@ -19,16 +19,55 @@
  */
 
 import { PatternDetector } from "../annotation/index.ts";
+import type { CaptureStateStore } from "../capturestate/index.ts";
+import { bootstrapControlPlane, type ControlPlane, databasePath } from "../controlplane/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
+import { pyStrip } from "../pycompat/index.ts";
 import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
-import { deepMerge, normalizeDocument, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
-import type { Logger } from "../telemetry/index.ts";
-import { createServerApp, type ServerApp } from "./app.ts";
+import {
+  coerceServerConfig,
+  computeSecurityPosture,
+  deepMerge,
+  normalizeDocument,
+  type PostureConfig,
+  resolveSecurityHeaders,
+  SERVER_CONFIG_DEFAULTS,
+  type SecurityHeaderConfig,
+  validateServerConfig,
+} from "../serverconfig/index.ts";
+import { getLogger, type Logger } from "../telemetry/index.ts";
+import { createServerApp, type ServerApp, type ServerAppOptions } from "./app.ts";
+import type { AuditChainSettings } from "./audit-log.ts";
+import { WebhookAuthorization } from "./authorization-provider.ts";
+import { captureStateStore, type PersistenceSettings } from "./capture-state.ts";
+import {
+  authModeComplaint,
+  authSecretsComplaint,
+  devHeadersComplaint,
+  type GatewayBounds,
+  type GuardedAuthSettings,
+  gatewaysComplaint,
+  unsignedIdentityComplaint,
+} from "./config-guards.ts";
+import { registerHostedConnectors } from "./connect/index.ts";
+import { outboundWay } from "./feature.ts";
+import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
+import { INITIAL_METRICS } from "./operations.ts";
+import type { OutputPolicy } from "./output-policy.ts";
+import { policyWebhookOf } from "./policy-webhook.ts";
+import { movedTo, urlOf } from "./public-url.ts";
+import { ControlPlaneResumeStore } from "./resume-store.ts";
 import { SessionHub } from "./session-hub.ts";
+import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { SessionRuntimes } from "./session-runtime.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
+import { refuseUnservedSettings } from "./setting-support.ts";
+import { TelemetryWebhook } from "./telemetry-webhook.ts";
+import { resumesInto } from "./terminal-sockets.ts";
+import { ushellSend } from "./ushell-web.ts";
+import { governanceWebhook } from "./webhook-question.ts";
 
 /**
  * The version this server reports.
@@ -36,27 +75,21 @@ import { sessionDefinitionFrom } from "./session-status.ts";
  * Held against `package.json` by a test rather than read from it, so nothing
  * in the request path has to reach a filesystem a Worker does not have.
  */
-export const SERVER_VERSION = "0.5.6";
+export const SERVER_VERSION = "0.6.0";
 
 /** A configuration that will not start a server. */
 export class ServerBootstrapError extends Error {}
-
-/**
- * The addresses `dev_token` mode is permitted on.
- *
- * Exported so a caller can say which they are, and so the refusal below can be
- * held to the same list it names in its message.
- */
-export const SERVER_BOOTSTRAP_HOST: readonly string[] = ["127.0.0.1", "localhost", "::1"];
-
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(SERVER_BOOTSTRAP_HOST);
 
 /** How to bootstrap. */
 export interface BootstrapOptions {
   /** A configuration document, merged over the defaults. */
   document?: Readonly<Record<string, unknown>> | undefined;
+  /** Where to listen in place of where the document says, as a command line has it. Every link names it then. */
+  address?: { host?: string; port?: number } | undefined;
   /** Overrides the document's `auth.mode`, as a command line would. */
   authMode?: string | undefined;
+  /** Where the built frontend is. Without it the pages are there and its files are not. */
+  frontendDir?: string | undefined;
   /** The clock, in seconds. The runtime's own unless a test says otherwise. */
   now?: (() => number) | undefined;
   /** Where the stub IdP's secrets come from. The runtime's own by default. */
@@ -78,6 +111,19 @@ export interface BootstrapOptions {
    * being a parameter only a hand-built hub could ever pass.
    */
   onHijackChanged?: ((workerId: string, enabled: boolean, owner?: string) => void | Promise<void>) | undefined;
+  /**
+   * Asked before the holder of a lease types anything.
+   *
+   * The webhook of `governance.policy_webhook_url` unless this is given, and
+   * nobody when neither is.
+   */
+  inputPolicy?: InputPolicyGate | undefined;
+  /** What is hidden from whom in what a terminal shows. Nothing from anybody unless this is given. */
+  outputPolicy?: OutputPolicy | undefined;
+  /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
+  outbound?: ServerAppOptions["outbound"];
+  /** Let every WebSocket in as an admin's. For end-to-end tests of a browser; nothing a configuration can turn on. */
+  testMode?: boolean | undefined;
 }
 
 /** Everything a caller needs once the server is assembled. */
@@ -113,7 +159,9 @@ export interface BootstrappedServer {
    * real validator.
    */
   token: string;
-  /** The merged configuration, for whatever else needs to read it. */
+  /** Where the configuration has it listen. */
+  listen: { host: string; port: number };
+  /** The whole configuration as the schema reads it, for whatever else needs to. */
   config: Readonly<Record<string, unknown>>;
   /**
    * Every counter this server has emitted, and what it stands at.
@@ -124,12 +172,9 @@ export interface BootstrappedServer {
    * sees each increment as it happens, which is what a `/api/metrics` handler
    * would need and what a test needs to assert a counter was observed at all.
    *
-   * Counters appear when they are first emitted, where the reference pre-seeds
-   * every known name at zero. The reference has to: it serves `/api/metrics`
-   * and `/api/metrics/prometheus`, and an absent name there would read as a
-   * counter that does not exist rather than one that has not fired. This port
-   * serves neither route yet, so nothing is owed the zeros, and a map holding
-   * only what actually happened cannot claim a counter this port never emits.
+   * Every known name is there from the start, at zero: `/api/metrics` serves
+   * this, and an absent name there would read as a counter that does not exist
+   * rather than one that has not fired.
    */
   metrics: ReadonlyMap<string, number>;
   /**
@@ -139,80 +184,155 @@ export interface BootstrappedServer {
    * `conformance/EGRESS_GUARD.md`. Computed here, once, because this is where
    * the server is built from configuration: a permission recomputed at each
    * call site is a permission that ends up answered two different ways, and
-   * the bind term in particular is easy to forget in one of them.
-   *
-   * Exposed rather than held privately because the thing that consumes it —
-   * webhook registration and delivery — is not in this port yet. Whoever adds
-   * it takes this value; it must not derive its own.
+   * the bind term in particular is easy to forget in one of them. The
+   * session webhooks are handed this value.
    */
   allowLoopbackDestinations: boolean;
 }
 
+/** The `[security]` section, as far as this server acts on it. */
+interface SecuritySettings extends SecurityHeaderConfig {
+  dev_mode_acknowledged: boolean;
+  block_private_connector_targets: boolean;
+  ushell_block_private_addresses: boolean;
+  egress_proxy_url: string | null;
+}
+
+/** Stop the server on what is wrong with its configuration, if anything is. */
+function refuse(complaint: string | undefined): void {
+  if (complaint !== undefined) {
+    throw new ServerBootstrapError(complaint);
+  }
+}
+
 /**
- * One section of a merged document.
+ * One section of the configuration.
  *
  * Always there, and read without a fallback: the defaults define every
  * section and every field in it, so a `?? {}` here would be a branch nothing
- * can take and a place for a genuinely missing section to hide. A document
- * whose section is not a table is `serverconfig`'s to refuse, and it does,
- * before this is reached.
+ * can take and a place for a genuinely missing section to hide.
  */
-function section(document: Readonly<Record<string, unknown>>, name: string): Record<string, unknown> {
-  return document[name] as Record<string, unknown>;
+function section<T = Record<string, unknown>>(config: Readonly<Record<string, unknown>>, name: string): T {
+  return config[name] as T;
+}
+
+/**
+ * The whole configuration: the document over the defaults, as the schema reads it.
+ *
+ * @throws {ServerBootstrapError} When it holds something the schema refuses,
+ *   a name it does not define included. A misspelt setting is otherwise one
+ *   that silently does nothing.
+ */
+function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
+  const document = normalizeDocument(options.document ?? {});
+  if (options.address !== undefined) {
+    document.server = movedTo((document.server ?? {}) as Record<string, unknown>, options.address);
+  }
+  const merged = deepMerge(SERVER_CONFIG_DEFAULTS, document);
+  if (options.authMode !== undefined) {
+    merged.auth = { ...section<object>(merged, "auth"), mode: options.authMode };
+  }
+  const wrong = validateServerConfig(merged).map(({ loc, msg }) => `${loc.join(".")}: ${msg}`);
+  refuse(wrong.length === 0 ? undefined : wrong.join("\n"));
+  const config = coerceServerConfig(merged);
+  const server = section<Parameters<typeof urlOf>[0] & { public_base_url: string }>(config, "server");
+  if (!(document.server as { public_base_url?: string } | undefined)?.public_base_url) {
+    // The one of the defaults goes with their own host and port.
+    server.public_base_url = urlOf(server);
+  }
+  return config;
+}
+
+/** Whether the operator wrote out where the server is, and it listens there. */
+function writesAddress({ document, address = {} }: BootstrapOptions): boolean {
+  const { public_base_url: url } = (document?.server ?? {}) as { public_base_url?: string };
+  return Boolean(url) && Object.keys(address).length === 0;
+}
+
+/** Where state is kept. A database is opened when the server starts. */
+function controlPlaneOf(config: Readonly<Record<string, unknown>>): ControlPlane {
+  const { backend, database_url: url } = section(config, "control_plane");
+  if (backend === "memory") {
+    return bootstrapControlPlane({ backend });
+  }
+  // The schema has seen to it that there is one.
+  const databaseUrl = url as string;
+  try {
+    databasePath(databaseUrl);
+  } catch (error) {
+    refuse(`control_plane.database_url: ${(error as Error).message}`);
+  }
+  return bootstrapControlPlane({ backend: "sqlite", databaseUrl });
+}
+
+/** What keeps captured sessions, if the configuration asks for that. */
+function captureStateOf(
+  config: Readonly<Record<string, unknown>>,
+  now: () => number,
+  logger: Logger | undefined,
+): CaptureStateStore | undefined {
+  try {
+    return captureStateStore(section<PersistenceSettings>(config, "session_persistence"), now, logger);
+  } catch (error) {
+    // Without a private place for them there would be screens that others can read.
+    throw new ServerBootstrapError((error as Error).message);
+  }
+}
+
+/** How the audit chain is kept, if one is. The schema has seen to the file's name. */
+function auditChainSettings(
+  config: Readonly<Record<string, unknown>>,
+  heads: ControlPlane,
+): AuditChainSettings | undefined {
+  const { chain_enabled: isKept, chain_file: path } = section(config, "audit");
+  const checkpointEveryS = section(config, "control_plane").reap_interval_s as number;
+  return isKept ? { path: path as string, heads, checkpointEveryS } : undefined;
 }
 
 /**
  * Assemble a server.
  *
- * @throws {ServerBootstrapError} When the auth mode is one that was removed,
- *   or when `dev_token` was asked for on an address that is not loopback.
+ * @throws {ServerBootstrapError} When the schema refuses the configuration, when
+ *   it sets something this server does not implement and must not ignore, or
+ *   when what it sets is not safe to serve.
  */
 export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedServer {
-  const config = deepMerge(SERVER_CONFIG_DEFAULTS, normalizeDocument(options.document ?? {}));
-  // Copied before anything writes to it. A document that overrode nothing in
-  // `[auth]` leaves the *defaults* object itself in the merge, and the
-  // defaults are frozen precisely so one server's stub IdP cannot become the
-  // next one's configuration.
-  const auth = { ...section(config, "auth") } as unknown as DevIdpAuthConfig & AuthSettings;
-  config.auth = auth;
-  // Runs unconditionally, before the mode branch below — matching Go, C#
-  // and Python, which all apply the Cloudflare Access team-domain fill as
-  // part of AuthConfig validation regardless of auth.mode.
-  applyCfAccessTeamDomain(auth as unknown as Record<string, unknown>);
-  if (options.authMode !== undefined) {
-    auth.mode = options.authMode;
-  }
-
-  const mode = String(auth.mode).trim().toLowerCase();
+  const config = checkedConfig(options);
+  const auth = section<DevIdpAuthConfig & AuthSettings & GuardedAuthSettings>(config, "auth");
+  auth.mode = pyStrip(auth.mode).toLowerCase();
+  const host = pyStrip(section<{ host: string }>(config, "server").host).toLowerCase();
+  refuse(authModeComplaint(auth, host));
+  // Read before the stub IdP rewrites the section, and told last: what is wrong
+  // with a setting everywhere comes before what is missing here.
+  const logger = options.logger ?? getLogger("provide.uterm.server.config");
+  const unserved = refuseUnservedSettings(config, logger);
+  const declaredAuthMode = auth.mode;
   let token = "";
-  if (mode === "dev_token") {
-    const host = String(section(config, "server").host).trim().toLowerCase();
-    if (!LOOPBACK_HOSTS.has(host)) {
-      throw new ServerBootstrapError(
-        "auth.mode='dev_token' is only permitted when server.host is a loopback address " +
-          `(127.0.0.1, localhost, or ::1). Got: ${host}`,
-      );
-    }
+  if (auth.mode === "dev_token") {
     // Rewrites `auth` in place, leaving the mode as `jwt`: from here on there
     // is one authentication path in the process, and it is the production one.
     token = setupDevIdp(auth, { now: options.now, randomToken: options.randomToken }).token;
-  } else if (mode === "dev" || mode === "none") {
-    throw new ServerBootstrapError(
-      "AUTH_MODE=dev and 'none' have been removed for security reasons. " +
-        "Use 'dev_token' for local development or 'jwt' for production.",
+  } else {
+    // A team domain stands for a key set, so what is wrong is not a missing key.
+    applyCfAccessTeamDomain(auth as unknown as Record<string, unknown>);
+  }
+  refuse(authSecretsComplaint(auth, host));
+  refuse(unserved);
+  const security = section<SecuritySettings>(config, "security");
+  refuse(devHeadersComplaint(security, host));
+  refuse(unsignedIdentityComplaint(auth, config.environment as string, host));
+  refuse(gatewaysComplaint(config as unknown as GatewayBounds, host, writesAddress(options)));
+  if (auth.mode === "header") {
+    logger.warn(
+      {
+        trusted_proxy_count: auth.trusted_proxy_ips.length,
+        reason: "a caller that reaches this server directly can claim any identity",
+      },
+      "auth_mode_header_trusts_identity_headers",
     );
   }
 
-  // Read, and the store chosen, before anything is built: a store this server
-  // cannot provide is a configuration it refuses, like an auth mode it cannot.
   const recording = recordingSettingsFrom(section(config, "recording"));
-  let recordingStore: ReturnType<typeof buildRecordingStore>;
-  try {
-    recordingStore = buildRecordingStore(recording);
-  } catch (error) {
-    throw new ServerBootstrapError((error as Error).message);
-  }
-
   const createdAt = new Date(Math.trunc((options.now ?? (() => Date.now() / 1000))() * 1000)).toISOString();
   const entries = config.sessions as Readonly<Record<string, unknown>>[];
   const registry = new SessionRegistry(
@@ -224,8 +344,8 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // it: the lease routes arbitrate through it, and a session that starts
   // attaches to it as a worker. One hub per server — two would arbitrate
   // separately over the same terminal.
-  // The REST ceilings are read straight off the merged document: every field
-  // has a default, so a document that never mentions them still supplies the
+  // The ceilings are read straight off the configuration: every field has a
+  // default, so a document that never mentions them still supplies the
   // reference's own numbers, and one that does supplies numbers the schema has
   // already refused if they were unusable.
   // The counters are owned here, by the thing that assembled the server, and
@@ -234,43 +354,109 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // sink is not optional decoration: the store discards every counter when it
   // has none, so a hosted server that left this out would emit its whole
   // metrics surface into nothing while every call site still read correctly.
-  const metrics = new Map<string, number>();
+  const metrics = new Map(INITIAL_METRICS.map((name) => [name, 0]));
+  const clock = options.now ?? (() => Date.now() / 1000);
+  const policyEngine = governanceWebhook({ config, outbound: options.outbound, clock }, "authz_webhook");
+  const fleet = governanceWebhook({ config, outbound: options.outbound, clock }, "telemetry_webhook");
+  registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
+  const policyWebhook = policyWebhookOf(config, options.now);
+  const controlPlane = controlPlaneOf(config);
+  const onMetric = (name: string, value: number) => {
+    metrics.set(name, (metrics.get(name) ?? 0) + value);
+  };
   const hub = new SessionHub({
     wallNow: options.now,
+    // One in memory is no use for tokens: it would copy them all for each.
+    resumeStore: controlPlane.backend === "sqlite" ? new ControlPlaneResumeStore(controlPlane, clock) : undefined,
+    inputPolicy: options.inputPolicy ?? (policyWebhook && new WebhookInputPolicyGate(policyWebhook)),
+    outputPolicy: options.outputPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,
+    maxWorkers: config.max_workers as number,
+    maxConnectionsPerPrincipal: config.max_connections_per_principal as number,
+    workerToken: auth.worker_bearer_token,
+    joinScreenTimeout: config.join_screen_timeout as "keep" | "retry" | "warn",
+    rejectInvalidWorkerFrames: config.worker_frame_on_invalid === "reject",
+    browserRate: config.browser_rate_limit_per_sec as number,
+    authorization:
+      policyEngine &&
+      new WebhookAuthorization(policyEngine, options.logger ?? getLogger("provide.uterm.server.authorization")),
+    telemetry: fleet && new TelemetryWebhook(fleet, options.logger ?? getLogger("provide.uterm.server.telemetry")),
+    delegateRoles: section(config, "auth").delegate_roles as boolean,
+    allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
+    sessionOf: (workerId) => registry.definition(workerId),
+    mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
-    onMetric: (name, value) => {
-      metrics.set(name, (metrics.get(name) ?? 0) + value);
-    },
+    onMetric,
     onHijackChanged: options.onHijackChanged,
+    onBrowsersGone: (sessionId) => sessions.browsersGone(sessionId),
   });
+  const captureState = captureStateOf(config, clock, options.logger);
   // The runtimes record: the store the configuration chose, and its knobs.
-  const blockPrivate = section(config, "security").block_private_connector_targets === true;
   const runtimes = new SessionRuntimes(registry, hub, {
-    blockPrivate,
     now: options.now,
-    recordingStore,
+    recordingStore: buildRecordingStore(recording, {
+      ...outboundWay({ config, outbound: options.outbound }),
+      logger: options.logger ?? getLogger("provide.uterm.server.recording"),
+      onMetric,
+    }),
     recordingSettings: recording,
     // One detector for every session, as the reference's factory builds it:
     // it is stateless, and each recording wraps it in streams of its own.
     detector: new PatternDetector(),
+    blockPrivateConnectorTargets: security.block_private_connector_targets,
+    captureState,
+    captureSocketMode: section(config, "pam").capture_socket_mode as number,
+    ushellSend: ushellSend(
+      security.ushell_block_private_addresses,
+      outboundWay({ config, outbound: options.outbound }),
+    ),
   });
-  const app = createServerApp({
+  const sessions = new SessionLifecycle({
     registry,
-    auth,
     hub,
-    connectors: runtimes,
-    blockPrivate,
-    recordings: runtimes,
-    version: SERVER_VERSION,
-    controlPlaneBackend: String(section(config, "control_plane").backend),
-    startupTime: (options.now ?? (() => Date.now() / 1000))(),
+    runtimes,
+    captureState,
     now: options.now,
     logger: options.logger,
+    maxSessions: (section(config, "server").max_sessions as number | null) ?? undefined,
+    defaultVisibility: section(config, "security").default_session_visibility as string,
+    blockPrivateConnectorTargets: security.block_private_connector_targets,
   });
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.
   const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
-  return { app, registry, hub, runtimes, auth, token, config, metrics, allowLoopbackDestinations };
+  const posture = computeSecurityPosture({
+    ...config,
+    auth: { ...auth, _declared_auth_mode: declaredAuthMode },
+  } as unknown as PostureConfig);
+  const { environment, bind_host, auth_mode, dev_opt_outs, secure } = posture;
+  logger.info({ environment, bind_host, auth_mode, dev_opt_outs, secure }, "security_posture");
+  const app = createServerApp({
+    registry,
+    auth,
+    hub,
+    sessions,
+    recordings: runtimes,
+    captureState,
+    version: SERVER_VERSION,
+    controlPlane,
+    startupTime: (options.now ?? (() => Date.now() / 1000))(),
+    now: options.now,
+    logger: options.logger,
+    auditChain: auditChainSettings(config, controlPlane),
+    securityHeaders: resolveSecurityHeaders(security),
+    frontendDir: options.frontendDir,
+    allowedOrigins: section(config, "server").allowed_origins as string[],
+    allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
+    testMode: options.testMode,
+    config,
+    metrics,
+    posture,
+    allowLoopbackDestinations,
+    outbound: options.outbound,
+  });
+  // The address that was judged above, and no other spelling of it.
+  const listen = { host, port: section(config, "server").port as number };
+  return { app, registry, hub, runtimes, auth, token, listen, config, metrics, allowLoopbackDestinations };
 }

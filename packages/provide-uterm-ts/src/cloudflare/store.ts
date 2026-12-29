@@ -18,94 +18,22 @@
  * a row is a plain object, so there is nothing to adapt and no shim here.
  */
 
+import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
+import type {
+  LeaseRecord,
+  RecordingEntry,
+  RecordingQuery,
+  ResumeTokenRecord,
+  RuntimeActivationRecord,
+  SessionEvent,
+  SessionMetaRecord,
+  SessionStateRecord,
+  WebhookRecord,
+} from "./store-records.ts";
+import { LATER_COLUMNS, SCHEMA } from "./store-schema.ts";
+
 /** Runs one statement and hands back whatever rows it produced. */
 export type SqlExecutor = (sql: string, ...params: unknown[]) => Iterable<Record<string, unknown>> | undefined;
-
-/** Who holds the right to type, and until when. */
-export interface LeaseRecord {
-  workerId: string;
-  hijackId: string;
-  owner: string;
-  leaseExpiresAt: number;
-  /** The connection that acquired the lease, when the caller says. */
-  acquiredBy?: string | null;
-}
-
-/** What a session says about itself. */
-export interface SessionMetaRecord {
-  display_name: string;
-  connector_type: string;
-  created_at: number;
-  tags: unknown[];
-  visibility: string;
-  owner: unknown;
-}
-
-/** A session's persisted state. */
-export interface SessionStateRecord {
-  worker_id: unknown;
-  hijack_id: unknown;
-  owner: unknown;
-  lease_expires_at: unknown;
-  last_snapshot: unknown;
-  event_seq: number;
-  input_mode: string;
-  deleted_at: unknown;
-  acquired_by: unknown;
-  worker_generation: unknown;
-}
-
-/** The witness one cold runtime leaves behind when it starts. */
-export interface RuntimeActivationRecord {
-  /** The runtime's own identifier for this incarnation. */
-  incarnation: string;
-  /** How many times a runtime has activated for this session, from one. */
-  activation_seq: number;
-}
-
-/** One thing that happened to a session. */
-export interface SessionEvent {
-  seq: number;
-  ts: number;
-  type: string;
-  data: unknown;
-}
-
-/** A registered webhook. */
-export interface WebhookRecord {
-  webhook_id: string;
-  session_id: string;
-  url: string;
-  event_types: unknown;
-  pattern: unknown;
-  secret: unknown;
-}
-
-/** A token that lets a browser pick a session back up. */
-export interface ResumeTokenRecord {
-  token: unknown;
-  worker_id: unknown;
-  role: string;
-  was_hijack_owner: boolean;
-  created_at: number;
-  expires_at: number;
-}
-
-/** One entry in the recording view of the log. */
-export interface RecordingEntry {
-  ts: number;
-  event: string;
-  data: unknown;
-}
-
-/** How a recording is queried. */
-export interface RecordingQuery {
-  limit?: number;
-  /** Where to start. Absent means the tail. */
-  offset?: number;
-  /** Only entries of this type. */
-  event?: string;
-}
 
 /** Options for {@link SqliteStateStore}. */
 export interface SqliteStateStoreOptions {
@@ -114,60 +42,38 @@ export interface SqliteStateStoreOptions {
   now?: () => number;
 }
 
-/** The tables a session needs. */
-const SCHEMA: readonly string[] = [
-  `CREATE TABLE IF NOT EXISTS session_state (
-                worker_id TEXT PRIMARY KEY, hijack_id TEXT, owner TEXT,
-                lease_expires_at REAL, last_snapshot_json TEXT, deleted_at REAL,
-                event_seq INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL,
-                acquired_by TEXT, worker_generation TEXT)`,
-  `CREATE TABLE IF NOT EXISTS session_events (
-                worker_id TEXT NOT NULL, seq INTEGER NOT NULL, ts REAL NOT NULL,
-                event_type TEXT NOT NULL, payload_json TEXT NOT NULL,
-                PRIMARY KEY (worker_id, seq))`,
-  `CREATE TABLE IF NOT EXISTS runtime_activations (
-                worker_id TEXT PRIMARY KEY, incarnation TEXT NOT NULL,
-                activation_seq INTEGER NOT NULL, activated_at REAL NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS resume_tokens (
-                token TEXT PRIMARY KEY, worker_id TEXT NOT NULL,
-                role TEXT NOT NULL DEFAULT 'viewer', was_hijack_owner INTEGER NOT NULL DEFAULT 0,
-                created_at REAL NOT NULL, expires_at REAL NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS webhooks (
-                webhook_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, url TEXT NOT NULL,
-                event_types_json TEXT, pattern TEXT, secret TEXT)`,
-  `CREATE TABLE IF NOT EXISTS session_meta (
-                worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
-                connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
-                tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'public',
-                owner TEXT)`,
-  `CREATE TABLE IF NOT EXISTS tunnel_invite_state (
-                worker_id TEXT PRIMARY KEY, entry_json TEXT NOT NULL, updated_at REAL NOT NULL)`,
-];
-
-/**
- * Columns added after the first schema shipped.
- *
- * Applied inside a suppressed failure, because every start after the first
- * finds them already there — and a store that refused to open would lose the
- * session rather than the column.
- */
-const LATER_COLUMNS: readonly string[] = [
-  "ALTER TABLE session_state ADD COLUMN input_mode TEXT NOT NULL DEFAULT 'hijack'",
-  "ALTER TABLE session_state ADD COLUMN deleted_at REAL",
-  "ALTER TABLE session_state ADD COLUMN acquired_by TEXT",
-  "ALTER TABLE session_state ADD COLUMN worker_generation TEXT",
-];
-
 /** A value the caller actually supplied. */
 function supplied<T>(value: T | undefined | null | ""): T | undefined {
   return value === undefined || value === null || value === "" ? undefined : (value as T);
 }
+
+/** Where something of a session is, but for how many runtimes it had. */
+const ERASED_TABLES = [
+  "session_state",
+  "session_events",
+  "session_meta",
+  "resume_tokens",
+  "webhooks",
+  "tunnel_invite_state",
+] as const;
+
+/** How many events are read at once by somebody who does not know how many it takes. */
+const EVENTS_AT_ONCE = 50;
+
+/** An event as it is stored. All of its columns are NOT NULL, but the payload may be empty. */
+const eventOf = (row: Record<string, unknown>): SessionEvent => ({
+  seq: Number(row.seq),
+  ts: Number(row.ts),
+  type: String(row.event_type),
+  data: JSON.parse(String(supplied(row.payload_json) ?? "{}")) as unknown,
+});
 
 /** Session state, persisted in the Durable Object's SQLite. */
 export class SqliteStateStore {
   readonly #exec: SqlExecutor;
   readonly #now: () => number;
   readonly #maxEvents: number;
+  #erased = false;
 
   constructor(exec: SqlExecutor, options: SqliteStateStoreOptions = {}) {
     this.#exec = exec;
@@ -184,7 +90,24 @@ export class SqliteStateStore {
 
   /** Run a statement and hand back its rows. */
   #rows(sql: string, ...params: unknown[]): Array<Record<string, unknown>> {
+    if (this.#erased && !sql.trimStart().startsWith("SELECT")) {
+      return [];
+    }
     return [...(this.#exec(sql, ...params) ?? [])];
+  }
+
+  /** The first rows of a statement, for as long as their payloads are within a limit. */
+  #within(maxChars: number, sql: string, ...params: unknown[]): Array<Record<string, unknown>> {
+    const rows: Array<Record<string, unknown>> = [];
+    let left = maxChars;
+    for (const row of this.#exec(sql, ...params) ?? []) {
+      left -= String(row.payload_json).length;
+      if (rows.length > 0 && left < 0) {
+        break;
+      }
+      rows.push(row);
+    }
+    return rows;
   }
 
   /** The first row a statement produced, if any. */
@@ -209,25 +132,28 @@ export class SqliteStateStore {
   /** Write what a session says about itself, replacing what was there. */
   saveSessionMeta(workerId: string, meta: Partial<SessionMetaRecord> & { tags?: unknown[] }): void {
     this.#rows(
-      "INSERT INTO session_meta(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner) " +
-        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name," +
+      "INSERT INTO session_meta(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id) " +
+        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name," +
         "connector_type=excluded.connector_type,created_at=excluded.created_at," +
-        "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner",
+        "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner," +
+        "tenant_id=excluded.tenant_id",
       workerId,
       String(supplied(meta.display_name) ?? workerId),
       String(supplied(meta.connector_type) ?? "unknown"),
       // Zero is not a time a session was created at, so it is stamped too.
       Number(supplied(meta.created_at) === undefined || meta.created_at === 0 ? this.#now() : meta.created_at),
       JSON.stringify(supplied(meta.tags) ?? []),
-      String(supplied(meta.visibility) ?? "public"),
+      String(supplied(meta.visibility) ?? "private"),
       (meta.owner ?? null) as string | null,
+      (meta.tenant_id ?? null) as string | null,
     );
   }
 
   /** Read what a session said about itself. */
   loadSessionMeta(workerId: string): SessionMetaRecord | undefined {
     const row = this.#row(
-      "SELECT display_name,connector_type,created_at,tags_json,visibility,owner FROM session_meta WHERE worker_id=?",
+      "SELECT display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id FROM session_meta " +
+        "WHERE worker_id=?",
       workerId,
     );
     if (row === undefined) {
@@ -239,8 +165,9 @@ export class SqliteStateStore {
       // NOT NULL with a zero default, so there is nothing to fall back to.
       created_at: Number(row.created_at),
       tags: JSON.parse(String(supplied(row.tags_json) ?? "[]")) as unknown[],
-      visibility: String(supplied(row.visibility) ?? "public"),
+      visibility: String(supplied(row.visibility) ?? "private"),
       owner: row.owner ?? null,
+      tenant_id: row.tenant_id ?? null,
     };
   }
 
@@ -348,33 +275,31 @@ export class SqliteStateStore {
     );
   }
 
+  /** Forget the session, and write what another says that is about to have its id. */
+  forget(): void {
+    this.#erased = false;
+    for (const table of ERASED_TABLES) {
+      this.#rows(`DELETE FROM ${table}`);
+    }
+  }
+
   /**
-   * Leave a tombstone for a deleted session.
+   * Forget the session but for when it was deleted, and write nothing any more.
    *
-   * The row stays, so a request arriving afterwards is told the session is
-   * gone rather than that it never existed. Nothing else of it remains
-   * readable.
+   * The object lives on for good, and so does what stays in here. That goes for
+   * the events too, which are the recording: nobody could open it. The row
+   * stays, so that a request arriving afterwards is told the session is gone.
    */
-  markDeleted(workerId: string): void {
-    const now = this.#now();
+  erase(workerId: string, deletedAt = this.#now()): void {
+    this.forget();
     this.#rows(
-      `
-            INSERT INTO session_state(worker_id, deleted_at, updated_at)
-            VALUES(?, ?, ?)
-            ON CONFLICT(worker_id) DO UPDATE SET
-                hijack_id = NULL,
-                owner = NULL,
-                lease_expires_at = NULL,
-                acquired_by = NULL,
-                last_snapshot_json = NULL,
-                worker_generation = NULL,
-                deleted_at = excluded.deleted_at,
-                updated_at = excluded.updated_at
-            `,
+      "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
       workerId,
-      now,
-      now,
+      deletedAt,
+      deletedAt,
     );
+    // What was under way when the session was deleted must not put it back.
+    this.#erased = true;
   }
 
   /**
@@ -426,6 +351,17 @@ export class SqliteStateStore {
       throw new Error("runtime activation witness was not persisted");
     }
     return witness;
+  }
+
+  /**
+   * The session this storage belongs to, if one was ever activated on it.
+   *
+   * An object that is woken by an alarm has no request to read it from. One
+   * that did not know its name either was counted under a name of nobody's.
+   */
+  storedWorkerId(): string | undefined {
+    const row = this.#row("SELECT worker_id FROM runtime_activations WHERE worker_id != ? LIMIT 1", UNKNOWN_WORKER_ID);
+    return row === undefined ? undefined : String(row.worker_id);
   }
 
   /** The witness the last cold runtime left, if any has run. */
@@ -533,9 +469,14 @@ export class SqliteStateStore {
     return row === undefined ? 0 : Number(row.cnt);
   }
 
-  /** Everything that happened after `seq`, oldest first. */
-  listEventsSince(workerId: string, seq: number, limit = 100): SessionEvent[] {
-    const rows = this.#rows(
+  /**
+   * Everything that happened after `seq`, oldest first.
+   *
+   * @param maxChars How much is read at most. One event is read however long.
+   */
+  listEventsSince(workerId: string, seq: number, limit = 100, maxChars = Number.POSITIVE_INFINITY): SessionEvent[] {
+    const rows = this.#within(
+      maxChars,
       `
                 SELECT seq, ts, event_type, payload_json
                 FROM session_events
@@ -547,14 +488,39 @@ export class SqliteStateStore {
       Math.trunc(seq),
       Math.trunc(limit),
     );
-    return rows.map((row) => ({
-      // Both NOT NULL in the schema.
-      seq: Number(row.seq),
-      ts: Number(row.ts),
-      // NOT NULL, so there is nothing to fall back to.
-      type: String(row.event_type),
-      data: JSON.parse(String(supplied(row.payload_json) ?? "{}")) as unknown,
-    }));
+    return rows.map(eventOf);
+  }
+
+  /**
+   * All events, the newest first, read as far as somebody asks for them.
+   *
+   * @param maxChars How much is read at once at most. One event is read however long.
+   */
+  *newestEvents(workerId: string, maxChars: number): Generator<SessionEvent & { size: number }> {
+    let before = Number.MAX_SAFE_INTEGER;
+    for (;;) {
+      const page = this.#within(
+        maxChars,
+        `
+                SELECT seq, ts, event_type, payload_json
+                FROM session_events
+                WHERE worker_id = ? AND seq < ?
+                ORDER BY seq DESC
+                LIMIT ?
+                `,
+        workerId,
+        before,
+        EVENTS_AT_ONCE,
+      );
+      if (page.length === 0) {
+        return;
+      }
+      for (const row of page) {
+        const event = eventOf(row);
+        before = event.seq;
+        yield { ...event, size: String(row.payload_json).length };
+      }
+    }
   }
 
   /**
@@ -588,7 +554,11 @@ export class SqliteStateStore {
 
     // Every caller value goes through a placeholder; the string only stitches
     // together fragments written here.
-    const rows = this.#rows(`SELECT ts, event_type, payload_json FROM session_events ${where} ${suffix}`, ...params);
+    const rows = this.#within(
+      query.maxChars ?? Number.POSITIVE_INFINITY,
+      `SELECT ts, event_type, payload_json FROM session_events ${where} ${suffix}`,
+      ...params,
+    );
     if (tail) {
       rows.reverse();
     }
@@ -729,8 +699,8 @@ export class SqliteStateStore {
     return 0;
   }
 
-  /** Record the last screen, so a reconnecting browser has something to draw. */
-  saveSnapshot(workerId: string, snapshot: Record<string, unknown>): void {
+  /** Record the last screen, so a reconnecting browser has something to draw. Null is none. */
+  saveSnapshot(workerId: string, snapshot: Record<string, unknown> | null): void {
     const now = this.#now();
     this.#rows(
       `

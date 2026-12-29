@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import time
 from types import SimpleNamespace
@@ -15,11 +14,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import jwt
 import pytest
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError
 from provide.uterm.cloudflare.config import JwtConfig
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_ctx(worker_id: str = "test-worker"):
@@ -29,7 +27,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -37,8 +35,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -58,7 +55,7 @@ def _make_token(sub: str = "user", roles: list[str] | None = None) -> str:
     payload: dict = {"sub": sub, "iat": now, "exp": now + 600}
     if roles:
         payload["roles"] = roles
-    return jwt.encode(payload, _KEY, algorithm="HS256")
+    return signed(payload)
 
 
 class _MockWs:
@@ -134,30 +131,17 @@ async def test_fetch_jwks_cache_hit() -> None:
     from provide.uterm.cloudflare.auth.jwt import _fetch_jwks
 
     fake_keys: dict = {"keys": [{"kty": "EC"}]}
-    encoded = json.dumps(fake_keys).encode()
-
-    call_count = 0
-
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = encoded
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    def _counting_urlopen(req, *args, **kwargs):
-        nonlocal call_count
-        call_count += 1
-        return mock_resp
-
+    request = AsyncMock(return_value=fake_keys)
     url = "https://example.com/.well-known/jwks-cache-test.json"
     # Clear any existing cache entry
     jwt_module._JWKS_CACHE.pop(url, None)
 
-    with patch("urllib.request.urlopen", side_effect=_counting_urlopen):
+    with patch.object(jwt_module, "_request_jwks", request):
         result1 = await _fetch_jwks(url)
         result2 = await _fetch_jwks(url)
 
     # Network called only once; second call uses cache
-    assert call_count == 1
+    request.assert_awaited_once_with(url)
     assert result1 == fake_keys
     assert result2 == fake_keys
 

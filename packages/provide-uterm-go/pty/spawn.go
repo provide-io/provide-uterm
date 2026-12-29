@@ -6,26 +6,33 @@
 package pty
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"os/user"
 	"strconv"
 	"syscall"
 
-	"github.com/creack/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 )
 
 // spawnedChild is a running child in a freshly-allocated PTY.
 type spawnedChild struct {
 	master *os.File
 	cmd    *exec.Cmd
+	ended  <-chan error
+}
+
+// reap waits for the child to end and closes done.
+func (s *spawnedChild) reap(done chan<- struct{}) {
+	<-s.ended
+	close(done)
 }
 
 // spawnPTY opens a PTY, disables local echo, optionally drops privileges to
 // resolved, and execs command. Port of connector.py's pty.openpty + fork +
 // _child_exec (setsid / TIOCSCTTY / setgid / initgroups / setuid / execve),
-// realized with github.com/creack/pty (which performs the openpty + setsid +
-// controlling-tty dance portably) plus syscall.Credential for the uid/gid drop.
+// realized with ptychild plus syscall.Credential for the uid/gid drop.
 //
 // SECURITY: when resolved != nil the child runs with Credential{Uid,Gid,Groups}
 // set, so setgroups+setgid+setuid are applied atomically in the child before
@@ -44,40 +51,36 @@ func spawnPTY(
 	c := exec.Command(command, args...)
 	c.Env = env
 
-	attrs := &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if resolved != nil {
-		attrs.Credential = &syscall.Credential{
-			Uid:    uint32(resolved.UID), //nolint:gosec // uid is a resolved OS uid
-			Gid:    uint32(resolved.GID), //nolint:gosec // gid is a resolved OS gid
-			Groups: supplementaryGroups(resolved),
+		uid, err := osID("uid", resolved.UID)
+		if err != nil {
+			return nil, err
+		}
+		gid, err := osID("gid", resolved.GID)
+		if err != nil {
+			return nil, err
+		}
+		c.SysProcAttr = &syscall.SysProcAttr{
+			Credential: &syscall.Credential{Uid: uid, Gid: gid, Groups: supplementaryGroups(resolved)},
 		}
 	}
 
-	ws := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
-	master, err := pty.StartWithAttrs(c, ws, attrs)
+	master, ended, err := ptychild.Start(c, func(terminal *os.File) error {
+		// The size, and local echo off so that server-written input is not reflected
+		// in the read stream (the frontend renders its own echo).
+		return errors.Join(
+			ptychild.Size(terminal, cols, rows),
+			setNoEcho(int(terminal.Fd())),
+		)
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	// Disable local echo so server-written input is not reflected in the read
-	// stream (the frontend renders its own echo). The termios state is shared
-	// across the pty pair, so applying it to the master fd is equivalent to
-	// tcsetattr on the slave.
-	if err := setNoEcho(int(master.Fd())); err != nil {
-		_ = master.Close()
-		if c.Process != nil {
-			_ = c.Process.Kill()
-			_, _ = c.Process.Wait()
-		}
-		return nil, err
-	}
-
-	return &spawnedChild{master: master, cmd: c}, nil
+	return &spawnedChild{master: master, cmd: c, ended: ended}, nil
 }
 
 // setNoEcho and userGroupIDs are disableEcho and (*user.User).GroupIds, as
-// variables only so a test can fail them: neither fails on a working PTY or a
-// resolvable user.
+// variables only so a test can fail them: neither fails on a working system.
 var (
 	setNoEcho    = disableEcho
 	userGroupIDs = func(u *user.User) ([]string, error) { return u.GroupIds() }

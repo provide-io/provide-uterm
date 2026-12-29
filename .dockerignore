@@ -24,6 +24,9 @@ __pycache__/
 packages/provide-uterm-server/src/provide/uterm/server/frontend/
 packages/provide-uterm/src/provide/uterm/frontend/
 
+# Rust build output — many gigabytes, and the build stage compiles its own.
+**/target/
+
 # VCS + local tooling state
 .git/
 .github/

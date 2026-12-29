@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/rust-port-next
       - "rc/**"
   workflow_dispatch:
   schedule:
@@ -298,6 +299,32 @@ jobs:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         run: ci/prepare_stryker_args.sh
 
+  rust-quality:
+    runs-on: ubuntu-latest
+    # Hundreds of test executables share the runner with the coverage build.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    timeout-minutes: 60
+    steps:
+      # The Rust tests replay the CPython goldens committed under the Go and
+      # TS ports, so the whole repository is checked out, not just the crate.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Pinned cargo subcommands (deny, audit, machete, llvm-cov) and the
+      # rustup components the gate uses.
+      - run: packages/provide-uterm-rust/ci/install_tools.sh
+      # Full Rust gate: rustfmt check, clippy with the crate's deny-level
+      # lints, tests, rustdoc, the line-coverage floor, cargo-deny,
+      # cargo-audit and unused-dependency detection. Same single source of
+      # truth as local runs (packages/provide-uterm-rust/Makefile).
+      - run: make -C packages/provide-uterm-rust quality-gate
+      # Explicit release build of the shipped binaries, so a broken `src/bin`
+      # build is visible by name.
+      - run: make -C packages/provide-uterm-rust build-binaries
+      # The crate must package and verify as it would for crates.io (no upload).
+      - run: make -C packages/provide-uterm-rust package-check
+
   go-quality:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -310,9 +337,8 @@ jobs:
           cache-dependency-path: "packages/provide-uterm-go/go.sum"
       # Full Go gate: gofmt check, go vet, golangci-lint, race tests, and the
       # 100% statement-coverage check. Same single source of truth as local
-      # runs (packages/provide-uterm-go/Makefile). golangci-lint is invoked
-      # via `go run` so the version is pinned without a separate action.
-      - run: make -C packages/provide-uterm-go quality-gate GOLANGCI_LINT="go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0"
+      # runs. The Go Makefile pins the linter version.
+      - run: make -C packages/provide-uterm-go quality-gate
       # Explicit build of all 3 shipped binaries — quality-gate's race/cover
       # steps build packages implicitly but never surface a broken `cmd/`
       # build on its own; this makes that failure mode visible by name.
@@ -331,12 +357,16 @@ jobs:
       # server` and drives it from the Go client over REST + the WS control
       # channel. Kept out of quality-gate because it needs Python (see Makefile).
       - run: make -C packages/provide-uterm-go interop-test
+        env:
+          UTERM_REQUIRE_GO_INTEROP: "1"
       # Reverse-direction live interop proof: build a real Go `uterm server`
       # binary and drive it from the real Python client library over REST + the
       # WS control channel. This job already has both Go and the synced Python
       # env, so it is the natural home. --no-cov because this single file cannot
       # meet the client package's 100% coverage gate on its own.
       - run: uv run pytest packages/provide-uterm-client/tests/test_go_server_interop.py -m go_interop --no-cov
+        env:
+          UTERM_REQUIRE_GO_INTEROP: "1"
 
   # Build each language-server image and curl /healthz (directory-mounted smoke config).
   # Thin script under ci/ — no long inline shell (repo CI script policy).
@@ -345,18 +375,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # Assert compose uses directory mounts of /etc/uterm (not fragile file→file).
+      # Every language server is a compose service, and its config is mounted as
+      # a directory (not a fragile file→file bind).
       - name: Compose config inventory
-        run: |
-          set -euo pipefail
-          docker compose -f docker/docker-compose.yml config --services | tee /tmp/compose-services.txt
-          grep -qx server /tmp/compose-services.txt
-          grep -qx server-go /tmp/compose-services.txt
-          grep -qx server-csharp /tmp/compose-services.txt
-          cfg="$(docker compose -f docker/docker-compose.yml config)"
-          echo "$cfg" | grep -q 'target: /etc/uterm'
-          echo "$cfg" | grep -q 'etc-uterm'
-          ! echo "$cfg" | grep -q 'dev-smoke.toml:/etc/uterm/server.toml'
+        run: ci/check_compose_inventory.sh
+      # Build the five images, run each, and ask it for /healthz.
       - name: Docker language-server smoke (build + /healthz)
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/uterm-docker-smoke
@@ -493,6 +516,13 @@ jobs:
         run: uv run pytest packages/provide-uterm-platform/tests/pty/test_ld_preload_capture.py packages/provide-uterm-platform/tests/pty/test_capture_frame_atomicity.py -q --no-cov --timeout=30 -o "addopts=--import-mode=importlib"
       - name: Run PTY unit tests (no PAM/root/native)
         run: uv run pytest packages/provide-uterm-platform/tests/pty/ -q --no-cov --timeout=10 --ignore=packages/provide-uterm-platform/tests/pty/e2e --ignore=packages/provide-uterm-platform/tests/pty/test_ld_preload_capture.py --ignore=packages/provide-uterm-platform/tests/pty/test_capture_frame_atomicity.py -o "addopts=--import-mode=importlib"
+      # The consoles of litevirt hosts, against a gRPC host that the tests run
+      # themselves. The extra is not part of `all`, so no other job has it.
+      - name: Run litevirt console tests with their own 100% branch coverage gate
+        run: >-
+          uv run pytest packages/provide-uterm-platform/tests/litevirt/ -q --timeout=60
+          -o "addopts=--import-mode=importlib"
+          --cov=provide.uterm.litevirt --cov-branch --cov-fail-under=100
 
   npm-quality:
     # Frontend unit tests + typecheck for both npm workspaces. Previously only
@@ -526,6 +556,31 @@ jobs:
       - run: npm run smoke:dist --workspace=packages/provide-uterm-ts
       - run: npm run lint:ts
       - run: npm run test:ts:coverage
+
+  # The Cloudflare Worker in TypeScript, in a real workerd on the runner. It is
+  # never deployed, and nothing here signs in to Cloudflare.
+  typescript-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The repository, for the Worker and the Python tests that are run on it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Node pinned by .nvmrc, matching every other npm job.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      # uv installs the workspace that the Python tests come from.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      # The Python that runs the shared contract and the end-to-end tests.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      # wrangler, which brings workerd, and the package's own dependencies.
+      - run: npm ci
+      # Every workspace package: those tests drive a worker of the hosted server.
+      - run: uv sync --frozen --all-packages --all-extras --group dev
+      # Its scenarios, the session-lifecycle contract and the end-to-end tests.
+      - run: bash ci/typescript_worker.sh
 
   manager-quality:
     runs-on: ubuntu-latest
@@ -691,10 +746,17 @@ jobs:
   # for weeks, because a file nobody touches is never re-checked.
   ts-mutation-gate:
     runs-on: ubuntu-latest
-    # Stryker mutates ~1900 mutants through the real vitest suite (the
-    # typescript-checker pre-filter is unavailable under tsgo, see the config).
+    # Stryker runs its mutants through the real vitest suite (the
+    # typescript-checker pre-filter is unavailable under tsgo, see the config),
+    # so the perimeter is split by files to stay within the limit.
     timeout-minutes: 30
+    strategy:
+      # One part's survivors say nothing about another's.
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
+      # The sources, and the shared corpora that tests read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # Node pinned by .nvmrc, matching every other npm job.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
@@ -704,10 +766,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
+      # Install the locked packages, Stryker and vitest among them.
       - run: npm ci
-      # Runs Stryker, then scores its JSON report against the equivalent-mutant
-      # allowlist: any survivor without a written reason fails the job.
-      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py
+      # Runs Stryker on this part of the perimeter, then scores its JSON report
+      # against the equivalent-mutant allowlist: any survivor without a written
+      # reason fails the job.
+      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py --shard ${{ matrix.shard }}
 
   # C# mutation gate: Policy + DeckMux + Colors/Sgr perimeter (local make target).
   csharp-mutation-gate:
@@ -746,6 +810,34 @@ jobs:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         run: packages/provide-uterm-csharp/ci/prepare_stryker_args.sh
 
+  # Rust mutation gate: cargo-mutants over the perimeter in
+  # packages/provide-uterm-rust/.cargo/mutants.toml, held to the same bar as the
+  # other ports: killed, or excused with a written reason in
+  # mutation_equivalents.toml. The whole perimeter is hours of rebuilding, so a
+  # push or pull request is held to the lines it changed and the nightly cron
+  # takes a different fourteenth of the perimeter each day (ci/mutation_gate.sh).
+  rust-mutation-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      # Full history: the changed lines are found by diffing against the base.
+      # The tests also read corpora kept in the other ports' directories.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      # Python 3.11+ judges the report (tomllib + json, stdlib only).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+      # Pinned cargo-mutants.
+      - run: packages/provide-uterm-rust/ci/install_tools.sh mutation
+      # Choose what to test from the trigger event, run it, and fail on any
+      # mutant that survived or timed out without an excuse.
+      - name: Run Rust mutation gate
+        env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+        run: make -C packages/provide-uterm-rust mutation-gate
+
   # Layer B: the live interop matrix. Every client language against every
   # server language, over real sockets on ephemeral ports. The offline corpora
   # in the other jobs prove each port *decides* the same things; only this
@@ -755,10 +847,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server_impl: [python, go, csharp]
+        server_impl: [python, go, csharp, rust, typescript]
     env:
       SERVER_IMPL: ${{ matrix.server_impl }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -802,6 +894,19 @@ jobs:
         if: matrix.server_impl == 'csharp'
         working-directory: packages/provide-uterm-csharp
         run: dotnet build src/Provide.Uterm.LiveDriver -c Release
+      # The Rust driver is only ever a built binary: registry.py has no
+      # `cargo run` fallback, for the same handshake-window reason as above.
+      # It is built in every leg, not just the rust one, because each leg also
+      # runs every *client* against its server, and a run that lacks a driver
+      # fails.
+      - name: Prebuild the Rust live driver
+        run: make -C packages/provide-uterm-rust build-live-driver
+      # The security contracts give an adapter two minutes, and Rust's are
+      # `cargo test` targets: compile them before that clock starts. Every leg
+      # runs every adapter, whichever server the leg is about.
+      - name: Prebuild the Rust security scenario adapters
+        working-directory: packages/provide-uterm-rust
+        run: cargo test --locked --no-run --test fanout_security_scenarios --test session_lifecycle_security_scenarios
       # The harness's own unit tests: what an expectation means, how two cells
       # are compared, and which drivers exist. A broken harness would agree
       # with itself in every cell.
@@ -822,7 +927,7 @@ jobs:
       # Every client against every server. Prints every gap before it runs.
       - run: bash ci/live_matrix.sh
 
-  # Multi-backend Playwright parity: real python/go/csharp servers under
+  # Multi-backend Playwright parity: real python/go/csharp/rust servers under
   # UTERM_TEST_MODE=1. Smoke of the heavy suite (hijack + deckmux + resume +
   # color static palettes). Keeps default PT CI fast (in-process python).
   multi-backend-playwright:
@@ -831,33 +936,50 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [python, go, csharp]
+        backend: [python, go, csharp, rust, typescript]
     steps:
+      # The repository, with the suites and every backend.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Python and its dependencies run the tests, whatever the backend.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      # The oldest Python supported.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
+      # Node builds the frontend the browser loads.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version-file: ".nvmrc"
+      # Toolchain of the Go backend.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         if: matrix.backend == 'go'
         with:
           go-version-file: "packages/provide-uterm-go/go.mod"
           cache-dependency-path: "packages/provide-uterm-go/go.sum"
+      # Toolchain of the C# backend.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         if: matrix.backend == 'csharp'
         with:
           dotnet-version: "10.0.x"
+      # Frontend dependencies, as locked.
       - run: npm ci
+      # The assets are gitignored build output, so a checkout has none.
       - run: npm run build:frontend
+      # Test dependencies, as locked.
       - run: uv sync --frozen --group dev
+      # The browser, and the system libraries it needs.
       - run: uv run playwright install chromium --with-deps
-      # Pre-build C# server so first test does not pay `dotnet run` cold start.
-      - name: Prebuild C# server
-        if: matrix.backend == 'csharp'
-        run: dotnet build packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj -c Release
+      - name: Render the independently installed browser packages
+        if: matrix.backend == 'python'
+        run: |
+          npm run test:browser-consumer
+          uv run --frozen python tests/fixtures/browser-consumer/check_render.py
+      # The harness only starts a server that is already built: a first build
+      # takes longer than any start-up wait. Python's and TypeScript's run from
+      # source.
+      - name: Prebuild the ${{ matrix.backend }} server
+        if: matrix.backend != 'python' && matrix.backend != 'typescript'
+        run: make -C packages/provide-uterm-${{ matrix.backend }} build-server
       # Split multi-backend into two pytest processes so session-scoped dual-mode
       # servers + WorkerController load cannot starve later handshakes (stderr-pipe
       # freeze + zombie connect retries). Hijack+chaos first (load-bearing).
@@ -877,7 +999,8 @@ jobs:
           packages/provide-uterm/tests/playwright/test_recovery.py
           -m "playwright and not slow"
           --no-cov -q --tb=line
-          -k "not nyan and not plasma and not telnet"
+          -k "not plasma and not telnet"
+      # The second half: palettes, wire parity, reconnect and frame decoding.
       - name: Multi-backend Playwright extras (${{ matrix.backend }})
         env:
           UTERM_TEST_BACKEND: ${{ matrix.backend }}
@@ -892,9 +1015,9 @@ jobs:
           packages/provide-uterm/tests/playwright/test_browser_control_channel.py
           -m "playwright and not slow"
           --no-cov -q --tb=line
-          -k "not nyan and not plasma and not telnet"
-      # Inspect: dual-mode real /tunnel on all backends. Terminal-proxy: Python-only
-      # (explicit product-gap skip on go/csharp). MULTI_BACKEND for inspect tunnel path.
+          -k "not plasma and not telnet"
+      # Inspect: dual-mode real /tunnel on all backends (MULTI_BACKEND selects it).
+      # Terminal-proxy: the page and the socket of each backend's `uterm proxy`.
       - name: Inspect + terminal-proxy Playwright
         env:
           UTERM_TEST_BACKEND: ${{ matrix.backend }}
@@ -904,6 +1027,18 @@ jobs:
           uv run pytest
           packages/provide-uterm/tests/playwright/test_inspect_e2e.py
           packages/provide-uterm/tests/playwright/test_terminal_proxy.py
+          -m "playwright and not slow"
+          --no-cov -q --tb=line
+          --timeout=60
+      # The server's own pages: dashboard, connect, session, operator and replay.
+      - name: Server pages Playwright (${{ matrix.backend }})
+        env:
+          UTERM_TEST_BACKEND: ${{ matrix.backend }}
+          UTERM_TEST_MODE: "1"
+          UTERM_MULTI_BACKEND: "1"
+        run: >
+          uv run pytest
+          packages/provide-uterm/tests/playwright/test_server.py
           -m "playwright and not slow"
           --no-cov -q --tb=line
           --timeout=60

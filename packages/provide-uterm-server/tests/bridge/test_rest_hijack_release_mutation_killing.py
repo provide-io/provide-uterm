@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Mutation-killing tests for ``rest._hijack_release`` and ``rest._may_release_lease``.
+"""Mutation-killing tests for ``rest._hijack_release``, ``rest._may_release_lease`` and ``lease_end.end_lease``.
 
 Kill-suite only -- behavioural coverage of the REST release route lives in
 ``test_rest_lease_ownership.py`` (ownership matrix, via ``AsyncMock`` hub
@@ -28,8 +28,8 @@ these fakes use ``AsyncMock(return_value=...)``: a mock configured that way
 would still return a value after an argument was silently dropped or
 replaced with ``None``, so it cannot distinguish the real call from a
 mutant's. A plain assert on each received argument can. The clock is pinned
-via ``monkeypatch.setattr(rest, "time", ...)`` so the compensating resume
-frame's ``ts`` is exact, and ``rest.logger`` is replaced with a recorder so
+via ``monkeypatch.setattr(lease_end, "time", ...)`` so the compensating resume
+frame's ``ts`` is exact, and ``lease_end.logger`` is replaced with a recorder so
 the exact ``logger.info`` call (format string plus every substitution
 argument) can be pinned.
 
@@ -74,11 +74,12 @@ import asyncio
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.responses import JSONResponse
 
-from provide.uterm.server.bridge.routes import rest
+from provide.uterm.server.bridge.routes import lease_end, rest
 from provide.uterm.server.bridge.routes.rest import _hijack_release, _may_release_lease
 
 WID = "worker-1"
@@ -97,23 +98,23 @@ async def _call(coro: Any) -> Any:
 
 
 def _hs(*, acquired_by: str | None = None, owner: str = OWNER) -> SimpleNamespace:
-    return SimpleNamespace(acquired_by=acquired_by, owner=owner)
+    return SimpleNamespace(acquired_by=acquired_by, owner=owner, hijack_id=HID)
 
 
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rest, "time", SimpleNamespace(time=lambda: NOW))
+    monkeypatch.setattr(lease_end, "time", SimpleNamespace(time=lambda: NOW))
 
 
 @pytest.fixture
 def logger_recorder(monkeypatch: pytest.MonkeyPatch) -> _LoggerRecorder:
     recorder = _LoggerRecorder()
-    monkeypatch.setattr(rest, "logger", recorder)
+    monkeypatch.setattr(lease_end, "logger", recorder)
     return recorder
 
 
 class _LoggerRecorder:
-    """Strict stand-in for ``rest.logger``; records the exact positional call."""
+    """Strict stand-in for ``lease_end.logger``; records the exact positional call."""
 
     def __init__(self) -> None:
         self.info_calls: list[tuple[Any, ...]] = []
@@ -386,7 +387,7 @@ def _admin_fallback_request(*, is_admin: bool) -> tuple[SimpleNamespace, _Strict
     requester is neither the acquirer nor found as the session owner (the
     registry lookup answers ``None``), so authorisation falls through to the
     admin check."""
-    principal = SimpleNamespace(subject_id="admin-1")
+    principal = SimpleNamespace(subject_id="admin-1", tenant_id="acme")
     registry = _StrictRegistry(worker_id=WID, session=None)
     authz = _StrictAuthz(principal=principal, is_admin=is_admin)
     req = SimpleNamespace(
@@ -402,7 +403,7 @@ async def test_acquirer_short_circuit_touches_neither_registry_nor_authz() -> No
     fallback test below is contrasted against -- neither collaborator is
     reached when the acquirer themself releases."""
     req, registry, authz = _admin_fallback_request(is_admin=True)
-    hs = _hs(acquired_by="admin-1")
+    hs = _hs(acquired_by="acme/admin-1")
     assert await _call(_may_release_lease(req, WID, hs)) is True
     assert registry.calls == []
     assert authz.calls == []
@@ -421,3 +422,36 @@ async def test_admin_fallback_passes_exact_worker_id_and_exact_principal() -> No
     assert await _call(_may_release_lease(req, WID, hs)) is True
     assert registry.calls == [WID]
     assert authz.calls == [req.state.uterm_principal]
+
+
+@pytest.mark.parametrize(
+    ("belongs", "owner", "admin", "released"),
+    [
+        (True, True, False, True),
+        (True, False, True, True),
+        (True, True, True, True),
+        (True, False, False, False),
+        (False, True, True, False),
+        (False, False, True, False),
+        (False, True, False, False),
+    ],
+)
+async def test_the_owner_and_an_admin_release_what_is_of_their_tenant(
+    belongs: bool, owner: bool, admin: bool, released: bool
+) -> None:
+    """Each question names the principal and the session it is about."""
+    who, session = SimpleNamespace(subject_id="p", tenant_id="acme"), object()
+    authz = SimpleNamespace(
+        belongs=AsyncMock(return_value=belongs),
+        is_owner=AsyncMock(return_value=owner),
+        is_admin=AsyncMock(return_value=admin),
+    )
+    registry = _StrictRegistry(worker_id=WID, session=session)
+    req = SimpleNamespace(
+        state=SimpleNamespace(uterm_principal=who),
+        app=SimpleNamespace(state=SimpleNamespace(uterm_registry=registry, uterm_authz=authz)),
+    )
+    assert await _call(_may_release_lease(req, WID, _hs(acquired_by="acme/someone-else"))) is released
+    authz.belongs.assert_awaited_once_with(who, session)
+    for asked, args in ((authz.is_owner, (who, session)), (authz.is_admin, (who,))):
+        assert [call.args for call in asked.await_args_list] in ([], [args])

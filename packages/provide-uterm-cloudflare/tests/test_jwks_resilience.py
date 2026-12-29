@@ -16,9 +16,9 @@ The cache is per-isolate module state, so each test pops its url from both
 
 from __future__ import annotations
 
-import json
 import time
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from provide.uterm.cloudflare.auth import jwt as jwt_module
@@ -36,21 +36,13 @@ def _cleanup(url: str) -> None:
     jwt_module._JWKS_RETRY_AFTER.pop(url, None)
 
 
-def _ok_response(data: dict) -> MagicMock:
-    resp = MagicMock()
-    resp.read.return_value = json.dumps(data).encode()
-    resp.__enter__ = lambda s: s
-    resp.__exit__ = MagicMock(return_value=False)
-    return resp
-
-
 async def test_serves_stale_jwks_when_refresh_fails() -> None:
     """An expired cache + a failing refresh serves the stale copy (not an error)."""
     url = "https://idp.example.test/stale/jwks.json"
     stale = {"keys": [{"kid": "old"}]}
     _seed_expired(url, stale)
     try:
-        with patch("urllib.request.urlopen", side_effect=OSError("network down")):
+        with patch.object(jwt_module, "_request_jwks", side_effect=OSError("network down")):
             result = await _fetch_jwks(url)
         assert result == stale
         assert url in jwt_module._JWKS_RETRY_AFTER  # backoff window armed
@@ -65,11 +57,8 @@ async def test_negative_retry_window_suppresses_refetch() -> None:
     _seed_expired(url, stale)
     jwt_module._JWKS_RETRY_AFTER[url] = time.monotonic() + 100.0  # inside backoff
 
-    def _boom(*_a, **_k):
-        raise AssertionError("urlopen must not be called inside the backoff window")
-
     try:
-        with patch("urllib.request.urlopen", side_effect=_boom):
+        with patch.object(jwt_module, "_request_jwks", side_effect=AssertionError("asked inside the backoff window")):
             result = await _fetch_jwks(url)
         assert result == stale
     finally:
@@ -81,9 +70,42 @@ async def test_refresh_failure_without_cache_raises() -> None:
     url = "https://idp.example.test/no-cache/jwks.json"
     _cleanup(url)
     try:
-        with patch("urllib.request.urlopen", side_effect=OSError("down")), pytest.raises(OSError, match="down"):
+        with (
+            patch.object(jwt_module, "_request_jwks", side_effect=OSError("down")),
+            pytest.raises(OSError, match="down"),
+        ):
             await _fetch_jwks(url)
-        assert url not in jwt_module._JWKS_RETRY_AFTER  # no backoff armed without a cache
+        # Nor does the next token ask the endpoint again, a moment later.
+        with (
+            patch.object(jwt_module, "_request_jwks", side_effect=AssertionError("asked again")),
+            pytest.raises(ConnectionError, match="could not be fetched a moment ago"),
+        ):
+            await _fetch_jwks(url)
+    finally:
+        _cleanup(url)
+
+
+async def test_a_stale_set_is_not_served_for_ever() -> None:
+    """A withdrawn key does not stay valid for as long as its issuer is unreachable."""
+    url = "https://idp.example.test/down/jwks.json"
+    old = {"keys": [{"kid": "old"}]}
+    now = [1000.0]
+    try:
+        with (
+            patch.object(jwt_module, "time", SimpleNamespace(monotonic=lambda: now[0])),
+            patch.object(jwt_module, "_request_jwks", side_effect=[old, *[OSError("down")] * 9]) as endpoint,
+        ):
+            assert await _fetch_jwks(url) == old
+            now[0] += 299
+            assert await _fetch_jwks(url) == old
+            assert endpoint.call_count == 2
+            now[0] += 1
+            with pytest.raises(ConnectionError, match="a moment ago"):
+                await _fetch_jwks(url)
+            now[0] += 5
+            with pytest.raises(OSError, match="down"):
+                await _fetch_jwks(url)
+            assert endpoint.call_count == 3
     finally:
         _cleanup(url)
 
@@ -95,7 +117,7 @@ async def test_successful_refresh_clears_backoff() -> None:
     _seed_expired(url, {"keys": [{"kid": "old"}]})
     jwt_module._JWKS_RETRY_AFTER[url] = time.monotonic() - 1.0  # backoff already elapsed
     try:
-        with patch("urllib.request.urlopen", return_value=_ok_response(fresh)):
+        with patch.object(jwt_module, "_request_jwks", return_value=fresh):
             result = await _fetch_jwks(url)
         assert result == fresh
         assert jwt_module._JWKS_CACHE[url][1] == fresh

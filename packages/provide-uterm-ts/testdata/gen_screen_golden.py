@@ -15,6 +15,7 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,11 @@ from provide.uterm.screen import (
 )
 
 OUT = Path(__file__).with_name("screen_golden.json")
+
+# A whitespace run long enough that a backtracking menu scan, which is cubic in
+# it, takes minutes. Only the output is recorded; a port that backtracks shows
+# up as a test that does not finish.
+MENU_RUN = 4000
 
 
 def _normalize_inputs() -> list[str]:
@@ -141,7 +147,49 @@ def _menu_inputs() -> list[tuple[str, str | None]]:
         ("A=Move B=Attack", r"([A-Z])=(\w+)"),
         # An invalid custom pattern yields nothing rather than raising.
         ("<A> Move", "([A-Z]"),
+        # Hostile whitespace runs: after the key, inside the option, and on
+        # either side of a line break that does or does not end it.
+        ("<A>" + " " * MENU_RUN + "x\ny", None),
+        ("<A>" + " " * MENU_RUN, None),
+        ("<A>" + " " * MENU_RUN + "<B> Attack", None),
+        ("<A> x" + " " * MENU_RUN + "y\nz", None),
+        ("<A> x" + " " * MENU_RUN + "\ny", None),
+        ("<A> x\n" + " " * MENU_RUN + "y", None),
+        ("<A> x\n" + " " * MENU_RUN + "<B> y", None),
+        ("<A>" + "\n" * MENU_RUN + "x", None),
+        # An option that stops at a line break is dropped unless only
+        # whitespace separates it from the next opener or the end.
+        ("<A> Move\nmore <B> Attack", None),
+        ("<A> Move\n", None),
+        ("<A> Move\n\n", None),
     ]
+
+
+def _menu_scan_inputs() -> list[str]:
+    """Every short tail of an option, for a port that scans rather than backtracks.
+
+    The third alphabet is the whitespace Python and ECMAScript disagree on.
+    """
+    inputs = []
+    for symbols, depth in ((" x\n<", 3), (" \n[", 4), ("\x1c\x85\ufeffx", 2)):
+        for length in range(1, depth + 1):
+            inputs.extend("<A>" + "".join(tail) for tail in itertools.product(symbols, repeat=length))
+    inputs.extend(["<A> one [B] two (3) three\n<D> four\n", "<A> \U0001f600 <B> b", "<A> <B> b", "<A>  x\ny [C] c"])
+    return list(dict.fromkeys(inputs))
+
+
+def _numbered_line_inputs() -> list[str]:
+    """Every string ``str.splitlines`` could end a line at, and some it does not.
+
+    Kept apart from ``numbered_list`` because other ports replay that section.
+    """
+    breaks = ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+    inputs = [f"1. a{b}2. b" for b in [*breaks, "\x1f", "\xa0", "\ufeff", "\t"]]
+    inputs.extend(f"1. a{b}{b}2) b{b}" for b in breaks)
+    # The whitespace Python and ECMAScript disagree on, around a description.
+    inputs.extend(f"1.{s}a{s}" for s in ("\x1f", "\ufeff", "\xa0"))
+    inputs.extend(["1. \ufeff", "1. \x1f", "1. a\n\r2. b", "\r\n", "\u0661. a"])
+    return inputs
 
 
 def _numbered_inputs() -> list[tuple[str, str | None]]:
@@ -199,10 +247,12 @@ def main() -> int:
             {"screen": s, "pattern": p, "out": [list(o) for o in extract_menu_options(s, p)]}
             for (s, p) in _menu_inputs()
         ],
+        "menu_scan": [[s, extract_menu_options(s)] for s in _menu_scan_inputs()],
         "numbered_list": [
             {"screen": s, "pattern": p, "out": [list(o) for o in extract_numbered_list(s, p)]}
             for (s, p) in _numbered_inputs()
         ],
+        "numbered_lines": [[s, extract_numbered_list(s)] for s in _numbered_line_inputs()],
         "key_values": [
             {"screen": s, "patterns": p, "out": extract_key_value_pairs(s, p)} for (s, p) in _key_value_inputs()
         ],

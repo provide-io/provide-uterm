@@ -31,6 +31,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import HTTPException
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.webhooks"
 _SID = "s-1"
 _WID = "wh-1"
@@ -43,11 +45,11 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
 
 
 def _authz(*, can_mutate: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     return az
 
@@ -97,7 +99,9 @@ def _request(
     principal: Any = None,
     event_bus: Any = "bus",
 ) -> MagicMock:
-    hub = SimpleNamespace(event_bus=event_bus) if event_bus is not None else SimpleNamespace()
+    hub = SimpleNamespace(router=SimpleNamespace(event_view=AsyncMock(return_value="view")))
+    if event_bus is not None:
+        hub.event_bus = event_bus
     req = MagicMock(name="request")
     req.app.state = SimpleNamespace(
         uterm_registry=registry if registry is not None else _registry(),
@@ -212,14 +216,15 @@ class TestRegisterWebhookUrl:
 
 
 class TestRegisterWebhookFilters:
-    async def test_event_types_must_be_a_list(self) -> None:
+    @pytest.mark.parametrize("event_types", ["send", [], [""], [1], ["send", None], {"send": 1}])
+    async def test_event_types_must_be_a_list(self, event_types: Any) -> None:
         mgr = _manager()
 
         with pytest.raises(HTTPException) as exc:
-            await _register({"url": "u", "event_types": "send"}, manager=mgr)
+            await _register({"url": "u", "event_types": event_types}, manager=mgr)
 
         assert exc.value.status_code == 422
-        assert exc.value.detail == "event_types must be a list"
+        assert exc.value.detail == "event_types must be a list of event types"
         mgr.register.assert_not_awaited()
 
     async def test_absent_event_types_are_allowed(self) -> None:
@@ -269,6 +274,7 @@ class TestRegisterWebhookWiring:
 
         assert mgr.register.await_args.args[0] == _SID
         assert mgr.register.await_args.kwargs["event_bus"] == "bus"
+        assert mgr.register.await_args.kwargs["view"] == "view"
 
     async def test_a_hub_without_an_event_bus_registers_none(self) -> None:
         _result, mgr = await _register({"url": "u"}, event_bus=None)

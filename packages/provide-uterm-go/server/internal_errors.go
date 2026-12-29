@@ -17,6 +17,11 @@ const (
 	guiOperationFailed  = "graphical console operation failed"
 	hubOperationFailed  = "hub operation did not complete"
 	sessionCreateFailed = "session could not be created"
+	annotationFailed    = "annotation could not be recorded"
+	inputPolicyFailed   = "input policy could not be asked"
+	eventsFailed        = "session events could not be read"
+	recordingFailed     = "recording could not be read"
+	profilesFailed      = "the profile store did not complete the operation"
 )
 
 // hideError logs err under event (with attrs) and answers with the fixed msg,

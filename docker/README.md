@@ -16,6 +16,8 @@ The [VNC lab](vnc-lab/README.md) runs separately.
 | `server` | `Dockerfile.server` | **27780** | Python FastAPI reference (SPA baked) |
 | `server-go` | `Dockerfile.go` | **27781** | Go `uterm server` (SPA at `/frontend`) |
 | `server-csharp` | `Dockerfile.csharp` | **27782** | C# `uterm server` (SPA at `/app/frontend`; **no MCP**) |
+| `server-rust` | `Dockerfile.rust` | **27783** | Rust `uterm server` (SPA at `/frontend`) |
+| `server-typescript` | `Dockerfile.typescript` | **27784** | TypeScript `uterm-ts server` on Node (SPA at `/frontend`) |
 | `cf` | `Dockerfile.cf` | **27788** | Cloudflare Worker |
 | Standalone VNC lab | `vnc-lab/Dockerfile` | **5900** plain / **5901** TLS | Lab Xvfb + dual x11vnc (plain + VeNCrypt/ANONTLS) + Chromium |
 
@@ -26,7 +28,7 @@ docker compose -f docker/docker-compose.yml up --build server server-go server-c
 # One language only
 docker compose -f docker/docker-compose.yml up --build server-go
 
-# CI/local health smoke (build + curl /healthz for python/go/csharp)
+# CI/local health smoke (build + curl /healthz for every language)
 bash ci/docker_language_smoke.sh
 # Subset:
 bash ci/docker_language_smoke.sh go csharp
@@ -56,7 +58,7 @@ docker compose -f docker/docker-compose.yml up --build server
 mkdir -p /tmp/uterm-etc
 cp docker/etc-uterm/server.toml /tmp/uterm-etc/   # JWT smoke config
 # or: cp path/to/my.toml /tmp/uterm-etc/server.toml
-docker run --rm -p 27780:27780 \
+docker run --rm --init -p 27780:27780 \
   -v /tmp/uterm-etc:/etc/uterm:ro \
   provide-uterm-server-python:local
 # curl http://127.0.0.1:27780/healthz  →  {"status":"ok"}
@@ -64,6 +66,9 @@ docker run --rm -p 27780:27780 \
 
 Notes:
 
+- Run the servers with an init (`--init`, or `init: true` as in the compose
+  file). The server is the container's first process and does not reap the
+  orphans of the sessions it hosts, which would stay as zombies.
 - Default **baked** image config (`docker/server.toml`) is **fail-closed** JWT
   placeholders — the process may exit until you mount a real/smoke config.
 - Smoke config lives at `docker/etc-uterm/server.toml` (JWT + worker bearer for
@@ -80,6 +85,8 @@ CI workflow **Container Scan** (`container-scan.yml`) builds and Trivy-scans:
 | Python | `ci/build_server_image.sh` |
 | Go | `ci/build_go_image.sh` |
 | C# | `ci/build_csharp_image.sh` |
+| Rust | `ci/build_rust_image.sh` |
+| TypeScript | `ci/build_typescript_image.sh` |
 | Cloudflare | `ci/build_cf_image.sh` |
 
 HIGH/CRITICAL with available fixes fail the gate (`ignore-unfixed: true`).

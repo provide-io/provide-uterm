@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
 import jwt
-import pytest
+
+from provide.uterm.server import _http
 
 _TEST_KEY = "uterm-test-secret-32-byte-minimum-key"
 
@@ -109,53 +111,27 @@ class TestHeaderModeTrustedProxyEnforcement:
 
 
 # ---------------------------------------------------------------------------
-# Finding #7: WebhookIdentityProvider failure mode
+# Finding #7: a WebhookIdentityProvider that fails
 # ---------------------------------------------------------------------------
 
 
-class TestWebhookIdpOnFailure:
-    """Webhook failures must default to deny, not fail-open as viewer."""
+class TestWebhookIdpFailure:
+    """Whoever the webhook cannot vouch for is nobody."""
 
-    async def test_default_on_failure_is_deny(self) -> None:
+    async def test_a_webhook_that_is_down_vouches_for_nobody(self) -> None:
         from types import SimpleNamespace
-        from unittest.mock import AsyncMock, patch
+        from unittest.mock import patch
 
+        from provide.uterm.server import _http
         from provide.uterm.server.auth import WebhookIdentityProvider
 
         idp = WebhookIdentityProvider("https://example.com/auth")
         conn = SimpleNamespace(headers={}, cookies={})
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.__aenter__.return_value = instance
-            instance.post = AsyncMock(side_effect=RuntimeError("network down"))
-            mock_client_cls.return_value = instance
+        with patch.object(_http, "send_checked", autospec=True, side_effect=RuntimeError("network down")) as send:
             result = await idp.resolve_principal(conn)  # type: ignore[arg-type]
-        # Finding #7: webhook down → None (caller drops to anonymous/401).
+        send.assert_awaited_once()
+        assert send.await_args.args == ("POST", idp.url)
         assert result is None
-
-    async def test_viewer_on_failure_preserves_legacy(self) -> None:
-        from types import SimpleNamespace
-        from unittest.mock import AsyncMock, patch
-
-        from provide.uterm.server.auth import WebhookIdentityProvider
-
-        idp = WebhookIdentityProvider("https://example.com/auth", on_failure="viewer")
-        conn = SimpleNamespace(headers={}, cookies={})
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.__aenter__.return_value = instance
-            instance.post = AsyncMock(side_effect=RuntimeError("network down"))
-            mock_client_cls.return_value = instance
-            result = await idp.resolve_principal(conn)  # type: ignore[arg-type]
-        assert result is not None
-        assert result.subject_id == "anonymous"
-        assert "viewer" in result.roles
-
-    def test_invalid_on_failure_rejected(self) -> None:
-        from provide.uterm.server.auth import WebhookIdentityProvider
-
-        with pytest.raises(ValueError, match="on_failure must be"):
-            WebhookIdentityProvider("https://example.com/auth", on_failure="allow")
 
 
 # ---------------------------------------------------------------------------
@@ -167,10 +143,8 @@ class TestWebhookAuthzIsAdmin:
     async def test_is_admin_consults_webhook(self) -> None:
         from unittest.mock import AsyncMock, patch
 
-        from provide.uterm.server.authorization import (
-            AuthorizationService,
-            WebhookAuthorizationProvider,
-        )
+        from provide.uterm.server.authorization import AuthorizationService
+        from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
         from provide.uterm.server.bridge.identity import Principal
 
         # A principal whose JWT role says ``admin`` — local fallback would
@@ -178,19 +152,7 @@ class TestWebhookAuthzIsAdmin:
         # must be the source of truth instead.
         principal = Principal(subject_id="bob", roles=frozenset({"admin"}))
 
-        class _Resp:
-            status_code = 200
-
-            def json(self):
-                return {"allow": False}
-
-        # The provider now builds ONE httpx2.AsyncClient in __init__ and reuses
-        # it via ``self._client.post(...)`` — patch the constructor so that
-        # shared client is the mock, then drive it through the service.
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.post = AsyncMock(return_value=_Resp())
-            mock_client_cls.return_value = instance
+        with patch.object(_http, "send_checked", AsyncMock(return_value=_http.Answer(200, b'{"allow": false}'))) as ask:
             provider = WebhookAuthorizationProvider("https://example.com/authz")
             service = AuthorizationService(provider)
             import json as _json
@@ -198,9 +160,9 @@ class TestWebhookAuthzIsAdmin:
             allowed = await service.is_admin(principal)
             # Webhook said no → not admin, even though roles claim admin.
             assert allowed is False
-            assert instance.post.await_count == 1
+            assert ask.await_count == 1
             # Now sends pre-serialized bytes via ``content=`` (not ``json=``).
-            sent_payload = _json.loads(instance.post.await_args.kwargs["content"])
+            sent_payload = _json.loads(ask.await_args.kwargs["content"])
             assert sent_payload["action"] == "admin"
 
 
@@ -215,26 +177,15 @@ class TestWebhookAuthzResolveBrowserRoleFiltered:
     async def _resolve_with_role(returned_role) -> str:
         from unittest.mock import AsyncMock, patch
 
-        from provide.uterm.server.authorization import WebhookAuthorizationProvider
+        from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
         from provide.uterm.server.bridge.identity import Principal
         from provide.uterm.server.models import SessionDefinition
 
         principal = Principal(subject_id="bob", roles=frozenset({"viewer"}))
         session = SessionDefinition(session_id="s1", display_name="s1", connector_type="shell")
 
-        class _Resp:
-            status_code = 200
-
-            def json(self):
-                return {"role": returned_role}
-
-        # The provider reuses one httpx2.AsyncClient created in __init__; build
-        # it under the patch so ``self._client`` is the mock whose ``.post``
-        # returns the stubbed response.
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.post = AsyncMock(return_value=_Resp())
-            mock_client_cls.return_value = instance
+        answer = _http.Answer(200, json.dumps({"role": returned_role}).encode())
+        with patch.object(_http, "send_checked", AsyncMock(return_value=answer)):
             provider = WebhookAuthorizationProvider("https://example.com/authz")
             return await provider.resolve_browser_role(principal, session)
 
@@ -255,61 +206,3 @@ class TestWebhookAuthzResolveBrowserRoleFiltered:
     async def test_legitimate_operator_passes_through(self) -> None:
         """A valid lower-cased role passes through unchanged."""
         assert await self._resolve_with_role("operator") == "operator"
-
-
-# ---------------------------------------------------------------------------
-# Finding #12: connector password scrub in /api/connect
-# ---------------------------------------------------------------------------
-
-
-class TestQuickConnectScrubsCredentials:
-    """The plaintext password must not flow into the session record / audit log."""
-
-    def test_scrub_helper_masks_sensitive_keys(self) -> None:
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        cleaned = _scrub_sensitive({"host": "h", "password": "p", "passphrase": "q", "secret": "s", "token": "t"})
-        assert cleaned["host"] == "h"
-        assert cleaned["password"] == "***"
-        assert cleaned["passphrase"] == "***"
-        assert cleaned["secret"] == "***"
-        assert cleaned["token"] == "***"
-
-    async def test_session_record_does_not_contain_plaintext_password(self) -> None:
-        import json as _json
-
-        from fastapi.testclient import TestClient
-
-        from provide.uterm.server import create_server_app, default_server_config
-
-        # Local connector — no real network needed.  The point is to assert
-        # that the persisted session.connector_config and the response body
-        # never reflect the plaintext password.
-        cfg = default_server_config()
-        cfg.auth.mode = "header"
-        cfg.auth.header_mode_acknowledged = True
-        cfg.auth.worker_bearer_token = "x" * 40
-        app = create_server_app(cfg)
-        client = TestClient(app)
-        resp = client.post(
-            "/api/connect",
-            json={
-                "connector_type": "shell",
-                "display_name": "test",
-                "command": "/bin/true",
-                "password": "super-secret-pw",
-            },
-            headers={"x-uterm-principal": "alice", "x-uterm-role": "admin"},
-        )
-        assert resp.status_code in {200, 201}, resp.text
-        body = resp.json()
-        body_blob = _json.dumps(body)
-        assert "super-secret-pw" not in body_blob
-        sid = body["session_id"]
-        registry = app.state.uterm_registry
-        sd = await registry.get_definition(sid)
-        assert sd is not None
-        blob = _json.dumps(sd.connector_config)
-        assert "super-secret-pw" not in blob
-        # The scrub sentinel is present so the shape is preserved.
-        assert sd.connector_config.get("password") == "***"

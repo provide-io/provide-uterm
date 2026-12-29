@@ -320,7 +320,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -387,7 +387,7 @@
               "screen_hash": "f97c5d29941bfb1b2fdab0874906ab82",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -410,7 +410,7 @@
               "screen_hash": "5b9164ad6f496d9dee12ec7634ce253f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -454,7 +454,7 @@
       ]
     },
     {
-      "name": "a hijack pause stopping output",
+      "name": "a hijack letting output through",
       "config": {
         "command": "/bin/sh"
       },
@@ -499,7 +499,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -523,39 +523,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
-            }
-          ],
-          "connected": true,
-          "buffer_len": 5
-        },
-        {
-          "step": [
-            "poll"
-          ],
-          "messages": [],
-          "connected": true,
-          "buffer_len": 5
-        },
-        {
-          "step": [
-            "control",
-            "resume"
-          ],
-          "messages": [
-            {
-              "type": "snapshot",
-              "screen": "hello",
-              "cursor": {
-                "row": 0,
-                "col": 0
-              },
-              "cols": 80,
-              "rows": 24,
-              "screen_hash": "5d41402abc4b2a76b9719d911017c592",
-              "cursor_at_end": true,
-              "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -578,10 +546,42 @@
               "screen_hash": "2bac258416cdc68eef50395a6895844a",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
+          "buffer_len": 9
+        },
+        {
+          "step": [
+            "control",
+            "resume"
+          ],
+          "messages": [
+            {
+              "type": "snapshot",
+              "screen": "hellomore",
+              "cursor": {
+                "row": 0,
+                "col": 0
+              },
+              "cols": 80,
+              "rows": 24,
+              "screen_hash": "2bac258416cdc68eef50395a6895844a",
+              "cursor_at_end": true,
+              "has_trailing_space": false,
+              "prompt_detected": null
+            }
+          ],
+          "connected": true,
+          "buffer_len": 9
+        },
+        {
+          "step": [
+            "poll"
+          ],
+          "messages": [],
+          "connected": false,
           "buffer_len": 9
         }
       ]
@@ -626,7 +626,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -650,7 +650,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -673,7 +673,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -750,7 +750,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -818,7 +818,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -830,38 +830,6 @@
             "flow_resume"
           ],
           "messages": [],
-          "connected": true,
-          "buffer_len": 0
-        },
-        {
-          "step": [
-            "poll"
-          ],
-          "messages": [],
-          "connected": true,
-          "buffer_len": 0
-        },
-        {
-          "step": [
-            "control",
-            "resume"
-          ],
-          "messages": [
-            {
-              "type": "snapshot",
-              "screen": "",
-              "cursor": {
-                "row": 0,
-                "col": 0
-              },
-              "cols": 80,
-              "rows": 24,
-              "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
-              "cursor_at_end": true,
-              "has_trailing_space": false,
-              "prompt_detected": false
-            }
-          ],
           "connected": true,
           "buffer_len": 0
         },
@@ -882,10 +850,42 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
+          "buffer_len": 5
+        },
+        {
+          "step": [
+            "control",
+            "resume"
+          ],
+          "messages": [
+            {
+              "type": "snapshot",
+              "screen": "hello",
+              "cursor": {
+                "row": 0,
+                "col": 0
+              },
+              "cols": 80,
+              "rows": 24,
+              "screen_hash": "5d41402abc4b2a76b9719d911017c592",
+              "cursor_at_end": true,
+              "has_trailing_space": false,
+              "prompt_detected": null
+            }
+          ],
+          "connected": true,
+          "buffer_len": 5
+        },
+        {
+          "step": [
+            "poll"
+          ],
+          "messages": [],
+          "connected": false,
           "buffer_len": 5
         }
       ]
@@ -923,7 +923,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -968,7 +968,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -991,7 +991,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1041,7 +1041,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1064,7 +1064,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1106,7 +1106,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1161,7 +1161,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1189,7 +1189,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1260,7 +1260,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1283,7 +1283,7 @@
               "screen_hash": "66ddcd97cfdeabb2f6fb8a999b4bc76f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1337,7 +1337,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1360,7 +1360,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1383,7 +1383,7 @@
               "screen_hash": "66ddcd97cfdeabb2f6fb8a999b4bc76f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1422,7 +1422,7 @@
               "screen_hash": "1e034b66363e5a081874ae022767f685",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1461,7 +1461,7 @@
               "screen_hash": "56593bcab74581f4f560cd13723e451a",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1504,7 +1504,7 @@
               "screen_hash": "e5d2c6fe7777b38038eb8315e1f5c734",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1527,7 +1527,7 @@
               "screen_hash": "60f5ea71bfa5375e8b45375e53060c5f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1568,7 +1568,7 @@
               "screen_hash": "49f68a5c8493ec2c0bf489821c21fc3b",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1599,17 +1599,19 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
     },
     {
-      "name": "input while paused",
+      "name": "input of who holds the hijack",
       "paused": true,
       "writes_fail": false,
       "data": "ls\n",
-      "written": [],
+      "written": [
+        "ls\n"
+      ],
       "messages": [
         {
           "type": "snapshot",
@@ -1623,7 +1625,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
@@ -1647,7 +1649,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": false
@@ -1673,7 +1675,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
@@ -1683,9 +1685,7 @@
       "paused": false,
       "writes_fail": false,
       "data": "",
-      "written": [
-        ""
-      ],
+      "written": [],
       "messages": [
         {
           "type": "snapshot",
@@ -1699,10 +1699,859 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
+    }
+  ],
+  "failed_writes": [
+    {
+      "name": "nothing left",
+      "flow_paused": false,
+      "left": [],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    },
+    {
+      "name": "the last words left",
+      "flow_paused": false,
+      "left": [
+        "last words\r\n"
+      ],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "last words\r\n",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "d2b70c46358b6b2c6cefd40c36b7fcf2",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    },
+    {
+      "name": "more than one read left",
+      "flow_paused": false,
+      "left": [
+        "one ",
+        "hÃ",
+        "© two\r\n"
+      ],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "one hé two\r\n",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "4334877193449272a3bb3d4c35691448",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    },
+    {
+      "name": "the last words left while the flow is paused",
+      "flow_paused": true,
+      "left": [
+        "last words\r\n"
+      ],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "last words\r\n",
+          "cursor": {
+            "row": 0,
+            "col": 0
+          },
+          "cols": 80,
+          "rows": 24,
+          "screen_hash": "d2b70c46358b6b2c6cefd40c36b7fcf2",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": null
+        }
+      ],
+      "connected": false,
+      "polled_after": []
+    }
+  ],
+  "environments": [
+    {
+      "name": "the server's own user",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {},
+      "user": null,
+      "configured": {},
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm"
+      }
+    },
+    {
+      "name": "another user",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {},
+      "user": {
+        "home": "/home/ada",
+        "shell": "/bin/bash",
+        "name": "ada"
+      },
+      "configured": {},
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "HOME": "/home/ada",
+        "SHELL": "/bin/bash",
+        "USER": "ada",
+        "LOGNAME": "ada"
+      }
+    },
+    {
+      "name": "another user, by a PAM login",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {
+        "KRB5CCNAME": "/run/ada",
+        "TZ": "CET",
+        "HOME": "/pam",
+        "LANG": "de_DE.UTF-8"
+      },
+      "user": {
+        "home": "/home/ada",
+        "shell": "/bin/bash",
+        "name": "ada"
+      },
+      "configured": {},
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "de_DE.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "CET",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "KRB5CCNAME": "/run/ada",
+        "HOME": "/home/ada",
+        "SHELL": "/bin/bash",
+        "USER": "ada",
+        "LOGNAME": "ada"
+      }
+    },
+    {
+      "name": "a PAM login of the server's own user",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {
+        "KRB5CCNAME": "/run/ada",
+        "TZ": "CET",
+        "HOME": "/pam",
+        "LANG": "de_DE.UTF-8"
+      },
+      "user": null,
+      "configured": {},
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "de_DE.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "CET",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "KRB5CCNAME": "/run/ada",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm"
+      }
+    },
+    {
+      "name": "an env of the session",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {},
+      "user": null,
+      "configured": {
+        "UTERM_WORKER_BEARER_TOKEN": "mine",
+        "TERM": "vt100",
+        "HOME": "/mine"
+      },
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "vt100",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "HOME": "/mine",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "mine"
+      }
+    },
+    {
+      "name": "all of it",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {
+        "KRB5CCNAME": "/run/ada",
+        "TZ": "CET",
+        "HOME": "/pam",
+        "LANG": "de_DE.UTF-8"
+      },
+      "user": {
+        "home": "/home/ada",
+        "shell": "/bin/bash",
+        "name": "ada"
+      },
+      "configured": {
+        "LANG": "C",
+        "SHELL": "/bin/zsh"
+      },
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "CET",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "KRB5CCNAME": "/run/ada",
+        "HOME": "/home/ada",
+        "SHELL": "/bin/zsh",
+        "USER": "ada",
+        "LOGNAME": "ada"
+      }
+    },
+    {
+      "name": "a server with next to nothing",
+      "server": {
+        "PATH": "/bin"
+      },
+      "pam": {},
+      "user": null,
+      "configured": {},
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/bin"
+      }
+    },
+    {
+      "name": "a server with next to nothing, another user",
+      "server": {
+        "PATH": "/bin"
+      },
+      "pam": {},
+      "user": {
+        "home": "/home/ada",
+        "shell": "/bin/bash",
+        "name": "ada"
+      },
+      "configured": {},
+      "capture_socket": null,
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/bin",
+        "HOME": "/home/ada",
+        "SHELL": "/bin/bash",
+        "USER": "ada",
+        "LOGNAME": "ada"
+      }
+    },
+    {
+      "name": "a capture without a library",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {},
+      "user": null,
+      "configured": {},
+      "capture_socket": "/run/cap.sock",
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "UTERM_CAPTURE_SOCKET": "/run/cap.sock"
+      }
+    },
+    {
+      "name": "a capture on Linux",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {},
+      "user": null,
+      "configured": {},
+      "capture_socket": "/run/cap.sock",
+      "capture_library": "/lib/cap.so",
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "UTERM_CAPTURE_SOCKET": "/run/cap.sock",
+        "LD_PRELOAD": "/lib/cap.so"
+      }
+    },
+    {
+      "name": "a capture on macOS",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {},
+      "user": null,
+      "configured": {},
+      "capture_socket": "/c.sock",
+      "capture_library": "/c.dylib",
+      "platform": "darwin",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "UTERM_CAPTURE_SOCKET": "/c.sock",
+        "DYLD_INSERT_LIBRARIES": "/c.dylib",
+        "DYLD_FORCE_FLAT_NAMESPACE": "1"
+      }
+    },
+    {
+      "name": "a capture that the session's env names too",
+      "server": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "UTERM_WORKER_BEARER_TOKEN": "x",
+        "UTERM_LC_ALL": "x",
+        "UTERM_CAPTURE_SOCKET": "x",
+        "XLC_ALL": "x",
+        "AWS_SECRET_ACCESS_KEY": "x",
+        "OPENAI_API_KEY": "x",
+        "DATABASE_URL": "x",
+        "SSH_AUTH_SOCK": "x",
+        "LD_PRELOAD": "x",
+        "DYLD_INSERT_LIBRARIES": "x",
+        "PYTHONPATH": "x",
+        "VIRTUAL_ENV": "x",
+        "LANGUAGE": "x"
+      },
+      "pam": {},
+      "user": null,
+      "configured": {
+        "UTERM_CAPTURE_SOCKET": "x"
+      },
+      "capture_socket": "/c",
+      "capture_library": null,
+      "platform": "linux",
+      "child": {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "C",
+        "LC_TIME": "C",
+        "TZ": "UTC",
+        "TERM": "xterm",
+        "TMPDIR": "/tmp/server",
+        "TMP": "/tmp/server",
+        "TEMP": "/tmp/server",
+        "SYSTEMROOT": "C:\\Windows",
+        "SYSTEMDRIVE": "C:",
+        "COMSPEC": "cmd.exe",
+        "WINDIR": "C:\\Windows",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "USERPROFILE": "C:\\Users\\uterm",
+        "HOME": "/srv/uterm",
+        "SHELL": "/usr/sbin/nologin",
+        "USER": "uterm",
+        "LOGNAME": "uterm",
+        "UTERM_CAPTURE_SOCKET": "/c"
+      }
     }
   ],
   "buffer_cap": 32768,

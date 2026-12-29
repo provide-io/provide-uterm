@@ -78,7 +78,9 @@ async def test_a_directory_left_with_a_wider_mode_is_refused(tmp_path: Path, cap
     with caplog.at_level(logging.WARNING):
         await s.save_definition(SID)
     assert not live_path(tmp_path).exists()
-    assert "live: mode 0755, not 0700" in caplog.text
+    assert "error_type=RecordError" in caplog.text
+    assert SID not in caplog.text
+    assert "live: mode 0755, not 0700" not in caplog.text
 
 
 async def test_a_screen_is_written_with_its_size_and_the_newest_scrollback(tmp_path: Path) -> None:
@@ -156,7 +158,9 @@ async def test_a_directory_another_user_owns_is_refused(tmp_path: Path, caplog: 
     with patch.object(cr.os, "geteuid", return_value=os.geteuid() + 1), caplog.at_level(logging.WARNING):
         await s.save_definition(SID)
     assert not live_path(tmp_path).exists()
-    assert "state: not a directory this user owns" in caplog.text
+    assert "error_type=RecordError" in caplog.text
+    assert SID not in caplog.text
+    assert "state: not a directory this user owns" not in caplog.text
 
 
 async def test_scrollback_that_would_outgrow_the_limit_is_dropped_before_the_screen(tmp_path: Path) -> None:
@@ -175,7 +179,9 @@ async def test_a_screen_too_large_to_read_back_is_not_written(tmp_path: Path, ca
     with patch.object(cs, "MAX_RECORD_BYTES", 1000), caplog.at_level(logging.WARNING):
         await s.save_screen(SID, snapshot("y" * 2000), [])
     assert not live_path(tmp_path).exists()
-    assert "is too large" in caplog.text
+    assert "error_type=RecordError" in caplog.text
+    assert SID not in caplog.text
+    assert "is too large" not in caplog.text
 
 
 # ── ending ───────────────────────────────────────────────────────────────────
@@ -202,6 +208,7 @@ async def test_an_ended_session_becomes_a_previous_session(tmp_path: Path) -> No
             "id": SID,
             "display_name": "suokki (pts/3) [live]",
             "owner": "alice",
+            "tenant_id": None,
             "ended_at": clock.now,
             "cols": 80,
             "rows": 24,
@@ -576,6 +583,8 @@ async def test_a_session_that_is_not_a_pam_capture_cannot_be_written(
 ) -> None:
     s = store(tmp_path)
     s.track(definition("my-capture"), "i")
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING), patch.object(cs, "logger", wraps=cs.logger) as logger:
         await s.save_definition("my-capture")
-    assert "capture_state_write_failed session_id=my-capture error=not a PAM capture session: my-capture" in caplog.text
+    logger.warning.assert_called_once_with("capture_state_write_failed", error_type="RecordError")
+    assert "capture_state_write_failed" in caplog.text
+    assert "my-capture" not in caplog.text

@@ -10,8 +10,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 const (
@@ -111,43 +114,26 @@ func fromJSONNumbers(t *testing.T, v any) any {
 // The PamConfig cases of the shared corpus (gen_serverconfig_golden.py) are
 // accepted or refused, with the reference's text, as Python does.
 func TestPamConfigMatchesReferenceCorpus(t *testing.T) {
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var blob []byte
-	for {
-		blob, err = os.ReadFile(filepath.Join(dir, "packages", "provide-uterm-ts", "testdata", "serverconfig_golden.json"))
-		if err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("serverconfig_golden.json not found above cwd")
-		}
-		dir = parent
+	type pamCase struct {
+		Name   string         `json:"name"`
+		Model  string         `json:"model"`
+		Kwargs map[string]any `json:"kwargs"`
+		Error  *string        `json:"error"`
 	}
 	var golden struct {
-		Models []struct {
-			Name   string         `json:"name"`
-			Model  string         `json:"model"`
-			Kwargs map[string]any `json:"kwargs"`
-			Error  *string        `json:"error"`
-		} `json:"models"`
+		Models []pamCase `json:"models"`
+		Owner  []pamCase `json:"pam_owner"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(blob))
+	decoder := json.NewDecoder(bytes.NewReader(sharedCorpus(t, "serverconfig_golden.json")))
 	decoder.UseNumber()
 	if err := decoder.Decode(&golden); err != nil {
 		t.Fatal(err)
 	}
-	seen := 0
-	for _, c := range golden.Models {
-		if c.Model != "PamConfig" {
-			continue
-		}
-		if _, ok := c.Kwargs["capture_socket_mode"]; ok {
-			seen++
-		}
+	modes := slices.DeleteFunc(golden.Models, func(c pamCase) bool { return c.Model != "PamConfig" })
+	if len(modes) == 0 || len(golden.Owner) == 0 {
+		t.Fatalf("the corpus recorded %d models and %d owner cases", len(modes), len(golden.Owner))
+	}
+	for _, c := range append(modes, golden.Owner...) {
 		_, err := ConfigFromMapping(map[string]any{"pam": fromJSONNumbers(t, c.Kwargs)})
 		switch {
 		case c.Error == nil && err != nil:
@@ -156,8 +142,38 @@ func TestPamConfigMatchesReferenceCorpus(t *testing.T) {
 			t.Errorf("%s: err = %v, want %q", c.Name, err, *c.Error)
 		}
 	}
-	if seen == 0 {
-		t.Fatal("the corpus recorded no capture_socket_mode cases")
+}
+
+func TestPamRefusesAnOwnerAndATimeoutThatMeanNothing(t *testing.T) {
+	for key, value := range map[string]any{
+		"capture_owner":                "root",
+		"capture_owner_hook_timeout_s": 0,
+	} {
+		if _, err := ConfigFromMapping(map[string]any{"pam": map[string]any{key: value}}); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("pam.%s = %v: err = %v", key, value, err)
+		}
+	}
+}
+
+// sharedCorpus reads one of the corpora every port replays.
+func sharedCorpus(t *testing.T, name string) []byte {
+	t.Helper()
+	blob, err := os.ReadFile(sharedcorpus.Path(t, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return blob
+}
+
+// Anybody can sign with a blank secret, and so answer who owns a login.
+func TestAnOwnerHookNeedsASecretThatIsOne(t *testing.T) {
+	hook := map[string]any{"capture_owner": "hook", "capture_owner_hook_url": "https://owners.example/"}
+	for secret, usable := range map[string]bool{"": false, " \t": false, "between us": true} {
+		hook["capture_owner_hook_secret"] = secret // pragma: allowlist secret
+		_, err := ConfigFromMapping(map[string]any{"pam": hook})
+		if usable != (err == nil) || (err != nil && err.Error() != "pam.capture_owner_hook_secret is required when pam.capture_owner is hook") {
+			t.Errorf("%q: %v", secret, err)
+		}
 	}
 }
 
@@ -165,7 +181,6 @@ func TestCaptureOwnerConfiguration(t *testing.T) {
 	url := "https://example.org/hook"
 	secret := t.Name()
 	cfg := DefaultServerConfig().Pam
-	cfg.CaptureOwnerHookTimeoutS = 0
 	if err := validatePam(&cfg); err != nil || cfg.CaptureOwnerHookTimeoutS != 1 {
 		t.Fatalf("default timeout %v: %v", cfg.CaptureOwnerHookTimeoutS, err)
 	}
@@ -177,6 +192,7 @@ func TestCaptureOwnerConfiguration(t *testing.T) {
 		problem    string
 	}{
 		{"bad", 1, nil, false, "pam.capture_owner"},
+		{"none", 0, nil, false, "pam.capture_owner_hook_timeout_s"},
 		{"none", 0.09, nil, false, "pam.capture_owner_hook_timeout_s"},
 		{"none", 5.01, nil, false, "pam.capture_owner_hook_timeout_s"},
 		{"hook", 1, nil, false, "pam.capture_owner_hook_url"},
