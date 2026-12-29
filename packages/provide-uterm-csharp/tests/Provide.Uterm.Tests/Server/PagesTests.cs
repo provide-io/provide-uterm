@@ -168,8 +168,8 @@ public sealed class PagesTests : IDisposable
     // ---- who gets which ------------------------------------------------------
 
     [Theory]
-    [InlineData("/app/", """{"page_kind":"dashboard","title":"Provide Terminal Server","app_path":"/app","assets_path":"/ui"}""", "operator")]
-    [InlineData("/app/connect", """{"page_kind":"connect","title":"Provide Terminal Server","app_path":"/app","assets_path":"/ui"}""", "operator")]
+    [InlineData("/app/", """{"page_kind":"dashboard","title":"uTerm Server","app_path":"/app","assets_path":"/ui"}""", "operator")]
+    [InlineData("/app/connect", """{"page_kind":"connect","title":"uTerm Server","app_path":"/app","assets_path":"/ui"}""", "operator")]
     [InlineData("/app/session/demo", """{"page_kind":"session","title":"Demo","app_path":"/app","assets_path":"/ui","session_id":"demo","surface":"user","share_role":null}""", "user")]
     [InlineData("/app/operator/demo", """{"page_kind":"operator","title":"Demo","app_path":"/app","assets_path":"/ui","session_id":"demo","surface":"operator","share_role":null}""", "operator")]
     [InlineData("/app/replay/demo", """{"page_kind":"replay","title":"Demo","app_path":"/app","assets_path":"/ui","session_id":"demo","surface":"operator","share_role":null}""", "operator")]
@@ -178,7 +178,7 @@ public sealed class PagesTests : IDisposable
     {
         await using var s = await Serve(null, cfg =>
         {
-            cfg.Server.Title = "Provide Terminal Server";
+            cfg.Server.Title = "uTerm Server";
             cfg.Ui.AssetsPath = "/ui";
         });
         var token = s.AdminToken;

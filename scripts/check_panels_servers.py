@@ -45,14 +45,14 @@ COMMANDS = {
 
 
 @contextmanager
-def server(name: str) -> Generator[str, None, None]:
+def server(name: str, *, defaults: bool = False) -> Generator[str, None, None]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
     with TemporaryDirectory(prefix="panels-") as tmp:
         config = Path(tmp) / "server.toml"
-        config.write_text(f'''[server]
+        settings = f'''[server]
 host = "127.0.0.1"
 port = {port}
 public_base_url = "{base}"
@@ -60,7 +60,9 @@ public_base_url = "{base}"
 mode = "header"
 header_mode_acknowledged = true
 worker_bearer_token = "{secrets.token_hex(24)}"
-[[sessions]]
+'''
+        if not defaults:
+            settings += """[[sessions]]
 session_id = "check"
 display_name = "Panels check"
 connector_type = "pty"
@@ -69,7 +71,8 @@ args = ["-c", 'echo Ready; while read -r line; do for i in $(seq 0 83); do echo 
 input_mode = "open"
 auto_start = true
 presence = true
-''')
+"""
+        config.write_text(settings)
         command = [*COMMANDS[name], "--config", str(config)]
         if name != "python":
             command.extend(["--frontend-dir", str(UI)])
@@ -95,7 +98,7 @@ presence = true
                     proc.wait()
 
 
-def connect(browser: Browser, base: str, user: str, errors: list[str]) -> Page:
+def new_page(browser: Browser, user: str, errors: list[str]) -> Page:
     page = browser.new_page(
         extra_http_headers={"X-Uterm-Principal": user, "X-Uterm-Role": "admin"},
         viewport={"width": 1600, "height": 1050},
@@ -116,6 +119,33 @@ def connect(browser: Browser, base: str, user: str, errors: list[str]) -> Page:
         route.fulfill(path=ROOT / "node_modules" / filename, headers={"Access-Control-Allow-Origin": "*"})
 
     page.route("https://cdn.jsdelivr.net/npm/@xterm/**", asset)
+    return page
+
+
+def check_default_session(browser: Browser, base: str, name: str) -> None:
+    """Use the actual server defaults. Custom fixture labels can mask stale branding."""
+    errors: list[str] = []
+    page = new_page(browser, "jules", errors)
+    try:
+        page.goto(base + "/app/session/provide-shell")
+        expect(page.get_by_role("link", name="uTerm home")).to_be_visible()
+        expect(page.get_by_text("uTerm Shell", exact=True).first).to_be_visible()
+        expect(page.locator(".xterm-rows")).to_contain_text("uTerm Shell")
+        if errors:
+            raise RuntimeError(str(errors))
+        if directory := os.environ.get("UTERM_CAPTURE_DIR"):
+            output = Path(directory)
+            output.mkdir(parents=True, exist_ok=True)
+            for width in (1320, 390):
+                page.set_viewport_size({"width": width, "height": 850})
+                expect(page.locator(".xterm-rows")).to_contain_text("uTerm Shell")
+                page.screenshot(path=output / f"{name}-{width}.png")
+    finally:
+        page.context.close()
+
+
+def connect(browser: Browser, base: str, user: str, errors: list[str]) -> Page:
+    page = new_page(browser, user, errors)
     response = page.goto(base + "/_terminal/panels.html?term=check&fill=terminal")
     if response is None or response.body() != (UI / "panels.html").read_bytes():
         raise RuntimeError("server returned a different Panels build")
@@ -256,6 +286,8 @@ def main() -> None:
         browser = pw.chromium.launch()
         for name in names:
             try:
+                with server(name, defaults=True) as base:
+                    check_default_session(browser, base, name)
                 with server(name) as base:
                     check(browser, base)
             except Exception as exc:
@@ -263,7 +295,7 @@ def main() -> None:
                 failed.append(name)
             else:
                 print(
-                    f"PASS {name}: two users, PTY, replay, jump/follow, layout, mobile settings, turn and operator jump",
+                    f"PASS {name}: default shell, two users, PTY, replay, jump/follow, layout, mobile settings, turn and operator jump",
                     flush=True,
                 )
         browser.close()

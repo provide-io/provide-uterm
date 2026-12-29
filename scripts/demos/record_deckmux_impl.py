@@ -444,7 +444,7 @@ async def run_terminal_demo() -> None:
         sessions=[
             {
                 "session_id": "provide-shell",
-                "display_name": "Provide Shell",
+                "display_name": "uTerm Shell",
                 "connector_type": "shell",  # emulates + snapshots so the browser renders (raw pty = blank)
                 "input_mode": "open",
                 "auto_start": True,

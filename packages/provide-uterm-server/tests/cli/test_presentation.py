@@ -1,0 +1,86 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Presentation stays legible in a terminal and safe to pipe to another tool."""
+
+from __future__ import annotations
+
+import re
+from io import StringIO
+from unittest.mock import patch
+
+import pytest
+from textual.widgets import DataTable, Static
+
+from provide.uterm.cli import _build_parser, main
+from provide.uterm.cli._watch_app import WatchApp
+
+
+class _Terminal(StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def test_cli_color_is_optional_and_preserves_plain_help(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("COLORTERM", "truecolor")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    parser = _build_parser()
+    plain = StringIO()
+    parser.print_help(plain)
+    text = plain.getvalue()
+    assert "\x1b" not in text
+    assert "uTerm" in text and "uterm server --host 127.0.0.1" in text
+    assert text.index("    server") < text.index("    proxy")
+
+    color = _Terminal()
+    parser.print_help(color)
+    assert "\x1b[1;38;2;134;239;193muTerm\x1b[0m" in color.getvalue()
+    assert "\x1b[38;2;138;202;255m    share" in color.getvalue()
+    assert re.sub(r"\x1b\[[0-9;]+m", "", color.getvalue()) == text
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    muted = _Terminal()
+    parser.print_help(muted)
+    assert muted.getvalue() == text
+
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setenv("TERM", "dumb")
+    dumb = _Terminal()
+    parser.print_help(dumb)
+    assert dumb.getvalue() == text
+
+
+def test_nested_help_uses_basic_ansi_without_truecolor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("COLORTERM", raising=False)
+    monkeypatch.setenv("TERM", "xterm")
+    tty = _Terminal()
+    monkeypatch.setattr("sys.stdout", tty)
+    with pytest.raises(SystemExit) as result:
+        main(["share", "--help"])
+    assert result.value.code == 0
+    assert "\x1b[1;32musage:" in tty.getvalue()
+    assert "\x1b[36m  --server" in tty.getvalue()
+
+
+async def test_filter_and_selected_request_follow_live_responses() -> None:
+    app = WatchApp(ws_url="ws://localhost", tunnel_id="demo")
+    with patch.object(app, "_connect_ws"):
+        async with app.run_test(size=(88, 24)) as pilot:
+            pane = app.query_one("#detail-pane", Static)
+            bar = app.query_one("#status-bar", Static)
+            assert "Enter" in str(pane.render())
+            app._connected = True
+            app._handle_frame({"type": "http_req", "id": "1", "method": "GET", "url": "/[test]"})
+            await pilot.press("enter")
+            assert "/[test]" in str(pane.render())
+            app._handle_frame({"type": "http_res", "id": "1", "status": 200, "duration_ms": 0})
+            assert "0ms" in str(pane.render())
+            assert "Connected  1 request " in str(bar.render())
+            await pilot.press("f", "f")
+            assert "0/1 request " in str(bar.render())
+            assert "POST" in str(bar.render())
+            assert "Enter" in str(pane.render())
+            assert app.query_one("#request-table", DataTable).row_count == 0

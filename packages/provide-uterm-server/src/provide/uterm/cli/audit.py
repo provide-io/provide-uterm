@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""``uterm audit`` — verify a tamper-evident WORM audit log.
+"""``uterm audit`` — verify the integrity of an audit log.
 
 Example::
 
@@ -47,7 +47,7 @@ def add_audit_subcommand(sub: Any) -> None:
     """Register the ``audit`` subcommand (with a nested ``verify`` action)."""
     audit_p = sub.add_parser(
         "audit",
-        help="verify a tamper-evident WORM audit log",
+        help="verify the integrity of an audit log",
         description="Verify the integrity of a hash-chained append-only audit log.",
     )
     audit_sub = audit_p.add_subparsers(dest="audit_command", metavar="ACTION")

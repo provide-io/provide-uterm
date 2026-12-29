@@ -5027,7 +5027,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -5241,7 +5241,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -5470,7 +5470,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -5669,7 +5669,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -5868,7 +5868,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -6067,7 +6067,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -6266,7 +6266,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -6465,7 +6465,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -6664,7 +6664,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -6863,7 +6863,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",
@@ -7269,7 +7269,7 @@
         "sessions": [
           {
             "session_id": "provide-shell",
-            "display_name": "Provide Shell",
+            "display_name": "uTerm Shell",
             "connector_type": "shell",
             "connector_config": {},
             "input_mode": "open",

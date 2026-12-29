@@ -10,6 +10,7 @@ from base64 import b64decode
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
+from rich.text import Text
 from textual import on, work, worker
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -68,6 +69,17 @@ def status_style(status: int | None) -> str:
     return "bold green"
 
 
+def _status_color(status: int | None) -> str:
+    """Use the same response colors on the terminal table and detail panel."""
+    return {
+        "bold green": "bold #86efc1",
+        "yellow": "#ffca78",
+        "bold yellow": "bold #ffca78",
+        "bold red": "bold #ff9791",
+        "dim": "#adc2ca",
+    }[status_style(status)]
+
+
 class HttpFrames:
     """What the messages to a viewer say about HTTP. One goes on where the last one ended."""
 
@@ -120,33 +132,38 @@ class DetailScreen(ModalScreen[None]):
         width: 80%;
         max-height: 80%;
         overflow-y: auto;
-        background: $surface;
+        background: #101e27;
+        color: #eef6f4;
         padding: 1 2;
-        border: thick $primary;
+        border: round #86efc1;
     }
     """
 
 
+def _duration(ex: Exchange) -> str:
+    return f"{ex.duration_ms:.0f}ms" if ex.duration_ms is not None else "-"
+
+
 def _detail_lines(ex: Exchange) -> list[str]:
-    lines = [f"[bold]{ex.method} {ex.url}[/bold]"]
+    lines = [f"[bold]{escape(ex.method)} {escape(ex.url)}[/bold]"]
     if ex.status is not None:
-        lines.append(f"[{status_style(ex.status)}]{ex.status} {ex.status_text}[/] — {ex.duration_ms:.0f}ms")
+        lines.append(f"[{_status_color(ex.status)}]{ex.status} {escape(ex.status_text)}[/] — {_duration(ex)}")
     lines.append("")
     lines.append("[bold]Request Headers[/bold]")
     for k, v in ex.req_headers.items():
-        lines.append(f"  [cyan]{k}:[/cyan] {v}")
+        lines.append(f"  [#8acaff]{escape(k)}:[/] {escape(v)}")
     req_body = _decode_body(ex.req_body_b64, ex.req_body_truncated, ex.req_body_binary, ex.req_body_size)
     if req_body:
         lines.append("\n[bold]Request Body[/bold]")
-        lines.append(req_body)
+        lines.append(escape(req_body))
     if ex.status is not None:
         lines.append("\n[bold]Response Headers[/bold]")
         for k, v in ex.res_headers.items():
-            lines.append(f"  [cyan]{k}:[/cyan] {v}")
+            lines.append(f"  [#8acaff]{escape(k)}:[/] {escape(v)}")
         res_body = _decode_body(ex.res_body_b64, ex.res_body_truncated, ex.res_body_binary, ex.res_body_size)
         if res_body:
             lines.append("\n[bold]Response Body[/bold]")
-            lines.append(res_body)
+            lines.append(escape(res_body))
     return lines
 
 
@@ -154,6 +171,8 @@ class WatchApp(App[None]):
     """Textual TUI for watching HTTP tunnel traffic."""
 
     TITLE = "uterm watch"
+    SUB_TITLE = "HTTP traffic"
+    _HINT = "Select a request and press [bold #86efc1]Enter[/] to see headers and body."
     BINDINGS: ClassVar[list[Binding | tuple[str, str] | tuple[str, str, str]]] = [
         Binding("q", "quit", "Quit"),
         Binding("l", "cycle_layout", "Layout"),
@@ -162,12 +181,19 @@ class WatchApp(App[None]):
 
     # The requests above their details, beside them, or alone.
     CSS = """
+    Screen, #request-table { background: #091219; color: #eef6f4; }
+    Header, Footer { background: #101e27; color: #86efc1; }
+    #request-table > .datatable--header { background: #182b36; color: #adc2ca; text-style: bold; }
+    #request-table > .datatable--cursor { background: #86efc1; color: #082219; text-style: bold; }
     #exchanges { height: 1fr; }
     #exchanges.vertical { layout: horizontal; }
     #exchanges.modal #detail-pane { display: none; }
     #request-table { height: 1fr; width: 1fr; }
-    #detail-pane { height: 1fr; width: 1fr; overflow-y: auto; padding: 0 1; }
-    #status-bar { height: 1; background: $primary-background; padding: 0 1; }
+    #detail-pane {
+        height: 1fr; width: 1fr; overflow-y: auto; padding: 1;
+        background: #101e27; color: #eef6f4;
+    }
+    #status-bar { height: auto; background: #182b36; color: #adc2ca; padding: 0 1; }
     """
 
     def __init__(
@@ -189,12 +215,13 @@ class WatchApp(App[None]):
         self._connected = False
         self._ended_because = ""
         self._request_count = 0
+        self._selected: Exchange | None = None
 
     def compose(self) -> ComposeResult:
         yield Header()
         with Vertical(id="exchanges", classes=self._layout_mode):
-            yield DataTable(id="request-table")
-            yield Static("", id="detail-pane")
+            yield DataTable(id="request-table", cursor_foreground_priority="css")
+            yield Static(self._HINT, id="detail-pane")
         yield Static("", id="status-bar")
         yield Footer()
 
@@ -272,16 +299,18 @@ class WatchApp(App[None]):
         if self._method_filter and ex.method != self._method_filter:
             return
         table = self.query_one("#request-table", DataTable)
-        table.add_row(ex.method, ex.url, "...", "-", "-", key=ex.req_id)
+        table.add_row(Text(ex.method), Text(ex.url), "...", "-", "-", key=ex.req_id)
         table.scroll_end()
 
     def _update_table_row(self, ex: Exchange) -> None:
         table = self.query_one("#request-table", DataTable)
         for i, rk in enumerate(table.rows):  # pragma: no branch — no-match is no-op residual
             if rk.value == ex.req_id:
-                table.update_cell_at(Coordinate(i, 2), str(ex.status or "..."))
-                table.update_cell_at(Coordinate(i, 3), f"{ex.duration_ms:.0f}ms" if ex.duration_ms else "-")
+                table.update_cell_at(Coordinate(i, 2), Text(str(ex.status), style=_status_color(ex.status)))
+                table.update_cell_at(Coordinate(i, 3), _duration(ex))
                 table.update_cell_at(Coordinate(i, 4), human_size(ex.res_body_size))
+                if self._selected is ex:
+                    self.query_one("#detail-pane", Static).update("\n".join(_detail_lines(ex)))
                 break
 
     def _update_status(self) -> None:
@@ -291,7 +320,14 @@ class WatchApp(App[None]):
             return  # Widget not mounted yet (e.g., during startup/teardown)
         why = f": {escape(self._ended_because)}" if self._ended_because else ""
         conn = "Connected" if self._connected else f"Disconnected{why}"
-        bar.update(f" {self._tunnel_id}  {conn}  {self._request_count} requests  [l] Layout  [f] Method  [q] Quit")
+        color = "#86efc1" if self._connected else "#ffca78"
+        count = self.query_one("#request-table", DataTable).row_count
+        visible = f"{count}/{self._request_count}" if self._method_filter else str(count)
+        noun = "request" if self._request_count == 1 else "requests"
+        bar.update(
+            f"[bold]{escape(self._tunnel_id)}[/]  [{color}]{conn}[/]  {visible} {noun}"
+            f"  ·  {self._method_filter or 'All methods'}  ·  {self._layout_mode.title()}"
+        )
 
     @on(DataTable.RowSelected)
     def _on_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -302,6 +338,7 @@ class WatchApp(App[None]):
         if self._layout_mode == "modal":
             self.push_screen(DetailScreen(ex))
         else:
+            self._selected = ex
             pane = self.query_one("#detail-pane", Static)
             pane.update("\n".join(_detail_lines(ex)))
 
@@ -317,7 +354,10 @@ class WatchApp(App[None]):
     def action_cycle_method(self) -> None:
         idx = self._METHODS.index(self._method_filter) if self._method_filter in self._METHODS else 0
         self._method_filter = self._METHODS[(idx + 1) % len(self._METHODS)]
+        self._selected = None
+        self.query_one("#detail-pane", Static).update(self._HINT)
         self._rebuild_table()
+        self._update_status()
 
     def _rebuild_table(self) -> None:
         table = self.query_one("#request-table", DataTable)
@@ -325,7 +365,7 @@ class WatchApp(App[None]):
         for ex in self._exchanges:
             if self._method_filter and ex.method != self._method_filter:
                 continue
-            status = str(ex.status) if ex.status else "..."
-            dur = f"{ex.duration_ms:.0f}ms" if ex.duration_ms else "-"
+            status = Text(str(ex.status or "..."), style=_status_color(ex.status))
+            dur = _duration(ex)
             size = human_size(ex.res_body_size) if ex.status else "-"
-            table.add_row(ex.method, ex.url, status, dur, size, key=ex.req_id)
+            table.add_row(Text(ex.method), Text(ex.url), status, dur, size, key=ex.req_id)

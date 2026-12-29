@@ -401,7 +401,7 @@ impl SessionDefinition {
     pub(crate) fn provide_shell() -> Self {
         Self {
             session_id: "provide-shell".to_owned(),
-            display_name: "Provide Shell".to_owned(),
+            display_name: "uTerm Shell".to_owned(),
             connector_type: "shell".to_owned(),
             connector_config: ConnectorConfig::default(),
             input_mode: SessionInputMode::Open,

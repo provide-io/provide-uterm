@@ -102,7 +102,7 @@ CASES: list[tuple[str, dict[str, Any]]] = [
     ("an identifier with a backslash", {"session_id": "a\\b"}),
     ("an identifier that is not a string", {"session_id": 5}),
     ("an identifier given null", {"session_id": None}),
-    ("a display name of its own", {"session_id": "shell", "display_name": "Provide Shell"}),
+    ("a display name of its own", {"session_id": "shell", "display_name": "uTerm Shell"}),
     ("no display name", {"session_id": "shell"}),
     ("an empty display name", {"session_id": "shell", "display_name": ""}),
     ("a display name given null", {"session_id": "shell", "display_name": None}),

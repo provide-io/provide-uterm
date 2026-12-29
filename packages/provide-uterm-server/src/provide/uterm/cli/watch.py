@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""``uterm watch`` — TUI HTTP traffic viewer for tunnel sessions."""
+"""``uterm watch`` — watch requests and responses in a live tunnel."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def _cmd_watch(args: argparse.Namespace) -> None:  # pragma: no cover — TUI en
     except ImportError:
         import sys
 
-        print("error: missing dependency — textual\npip install 'provide-uterm[cli]'", file=sys.stderr)
+        print("error: missing dependency — textual\npip install 'provide-uterm-server[cli]'", file=sys.stderr)
         sys.exit(1)
 
     tunnel_id = extract_tunnel_id(args.tunnel)
@@ -116,13 +116,16 @@ def add_watch_subcommand(subparsers: Any) -> None:
     """Register the ``watch`` subcommand."""
     watch_p = subparsers.add_parser(
         "watch",
-        help="TUI HTTP traffic viewer for tunnel sessions",
+        help="watch requests and responses in a live tunnel",
         description="Connect to an existing tunnel and watch HTTP traffic in a terminal UI.",
     )
     watch_p.add_argument("tunnel", metavar="TUNNEL", help="tunnel ID or URL")
     watch_p.add_argument("--server", "-s", metavar="URL", default=None, help="tunnel server URL")
     watch_p.add_argument(
-        "--layout", choices=["horizontal", "vertical", "modal"], default="horizontal", help="initial layout mode"
+        "--layout",
+        choices=["horizontal", "vertical", "modal"],
+        default="horizontal",
+        help="place details below the list (horizontal), beside it (vertical), or in a dialog (modal)",
     )
     watch_p.add_argument(
         "--max-message-bytes",

@@ -46,7 +46,7 @@ class TestReferenceServerPages:
         expect(host_input).to_be_visible(timeout=2000)
         expect(page.get_by_role("textbox", name="Username")).to_be_visible(timeout=2000)
 
-        # Switch to Provide Shell: host disabled (shows "(local)")
+        # Switch to uTerm Shell: host disabled (shows "(local)")
         page.get_by_role("combobox", name="Transport").select_option("shell")
         expect(page.get_by_role("textbox", name="Username")).to_be_hidden(timeout=2000)
 
@@ -67,7 +67,7 @@ class TestReferenceServerPages:
     def test_user_page_is_shared_and_not_operator_console(self, page: Page, reference_server: str) -> None:
         page.goto(_user_url(reference_server), wait_until="domcontentloaded")
 
-        expect(page.get_by_text("Provide Shell").first).to_be_visible(timeout=5000)
+        expect(page.get_by_text("uTerm Shell").first).to_be_visible(timeout=5000)
         expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
         expect(page.get_by_role("button", name="Take control")).to_have_count(0)
         expect(page.locator("#inputfield")).to_be_visible(timeout=5000)
@@ -108,7 +108,7 @@ class TestReferenceServerPages:
 
         # Breadcrumb shows session name and "Replay"
         expect(page.get_by_text("Replay")).to_be_visible(timeout=5000)
-        expect(page.get_by_role("link", name="Provide Shell")).to_be_visible(timeout=5000)
+        expect(page.get_by_role("link", name="uTerm Shell")).to_be_visible(timeout=5000)
 
         # Playback controls visible
         expect(page.get_by_role("button", name="First event")).to_be_visible(timeout=5000)

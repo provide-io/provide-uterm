@@ -135,7 +135,7 @@
       "body": [
         {
           "session_id": "provide-shell",
-          "display_name": "Provide Shell",
+          "display_name": "uTerm Shell",
           "created_at": "<volatile>",
           "connector_type": "shell",
           "lifecycle_state": "<volatile>",
@@ -168,7 +168,7 @@
       },
       "body": {
         "session_id": "provide-shell",
-        "display_name": "Provide Shell",
+        "display_name": "uTerm Shell",
         "created_at": "<volatile>",
         "connector_type": "shell",
         "lifecycle_state": "<volatile>",

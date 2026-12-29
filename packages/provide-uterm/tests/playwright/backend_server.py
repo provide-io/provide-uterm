@@ -87,7 +87,7 @@ enabled_by_default = true
 
 [[sessions]]
 session_id = "provide-shell"
-display_name = "Provide Shell"
+display_name = "uTerm Shell"
 connector_type = "shell"
 input_mode = "open"
 auto_start = true

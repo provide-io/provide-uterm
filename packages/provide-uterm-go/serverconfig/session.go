@@ -62,7 +62,7 @@ func PlainSession() SessionDefinition {
 func newDefaultShellSession() SessionDefinition {
 	return SessionDefinition{
 		SessionID:              "provide-shell",
-		DisplayName:            "Provide Shell",
+		DisplayName:            "uTerm Shell",
 		ConnectorType:          "shell",
 		ConnectorConfig:        map[string]any{},
 		InputMode:              "open",

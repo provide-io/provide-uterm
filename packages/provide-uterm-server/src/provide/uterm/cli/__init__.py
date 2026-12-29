@@ -2,39 +2,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""uterm — bidirectional WebSocket terminal proxy.
+"""uTerm CLI for hosting, sharing and inspecting sessions.
 
-Two complementary subcommands:
-
-``proxy``  (browser WS -> telnet)
-    Accepts browser WebSocket connections and proxies to a remote BBS.
-
-        uterm proxy bbs.example.com 23
-        uterm proxy bbs.example.com 23 --port 9000 --path /ws/term
-
-``listen``  (telnet client -> WebSocket server)
-    Accepts traditional telnet clients and proxies to a remote WebSocket
-    terminal endpoint. SSH clients come in through ``gateway``.
-
-        uterm listen wss://warp.provide.io/ws/terminal
-        uterm listen wss://warp.provide.io/ws/terminal --port 2112
-
-``share``  (PTY -> tunnel WebSocket -> shareable URL)
-    Shares a terminal session via a remote tunnel server.
-
-        uterm share --server https://warp.provide.io
-        uterm share --server https://warp.provide.io -- htop
-
-Requires the ``[cli]`` extra::
-
-    pip install 'provide-uterm[cli]'
-
+Install with ``pip install 'provide-uterm-server[cli]'``.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import os
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -43,6 +21,8 @@ from provide.uterm.server.connector_secrets import display_url
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from _typeshed import SupportsWrite
 
     from provide.uterm.gateway import TelnetWsGateway
     from provide.uterm.transports.base import ConnectionTransport
@@ -70,7 +50,7 @@ def _cmd_proxy(args: argparse.Namespace) -> None:
         from provide.uterm.fastapi_utils import WsTerminalProxy
     except ImportError as exc:
         print(
-            f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm[cli]'",
+            f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm-server[cli]'",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -127,7 +107,7 @@ def _cmd_listen(args: argparse.Namespace) -> None:
         from provide.uterm.gateway import TelnetWsGateway
     except ImportError as exc:  # pragma: no cover
         print(
-            f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm[cli]'",
+            f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm-server[cli]'",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -160,18 +140,88 @@ async def _run_listen(gateway: TelnetWsGateway, ws_url: str, bind: str, port: in
 # ---------------------------------------------------------------------------
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+class _HelpParser(argparse.ArgumentParser):
+    """Apply color after wrapping so escape sequences never affect alignment."""
+
+    def print_help(self, file: SupportsWrite[str] | None = None) -> None:
+        target = sys.stdout if file is None else file
+        help_text = self.format_help()
+        isatty = getattr(target, "isatty", None)
+        if callable(isatty) and isatty() and "NO_COLOR" not in os.environ and os.getenv("TERM") != "dumb":
+            rgb = os.getenv("COLORTERM", "").lower() in {"truecolor", "24bit"}
+            mint, blue = ("38;2;134;239;193", "38;2;138;202;255") if rgb else ("32", "36")
+            help_text = re.sub(
+                r"^(?:usage:|[^\s][^\n]*:$|uTerm\b)",
+                lambda match: f"\x1b[1;{mint}m{match[0]}\x1b[0m",
+                help_text,
+                flags=re.MULTILINE,
+            )
+            help_text = re.sub(
+                r"^(?:    [a-z][\w-]*\b|  -[\w-]+(?:, -[\w-]+)?|  uterm .*)",
+                lambda match: f"\x1b[{blue}m{match[0]}\x1b[0m",
+                help_text,
+                flags=re.MULTILINE,
+            )
+        target.write(help_text)
+
+
+def _root_parser() -> argparse.ArgumentParser:
+    return _HelpParser(
         prog="uterm",
-        description="Bidirectional WebSocket terminal proxy for BBS/telnet servers.",
+        description="uTerm  •  Host, share and inspect terminal sessions.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  uterm server --host 127.0.0.1\n"
+            "  uterm share --server https://example.com\n"
+            "  uterm watch --help"
+        ),
     )
-    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _root_parser()
+    sub = parser.add_subparsers(dest="command", title="commands", metavar="COMMAND")
     sub.required = True
+
+    # ---- server subcommand ----
+    # The reference hosted server is also reachable via the legacy
+    # ``uterm-server`` console script, but ``uterm server`` is canonical.
+    from provide.uterm.server.cli import add_server_subcommand
+
+    add_server_subcommand(sub)
+
+    # ---- share subcommand ----
+    from provide.uterm.cli.share import add_share_subcommand
+
+    add_share_subcommand(sub)
+
+    # ---- tunnel subcommand ----
+    from provide.uterm.cli.tunnel import add_tunnel_subcommand
+
+    add_tunnel_subcommand(sub)
+
+    # ---- inspect subcommand ----
+    from provide.uterm.cli.inspect import add_inspect_subcommand
+
+    add_inspect_subcommand(sub)
+
+    # ---- watch subcommand ----
+    from provide.uterm.cli.watch import add_watch_subcommand
+
+    add_watch_subcommand(sub)
+
+    # ---- gateway and ssh-key subcommands ----
+    from provide.uterm.cli.gateway import add_gateway_subcommand
+    from provide.uterm.cli.ssh_key import add_ssh_key_subcommand
+
+    add_gateway_subcommand(sub)
+    add_ssh_key_subcommand(sub)
 
     # ---- proxy subcommand ----
     proxy_p = sub.add_parser(
         "proxy",
-        help="browser WS -> remote telnet (start a WS server)",
+        help="connect a browser to a remote Telnet host",
         description=("Accept browser WebSocket connections and proxy them to a remote telnet host."),
     )
     proxy_p.add_argument("host", metavar="HOST", help="remote BBS hostname or IP")
@@ -207,7 +257,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # ---- listen subcommand ----
     listen_p = sub.add_parser(
         "listen",
-        help="telnet client -> remote WS server (start a TCP listener)",
+        help="connect a Telnet client to a WebSocket terminal",
         description="Accept traditional telnet clients and proxy them to a remote WebSocket terminal server.",
     )
     listen_p.add_argument("ws_url", metavar="WS_URL", help="upstream WebSocket terminal URL")
@@ -268,44 +318,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     listen_p.set_defaults(func=_cmd_listen)
 
-    # ---- share subcommand ----
-    from provide.uterm.cli.share import add_share_subcommand
-
-    add_share_subcommand(sub)
-
-    # ---- tunnel subcommand ----
-    from provide.uterm.cli.tunnel import add_tunnel_subcommand
-
-    add_tunnel_subcommand(sub)
-
-    # ---- inspect subcommand ----
-    from provide.uterm.cli.inspect import add_inspect_subcommand
-
-    add_inspect_subcommand(sub)
-
-    # ---- watch subcommand ----
-    from provide.uterm.cli.watch import add_watch_subcommand
-
-    add_watch_subcommand(sub)
-
     # ---- audit subcommand (verify tamper-evident WORM audit log) ----
     from provide.uterm.cli.audit import add_audit_subcommand
 
     add_audit_subcommand(sub)
-
-    # ---- gateway and ssh-key subcommands ----
-    from provide.uterm.cli.gateway import add_gateway_subcommand
-    from provide.uterm.cli.ssh_key import add_ssh_key_subcommand
-
-    add_gateway_subcommand(sub)
-    add_ssh_key_subcommand(sub)
-
-    # ---- server subcommand ----
-    # The reference hosted server is also reachable via the legacy
-    # ``uterm-server`` console script, but ``uterm server`` is canonical.
-    from provide.uterm.server.cli import add_server_subcommand
-
-    add_server_subcommand(sub)
 
     return parser
 
