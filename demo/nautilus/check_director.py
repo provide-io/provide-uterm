@@ -2,33 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Exercise the built panels UI with offline browser fixtures."""
 
-import re
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
 
+from browser_assets import route
 from playwright.sync_api import sync_playwright
-
-root = Path.cwd()
-dist = root / "packages/provide-uterm-server/src/provide/uterm/server/frontend"
-
-
-def route(r):
-    url = urlsplit(r.request.url)
-    if url.hostname == "localhost":
-        file = dist / url.path.lstrip("/")
-    elif url.hostname == "cdn.jsdelivr.net":
-        file = root / "node_modules" / re.sub(r"@[0-9.]+/", "/", url.path.removeprefix("/npm/"))
-        if "/xterm@" in url.path:
-            file = root / "node_modules/playwright-xterm" / Path(*file.parts[-2:])
-    elif url.hostname == "fonts.googleapis.com":
-        return r.fulfill(content_type="text/css", body="")
-    else:
-        return r.abort()
-    if not file.is_file():
-        return r.abort()
-    return r.fulfill(path=file, headers={"access-control-allow-origin": "*"})
-
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch()

@@ -18,6 +18,7 @@
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT } from "./connection-events.js";
 import { parseLayout, serializeLayout, type Binding } from "./panel-layout.js";
 import { Director } from "./panel-director.js";
+import { SharedLocation } from "./shared-location.js";
 import { PanelPresence } from "./panel-presence.js";
 import { registerTerminalElement } from "./terminal-element.js";
 import {
@@ -210,22 +211,36 @@ export class PanelsPage {
       // (which breaks xterm's canvas measurement).
       const w = document.createElement("uterm-terminal");
       const people = new PanelPresence(bar, host);
+      const location = new SharedLocation(w, el);
       w.config = {
         wsUrl: `/ws/${src.role}/${src.workerId}/term`,
         title: src.workerId,
-        onPresenceMessage: (msg) => people.receive(msg),
+        onPresenceMessage: (msg) => {
+          people.receive(msg);
+          location.receive(msg);
+        },
       };
       w.addEventListener(UTERM_CONNECTION_EVENT, ({ detail }) => {
-        if (!detail.connected) people.reset();
+        if (!detail.connected) {
+          people.reset();
+          location.reset();
+        }
         status(detail.connected ? "connected" : "disconnected");
       });
       w.addEventListener(UTERM_CLOSE_EVENT, ({ detail }) => {
         people.reset();
+        location.reset();
         status(detail.willReconnect ? "connecting" : "disconnected");
       });
       host.appendChild(w);
       const timer = window.setTimeout(() => w.connect(), 0);
-      return { el, dispose: () => window.clearTimeout(timer) };
+      return {
+        el,
+        dispose: () => {
+          location.reset();
+          window.clearTimeout(timer);
+        },
+      };
     }
     return { el, dispose: () => {} };
   }

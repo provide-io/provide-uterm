@@ -186,7 +186,7 @@ export class Director {
     const start = performance.now();
     const tick = () => {
       const at = performance.now() - start;
-      if (at > 60000) {
+      if (at > 180000) {
         this.stop();
         return;
       }

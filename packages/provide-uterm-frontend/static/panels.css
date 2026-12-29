@@ -330,3 +330,15 @@ body {
   #director button { padding:5px; }
   #stats { flex-basis:100%; }
 }
+
+.shared-location:not([hidden]) {
+  flex:none; display:flex; align-items:center; gap:6px; overflow-x:auto;
+  padding:5px 7px; background:var(--panel); color:var(--text); font-size:12px; white-space:nowrap;
+}
+.shared-location :is(button,select) {
+  font:inherit; background:var(--panel-2); color:inherit; border:1px solid var(--border);
+  border-radius:5px; padding:4px 7px; cursor:pointer;
+}
+.shared-location select { margin-left:auto; max-width:45%; min-width:80px; }
+.shared-location button[aria-pressed=true] { color:var(--bg); background:var(--source); }
+.shared-location span { color:var(--source); }
