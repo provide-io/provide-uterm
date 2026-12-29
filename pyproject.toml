@@ -302,6 +302,9 @@ max_modules = "D"
 max_average = "A"
 
 [tool.mutmut]
+# The default runner can mistake a pytest helper exiting for a mutant
+# result. The fork server matches child exits to its own worker pool.
+process_isolation = "forkserver"
 source_paths = [
     "src/provide/uterm/pty/connector.py",
     "src/provide/uterm/pty/environment.py",

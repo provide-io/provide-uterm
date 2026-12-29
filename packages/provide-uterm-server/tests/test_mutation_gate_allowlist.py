@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -562,3 +563,14 @@ class TestProvenKillsSurviveALaterTimeout:
         stats = gate.run_mutation_gate(None, 4, 1, 100.0, source_paths=["src/x.py"])
         assert stats["killed"] == 2
         assert stats["bad_total"] == 0
+
+
+@pytest.mark.parametrize("strip_workspace", [True, False])
+def test_narrowed_mutation_runs_keep_worker_isolation(tmp_path: Path, strip_workspace: bool) -> None:
+    project = tmp_path / "pyproject.toml"
+    project.write_bytes((_SCRIPT_PATH.parents[1] / "pyproject.toml").read_bytes())
+    sources = ["src/provide/uterm/control_channel_builders.py"]
+    gate._sanitize_mutants_pyproject(project, source_paths=sources, strip_workspace=strip_workspace)
+    settings = tomllib.loads(project.read_text(encoding="utf-8"))["tool"]["mutmut"]
+    assert settings["source_paths"] == sources
+    assert settings["process_isolation"] == "forkserver"
