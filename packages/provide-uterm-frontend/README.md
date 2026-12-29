@@ -158,6 +158,30 @@ For the [Cloudflare Worker](../provide-uterm-cloudflare/README.md), follow
 the additional vendoring steps. See also [FastAPI embedding](../../README.md#embed-a-terminal-in-fastapi)
 and [HTTP inspection](../../docs/inspect.md).
 
+### Exercise Panels on all five servers
+
+Use a Unix development machine with the repository toolchains installed. From
+the repository root, build the front end and the three compiled servers, then
+run the browser checks. Python and TypeScript use their source entry points.
+
+```sh
+npm ci
+npm run build:frontend
+uv sync --frozen --group dev
+uv run --frozen playwright install chromium
+for lang in go csharp rust; do make -C "packages/provide-uterm-$lang" build-server; done
+uv run --frozen python scripts/check_panels_servers.py
+docker build -t uterm-test-vnc docker/vnc-lab
+uv run --frozen python scripts/check_panels_vnc.py
+```
+
+Pass one or more of `python`, `go`, `csharp`, `rust` and `typescript` to either
+script for a focused run. The terminal check uses two participants and an
+isolated PTY. The VNC check requires Docker and verifies the pixels displayed by
+each client through the relay. Both use loopback servers with test credentials.
+The multi-backend Playwright workflow runs the terminal check on pull requests
+and includes the desktop check on scheduled and manual runs.
+
 ## License
 
 AGPL-3.0-or-later. Copyright (c) 2025-2026 provide.io llc.

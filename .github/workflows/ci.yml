@@ -980,6 +980,15 @@ jobs:
       - name: Prebuild the ${{ matrix.backend }} server
         if: matrix.backend != 'python' && matrix.backend != 'typescript'
         run: make -C packages/provide-uterm-${{ matrix.backend }} build-server
+      - name: Panels shared terminal and replay (${{ matrix.backend }})
+        run: uv run --frozen python scripts/check_panels_servers.py ${{ matrix.backend }}
+      # The live desktop adds an X11/Chromium image build to every backend.
+      # Keep that cost in the scheduled and manually requested sweeps.
+      - name: Panels VNC and independent replay (${{ matrix.backend }})
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          docker build -t uterm-test-vnc docker/vnc-lab
+          uv run --frozen python scripts/check_panels_vnc.py ${{ matrix.backend }}
       # Split multi-backend into two pytest processes so session-scoped dual-mode
       # servers + WorkerController load cannot starve later handshakes (stderr-pipe
       # freeze + zombie connect retries). Hijack+chaos first (load-bearing).

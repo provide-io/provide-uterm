@@ -1,0 +1,248 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Run Chromium against the same built Panels page served by each uTerm implementation."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
+
+from playwright.sync_api import expect, sync_playwright
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+    from playwright.sync_api import Browser, Page, Route
+
+ROOT = Path(__file__).resolve().parents[1]
+PKGS = ROOT / "packages"
+UI = PKGS / "provide-uterm-server/src/provide/uterm/server/frontend"
+RUST = PKGS / "provide-uterm-rust/target/release/uterm"
+if not RUST.exists():
+    RUST = PKGS / "provide-uterm-rust/target/debug/uterm"
+COMMANDS = {
+    "python": [sys.executable, "-m", "provide.uterm.server.cli"],
+    "go": [os.environ.get("UTERM_GO_BIN", str(PKGS / "provide-uterm-go/bin/uterm")), "server"],
+    "csharp": ["dotnet", str(PKGS / "provide-uterm-csharp/cmd/Uterm/bin/Release/net10.0/uterm.dll"), "server"],
+    "typescript": ["node", str(PKGS / "provide-uterm-ts/bin/uterm-ts.mjs"), "server"],
+    "rust": [str(RUST), "server"],
+}
+
+
+@contextmanager
+def server(name: str) -> Generator[str, None, None]:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    with TemporaryDirectory(prefix="panels-") as tmp:
+        config = Path(tmp) / "server.toml"
+        config.write_text(f'''[server]
+host = "127.0.0.1"
+port = {port}
+public_base_url = "{base}"
+[auth]
+mode = "header"
+header_mode_acknowledged = true
+worker_bearer_token = "{secrets.token_hex(24)}"
+[[sessions]]
+session_id = "check"
+display_name = "Panels check"
+connector_type = "pty"
+command = "/bin/sh"
+args = ["-c", 'echo Ready; while read -r line; do for i in $(seq 0 83); do echo row-$i; done; echo done-$line; done']
+input_mode = "open"
+auto_start = true
+presence = true
+''')
+        command = [*COMMANDS[name], "--config", str(config)]
+        if name != "python":
+            command.extend(["--frontend-dir", str(UI)])
+        with (Path(tmp) / "server.log").open("w") as log:
+            proc = subprocess.Popen(command, cwd=tmp, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                end = time.monotonic() + 15
+                while proc.poll() is None and time.monotonic() < end:
+                    try:
+                        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                            break
+                    except OSError:
+                        time.sleep(0.1)
+                else:
+                    raise RuntimeError(f"server startup failed (exit {proc.poll()})")
+                yield base
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(4)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
+def connect(browser: Browser, base: str, user: str, errors: list[str]) -> Page:
+    page = browser.new_page(
+        extra_http_headers={"X-Uterm-Principal": user, "X-Uterm-Role": "admin"},
+        viewport={"width": 1600, "height": 1050},
+    )
+    page.set_default_timeout(8000)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    # Resolve CDN imports to the exact npm assets. Chromium still checks integrity.
+    page.route("https://**/*", lambda route: route.abort())
+    files = {
+        "xterm@6.0.0/lib/xterm.js": "playwright-xterm/lib/xterm.js",
+        "xterm@6.0.0/css/xterm.css": "playwright-xterm/css/xterm.css",
+        "addon-fit@0.11.0/lib/addon-fit.js": "@xterm/addon-fit/lib/addon-fit.js",
+        "addon-web-links@0.11.0/lib/addon-web-links.js": "@xterm/addon-web-links/lib/addon-web-links.js",
+    }
+
+    def asset(route: Route) -> None:
+        filename = files[route.request.url.split("/@xterm/")[1]]
+        route.fulfill(path=ROOT / "node_modules" / filename, headers={"Access-Control-Allow-Origin": "*"})
+
+    page.route("https://cdn.jsdelivr.net/npm/@xterm/**", asset)
+    response = page.goto(base + "/_terminal/panels.html?term=check&fill=terminal")
+    if response is None or response.body() != (UI / "panels.html").read_bytes():
+        raise RuntimeError("server returned a different Panels build")
+    expect(page.locator('.pane[data-state="connected"]')).to_have_count(2)
+    expect(page.locator(".pane-code")).to_have_text(["T1", "T1"])
+    page.wait_for_function(
+        """()=>[...document.querySelectorAll("uterm-terminal")].every(e=>e.viewportText().includes("Ready"))"""
+    )
+    return page
+
+
+def send(page: Page, message: str) -> None:
+    page.locator("uterm-terminal").first.evaluate("e=>e.focusTerminal()")
+    page.keyboard.insert_text(message)
+    page.keyboard.press("Enter")
+
+
+def await_output(page: Page, message: str) -> None:
+    page.wait_for_function(
+        """message=>{
+      const panes=[...document.querySelectorAll("uterm-terminal")];
+      return panes.length===2 && panes.every(e=>e.viewportText().includes("done-"+message));
+    }""",
+        arg=message,
+    )
+
+
+def check_replay(a: Page, b: Page) -> None:
+    a.click("#capture")
+    send(b, "second")
+    for page in (a, b):
+        await_output(page, "second")
+    # Wait for a sample after both live views have rendered the response.
+    timeline = a.locator("#timeline")
+    latest = int(timeline.get_attribute("max") or "0")
+    a.wait_for_function("n => Number(document.querySelector('#timeline').max)>n", arg=latest)
+    a.click("#capture")
+    a.locator("#timeline").evaluate("e=>{e.value=0;e.dispatchEvent(new Event('input'))}")
+    reviews = a.locator(".review:visible > div")
+    expect(reviews).to_have_count(2)
+    for child in reviews.all():
+        expect(child).to_contain_text("done-first")
+        expect(child).not_to_contain_text("done-second")
+    a.locator(".review input").first.evaluate("e=>{e.value=e.max;e.dispatchEvent(new Event('input'))}")
+    expect(reviews.first).to_contain_text("done-second")
+    expect(reviews.last).not_to_contain_text("done-second")
+    a.get_by_label("Return this pane to live").first.click()
+    expect(reviews).to_have_count(1)
+    a.click("#live")
+    expect(reviews).to_have_count(0)
+    a.click("#discard")
+    expect(a.locator("#play")).to_be_disabled()
+
+
+def check_location(a: Page, b: Page) -> None:
+    source = a.locator("uterm-terminal").first
+    source.evaluate("e=>e.moveViewport(2)")
+    a.get_by_text("Share view", exact=True).first.click()
+    expect(b.get_by_label("Shared view").first.locator("option")).to_contain_text("jules")
+    b.get_by_text("Jump", exact=True).first.click()
+    b.wait_for_function("()=>document.querySelector('uterm-terminal').viewport().top===2")
+    b.get_by_text("Follow", exact=True).first.click()
+    source.evaluate("e=>e.moveViewport(13)")
+    b.wait_for_function("()=>document.querySelector('uterm-terminal').viewport().top===13")
+    b.get_by_text("Unfollow", exact=True).first.click()
+    a.get_by_text("Stop sharing", exact=True).first.click()
+    expect(b.get_by_label("Shared view").first).to_be_hidden()
+
+
+def check_layout(page: Page) -> None:
+    page.locator(".zoom").first.click()
+    expect(page.locator(".spotlight")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(page.locator(".spotlight")).to_have_count(0)
+    page.click("#tour")
+    expect(page.locator(".spotlight")).to_have_count(1)
+    page.click("#tour")
+    page.once("dialog", lambda dialog: dialog.accept("Proofreader"))
+    page.locator(".runtime").first.click()
+    page.click("#layouts")
+    page.fill("#preset-name", "Review")
+    page.click("#save")
+    expect(page.locator("#problem")).to_have_text("Saved on this device.")
+    page.keyboard.press("Escape")
+    page.click("#panels-nautilus")
+    expect(page.locator("uterm-terminal")).to_have_count(4)
+    page.click("#layouts")
+    page.select_option("#saved", label="Review")
+    page.click("#apply")
+    expect(page.locator('.pane[data-state="connected"]')).to_have_count(2)
+    expect(page.locator(".runtime").first).to_have_text("Proofreader")
+
+
+def check(browser: Browser, base: str) -> None:
+    errors: list[str] = []
+    try:
+        a = connect(browser, base, "jules", errors)
+        b = connect(browser, base, "lee", errors)
+        for page in [a, b]:
+            expect(page.locator(".pane-people").first).to_contain_text("jules")
+            expect(page.locator(".pane-people").first).to_contain_text("lee")
+        send(a, "first")
+        for page in [a, b]:
+            await_output(page, "first")
+        check_replay(a, b)
+        check_location(a, b)
+        check_layout(a)
+        if errors:
+            raise RuntimeError(str(errors))
+    finally:
+        for ctx in browser.contexts:
+            ctx.close()
+
+
+def main() -> None:
+    names = sys.argv[1:] or list(COMMANDS)
+    failed = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for name in names:
+            try:
+                with server(name) as base:
+                    check(browser, base)
+            except Exception as exc:
+                print(f"FAIL {name}: {exc}", flush=True)
+                failed.append(name)
+            else:
+                print(f"PASS {name}: two users, PTY, replay, jump/follow, layout and focus", flush=True)
+        browser.close()
+    if failed:
+        raise SystemExit(f"Failed: {', '.join(failed)}")
+
+
+if __name__ == "__main__":
+    main()
