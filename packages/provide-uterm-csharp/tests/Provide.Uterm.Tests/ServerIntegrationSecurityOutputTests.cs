@@ -23,36 +23,41 @@ public sealed class ServerIntegrationSecurityOutputTests
     public async Task Every_way_to_read_a_recording_shows_what_was_just_recorded()
     {
         var directory = Directory.CreateTempSubdirectory("uterm-rec-reads-");
-        using var store = new LocalFileStore(directory.FullName);
-        await using var s = await C100Server.StartAsync(new C100Server.Options
+        try
         {
-            Configure = cfg =>
+            using var store = new LocalFileStore(directory.FullName);
+            await using var s = await C100Server.StartAsync(new C100Server.Options
             {
-                cfg.Recording.Directory = directory.FullName;
-                var demo = cfg.Sessions.Single(session => session.SessionId == C100Server.Session);
-                demo.RecordingEnabled = true;
-                demo.ConnectorType = "ssh"; // which this server does not start, so nothing else is recorded
-            },
-            Deps = (cfg, hub) => C100Server.Default(cfg, hub, recording: store),
-        });
-        using var http = s.Http(s.AdminToken);
-        var (annotated, _) = await SendAsync(http, "POST", "/api/sessions/demo/annotate", """{"label":"note"}""");
-        Assert.Equal(200, annotated);
+                Configure = cfg =>
+                {
+                    cfg.Recording.Directory = directory.FullName;
+                    var demo = cfg.Sessions.Single(session => session.SessionId == C100Server.Session);
+                    demo.RecordingEnabled = true;
+                    demo.ConnectorType = "ssh"; // which this server does not start, so nothing else is recorded
+                },
+                Deps = (cfg, hub) => C100Server.Default(cfg, hub, recording: store),
+            });
+            using var http = s.Http(s.AdminToken);
+            var (annotated, _) = await SendAsync(http, "POST", "/api/sessions/demo/annotate", """{"label":"note"}""");
+            Assert.Equal(200, annotated);
 
-        foreach (var row in Rows(Corpus, "recording_reads", 2))
-        {
-            var read = Text(row, "read")!;
-            var url = "/api/sessions/demo/recording/" + read;
-            var shown = read == "download"
-                ? (await http.GetStringAsync(url)).TrimEnd('\n').Split('\n').Select(l => JsonDocument.Parse(l).RootElement)
-                : (await SendAsync(http, "GET", url)).Body.EnumerateArray();
+            foreach (var row in Rows(Corpus, "recording_reads", 2))
+            {
+                var read = Text(row, "read")!;
+                var url = "/api/sessions/demo/recording/" + read;
+                var shown = read == "download"
+                    ? (await http.GetStringAsync(url)).TrimEnd('\n').Split('\n').Select(l => JsonDocument.Parse(l).RootElement)
+                    : (await SendAsync(http, "GET", url)).Body.EnumerateArray();
 
-            // The recorder writes the "note" of the corpus; this server records an annotation.
-            Assert.Equal(
-                (read, string.Join(',', row.GetProperty("events").EnumerateArray().Select(e => e.GetString()))),
-                (read, string.Join(',', shown.Select(e => Text(e, "event") is "annotation" ? "note" : Text(e, "event")))));
+                // The recorder writes the "note" of the corpus; this server records an annotation.
+                Assert.Equal(
+                    (read, string.Join(',', row.GetProperty("events").EnumerateArray().Select(e => e.GetString()))),
+                    (read, string.Join(',', shown.Select(e => Text(e, "event") is "annotation" ? "note" : Text(e, "event")))));
+            }
         }
-
-        directory.Delete(recursive: true);
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 }

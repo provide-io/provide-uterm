@@ -26,9 +26,9 @@ public sealed class RecordingRouteGoldenTests
         var directory = Directory.CreateTempSubdirectory("uterm-rec-golden-");
         try
         {
-            await File.WriteAllLinesAsync(
-                Path.Combine(directory.FullName, "recorded.jsonl"),
-                Golden(Corpus, "fixture").EnumerateArray().Select(line => line.GetString()!));
+            // The reference measures the exact UTF-8 bytes of LF-terminated records.
+            var lines = Golden(Corpus, "fixture").EnumerateArray().Select(line => line.GetString()!);
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "recorded.jsonl"), string.Join("\n", lines) + "\n");
             await using var s = await C100Server.StartAsync(new()
             {
                 Configure = config =>

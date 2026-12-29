@@ -26,7 +26,7 @@ public sealed class CaptureAdoptTests
             var directory = new UnixFiles.Found(0x4000 | Convert.ToInt32(Text(dir, "mode"), 8), dir.GetProperty("uid").GetUInt32(), 0, 0);
             var kind = Text(file, "kind") switch { "file" => 0x8000, "fifo" => 0x1000, "directory" => 0x4000, _ => 0xa000 };
             var record = new UnixFiles.Found(kind | Convert.ToInt32(Text(file, "mode"), 8), file.GetProperty("uid").GetUInt32(), file.GetProperty("size").GetInt64(), 0);
-            var login = new PamEvent("open", "ada", "", file.GetProperty("pid").GetInt32(), "capture", "/run/uterm-cap-4242.sock", 123);
+            var login = new PamEvent("open", "ada", "", file.GetProperty("pid").GetInt32(), "capture", Path.Combine("/run", "uterm-cap-4242.sock"), 123);
             var accepted = CaptureAdopt.TrustedDirectory(directory, 1000) && CaptureAdopt.TrustedFile(record)
                 && CaptureAdopt.Matches(login, "/run", 4242, 123);
             Assert.Equal(row.GetProperty("adopted").GetBoolean(), accepted);

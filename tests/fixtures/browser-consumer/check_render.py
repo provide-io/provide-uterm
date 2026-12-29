@@ -4,6 +4,7 @@
 #
 """Exercise the independently bundled browser packages in Chromium."""
 
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -29,7 +30,11 @@ def main() -> None:
 
     errors: list[str] = []
     with sync_playwright() as playwright:
-        with playwright.chromium.launch(headless=True, chromium_sandbox=True) as browser:
+        # Hosted Ubuntu permits Chrome's installed sandbox profile. Use the
+        # Playwright-managed Chromium everywhere else, including local Linux.
+        hosted_linux = os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_OS") == "Linux"
+        channel = "chrome" if hosted_linux else None
+        with playwright.chromium.launch(headless=True, chromium_sandbox=True, channel=channel) as browser:
             page = browser.new_page(service_workers="block")
             page.route("**/*", serve)
             page.on("pageerror", lambda error: errors.append(error.message))
