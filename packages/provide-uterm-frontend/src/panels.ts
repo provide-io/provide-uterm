@@ -15,6 +15,7 @@
  *   Panes round-robin through each pool, so one entry = shared, many = fan-out.
  */
 
+import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT } from "./connection-events.js";
 import { registerTerminalElement } from "./terminal-element.js";
 import {
   closeLeaf,
@@ -27,7 +28,7 @@ import {
   nautilusAdd,
   splitLeaf,
 } from "./panels-model.js";
-import { attachVnc, type VncAttachHandle } from "./vnc-page.js";
+import { attachVnc, type VncAttachHandle, type VncStatusState } from "./vnc-page.js";
 
 registerTerminalElement();
 
@@ -76,6 +77,9 @@ export class PanelsPage {
   private readonly panes = new Map<string, MountedPane>();
   private readonly stage: HTMLElement;
   private readonly countEl: HTMLElement | null;
+  private paneNumber = 0;
+  // The input pools repeat. Keep each source's ordinal even when all its views close.
+  private readonly sources = new Map<string, number>();
   private vncCursor = 0;
   private termCursor = 0;
   private readonly vncPool: VncSource[];
@@ -131,26 +135,19 @@ export class PanelsPage {
     const el = document.createElement("div");
     el.className = "pane pane-vnc";
     el.dataset.leaf = leaf.id;
-    const bar = this.paneBar(leaf, "VNC");
+    const src = this.nextVnc();
+    const { bar, status } = this.paneBar(el, leaf, "VNC", src);
     const screen = document.createElement("div");
     screen.className = "pane-screen";
     el.append(bar, screen);
-    const src = this.nextVnc();
     let handle: VncAttachHandle | null = null;
-    const badge = bar.querySelector<HTMLElement>(".pane-badge");
     if (src) {
       handle = attachVnc(
         screen,
         { workerId: src.workerId, hijackId: src.hijackId, targetId: src.targetId, viewOnly: false, token: null },
-        {
-          onStatus: (state, msg) => {
-            el.dataset.state = state;
-            if (badge) badge.textContent = msg;
-          },
-        },
+        // Connection errors may contain the whole URL, including the lease.
+        { onStatus: status },
       );
-    } else if (badge) {
-      badge.textContent = "no vnc source";
     }
     return { el, dispose: () => handle?.disconnect() };
   }
@@ -159,41 +156,74 @@ export class PanelsPage {
     const el = document.createElement("div");
     el.className = "pane pane-term";
     el.dataset.leaf = leaf.id;
-    const bar = this.paneBar(leaf, "TERM");
+    const src = this.nextTerm();
+    const { bar, status } = this.paneBar(el, leaf, "TERM", src);
     const host = document.createElement("div");
     host.className = "pane-screen";
     el.append(bar, host);
-    const src = this.nextTerm();
-    const badge = bar.querySelector<HTMLElement>(".pane-badge");
     if (src) {
       // uterm-terminal's own ResizeObserver shrinks the font (min 6px) to keep
       // ~80 columns fitting, so as the nautilus panes get smaller the text
       // scales down and the whole transcript stays visible — no CSS transform
       // (which breaks xterm's canvas measurement).
-      const w = document.createElement("uterm-terminal") as unknown as {
-        config: Record<string, unknown>;
-        connect?: () => void;
-      };
+      const w = document.createElement("uterm-terminal");
       w.config = { wsUrl: `/ws/${src.role}/${src.workerId}/term`, title: src.workerId };
-      host.appendChild(w as unknown as HTMLElement);
-      if (badge) badge.textContent = src.workerId;
-      window.setTimeout(() => w.connect?.(), 0);
-    } else if (badge) {
-      badge.textContent = "no term source";
+      w.addEventListener(UTERM_CONNECTION_EVENT, ({ detail }) => {
+        status(detail.connected ? "connected" : "disconnected");
+      });
+      w.addEventListener(UTERM_CLOSE_EVENT, ({ detail }) => {
+        status(detail.willReconnect ? "connecting" : "disconnected");
+      });
+      host.appendChild(w);
+      const timer = window.setTimeout(() => w.connect(), 0);
+      return { el, dispose: () => window.clearTimeout(timer) };
     }
     return { el, dispose: () => {} };
   }
 
-  private paneBar(leaf: Leaf, kind: string): HTMLElement {
+  private paneBar(el: HTMLElement, leaf: Leaf, kind: "VNC" | "TERM", src: VncSource | TermSource | null) {
     const bar = document.createElement("div");
     bar.className = "pane-bar";
+    const number = ++this.paneNumber;
+    const view = document.createElement("span");
+    view.className = "pane-number";
+    view.textContent = `#${number}`;
     const label = document.createElement("span");
     label.className = "pane-kind";
     label.textContent = kind;
+    bar.append(view, label);
+    if (src) {
+      // A VNC source is a target on a worker. A terminal is the worker itself.
+      // Changing credentials or viewing role does not change the underlying screen.
+      const target = "targetId" in src ? src.targetId : null;
+      const key = JSON.stringify([src.workerId, target]);
+      const ordinal = this.sources.get(key) ?? this.sources.size + 1;
+      this.sources.set(key, ordinal);
+      const code = kind[0] + String(ordinal);
+      const name = target ? `${target} · ${src.workerId}` : src.workerId;
+      const chip = document.createElement("span");
+      chip.className = "pane-code";
+      chip.textContent = code;
+      const title = document.createElement("bdi");
+      title.className = "pane-name";
+      title.textContent = name;
+      bar.append(chip, title);
+      // Space adjacent sources around the hue circle. The code also works in grayscale.
+      el.style.setProperty("--source-hue", String((164 + (ordinal - 1) * 137) % 360));
+      bar.title = `Pane ${number} · ${kind} ${code} · ${name}`;
+    } else {
+      bar.title = `Pane ${number} · ${kind}`;
+    }
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-label", bar.title);
     const badge = document.createElement("span");
     badge.className = "pane-badge";
-    const spacer = document.createElement("span");
-    spacer.className = "pane-spacer";
+    const status = (state: VncStatusState) => {
+      el.dataset.state = state;
+      badge.textContent = state.charAt(0).toUpperCase() + state.slice(1);
+      badge.title = badge.textContent;
+    };
+    if (!src) badge.textContent = `no ${kind.toLowerCase()} source`;
     const splitBtn = document.createElement("button");
     splitBtn.className = "pane-btn";
     splitBtn.title = "Split this pane";
@@ -204,8 +234,10 @@ export class PanelsPage {
     closeBtn.title = "Close this pane";
     closeBtn.textContent = "×";
     closeBtn.addEventListener("click", () => this.closePane(leaf.id));
-    bar.append(label, badge, spacer, splitBtn, closeBtn);
-    return bar;
+    splitBtn.setAttribute("aria-label", `Split pane ${number}`);
+    closeBtn.setAttribute("aria-label", `Close pane ${number}`);
+    bar.append(badge, splitBtn, closeBtn);
+    return { bar, status };
   }
 
   private paneFor(leaf: Leaf): HTMLElement {

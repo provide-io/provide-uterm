@@ -134,6 +134,8 @@ body {
 
 /* A live pane: VNC canvas or terminal, with a slim chrome bar. */
 .pane {
+  container-type: inline-size;
+  --source: hsl(var(--source-hue, 213) 78% 76%);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -155,44 +157,84 @@ body {
 .pane-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: 7px;
+  padding: 3px 6px;
+  border-inline-start: 4px solid var(--source);
   background: rgba(11, 15, 20, 0.6);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
-  font-size: 11px;
-}
-.pane-kind {
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--accent);
-}
-.pane-term .pane-kind {
-  color: #7dd3fc;
-}
-.pane-badge {
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
   white-space: nowrap;
 }
-.pane-spacer {
-  flex: 1 1 auto;
+.pane-kind, .pane-number, .pane-badge {
+  color: #adbed1;
+}
+.pane-code {
+  padding: 2px 5px;
+  background: var(--source);
+  border-radius: 4px;
+  color: var(--bg);
+  font-weight: 700;
+}
+.pane-name, .pane-badge {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-name {
+  font-weight: 600;
+  flex: 1;
+}
+.pane-badge {
+  margin-inline-start: auto;
+}
+.pane[data-state="connected"] .pane-badge { color: #71e5ba; }
+.pane:is([data-state="error"], [data-state="denied"], [data-state="unavailable"]) .pane-badge {
+  color: #ffac94;
 }
 .pane-btn {
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
+  flex: 0 0 26px;
+  min-height: 26px;
   line-height: 1;
   color: var(--muted);
   background: transparent;
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 2px 7px;
+  padding: 0;
   cursor: pointer;
 }
 .pane-btn:hover {
   color: var(--text);
   border-color: var(--accent);
+}
+
+@container (max-width: 400px) {
+  .pane-bar { gap: 4px; padding-inline: 4px; }
+  .pane-kind { display: none; }
+}
+@container (max-width: 300px) {
+  .pane[data-state] .pane-badge {
+    font-size: 0;
+    width: 8px;
+    height: 8px;
+    background: currentColor;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+}
+@container (max-width: 132px) {
+  .pane-name, .pane[data-state] .pane-badge { display: none; }
+  .pane-code { margin-inline-end: auto; }
+}
+@container (max-width: 200px) {
+  .pane-bar { gap: 2px; padding-inline: 2px; }
+  .pane-code { padding-inline: 2px; }
+  .pane-btn { flex-basis: 22px; }
+}
+@container (max-width: 106px) {
+  .pane-btn { flex-basis: 18px; font-size: 14px; }
+  .pane-bar { font-size: 11px; }
 }
 
 .pane-screen {
@@ -223,4 +265,14 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+@media (max-width: 480px) {
+  .panels-topbar { padding: 6px 8px; gap: 8px; }
+  .brand-mark { display: none; }
+  .eyebrow { letter-spacing: 0.1em; }
+  .panels-topbar h1 { font-size: 13px; }
+  .topbar-actions { gap: 8px; }
+  .pane-count { text-align: center; }
+  .topbar-btn { font-size: 12px; padding: 6px; }
 }
