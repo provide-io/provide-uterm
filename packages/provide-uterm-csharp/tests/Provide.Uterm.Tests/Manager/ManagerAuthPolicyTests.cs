@@ -22,7 +22,6 @@ public sealed class ManagerAuthPolicyTests
     [Fact]
     public async Task Only_a_signed_policy_response_can_authorize_launch()
     {
-        if (OperatingSystem.IsWindows()) return;
         const string key = "manager-test-key";
         var root = Directory.CreateTempSubdirectory();
         try
@@ -59,10 +58,12 @@ public sealed class ManagerAuthPolicyTests
             Assert.Equal("Failed to get swarm status", (string?)(await tools.CallAsync("swarm_status", new()))["error"]);
             var cfg = new ManagerConfig
             {
-                Port = 0, SpawnConfigDir = root.FullName, LogDir = root.FullName, WorkerRlimitNofileSoft = 64,
+                Port = 0, SpawnConfigDir = root.FullName, LogDir = root.FullName, WorkerRlimitNofileSoft = OperatingSystem.IsWindows() ? 0 : 64,
                 SpawnPolicyWebhookTimeoutS = 10, SpawnPolicyWebhookSecret = key, EgressProxyUrl = null,
             };
-            cfg.Workers["idle"] = new WorkerProgram("/bin/sh", "-c", "exit 0");
+            cfg.Workers["idle"] = OperatingSystem.IsWindows()
+                ? ManagerAuthScenarioTests.Worker("0")
+                : new WorkerProgram("/bin/sh", "-c", "exit 0");
             var file = Path.Combine(root.FullName, "one.yaml");
             await File.WriteAllTextAsync(file, "worker_type: idle\nsettings: [null, 1, true, 1.5, 'hello']");
             await using var server = new ManagerServer(new AgentManager(cfg));
@@ -91,7 +92,6 @@ public sealed class ManagerAuthPolicyTests
     [Fact]
     public async Task A_failed_launch_releases_the_log_and_shutdown_is_repeatable()
     {
-        if (OperatingSystem.IsWindows()) return;
         var root = Directory.CreateTempSubdirectory();
         try
         {
@@ -100,7 +100,7 @@ public sealed class ManagerAuthPolicyTests
             Assert.Throws<System.ComponentModel.Win32Exception>(() =>
                 new WorkerProcess(cfg, missing, "cfg", "test", null, "", ""));
             using (File.Open(Path.Combine(root.FullName, "test.log"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
-            var worker = new WorkerProcess(cfg, new WorkerProgram("/bin/sh", "-c", "exit 0"), "cfg", "test", null, "", "");
+            var worker = new WorkerProcess(cfg, ManagerAuthScenarioTests.Worker("0"), "cfg", "test", null, "", "");
             await worker.StopAsync();
             await worker.StopAsync();
         }

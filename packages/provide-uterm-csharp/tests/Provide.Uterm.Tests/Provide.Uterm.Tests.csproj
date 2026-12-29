@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ManagerWorker\ManagerWorker.csproj" ReferenceOutputAssembly="false" OutputItemType="WorkerTarget" />
     <ProjectReference Include="..\..\src\Provide.Uterm\Provide.Uterm.csproj" />
   </ItemGroup>
 
@@ -42,4 +43,13 @@
     <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Run the worker as a separate program. It is not a test host dependency. -->
+  <Target Name="CopyManagerWorker" AfterTargets="Build">
+    <ItemGroup>
+      <WorkerFiles Include="%(WorkerTarget.RootDir)%(WorkerTarget.Directory)ManagerWorker.*" />
+      <WorkerFiles Include="%(WorkerTarget.RootDir)%(WorkerTarget.Directory)ManagerWorker"
+                   Condition="Exists('%(WorkerTarget.RootDir)%(WorkerTarget.Directory)ManagerWorker')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WorkerFiles)" DestinationFolder="$(TargetDir)worker" />
+  </Target>
 </Project>

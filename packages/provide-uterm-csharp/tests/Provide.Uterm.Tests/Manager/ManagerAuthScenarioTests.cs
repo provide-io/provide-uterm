@@ -18,7 +18,6 @@ public sealed class ManagerAuthScenarioTests
     [Fact]
     public async Task State_saves_are_private_and_preserve_neighboring_files()
     {
-        if (OperatingSystem.IsWindows()) return;
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(directory.FullName, "spec", "manager_state.json")))
             directory = directory.Parent ?? throw new FileNotFoundException("Missing manager state fixture");
@@ -39,11 +38,16 @@ public sealed class ManagerAuthScenarioTests
                 await using var server = new ManagerServer(new AgentManager(config)) { Getenv = _ => null };
                 await server.StartAsync();
             }
-            Assert.Equal(Convert.ToInt32(row.GetProperty("mode").GetString(), 8), (int)File.GetUnixFileMode(path));
+            Assert.True(File.Exists(path));
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(Convert.ToInt32(row.GetProperty("mode").GetString(), 8), (int)File.GetUnixFileMode(path));
             foreach (var name in neighbors) Assert.Equal(content, await File.ReadAllTextAsync(name));
         }
         finally { root.Delete(recursive: true); }
     }
+
+    internal static WorkerProgram Worker(string mode) =>
+        new(Path.Combine(AppContext.BaseDirectory, "worker", OperatingSystem.IsWindows() ? "ManagerWorker.exe" : "ManagerWorker"), mode);
 
     private const string FileName = "manager_golden.json";
     public static IEnumerable<object[]> Scenarios() => Rows(FileName, "scenarios", 20)
@@ -53,14 +57,17 @@ public sealed class ManagerAuthScenarioTests
     [MemberData(nameof(Scenarios))]
     public async Task Manager_matches_the_reference(int index, string name)
     {
-        if (OperatingSystem.IsWindows()) return; // The reference workers use /bin/sh and symbolic links.
+        var template = Golden(FileName, "scenarios")[index].GetRawText();
+        var links = Golden(FileName, "links").EnumerateObject()
+            .Where(link => template.Contains("{configs}/" + link.Name, StringComparison.Ordinal)).ToArray();
+        if (OperatingSystem.IsWindows() && links.Length > 0) return; // Creating symlinks can require privileges.
         var root = Directory.CreateTempSubdirectory();
         var configs = root.CreateSubdirectory("configs").FullName;
         var state = Path.Combine(root.FullName, "state.json");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
-        var scenario = JsonNode.Parse(Golden(FileName, "scenarios")[index].GetRawText()
-            .Replace("{configs}", configs, StringComparison.Ordinal))!;
+        var scenario = JsonNode.Parse(template.Replace("{configs}/",
+            JsonEncodedText.Encode(configs + Path.DirectorySeparatorChar).ToString(), StringComparison.Ordinal))!;
         Assert.Equal(name, (string?)scenario["name"]);
         var host = Golden(FileName, "host").GetString()!;
         var config = new ManagerConfig
@@ -71,14 +78,11 @@ public sealed class ManagerAuthScenarioTests
             CorsOrigins = scenario["config"]!["cors_origins"]?.Deserialize<List<string>>() ?? new ManagerConfig().CorsOrigins,
         };
         foreach (var entry in Golden(FileName, "workers").EnumerateObject())
-        {
-            var script = entry.Value.ValueKind == JsonValueKind.Null ? "exec sleep 120" : $"exit {entry.Value.GetInt32()}";
-            config.Workers[entry.Name] = new WorkerProgram("/bin/sh", "-c", script);
-        }
+            config.Workers[entry.Name] = Worker(entry.Value.ValueKind == JsonValueKind.Null ? "idle" : entry.Value.GetRawText());
         foreach (var item in Golden(FileName, "configs").EnumerateObject())
             File.WriteAllText(Path.Combine(configs, item.Name), item.Value.GetString());
         File.WriteAllText(Path.Combine(root.FullName, "outside.yaml"), "worker_type: idle\n");
-        foreach (var link in Golden(FileName, "links").EnumerateObject())
+        foreach (var link in links)
             File.CreateSymbolicLink(Path.Combine(configs, link.Name), link.Value.GetString()!);
         if (scenario["state"] is { } saved) File.WriteAllText(state, saved.ToJsonString());
         var pids = new HashSet<int>();

@@ -8,6 +8,7 @@
     <Project Path="src/Provide.Uterm/Provide.Uterm.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ManagerWorker/ManagerWorker.csproj" />
     <Project Path="tests/Provide.Uterm.Tests/Provide.Uterm.Tests.csproj" />
   </Folder>
 </Solution>
