@@ -13,7 +13,7 @@ import {
   type TerminalConfig,
   type TerminalSettings,
 } from "./terminal-settings.js";
-import { applyColors, applyThemeClasses, asThemeName, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
+import { applyColors, applyThemeClasses, asThemeName, terminalPalette, lightTerminalPalette, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
 import { ConnectionEvents, closeInfo } from "./connection-events.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
@@ -372,6 +372,7 @@ export class TerminalElement extends LitElement {
     };
     const light = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0) > 0.18;
     return {
+      ...(light ? lightTerminalPalette : terminalPalette),
       background,
       foreground: light ? "#000000" : "#ffffff",
       cursor: light ? "#07543f" : "#86efc1",

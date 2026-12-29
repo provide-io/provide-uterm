@@ -4,6 +4,7 @@
 //
 
 import { getLogger } from "@provide-io/telemetry";
+import { terminalPalette } from "./terminal-themes.js";
 import { TurnInput } from "./turn-input.js";
 import { LitElement, html, css, } from "lit";
 import { property, query, state } from "lit/decorators.js";
@@ -487,7 +488,7 @@ export class UtermSessionElement extends LitElement {
       cursorBlink: true,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
-      theme: { background: "#091219", foreground: "#eef6f4", cursor: "#86efc1", selectionBackground: "#304653" },
+      theme: { ...terminalPalette, background: "#091219", foreground: "#eef6f4", cursor: "#86efc1", selectionBackground: "#304653" },
       allowTransparency: true,
       scrollback: 10000,
       scrollOnUserInput: true,

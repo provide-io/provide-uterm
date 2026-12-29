@@ -17,6 +17,12 @@ if (!rootEl) throw new Error("Missing #app-root");
 
 const bootstrap = readBootstrap();
 
+// Preserve configured titles. Give tabs using the server default a readable label.
+if (document.title === "provide-uterm-server" || document.title === "uTerm") {
+  const view = bootstrap.page_kind.replace(/-/g, " ");
+  document.title = `uTerm · ${view.charAt(0).toUpperCase()}${view.slice(1)}`;
+}
+
 createRoot(rootEl).render(
   <StrictMode>
     <App bootstrap={bootstrap} />

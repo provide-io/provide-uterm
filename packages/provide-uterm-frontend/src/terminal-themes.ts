@@ -67,3 +67,18 @@ export function buildThemeButtonsHtml(): TemplateResult {
           <button type="button" class="theme-btn" data-theme="glass" aria-label="Glass theme">Glass</button>
         </div>`;
 }
+
+// Only remap the 16 named ANSI slots. Explicit RGB sequences belong to the application.
+export const terminalPalette = {
+  black: "#091219", red: "#ff9791", green: "#86efc1", yellow: "#ffca78",
+  blue: "#8acaff", magenta: "#d5adff", cyan: "#73dce8", white: "#d5e5eb",
+  brightBlack: "#829ca8", brightRed: "#ffb7b1", brightGreen: "#acfada", brightYellow: "#ffe1a2",
+  brightBlue: "#afdbff", brightMagenta: "#e5caff", brightCyan: "#a2f1f7", brightWhite: "#ffffff",
+};
+
+export const lightTerminalPalette = {
+  black: "#091219", red: "#a43136", green: "#106544", yellow: "#814b00",
+  blue: "#155692", magenta: "#713c9a", cyan: "#00616b", white: "#e6edf3",
+  brightBlack: "#526670", brightRed: "#c13135", brightGreen: "#007249", brightYellow: "#935400",
+  brightBlue: "#0066b4", brightMagenta: "#8c43b6", brightCyan: "#00737b", brightWhite: "#ffffff",
+};
