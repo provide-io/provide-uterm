@@ -136,6 +136,17 @@ describe("an animation", () => {
     expect(await polled(shell, 1000)).toEqual([]);
   });
 
+  it("keeps playing during an ordinary command until interrupted", async () => {
+    const shell = await playing(true);
+    await shell.handleInput("play\r");
+    expect(await polled(shell, 100)).toEqual(["one"]);
+    await shell.handleInput("clear\r");
+    expect(await polled(shell, 100)).toEqual([CLEAR_SCREEN + PROMPT, "two"]);
+    await shell.handleInput("\x03");
+    expect(await polled(shell, 200)).toEqual([PROMPT]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("starts again when it is told to, until the session ends", async () => {
     const shell = await playing(true);
     await shell.handleInput("play\r");
@@ -348,6 +359,13 @@ describe("what is asked of the session", () => {
     }
     await shell.handleInput("clear\r");
     expect(await polled(shell)).toEqual([CLEAR_SCREEN + PROMPT]);
+  });
+
+  it("updates the pending welcome without adding a mode to terminal output", async () => {
+    const shell = new UshellConnector("s1", { now: () => NOW });
+    await shell.start();
+    await shell.setMode("hijack");
+    expect(await shell.pollMessages()).toEqual([{ ...HELLO, input_mode: "hijack" }, term(BANNER + PROMPT)]);
   });
 
   it("describes itself, forgets the line, and says the mode it is told", async () => {
