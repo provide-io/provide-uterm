@@ -298,6 +298,14 @@ describe("the other configurations", () => {
     expect(() => validatePamConfig({ capture_owner: "connector", capture_owner_hook_url: unset })).not.toThrow();
   });
 
+  it("leaves malformed PAM timeout text to the schema so it reports a field error", () => {
+    const input = { capture_owner_hook_timeout_s: "soon" };
+    expect(() => validatePamConfig(input)).not.toThrow();
+    expect(validateSection("PamConfig", input)).toMatchObject([
+      { type: "float_parsing", loc: ["capture_owner_hook_timeout_s"] },
+    ]);
+  });
+
   it("refuses an owner hook timeout that is not a number of seconds", () => {
     // PamConfig(capture_owner_hook_timeout_s=float("nan")) in the reference;
     // JSON has no NaN for the corpus to carry.

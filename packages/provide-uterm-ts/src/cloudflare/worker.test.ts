@@ -51,7 +51,9 @@ describe("every answer", () => {
     const log = sdkLogs();
     const edge = new Edge({ WORKER_BEARER_TOKEN: "change-me" });
     expect(await edge.told("/api/health")).toEqual([500, { error: "misconfigured" }]);
-    expect(log).toMatchObject([{ name: "provide.uterm.cloudflare", level: "ERROR", message: "worker_misconfigured" }]);
+    expect(log).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "ERROR", message: "worker_misconfigured", error: "Error" },
+    ]);
     expect(JSON.stringify(log)).not.toMatch(/WORKER_BEARER_TOKEN|change-me/);
   });
 
