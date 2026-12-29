@@ -311,6 +311,7 @@ EXTRA_TESTS = {
     ("cli", ("registry.go",)): (
         "TestACreatedCaptureSessionIsWrittenAndRewrittenAsItChanges",
         "TestADeletedRunningSessionSavesItsScreenFirst",
+        "TestRecordingAvailableFollowsEnabledWhenAStoreIsWired",
     ),
 }
 
