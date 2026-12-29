@@ -210,17 +210,16 @@ func TestARealTargetThatIsLate(t *testing.T) {
 	refusing := httptest.NewServer(http.NotFoundHandler())
 	defer refusing.Close()
 
-	r := NewSessionRegistry(&serverconfig.UtermServerConfig{})
+	// Populate the registry before any background connector can read it.
+	port := nobody.Addr().(*net.TCPAddr).Port
+	r := NewSessionRegistry(&serverconfig.UtermServerConfig{Sessions: []serverconfig.SessionDefinition{
+		{SessionID: "late", InputMode: "open", ConnectorType: "telnet", ConnectorConfig: map[string]any{"host": "127.0.0.1", "port": port}},
+		{SessionID: "refused", InputMode: "open", ConnectorType: "websocket", ConnectorConfig: map[string]any{"url": "ws" + strings.TrimPrefix(refusing.URL, "http")}},
+		{SessionID: "absent", InputMode: "open", ConnectorType: "pty", ConnectorConfig: map[string]any{"command": "/no/such/program"}},
+	}})
 	r.retryAfter = []time.Duration{20 * time.Millisecond}
 	defer r.Shutdown(context.Background())
-	port := nobody.Addr().(*net.TCPAddr).Port
-	for id, def := range map[string]serverconfig.SessionDefinition{
-		"late":    {ConnectorType: "telnet", ConnectorConfig: map[string]any{"host": "127.0.0.1", "port": port}},
-		"refused": {ConnectorType: "websocket", ConnectorConfig: map[string]any{"url": "ws" + strings.TrimPrefix(refusing.URL, "http")}},
-		"absent":  {ConnectorType: "pty", ConnectorConfig: map[string]any{"command": "/no/such/program"}},
-	} {
-		def.SessionID, def.InputMode = id, "open"
-		r.seed(def)
+	for _, id := range []string{"late", "refused", "absent"} {
 		if _, err := r.StartSession(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
