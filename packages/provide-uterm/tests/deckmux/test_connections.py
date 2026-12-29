@@ -121,3 +121,16 @@ async def test_people_of_one_name_and_different_tenants_are_two(service: DeckMux
     await service.on_browser_disconnect("w1", second)
     assert _sent(service) == [{"type": "presence_leave", "user_id": "/alice"}]
     assert service.get_presence_store("w1").get("acme/alice") is not None
+
+
+async def test_joining_browser_receives_its_workers_options(
+    service: DeckMuxPresence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def options(_service: DeckMuxPresence, worker_id: str) -> dict[str, Any]:
+        return {"auto_transfer_idle_s": 10 if worker_id == "w1" else 20, "keystroke_queue": "display"}
+
+    monkeypatch.setattr(DeckMuxPresence, "sync_config", options)
+    for worker, delay in (("w1", 10), ("w2", 20)):
+        frame = await service.on_browser_connect(worker, _browser(), "viewer", ALICE)
+        assert frame is not None
+        assert frame["config"]["auto_transfer_idle_s"] == delay
