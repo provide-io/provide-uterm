@@ -184,3 +184,20 @@ def test_a_shallow_clone_omits_the_git_key_rather_than_blanking_it(monkeypatch: 
 
     assert "github.event.before" not in context
     assert ci_parity._steps_for(job, context)[0]["kind"] == "unevaluated"
+
+
+def test_typescript_mutation_jobs_run_every_shard_once() -> None:
+    job = ci_parity._load_jobs()["ts-mutation-gate"]
+    cells = ci_parity._matrix_of(job)["shard"]
+    assert cells
+    commands = []
+    for shard in cells:
+        context = ci_parity._context_for(job, {"shard": str(shard)}, _ROOT / ".ci-parity-tmp")
+        commands.extend(
+            step["command"]
+            for step in ci_parity._steps_for(job, context)
+            if step["kind"] == "run" and "mutation_gate.py" in step["command"]
+        )
+    prefix = "python3 packages/provide-uterm-ts/ci/mutation_gate.py --shard"
+    expected = [f"{prefix} {index}/{len(cells)}" for index in range(1, len(cells) + 1)]
+    assert sorted(commands) == sorted(expected)

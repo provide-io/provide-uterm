@@ -756,7 +756,23 @@ jobs:
       # One part's survivors say nothing about another's.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard:
+          - "1/16"
+          - "2/16"
+          - "3/16"
+          - "4/16"
+          - "5/16"
+          - "6/16"
+          - "7/16"
+          - "8/16"
+          - "9/16"
+          - "10/16"
+          - "11/16"
+          - "12/16"
+          - "13/16"
+          - "14/16"
+          - "15/16"
+          - "16/16"
     steps:
       # The sources, and the shared corpora that tests read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -773,7 +789,7 @@ jobs:
       # Runs Stryker on this part of the perimeter, then scores its JSON report
       # against the equivalent-mutant allowlist: any survivor without a written
       # reason fails the job.
-      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py --shard ${{ matrix.shard }}
 
   # C# mutation gate: Policy + DeckMux + Colors/Sgr perimeter (local make target).
   csharp-mutation-gate:
