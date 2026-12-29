@@ -117,3 +117,15 @@ def test_every_file_of_the_perimeter_is_there() -> None:
     """mutmut makes no mutants of a path that leads nowhere, and the list still names it."""
     config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
     assert [path for path in config["source_paths"] if not (REPOSITORY_ROOT / path).exists()] == []
+
+
+def test_forkserver_leaves_collection_to_each_worker() -> None:
+    """Collecting twice escapes backslashes twice in cached pytest parameter IDs.
+
+    The stats pass selects the original IDs. Workers must import the application
+    and collect those cases for the first time with their own mutant active.
+    """
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    assert config["process_isolation"] == "forkserver"
+    assert config.get("forkserver_warmup", "collect") == "import"
+    assert all(name.split(".")[0] not in {"provide", "tests"} for name in config["preload_modules"])
