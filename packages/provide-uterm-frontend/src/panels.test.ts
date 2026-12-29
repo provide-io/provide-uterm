@@ -5,12 +5,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const vncHandles = vi.hoisted(() => [] as Array<{ disconnect: ReturnType<typeof vi.fn> }>);
-const attachVnc = vi.hoisted(() => vi.fn((_screen, _params, options) => {
-  const handle = { disconnect: vi.fn() };
-  vncHandles.push(handle);
-  options?.onStatus?.("connected", "Connected");
-  return handle;
-}));
+const attachVnc = vi.hoisted(() =>
+  vi.fn((_screen, _params, options) => {
+    const handle = { disconnect: vi.fn() };
+    vncHandles.push(handle);
+    options?.onStatus?.("connected", "Connected");
+    return handle;
+  }),
+);
 vi.mock("./vnc-page.js", () => ({ attachVnc }));
 vi.mock("./terminal-element.js", () => ({ registerTerminalElement: vi.fn() }));
 
@@ -75,5 +77,124 @@ describe("PanelsPage", () => {
     page.closePane(leaves[0]?.dataset.leaf ?? "");
     page.closePane((stage.querySelector(".pane") as HTMLElement).dataset.leaf ?? "");
     expect(page.leafCount).toBe(1);
+  });
+
+  it("assigns one code and accent per VNC source, independent of view, lease and layout", () => {
+    const stage = document.getElementById("panels-stage") as HTMLElement;
+    const page = new PanelsPage(stage, "?vnc=lab~leaseA~cat,lab~leaseB~cat,lab~leaseC~rain,other~leaseD~cat");
+    const panes = () => Array.from(stage.querySelectorAll<HTMLElement>(".pane"));
+    const code = (pane: HTMLElement) => pane.querySelector(".pane-code")?.textContent;
+    const hue = (pane: HTMLElement) => pane.style.getPropertyValue("--source-hue");
+    const [first, second] = panes();
+    expect(panes().map(code)).toEqual(["V1", "V1"]);
+    expect(first?.querySelector(".pane-name")?.textContent).toBe("cat · lab");
+    expect(first?.querySelector(".pane-badge")?.textContent).toBe("Connected");
+    page.nautilus();
+    const initial = panes();
+    expect(new Set(initial.map(hue)).size).toBe(3);
+    expect(new Set(initial.map(code)).size).toBe(3);
+    expect(new Set(initial.map((p) => p.querySelector(".pane-number")?.textContent)).size).toBe(4);
+    page.closePane(first?.dataset.leaf ?? "");
+    page.splitPane(second?.dataset.leaf ?? "");
+    expect(panes().filter((p) => code(p) === "V1")).toHaveLength(2);
+    expect(second?.querySelector(".pane-number")?.textContent).toBe("#2");
+    expect(second?.querySelector(".pane-btn")?.getAttribute("aria-label")).toBe("Split pane 2");
+    expect(stage.innerHTML).not.toContain("lease");
+  });
+
+  it("never copies a lease-bearing connection error into the pane", () => {
+    attachVnc.mockImplementationOnce((_screen, _params, options) => {
+      options.onStatus("error", "Cannot connect to /hijack/private-lease/gui/vnc");
+      return { disconnect: vi.fn() };
+    });
+    const stage = document.getElementById("panels-stage") as HTMLElement;
+    new PanelsPage(stage, "?vnc=lab~private-lease~cat");
+    expect(stage.querySelector(".pane-badge")?.textContent).toBe("Error");
+    expect(stage.innerHTML).not.toContain("private-lease");
+  });
+
+  it("tracks terminal socket events separately from stable source names and codes", () => {
+    const stage = document.getElementById("panels-stage") as HTMLElement;
+    const page = new PanelsPage(stage, "?term=lab~browser,lab~raw&vnc=lab~secret~lab");
+    page.nautilus();
+    const terms = stage.querySelectorAll(".pane-term");
+    expect(Array.from(terms, (p) => p.querySelector(".pane-code")?.textContent)).toEqual(["T2", "T2"]);
+    const term = terms[0]?.querySelector("uterm-terminal") as HTMLElement;
+    const badge = terms[0]?.querySelector(".pane-badge");
+    expect(badge?.textContent).toBe("");
+    for (const connected of [true, false]) {
+      term.dispatchEvent(new CustomEvent("uterm:connection", { detail: { connected } }));
+      expect(badge?.textContent).toBe(connected ? "Connected" : "Disconnected");
+    }
+    term.dispatchEvent(new CustomEvent("uterm:close", { detail: { willReconnect: true } }));
+    expect(badge?.textContent).toBe("Connecting");
+    expect(terms[0]?.querySelector(".pane-name")?.textContent).toBe("lab");
+  });
+
+  it("distinguishes turns from connection state and clears stale pins", () => {
+    const stage = document.getElementById("panels-stage") as HTMLElement;
+    new PanelsPage(stage, "?term=lab~browser");
+    const pane = stage.querySelector(".pane-term") as HTMLElement;
+    const terminal = pane.querySelector("uterm-terminal")!;
+    const receive = terminal.config.onPresenceMessage!;
+    const label = pane.querySelector(".pane-people") as HTMLElement;
+    const overlay = pane.querySelector("uterm-cursor-overlay")!;
+    receive({
+      type: "presence_sync",
+      users: [
+        { user_id: "x", name: "Sam", color: "#aabbcc", is_owner: true, pin: { line: 3 } },
+        { user_id: "y", name: "Lee", color: "invalid" },
+      ],
+    });
+    expect(label.textContent).toBe("Turn · Sam");
+    expect(label.title).toContain("Lee");
+    expect(overlay.users[0]?.pin?.line).toBe(3);
+    receive({ type: "control_transfer", to_user_id: "y", queued_keys: "private" });
+    expect(label.textContent).toBe("Turn · Lee");
+    expect(overlay.ownerId).toBe("y");
+    expect(stage.innerHTML).not.toContain("private");
+    receive({ type: "presence_leave", user_id: "y" });
+    expect(label.textContent).toBe("Sam");
+    receive({ type: "presence_update", user_id: "x", pin: null });
+    expect(overlay.users).toHaveLength(0);
+    terminal.dispatchEvent(new CustomEvent("uterm:close", { detail: { willReconnect: true } }));
+    expect(label.hidden).toBe(true);
+    expect(label.title).toBe("");
+    expect(pane.querySelector(".pane-badge")?.textContent).toBe("Connecting");
+  });
+});
+
+describe("portable layouts", () => {
+  it("preserves labels and pool positions without disclosing connection information", () => {
+    const stage = document.getElementById("panels-stage") as HTMLElement;
+    const page = new PanelsPage(stage, "?vnc=private-worker~secret~desktop&term=user-a,user-b");
+    const term = stage.querySelector<HTMLElement>(".pane-term");
+    if (!term) throw new Error("missing terminal");
+    term.dataset.label = "Go · June";
+    page.nautilus();
+    const text = page.exportLayout();
+    expect(text).not.toMatch(/secret|private-worker|desktop|user-a|user-b/);
+    page.restoreLayout(text);
+    expect(page.exportLayout()).toBe(text);
+    expect(Array.from(stage.querySelectorAll<StubTerminal>("uterm-terminal"), (el) => el.config.title)).toEqual([
+      "user-a",
+      "user-b",
+    ]);
+    expect(stage.querySelector<HTMLElement>(".pane-term")?.dataset.label).toBe("Go · June");
+  });
+  it("rejects broken or unavailable sources before disconnecting anything", () => {
+    const stage = document.getElementById("panels-stage") as HTMLElement;
+    const page = new PanelsPage(stage, "?vnc=a~b~c");
+    const initial = stage.firstElementChild;
+    for (const bad of [
+      "{",
+      "null",
+      '{"version":1,"layout":{"pane":"terminal","slot":1,"label":"a"}}',
+      page.exportLayout().replace('"ratio": 0.5', '"ratio": 4'),
+    ]) {
+      expect(() => page.restoreLayout(bad)).toThrow();
+      expect(stage.firstElementChild).toBe(initial);
+    }
+    expect(vncHandles[0]?.disconnect).not.toHaveBeenCalled();
   });
 });

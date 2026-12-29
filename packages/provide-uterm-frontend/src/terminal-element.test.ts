@@ -159,6 +159,20 @@ describe("TerminalElement", () => {
     });
   });
 
+  it("routes presence to the pane without forwarding unrelated frames", async () => {
+    const el = document.createElement("uterm-terminal") as TerminalElement;
+    const onPresenceMessage = vi.fn();
+    el.config = { onPresenceMessage };
+    document.body.appendChild(el);
+    await el.updateComplete;
+    el.connect();
+    const ws = mockSockets[0]!;
+    ws.open();
+    ws.receive(encodeControlFrame({ type: "presence_sync", users: [] }));
+    ws.receive(encodeControlFrame({ type: "hijack_state", hijacked: false }));
+    expect(onPresenceMessage).toHaveBeenCalledExactlyOnceWith({ type: "presence_sync", users: [] });
+  });
+
   it("ACKs received data using UTF-8 wire byte length", async () => {
     const el = document.createElement("uterm-terminal") as TerminalElement;
     document.body.appendChild(el);

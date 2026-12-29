@@ -1,0 +1,8 @@
+/*
+SPDX-FileCopyrightText: Copyright (c) 2026 provide.io llc. All rights reserved.
+SPDX-License-Identifier: AGPL-3.0-or-later
+*/
+body{font:17px/1.5 system-ui;color:#151d31;background:#f5f8fc;max-width:1240px;margin:auto;padding:46px 5%}h1,h2{letter-spacing:-.035em;line-height:1.13}h1{font-size:clamp(34px,5vw,66px);margin:0 0 20px}h2{font-size:30px;margin:48px 0 18px}p,li{max-width:82ch}li{padding:4px 0}a{color:#075d51;font-weight:650;text-underline-offset:.2em}table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.4;margin-top:32px}th{position:sticky;top:0;background:#101e35;color:#fff;text-align:left}th,td{padding:15px 12px;vertical-align:top}th:first-child{width:16%}th:nth-child(2){width:18%}th:nth-child(3){width:33%}col{width:auto!important}td{border-bottom:1px solid #c9d1dc}tbody tr:nth-child(odd){background:#fff}tbody tr:last-child{background:#d6f7e9}tr{break-inside:avoid}h2{break-after:avoid}
+@media screen and (max-width:750px){body{padding:24px 5%}table,tbody,tr,td{display:block}thead{display:none}tr{padding:14px 8px}td{border:none;padding:6px 8px}td:first-child{font-size:21px}td:nth-child(2){font-weight:600}td:last-child:before{content:"For Nautilus · ";font-weight:700;color:#076242}}
+@page{size:A3 landscape;margin:13mm}
+@media print{body{background:#fff;padding:0;font-size:12pt;max-width:none}h1{font-size:27pt;margin-bottom:6px}p,li{max-width:100ch}table{font-size:10pt;line-height:1.28;margin-top:14px}th,td{padding:6px 9px}th{position:static}h2:first-of-type{break-before:page}h2{margin:18px 0 12px}li{padding:8px 0}}

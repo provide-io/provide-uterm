@@ -5,7 +5,14 @@
 
 import { LitElement, type PropertyValues, html } from "lit";
 import { property } from "lit/decorators.js";
-import { buildSettingsPanelHtml, DEFAULTS, loadSettings, saveSettings, type TerminalConfig, type TerminalSettings } from "./terminal-settings.js";
+import {
+  buildSettingsPanelHtml,
+  DEFAULTS,
+  loadSettings,
+  saveSettings,
+  type TerminalConfig,
+  type TerminalSettings,
+} from "./terminal-settings.js";
 import { applyColors, applyThemeClasses, asThemeName, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
 import { ConnectionEvents, closeInfo } from "./connection-events.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
@@ -21,6 +28,7 @@ interface XtermLine {
 
 interface XtermBuffer {
   active: {
+    viewportY?: number;
     baseY: number;
     cursorY: number;
     getLine(index: number): XtermLine | undefined;
@@ -28,6 +36,7 @@ interface XtermBuffer {
 }
 
 export interface XtermTerminal {
+  readonly rows?: number;
   options: {
     fontSize: number;
     theme?: Record<string, unknown>;
@@ -37,6 +46,8 @@ export interface XtermTerminal {
   open(element: HTMLElement): void;
   focus(): void;
   dispose(): void;
+  onScroll?(callback: (top: number) => void): unknown;
+  scrollToLine?(line: number): void;
   onData(callback: (data: string) => void): void;
   attachCustomKeyEventHandler(callback: (event: KeyboardEvent) => boolean): void;
   loadAddon(addon: unknown): void;
@@ -106,7 +117,11 @@ export class TerminalElement extends LitElement {
 
   override disconnectedCallback() {
     super.disconnectedCallback();
-    this.dispose();
+    // A panel split reparents the element synchronously. Keep its transport
+    // and xterm alive unless the element actually left the document.
+    queueMicrotask(() => {
+      if (!this.isConnected) this.dispose();
+    });
   }
 
   override firstUpdated() {
@@ -116,7 +131,7 @@ export class TerminalElement extends LitElement {
   }
 
   override updated(changedProperties: PropertyValues) {
-    if (changedProperties.has('connected')) {
+    if (changedProperties.has("connected")) {
       this.updateStatus(this.connected);
     }
   }
@@ -320,9 +335,10 @@ export class TerminalElement extends LitElement {
     if (this.fitAddon === null || this.term === null) return;
     const proposed = this.fitAddon.proposeDimensions();
     if (!proposed || proposed.cols <= 0) return;
-    if (proposed.cols < minCols) {
-      this.term.options.fontSize = Math.max(6, Math.floor((this.term.options.fontSize * proposed.cols) / minCols));
-    }
+    // A split can shrink the type. Restore it as space returns on zoom or close.
+    const fitted = Math.floor((this.term.options.fontSize * proposed.cols) / minCols);
+    const size = Math.max(6, Math.min(this.settings.fontSize, fitted));
+    if (size !== this.term.options.fontSize) this.term.options.fontSize = size;
     this.fitAddon.fit();
   }
 
@@ -368,6 +384,7 @@ export class TerminalElement extends LitElement {
     this.resizeObserver.observe(terminalDiv);
 
     this.term.focus();
+    this.term.onScroll?.(() => this.dispatchEvent(new Event("viewport-change")));
     this.term.onData((data) => this.handleTerminalInput(data));
 
     // Flush any WS frames that arrived while xterm was not yet ready. Do not
@@ -521,9 +538,9 @@ export class TerminalElement extends LitElement {
           this.writeData(snapshotRows(screen));
           const restore = snapshotCursorRestore(screen, msg.cursor);
           if (restore) this.writeData(restore);
+        } else if (["presence_sync", "presence_update", "presence_leave", "control_transfer"].includes(mtype)) {
+          this.config.onPresenceMessage?.(msg);
         }
-        // hello / hijack_state / presence / etc. — intentionally ignored here;
-        // this widget is terminal-only (no chrome).
       }
     };
     ws.onclose = (event?: CloseEvent) => {
@@ -584,6 +601,42 @@ export class TerminalElement extends LitElement {
       return;
     }
     this.term.write(data);
+  }
+
+  public viewport() {
+    const active = this.term?.buffer.active;
+    const rows = this.term?.rows;
+    if (!active || !rows) return null;
+    const top = active.viewportY ?? active.baseY;
+    return { top, rows, total: active.baseY + rows };
+  }
+
+  public publishViewport(visible: boolean) {
+    const v = this.viewport();
+    if (!v || this.ws?.readyState !== WebSocket.OPEN) return;
+    const range = visible ? [v.top / v.total, (v.top + v.rows) / v.total] : [0, 0];
+    this.ws.send(
+      encodeWsFrame({
+        type: "presence_update",
+        scroll_line: range[0],
+        scroll_range: range,
+        total_lines: visible ? v.total : 0,
+      }),
+    );
+  }
+
+  public moveViewport(line: number) {
+    this.term?.scrollToLine?.(line);
+  }
+
+  public viewportText(): string {
+    if (!this.term) return "";
+    const active = this.term.buffer.active;
+    const start = active.viewportY ?? active.baseY;
+    return Array.from(
+      { length: this.term.rows ?? 0 },
+      (_, i) => active.getLine(start + i)?.translateToString(true) ?? "",
+    ).join("\n");
   }
 
   public getBufferText(maxLines = 200): string {

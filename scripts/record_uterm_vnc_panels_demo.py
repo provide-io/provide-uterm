@@ -228,7 +228,7 @@ def _generate_scenes(out_dir: Path) -> None:
     _save_gif(_matrix_frames(), out_dir / "matrix.gif")
 
 
-def _write_panels_config(path: Path, *, host: str, port: int) -> None:
+def _write_panels_config(path: Path, *, host: str, port: int, scenes: list[tuple[str, str, str]]) -> None:
     """Server config: N ushell scene sessions + N VNC-lease workers + N RFB targets.
 
     Each scene is a ushell session that ``render``s its GIF as looping ANSI; a lab
@@ -236,7 +236,7 @@ def _write_panels_config(path: Path, *, host: str, port: int) -> None:
     over VNC — so the tiling is VNC → browser → terminal → the pixelated scene.
     """
     blocks: list[str] = []
-    for sid, label, _fname in SCENES:
+    for sid, label, _fname in scenes:
         blocks.append(
             f"""
 # ushell always reports open mode on hello (its connector hardcodes it), so this
@@ -346,7 +346,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--evidence-dir", default=None)
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--splits", type=int, default=5, help="how many times to spiral-split (nautilus)")
+    parser.add_argument(
+        "--gifs",
+        type=Path,
+        nargs=3,
+        metavar=("FIRST", "SECOND", "THIRD"),
+        help="Use three local scene GIFs in pool order instead of generating the sample scenes.",
+    )
     args = parser.parse_args(argv)
+    if args.gifs and not all(p.is_file() and p.suffix.lower() == ".gif" for p in args.gifs):
+        parser.error("--gifs requires three local GIF files")
 
     evidence = base._evidence_dir(args.evidence_dir)
     root = base._repo_root()
@@ -361,12 +370,17 @@ def main(argv: list[str] | None = None) -> int:
         vnc_lab.build_image(root=root, log_path=evidence / "lab-build.log")
 
     scenes_dir = evidence / "scenes"
-    _generate_scenes(scenes_dir)
-    gif_paths = [scenes_dir / fname for _sid, _label, fname in SCENES]
+    if args.gifs:
+        scenes = [(f"scene-{i}", f"Reel {i}", path.name) for i, path in enumerate(args.gifs, 1)]
+        gif_paths = [p.resolve() for p in args.gifs]
+    else:
+        scenes = SCENES
+        _generate_scenes(scenes_dir)
+        gif_paths = [scenes_dir / fname for _sid, _label, fname in SCENES]
 
     server_port = base._free_port()
     cfg = evidence / "panels-server.toml"
-    _write_panels_config(cfg, host="0.0.0.0", port=server_port)
+    _write_panels_config(cfg, host="0.0.0.0", port=server_port, scenes=scenes)
 
     env = {**os.environ, "UTERM_TEST_MODE": "1", "UTERM_API_ONLY": "0"}
     log_f = (evidence / "panels-server.log").open("w", encoding="utf-8")
@@ -389,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         lines.append(f"server_ready={base_url}")
 
         # Render each scene's GIF as looping ANSI into its ushell session.
-        for (sid, _label, _fname), gif_path in zip(SCENES, gif_paths, strict=True):
+        for (sid, _label, _fname), gif_path in zip(scenes, gif_paths, strict=True):
             for _ in range(80):
                 st, body = base.http_json("GET", f"{base_url}/api/sessions/{sid}", headers=headers)
                 if st == 200 and isinstance(body, dict) and body.get("connected"):
@@ -404,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
         # Each lab is a Chromium viewing a *different* scene's terminal.html, so the
         # tiling shows VNC → browser → terminal → the distinct pixelated ANSI scene.
         for (name, port), (sid, _label, _fname) in zip(
-            zip(lab_names, nested.NEST_PORTS, strict=True), SCENES, strict=True
+            zip(lab_names, nested.NEST_PORTS, strict=True), scenes, strict=True
         ):
             demo_url = (
                 f"http://{base._HOST_FROM_DOCKER}:{server_port}/_terminal/terminal.html?worker_id={sid}&role=browser"

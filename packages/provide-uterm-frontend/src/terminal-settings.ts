@@ -12,6 +12,7 @@
 import { asThemeName, buildThemeButtonsHtml, type ThemeName } from "./terminal-themes.js";
 
 export interface TerminalConfig {
+  onPresenceMessage?: (frame: Record<string, unknown>) => void;
   wsUrl?: string;
   theme?: ThemeName;
   cols?: number;
