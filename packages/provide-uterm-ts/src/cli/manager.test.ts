@@ -6,11 +6,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getConfig } from "@provide-io/telemetry";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
 import * as app from "../manager/app.ts";
-import { startCommand } from "../testing/command.ts";
+import { noTerminal, startCommand } from "../testing/command.ts";
 import { placedIn } from "../testing/manager.ts";
+import { MANAGER } from "./manager.ts";
 
 /** Have what the command starts keep its files in a place of its own, with `more` settings that it has no option for. */
 function placed(more = {}): void {
@@ -31,6 +33,25 @@ function listensAt(said: readonly string[]): string {
 }
 
 describe("uterm-ts manager", () => {
+  it.each([
+    [[], undefined],
+    [["--log-level", " WaRnInG "], "warn"],
+  ] as const)("leaves host settings alone for %j", async (args, level) => {
+    placed();
+    const config = getConfig();
+    const managerDiagnostics = vi.fn();
+    await MANAGER.run(["--port", "0", ...args], {
+      managerDiagnostics,
+      env: {},
+      say: vi.fn(),
+      print: vi.fn(),
+      terminal: noTerminal,
+      until: async () => {},
+    });
+    expect(managerDiagnostics).toHaveBeenCalledWith(level);
+    expect(getConfig()).toBe(config);
+  });
+
   it("serves a manager until it is told to stop", async () => {
     placed();
     const { up, said, stop } = startCommand(["manager", "--host", "localhost", "--port", "0"]);
@@ -67,9 +88,12 @@ describe("uterm-ts manager", () => {
     expect(said.join("\n")).toContain("Manager API token is required when binding to a non-loopback host");
   });
 
-  it.each([["--port", "x"], ["--config", "swarm.yaml"], ["extra"]])("does not make sense of %s", async (...argv) => {
-    const { said, code } = startCommand(["manager", ...argv]);
-    expect(await code).toBe(2);
-    expect(said.join("\n")).toContain("usage: uterm-ts manager");
-  });
+  it.each([["--port", "x"], ["--log-level", "unknown"], ["--config", "swarm.yaml"], ["extra"]])(
+    "does not make sense of %s",
+    async (...argv) => {
+      const { said, code } = startCommand(["manager", ...argv]);
+      expect(await code).toBe(2);
+      expect(said.join("\n")).toContain("usage: uterm-ts manager");
+    },
+  );
 });

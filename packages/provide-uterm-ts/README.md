@@ -129,7 +129,7 @@ compiled with `npm rebuild node-pty`.
 
 ### The manager
 
-`uterm-ts manager [--host HOST] [--port PORT]` starts agents, watches them,
+`uterm-ts manager [--host HOST] [--port PORT] [--log-level LEVEL]` starts agents, watches them,
 starts them again and ends them, and serves the REST API, the WebSockets and the
 environment variables of the reference's `uterm-manager`. By itself it knows no
 kind of worker, so it only watches the agents that register with it. Whoever has
@@ -137,9 +137,10 @@ workers builds it instead with `createManagerApp` and `serveManager` of
 `provide-uterm-ts/manager`, which take them, the settings and the hooks; the
 manager's MCP tools are there as `callManagerTool`.
 
-It differs from the reference in its command line only: an option it does not
-know is an error, and there is no `--log-level`, which is the level of the web
-server the reference runs on.
+The standalone manager takes trace, debug, info, warn, error and critical.
+It also accepts warning and fatal. Omit the flag for the provide-telemetry
+level. The listening address remains visible at every level. Embedded managers
+keep their host settings. Unknown options are errors.
 
 ### The other commands
 

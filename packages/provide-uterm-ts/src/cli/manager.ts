@@ -11,20 +11,29 @@
  */
 
 import { parseArgs } from "node:util";
+import { pinoLevelName, tryParseLevel } from "@provide-io/telemetry";
 import { createManagerApp, serveManager } from "../manager/app.ts";
-import { type Command, parsed, portOf, type Surroundings } from "./command.ts";
+import { type Command, parsed, portOf, type Surroundings, UsageError } from "./command.ts";
 
 const TEXT = { type: "string" } as const;
-const OPTIONS = { host: TEXT, port: TEXT } as const;
+const OPTIONS = { host: TEXT, port: TEXT, "log-level": TEXT } as const;
 
-async function runManager(argv: readonly string[], { env, say, until }: Surroundings): Promise<number> {
+async function runManager(
+  argv: readonly string[],
+  { env, say, until, managerDiagnostics }: Surroundings,
+): Promise<number> {
   const { values } = parsed(() => parseArgs({ args: [...argv], options: OPTIONS }));
   const { host, port } = values;
+  const raw = values["log-level"];
+  const level = raw === undefined ? undefined : tryParseLevel(raw);
+  if (level === null) throw new UsageError("invalid --log-level");
+  managerDiagnostics?.(level === undefined ? undefined : pinoLevelName(level));
   const app = createManagerApp(
     { ...(host !== undefined && { host }), ...(port !== undefined && { port: portOf("--port", port) }) },
     { env },
   );
   const running = await serveManager(app);
+  app.manager.fleet.logger.info({}, "swarm_manager_starting");
   say(`uterm manager listening on ${running.baseUrl}`);
   await Promise.race([until(), app.manager.idle]);
   await running.close();
@@ -32,7 +41,7 @@ async function runManager(argv: readonly string[], { env, say, until }: Surround
 }
 
 export const MANAGER: Command = {
-  usage: "usage: uterm-ts manager [--host HOST] [--port PORT]",
+  usage: "usage: uterm-ts manager [--host HOST] [--port PORT] [--log-level LEVEL]",
   options: OPTIONS,
   run: runManager,
 };
