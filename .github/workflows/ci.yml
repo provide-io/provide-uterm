@@ -205,7 +205,8 @@ jobs:
   # (paths, .exe publish names, ConPTY residual skips under CI=true).
   csharp-quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The isolated coverage batch starts after the full test and coverage runs.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
@@ -415,7 +416,8 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
-    timeout-minutes: 30
+    # The full Python server suite can still be running at the 30-minute mark.
+    timeout-minutes: 45
     env:
       # See the `quality` job — same profile selection, its own corpus.
       HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'deep' || 'ci' }}
