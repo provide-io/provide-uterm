@@ -29,8 +29,16 @@ const (
 // on macOS: the kernel completes the fork). While it does, the group's number is
 // not given away.
 func KillTheRest(leader int) {
+	retryCleanup(func(deadline time.Time) bool {
+		return Signal(leader, syscall.SIGKILL) == nil && Alive(leader, deadline)
+	})
+}
+
+// retryCleanup gives every attempt the same deadline, including the time
+// spent checking the process table.
+func retryCleanup(stillAlive func(time.Time) bool) {
 	deadline := time.Now().Add(killedGrace)
-	for Signal(leader, syscall.SIGKILL) == nil && Alive(leader, deadline) && time.Now().Before(deadline) {
+	for stillAlive(deadline) && time.Now().Before(deadline) {
 		time.Sleep(killedPoll)
 	}
 }
