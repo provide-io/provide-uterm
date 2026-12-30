@@ -89,6 +89,16 @@ func TestReadLoopStopsOnTruncatedUpdates(t *testing.T) {
 	}
 }
 
+func TestReadLoopAlreadyClosedBeforeFirstRead(t *testing.T) {
+	conn := &streamConn{r: bytes.NewReader(make([]byte, 4))}
+	client := newStreamClient(conn)
+	client.closed = true // Close won the race with the reader goroutine.
+	runReadLoop(t, client)
+	if conn.reads != 0 || len(conn.written) != 0 {
+		t.Fatalf("closed client made %d reads and %d writes", conn.reads, len(conn.written))
+	}
+}
+
 // A Close that lands while a batch of rectangles is being applied suppresses
 // the follow-up update request.
 func TestReadLoopDoesNotRequestAfterCloseMidUpdate(t *testing.T) {
