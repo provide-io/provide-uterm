@@ -18,7 +18,6 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/shell"
 )
 
 func inUI(settings document) document     { return document{"ui": settings} }
@@ -209,7 +208,15 @@ var serverProofs = map[string]func(*testing.T) proof{
 			set: inSecurity(document{"ushell_block_private_addresses": true}), answers: [2]any{true, false},
 			ask: func(s *provenServer) any {
 				page := s.startUshell("one")
-				page.types("fetch "+inside.URL+"\r", shell.Prompt)
+				// The initial prompt can arrive after hello. Wait for the command's
+				// result so neither a late greeting nor silence counts as a refusal.
+				want := "from inside"
+				if s.cfg.Security.UshellBlockPrivateAddresses {
+					want = "security.ushell_block_private_addresses"
+				}
+				if !page.types("fetch "+inside.URL+"\r", want) {
+					s.Fatalf("missing fetch result %q", want)
+				}
 				return strings.Contains(page.text(), "from inside")
 			},
 		}
