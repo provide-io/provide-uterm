@@ -360,8 +360,12 @@ def _leased_console(*, start: bytes = b"") -> Iterator[tuple[Any, _FakeUpstreamW
     """A console on a real hub: its socket, what the VNC server gets, and how the lease ends."""
     hub = TermHub()
     up_w = _FakeUpstreamW()
-    hub.vnc_upstream_factory = AsyncMock(return_value=(_FakeUpstreamR(), up_w))  # type: ignore[attr-defined]
-    with _relay_client(hub) as client:
+    # An idle console stays connected until teardown, including while the
+    # client is still answering the banner on a busy runner.
+    source, console = socket.socketpair()
+    with source, console, source.makefile("rb", buffering=0) as up_r, _relay_client(hub) as client:
+        console.sendall(b"RFB 003.008\n")
+        hub.vnc_upstream_factory = AsyncMock(return_value=(up_r, up_w))  # type: ignore[attr-defined]
         call = client.portal.call  # type: ignore[union-attr]
         call(hub.register_worker, WID, AsyncMock())
 
