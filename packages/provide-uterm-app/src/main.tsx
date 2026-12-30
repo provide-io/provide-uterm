@@ -12,6 +12,8 @@ import "./styles/tokens.css";
 
 setupTelemetry({ serviceName: "provide-uterm-app", captureToWindow: false });
 
+if (!document.documentElement.lang) document.documentElement.lang = "en";
+
 const rootEl = document.getElementById("app-root");
 if (!rootEl) throw new Error("Missing #app-root");
 

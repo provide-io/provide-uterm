@@ -54,10 +54,11 @@ export function SshKeyForm({ onAdd }: SshKeyFormProps) {
   return (
     <form onSubmit={(event) => void submit(event)} className={styles.form}>
       <label>
-        <span className="form-label">Public key, the one line of a file such as ~/.ssh/id_ed25519.pub</span>
+        <span className="form-label">Public key from ~/.ssh/id_ed25519.pub or another .pub file</span>
         <textarea
           className={styles.key}
           rows={4}
+          required
           value={line}
           onChange={(event) => change(event.target.value)}
           placeholder="ssh-ed25519 AAAA… you@laptop"
@@ -66,8 +67,8 @@ export function SshKeyForm({ onAdd }: SshKeyFormProps) {
         />
       </label>
       <label>
-        <span className="form-label">Name, to know it by</span>
-        <input type="text" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
+        <span className="form-label">Name</span>
+        <input type="text" placeholder="Work laptop" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
       </label>
       {error && (
         <div role="alert" className="error-text">

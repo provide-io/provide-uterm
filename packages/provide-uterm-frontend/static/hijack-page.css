@@ -3,7 +3,6 @@ body {
   margin: 0;
   background: var(--ut-bg);
   color: var(--ut-text);
-  color-scheme: dark;
   font: 14px/1.5 var(--ut-ui);
 }
 header, .brand, .actions { display: flex; align-items: center; }
@@ -65,7 +64,7 @@ select, button {
 }
 select { width: 100%; margin: 10px 0; }
 .actions { gap: 8px; flex-wrap: wrap; }
-button { flex: auto; }
+.actions button { flex: auto; }
 #demo-apply { color: var(--ut-on-accent); background: var(--ut-accent); }
 #demo-reset, .error { color: var(--ut-error); }
 button:hover, select:hover { border-color: var(--ut-text); }

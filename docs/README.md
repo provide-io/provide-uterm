@@ -14,6 +14,7 @@ code examples, open the package for your language.
 
 | I want to… | Start here | Details |
 |---|---|---|
+| Work together in a browser | [Keyboard and screen reader controls](../packages/provide-uterm-frontend/README.md#keyboard-and-screen-reader-controls) | [Follow a teammate and compare panes](../packages/provide-uterm-frontend/README.md#review-a-session-together) |
 | Connect a shell or remote host | [Terminal transports](../README.md#terminal-transports) | [Docker examples](../docker/README.md) |
 | Open a remote desktop | [VNC connection and input diagrams](../README.md#remote-desktops-over-vnc) | [Desktop lab](../docker/vnc-lab/README.md) · [Recorded examples](../demo/vnc-lab/README.md) |
 | Diagnose a missing Replay screen | [Screen history](operations/recording-data-handling.md#screen-history) | [Recording store contract](operations/recording-store-parity.md) |

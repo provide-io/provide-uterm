@@ -52,11 +52,11 @@ class ShellSessionConnector(SessionConnector):
         self._turns = 0
         self._nickname = "user"
         self._last_command = None
-        self._banner = "Ready. Type /help for commands."
+        self._banner = "Try /nick Ada, then /say hello."
         self._transcript = deque(
             [
                 _Entry("system", "Session online.", time.time()),
-                _Entry("session", "Use /help, /mode open, /mode hijack, /clear, /status, /reset.", time.time()),
+                _Entry("session", "Type /help to see all commands.", time.time()),
             ],
             maxlen=10,
         )
@@ -69,24 +69,22 @@ class ShellSessionConnector(SessionConnector):
         self._transcript.append(_Entry(speaker, text, time.time()))
 
     def _mode_label(self) -> str:
-        return "Shared input" if self._input_mode == "open" else "Exclusive hijack"
+        return "Shared input" if self._input_mode == "open" else "One person at a time"
 
     def _control_label(self) -> str:
-        return "Paused for hijack" if self._paused else "Live"
+        return "Under operator control" if self._paused else "Live"
 
     def _prompt(self) -> str:
         return f"{self._nickname}> "
 
     def _render_screen(self) -> str:
         lines = [
-            f"\x1b[1;36m[{self._display_name} ({self._session_id})]\x1b[0m",
-            "-" * 60,
+            f"\x1b[1;36m{self._display_name}\x1b[0m",
             f"\x1b[32mMode:\x1b[0m {self._mode_label()}",
             f"\x1b[32mControl:\x1b[0m {self._control_label()}",
-            "\x1b[32mHelp:\x1b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset",
+            "\x1b[32mDemo:\x1b[0m Built-in commands only.",
             f"\x1b[33m{self._banner}\x1b[0m",
             "",
-            "\x1b[1mTranscript\x1b[0m",
         ]
         lines.extend(f"{entry.speaker:>7}: {entry.text}" for entry in self._transcript)
         lines.append("")
@@ -227,7 +225,7 @@ class ShellSessionConnector(SessionConnector):
         if action == "pause":
             self._paused = True
             self._banner = "Exclusive control active. Input is still accepted."
-            self._append("system", "control: hijack acquired")
+            self._append("system", "control: acquired")
         elif action == "resume":
             self._paused = False
             self._banner = "Exclusive control released."
@@ -268,7 +266,7 @@ class ShellSessionConnector(SessionConnector):
         self._input_mode = mode
         if mode == "open":
             self._paused = False
-        self._banner = f"Input mode set to {self._mode_label()}."
+        self._banner = "Try /nick Ada, then /say hello."
         self._append("system", f"mode: {self._mode_label()}")
         return [self._hello(), self._snapshot()]
 

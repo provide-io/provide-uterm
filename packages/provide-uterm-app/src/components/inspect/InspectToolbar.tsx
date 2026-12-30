@@ -30,7 +30,7 @@ export function InspectToolbar({ onToggleInspect, onToggleIntercept, filteredCou
 
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "8px 0", flexWrap: "wrap" }}>
-      <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)} style={{ padding: "4px 8px" }}>
+      <select aria-label="HTTP method" value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)} style={{ padding: "4px 8px" }}>
         <option value="">All Methods</option>
         {METHODS.map((m) => (
           <option key={m}>{m}</option>
@@ -38,6 +38,7 @@ export function InspectToolbar({ onToggleInspect, onToggleIntercept, filteredCou
       </select>
       <input
         type="text"
+        aria-label="Filter URL"
         placeholder="Filter URL..."
         value={urlFilter}
         onChange={(e) => setUrlFilter(e.target.value)}
@@ -48,6 +49,7 @@ export function InspectToolbar({ onToggleInspect, onToggleIntercept, filteredCou
       </span>
       <button
         type="button"
+        aria-pressed={inspectEnabled}
         onClick={onToggleInspect}
         style={{ padding: "4px 12px", fontWeight: inspectEnabled ? 700 : 400 }}
       >
@@ -55,12 +57,13 @@ export function InspectToolbar({ onToggleInspect, onToggleIntercept, filteredCou
       </button>
       <button
         type="button"
+        aria-pressed={interceptEnabled}
         onClick={onToggleIntercept}
         style={{ padding: "4px 12px", fontWeight: interceptEnabled ? 700 : 400 }}
       >
         Intercept: {interceptEnabled ? "ON" : "OFF"}
       </button>
-      <StatusBadge tone={statusTone}>{statusLabel}</StatusBadge>
+      <span role="status"><StatusBadge tone={statusTone}>{statusLabel}</StatusBadge></span>
     </div>
   );
 }

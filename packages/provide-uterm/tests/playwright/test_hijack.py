@@ -69,7 +69,7 @@ def _release_btn(page: Page) -> Locator:
 
 
 def _resync_btn(page: Page) -> Locator:
-    return page.get_by_role("button", name="⟳ Resync")
+    return page.get_by_role("button", name="Refresh")
 
 
 # ---------------------------------------------------------------------------
@@ -85,10 +85,10 @@ class TestWidgetInitialState:
         _navigate(page, base_url, worker_id)
 
         expect(_hijack_btn(page)).to_be_visible()
-        expect(_step_btn(page)).to_be_visible()
-        expect(_release_btn(page)).to_be_visible()
+        expect(_step_btn(page)).to_be_hidden()
+        expect(_release_btn(page)).to_be_hidden()
         expect(_resync_btn(page)).to_be_visible()
-        expect(page.get_by_role("button", name="Analyze")).to_be_visible()
+        expect(page.get_by_role("button", name="Analyze")).to_be_hidden()
         expect(page.locator("#kbdtoggle")).to_be_hidden()
 
     def test_hijack_button_disabled_when_no_worker(self, page: Page, hijack_server: tuple[str, object]) -> None:
@@ -101,8 +101,8 @@ class TestWidgetInitialState:
         wait_for_state(page, "window.__deepQuery('#statustext')?.textContent !== 'Connecting…'")
 
         expect(_hijack_btn(page)).to_be_disabled()
-        expect(_step_btn(page)).to_be_disabled()
-        expect(_release_btn(page)).to_be_disabled()
+        expect(_step_btn(page)).to_be_hidden()
+        expect(_release_btn(page)).to_be_hidden()
 
     def test_status_shows_worker_offline_when_no_worker(self, page: Page, hijack_server: tuple[str, object]) -> None:
         """Status text shows 'Offline' after hello with no worker connected."""
@@ -202,7 +202,7 @@ class TestHijackAcquireRelease:
             ctrl.stop()
 
     def test_buttons_after_hijack_acquired(self, page: Page, hijack_server: tuple[str, object]) -> None:
-        """After acquiring hijack: Step/Release enabled; Hijack disabled."""
+        """After acquiring hijack: Step/Release enabled; Hijack hidden."""
         base_url, _ = hijack_server
         worker_id = f"acq-btn-{_uid()}"
         ctrl = WorkerController(base_url, worker_id).start()
@@ -213,7 +213,7 @@ class TestHijackAcquireRelease:
 
             expect(_step_btn(page)).to_be_enabled(timeout=5000)
             expect(_release_btn(page)).to_be_enabled(timeout=2000)
-            expect(_hijack_btn(page)).to_be_disabled(timeout=2000)
+            expect(_hijack_btn(page)).to_be_hidden(timeout=2000)
         finally:
             ctrl.stop()
 
@@ -246,8 +246,8 @@ class TestHijackAcquireRelease:
             _release_btn(page).click()
 
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
-            expect(_step_btn(page)).to_be_disabled(timeout=2000)
-            expect(_release_btn(page)).to_be_disabled(timeout=2000)
+            expect(_step_btn(page)).to_be_hidden(timeout=2000)
+            expect(_release_btn(page)).to_be_hidden(timeout=2000)
         finally:
             ctrl.stop()
 
@@ -292,8 +292,7 @@ class TestInputSend:
             expect(page.locator(".mobile-keys")).to_be_visible()
             page.locator("#kbdtoggle").click()
             expect(page.locator(".mobile-keys")).to_be_hidden()
-            # .hijack-input-row must have class "visible"
-            wait_for_state(page, "window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
+            expect(page.locator("#inputfield")).to_be_hidden()
         finally:
             ctrl.stop()
 
@@ -308,6 +307,7 @@ class TestInputSend:
             _hijack_btn(page).click()
             expect(_step_btn(page)).to_be_enabled(timeout=5000)
 
+            page.locator("#kbdtoggle").click()
             # Wait for input row to appear
             wait_for_state(page, "window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
 
@@ -330,7 +330,8 @@ class TestInputSend:
             _navigate(page, base_url, worker_id)
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)
             _hijack_btn(page).click()
-            wait_for_state(page, "window.__deepQuery('.hijack-input-row')?.classList.contains('visible')")
+            page.locator("#kbdtoggle").click()
+            expect(page.locator("#inputfield")).to_be_visible()
 
             _release_btn(page).click()
 

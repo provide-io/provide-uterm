@@ -10,6 +10,7 @@ export interface EdgeIndicatorUser {
   range: { top: number; height: number };
   options: {
     isOwner?: boolean;
+    follow?: () => void;
     selection?: { top: number; height: number };
     pin?: number;
     name?: string;
@@ -69,6 +70,15 @@ export class EdgeIndicatorsElement extends LitElement {
       background: #fff;
       box-shadow: 0 0 3px 1px color-mix(in srgb, var(--dm-user-color, #fff) 70%, transparent);
     }
+    button.dm-edge-name {
+      cursor: pointer;
+      pointer-events: auto;
+      border: 0;
+      min-height: 24px;
+    }
+    button.dm-edge-name:hover, button.dm-edge-name:focus-visible {
+      outline: 2px solid var(--ut-info, #8acaff);
+    }
     .dm-edge-name {
       position: absolute;
       right: 6px;
@@ -113,7 +123,7 @@ export class EdgeIndicatorsElement extends LitElement {
     const center = range.top + range.height / 2;
     const peers = this.users.filter((u) => Math.abs(u.range.top + u.range.height / 2 - center) < 0.04);
     const barStyles = {
-      "--label-offset": `${(peers.indexOf(user) - (peers.length - 1) / 2) * 18}px`,
+      "--label-offset": `${(peers.indexOf(user) - (peers.length - 1) / 2) * 26}px`,
       right: `${slot * SLOT_STEP}px`,
       top: `${range.top * 100}%`,
       height: `${range.height * 100}%`,
@@ -124,7 +134,10 @@ export class EdgeIndicatorsElement extends LitElement {
       <div class=${classMap(barClasses)} style=${styleMap(barStyles)} data-user-id=${user.userId}>
         ${options.selection ? this._renderSelection(options.selection, range) : ""}
         ${options.pin !== undefined ? this._renderPin(options.pin, range) : ""}
-        ${options.name ? html`<span class="dm-edge-name" style=${styleMap({ display: this.namesVisible ? "" : "none" })}>${options.name}</span>` : ""}
+        ${options.name && this.namesVisible && options.follow
+          ? html`<button type="button" class="dm-edge-name" aria-label=${`Follow ${options.name}`}
+              title=${`Follow ${options.name}`} @click=${options.follow}>${options.name}</button>`
+          : options.name ? html`<span class="dm-edge-name" style=${styleMap({ display: this.namesVisible ? "" : "none" })}>${options.name}</span>` : ""}
       </div>
     `;
   }

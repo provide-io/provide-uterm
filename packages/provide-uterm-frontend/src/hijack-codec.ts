@@ -78,7 +78,6 @@ export interface FitAddonInstance {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-export const _RECONNECT_ANIM_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 export const _DLE = "\x10";
 export const _STX = "\x02";
 // Lowercase only: for a field of exactly eight zero-padded digits this is

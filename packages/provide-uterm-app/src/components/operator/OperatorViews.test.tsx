@@ -54,11 +54,23 @@ describe("operator workflow", () => {
   it("exposes both input modes and honors the disabled state", () => {
     const onChange = vi.fn();
     const { rerender } = render(<ModeToggle mode="hijack" onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Shared" }));
+    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
     expect(onChange).toHaveBeenCalledWith("open");
 
     rerender(<ModeToggle mode="open" disabled onChange={onChange} />);
-    expect(screen.getByRole("button", { name: "Exclusive" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "One at a time" })).toBeDisabled();
+  });
+
+  it("returns focus to the initiating control when Escape cancels", () => {
+    render(<OperatorSidebar sessionId="s/1" bootstrap={bootstrap} />);
+    const restart = screen.getByRole("button", { name: "Restart session" });
+    fireEvent.click(restart);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    expect(cancel).toHaveAccessibleDescription(/interrupts everyone/);
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    expect(restart).toHaveFocus();
+    expect(restartSession).not.toHaveBeenCalled();
   });
 
   it("renders lifecycle metadata and tags", () => {
@@ -73,10 +85,12 @@ describe("operator workflow", () => {
     vi.mocked(restartSession).mockReturnValue(new Promise(() => {}));
     render(<OperatorSidebar sessionId="s/1" bootstrap={bootstrap} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Shared" }));
+    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
     fireEvent.click(screen.getByRole("button", { name: "Analyze screen" }));
-    fireEvent.click(screen.getByRole("button", { name: "Clear runtime" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm clear" }));
     fireEvent.click(screen.getByRole("button", { name: "Restart session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm restart" }));
 
     expect(useSessionStore.getState().switchMode).toHaveBeenCalledWith("s/1", "open");
     expect(useSessionStore.getState().analyze).toHaveBeenCalledWith("s/1");

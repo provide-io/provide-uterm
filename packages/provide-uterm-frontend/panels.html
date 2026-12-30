@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="static/panels.css">
 </head>
 <body>
+  <a class="panels-skip" href="#panels-stage">Skip to panes</a>
   <div class="panels-shell">
     <header class="panels-topbar">
       <div class="brand-row">
@@ -19,37 +20,55 @@
       </div>
       <div class="topbar-actions">
         <span class="pane-count"><b id="panels-count">0</b> panes</span>
-        <button type="button" id="panels-nautilus" class="topbar-btn" title="Spiral a fresh VNC + terminal unit">
+        <button type="button" id="panels-nautilus" class="topbar-btn" title="Add a pair of panes in a spiral">
           + Split layout
         </button>
       </div>
     </header>
-    <nav id="director" aria-label="Nautilus controls">
-      <button id="layouts">Layouts</button>
-      <button id="tour">Tour</button>
+    <nav id="director" aria-label="Workspace controls" data-testid="workspace-controls">
+      <button id="layouts" aria-haspopup="dialog" aria-controls="presets">Layouts</button>
+      <span id="workspace-layout" data-testid="workspace-layout" role="status" hidden></span>
+      <button id="restore-layout" hidden></button>
+      <button id="next-pane" title="Focus each pane in turn. Escape returns to the grid.">Next pane</button>
+      <button id="tour" title="Show each pane for 3.5 seconds">Tour</button>
       <button id="capture" title="Sample visible terminal text and VNC images in this tab for up to 3 minutes">Record</button>
-      <button id="play" disabled>Play</button>
-      <input type="range" id="timeline" aria-label="Replay all panes" min="0" max="0" value="0" disabled>
-      <button id="live" disabled>Live</button>
-      <button id="discard" disabled>Clear</button>
-      <output id="stats"></output>
+      <button id="play" hidden disabled>Play</button>
+      <input type="range" id="timeline" hidden aria-label="Replay all panes" min="0" max="0" value="0" disabled>
+      <button id="live" hidden disabled>Live</button>
+      <button id="discard" hidden disabled>Clear</button>
+      <output id="stats" aria-live="off"></output>
+      <span id="workspace-status" class="panels-sr-only" role="status"></span>
     </nav>
-    <dialog id="presets">
+    <dialog id="presets" aria-labelledby="workspace-heading" data-testid="workspace-layouts">
       <form method="dialog">
-        <h2>Panel layouts</h2>
-        <p>Share this JSON or paste a layout. Slots follow your current source order, starting at 1. Labels are public.</p>
-        <label>Saved on this device <select id="saved"><option value="">Current layout</option></select></label>
-        <input id="preset-name" aria-label="Layout name" maxlength="48" placeholder="Layout name">
-        <textarea id="preset-json" aria-label="Layout JSON" spellcheck="false" maxlength="65536"></textarea>
-        <p>Applying reconnects panes and clears replay.</p>
-        <output id="problem" role="alert"></output>
-        <button type="button" id="save">Save locally</button>
+        <header>
+          <h2 id="workspace-heading">Workspace layouts</h2>
+          <button value="close" aria-label="Close layouts">Close</button>
+        </header>
+        <label>On this device <select id="saved"><option value="">Current layout</option></select></label>
         <button type="button" id="remove">Delete saved</button>
-        <button type="button" id="apply">Apply</button>
-        <button>Close</button>
+        <h3 id="starters-heading">Start with a layout</h3>
+        <p id="source-counts"></p>
+        <div id="starters" role="group" aria-labelledby="starters-heading" aria-describedby="source-counts"></div>
+        <p>Layouts arrange the sources in this link, in order. They don’t start programs or create sessions.</p>
+        <details>
+          <summary>Import or copy layout JSON</summary>
+          <textarea id="preset-json" aria-label="Layout JSON" spellcheck="false" maxlength="65536"></textarea>
+        </details>
+        <div class="workspace-save">
+          <label for="preset-name">Layout name</label>
+          <input id="preset-name" aria-describedby="problem" maxlength="48" placeholder="Incident review">
+          <button type="button" id="save">Save locally</button>
+        </div>
+        <p>Only the layout and public labels are saved. Keep secrets out of names and labels.</p>
+        <div id="problem" role="status"></div>
+        <footer>
+          <span id="apply-note">Applying reconnects panes and clears this tab’s replay.</span>
+          <button type="button" id="apply" aria-describedby="apply-note">Apply layout</button>
+        </footer>
       </form>
     </dialog>
-    <main id="panels-stage" class="panels-stage" aria-label="Tiled VNC and terminal panes"></main>
+    <main id="panels-stage" tabindex="-1" data-testid="workspace-stage" class="panels-stage" aria-label="Tiled VNC and terminal panes"></main>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js" integrity="sha384-f/1U6Z9wM4D71a5eRXEZnyOTMOvjqxr2XLwh+Go1OvIl3L3tOcvUrzudnhbECwl4" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js" integrity="sha384-txoiwu4RR2GD3qySbaj+BbzibkLbSJRcfqGYMu6z1EqHil4A2dyBiBW5dlacG6OR" crossorigin="anonymous"></script>

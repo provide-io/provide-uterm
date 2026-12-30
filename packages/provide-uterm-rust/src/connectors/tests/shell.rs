@@ -169,6 +169,6 @@ async fn the_cursor_is_behind_the_last_line() {
         .await
         .expect("input");
     let cursor = connector.snapshot().cursor;
-    // Thirteen lines, three of them broken in two.
-    assert_eq!((cursor.x, cursor.y), (4, 15));
+    // Eleven lines, three of them broken in two.
+    assert_eq!((cursor.x, cursor.y), (4, 13));
 }

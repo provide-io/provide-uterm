@@ -37,25 +37,38 @@
   margin-bottom: 12px;
 }
 
+.welcome {
+  margin-block: clamp(2rem, 11vh, 8rem);
+  max-width: 38rem;
+}
+.welcome h2 {
+  font-size: clamp(24px, 4vw, 36px);
+  letter-spacing: -0.04em;
+}
+.welcome p {
+  margin: 12px 0 20px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.choices, .metricGrid, .metricGrid > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 .metricGrid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1px;
-  margin-bottom: 28px;
-  border: 1px solid var(--border-primary);
-  background: var(--border-primary);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
+  margin-bottom: 24px;
+  gap: 8px 20px;
 }
-
 .metricGrid > div {
-  border-radius: 0;
+  gap: 6px;
+  padding: 0;
+  background: transparent;
+  border: none;
 }
-
-@media (max-width: 640px) {
-  .metricGrid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.metricGrid > div > div {
+  margin: 0;
+  font-size: 14px;
 }
 
 .listHeader {

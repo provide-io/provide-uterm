@@ -27,9 +27,9 @@ def check_hosted_turns(a: Page, b: Page) -> None:
 
     controls = b.get_by_role("button", name="Controls", exact=True)
     controls.click()
-    expect(b.get_by_role("button", name="Exclusive")).to_be_visible()
+    expect(b.get_by_role("button", name="One at a time")).to_be_visible()
     controls.click()
-    expect(b.get_by_role("button", name="Exclusive")).to_be_hidden()
+    expect(b.get_by_role("button", name="One at a time")).to_be_hidden()
 
     a.locator("uterm-session").evaluate("e => e.terminal.focus()")
     a.keyboard.insert_text("hosted")
@@ -39,6 +39,23 @@ def check_hosted_turns(a: Page, b: Page) -> None:
           const t = document.querySelector('uterm-session').terminal;
           const buf = t.buffer.active;
           return buf.viewportY > 0 && buf.getLine(buf.length - 2)?.translateToString().includes('done-hosted');
+        }""")
+
+    # A late PTY size report can still reflow the last line after it appears.
+    # Wait for a stable buffer and fitted rows before choosing a fractional row.
+    for page in (a, b):
+        page.evaluate("""async () => {
+          await document.fonts.ready;
+          const t = document.querySelector('uterm-session').terminal;
+          const snapshot = () => [t.cols, t.rows, t.buffer.active.length, t.buffer.active.viewportY].join();
+          let last = snapshot(), since = performance.now();
+          for (let i = 0; i < 120; ++i) {
+            await new Promise(requestAnimationFrame);
+            const now = snapshot();
+            if (last !== now) { last = now; since = performance.now(); }
+            if (performance.now() - since >= 200) return;
+          }
+          throw new Error("Terminal size did not settle");
         }""")
 
     # The two screens can have different scrollback lengths. Wait for the
@@ -51,6 +68,21 @@ def check_hosted_turns(a: Page, b: Page) -> None:
     b.wait_for_function("""() => {
       const buffer = document.querySelector('uterm-session').terminal.buffer.active;
       return Math.abs(buffer.viewportY - buffer.length / 4) <= 2;
+    }""")
+
+    b.locator('.dm-avatar-wrap[title*="jules"]').click()
+    b.get_by_text("Follow view", exact=True).click()
+    expect(b.get_by_text("Following jules", exact=True)).to_be_visible()
+    a.locator("uterm-session").evaluate("e => e.terminal.scrollToLine(Math.round(e.terminal.buffer.active.length / 8))")
+    b.wait_for_function("""() => {
+      const buffer = document.querySelector('uterm-session').terminal.buffer.active;
+      return Math.abs(buffer.viewportY - buffer.length / 8) <= 2;
+    }""")
+    b.locator("#returnlive").click()
+    expect(b.get_by_text("Following jules", exact=True)).to_be_hidden()
+    b.wait_for_function("""() => {
+      const buffer = document.querySelector('uterm-session').terminal.buffer.active;
+      return buffer.viewportY === buffer.baseY;
     }""")
 
     me = b.locator('.dm-avatar-wrap[title*="lee"]')

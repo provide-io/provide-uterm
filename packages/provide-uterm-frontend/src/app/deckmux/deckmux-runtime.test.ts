@@ -229,7 +229,10 @@ describe("DeckMux keyboard interaction", () => {
     const alice = bar.getAvatarElement("u1")!;
     const mina = bar.getAvatarElement("u2")!;
     expect(alice.tagName).toBe("BUTTON");
-    expect(alice.getAttribute("aria-label")).toContain("Alice Smith, you, operator, current turn");
+    expect(alice.hasAttribute("aria-label")).toBe(false);
+    expect(alice.querySelector(".dm-spoken-name")?.textContent).toBe("Alice Smith");
+    expect(alice.getAttribute("title")).toContain("Alice Smith, you, operator, current turn");
+    expect(alice.getAttribute("aria-description")).toContain("operator, current turn");
     expect(root.querySelector('[role="status"]')?.textContent).toContain("Your turn");
     alice.focus();
     const press = (key: string) => root.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));

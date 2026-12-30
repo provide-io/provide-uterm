@@ -30,7 +30,7 @@ export function InspectList({ exchanges, selected, onSelect }: InspectListProps)
   const prevCountRef = useRef(exchanges.length);
 
   useEffect(() => {
-    if (exchanges.length > prevCountRef.current && listRef.current) {
+    if (exchanges.length > prevCountRef.current && listRef.current && !listRef.current.contains(document.activeElement)) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
     prevCountRef.current = exchanges.length;
@@ -51,6 +51,7 @@ export function InspectList({ exchanges, selected, onSelect }: InspectListProps)
           <button
             type="button"
             key={ex.id}
+            aria-pressed={isSelected}
             onClick={() => onSelect(ex.id)}
             style={{
               display: "flex",

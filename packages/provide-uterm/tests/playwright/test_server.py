@@ -26,7 +26,7 @@ class TestReferenceServerPages:
         page.goto(f"{reference_server}/app/", wait_until="domcontentloaded")
 
         expect(page.get_by_role("link", name="uTerm home")).to_be_visible(timeout=5000)
-        expect(page.get_by_role("link", name="Operate").first).to_be_visible(timeout=5000)
+        expect(page.get_by_role("link", name="Manage").first).to_be_visible(timeout=5000)
         expect(page.get_by_role("link", name="Replay").first).to_be_visible(timeout=5000)
         expect(page.get_by_role("link", name="Quick connect")).to_be_visible(timeout=5000)
         expect(page.get_by_role("button", name="Refresh")).to_be_visible(timeout=5000)
@@ -37,18 +37,25 @@ class TestReferenceServerPages:
         expect(page.get_by_text("Quick connect")).to_be_visible(timeout=5000)
         expect(page.get_by_role("link", name="Dashboard")).to_be_visible(timeout=5000)
 
-        # Telnet is the default: host/port visible, no SSH credentials
+        # SSH is the default. Telnet hides the SSH credentials and warns about plain text.
         host_input = page.get_by_role("textbox", name="Host")
         expect(host_input).to_be_visible(timeout=5000)
 
-        # Switch to SSH: host visible, SSH credentials visible
+        expect(page.get_by_role("textbox", name="Username")).to_be_visible(timeout=2000)
+        page.get_by_role("combobox", name="Transport").select_option("telnet")
+        expect(page.get_by_role("textbox", name="Username")).to_be_hidden(timeout=2000)
+        expect(page.get_by_text("Telnet sends data", exact=False)).to_be_visible(timeout=2000)
+
+        # Switch back to SSH.
         page.get_by_role("combobox", name="Transport").select_option("ssh")
         expect(host_input).to_be_visible(timeout=2000)
         expect(page.get_by_role("textbox", name="Username")).to_be_visible(timeout=2000)
 
-        # Switch to uTerm Shell: host disabled (shows "(local)")
+        # Switch to the built-in demo shell.
         page.get_by_role("combobox", name="Transport").select_option("shell")
         expect(page.get_by_role("textbox", name="Username")).to_be_hidden(timeout=2000)
+
+        expect(host_input).to_be_disabled()
 
         # Connect button present
         expect(page.get_by_role("button", name="Connect")).to_be_visible(timeout=2000)
@@ -70,7 +77,24 @@ class TestReferenceServerPages:
         expect(page.get_by_text("uTerm Shell").first).to_be_visible(timeout=5000)
         expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
         expect(page.get_by_role("button", name="Take control")).to_have_count(0)
-        expect(page.locator("#inputfield")).to_be_visible(timeout=5000)
+        editor = page.get_by_role("textbox", name="Demo command")
+        expect(editor).to_be_visible()
+        editor.fill("/status")
+        editor.press("Enter")
+        expect(page.locator(".xterm-rows")).to_contain_text("Session status printed below.")
+        expect(editor).to_be_focused()
+
+    def test_session_menu_on_a_narrow_screen(self, page: Page, reference_server: str) -> None:
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.goto(_user_url(reference_server), wait_until="domcontentloaded")
+        opener = page.get_by_role("button", name="Session options for uTerm Shell")
+        opener.click()
+        expect(page.get_by_role("link", name="Manage session")).to_be_visible()
+        expect(page.get_by_role("link", name="Open in Panels")).to_be_in_viewport()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        expect(opener).to_have_attribute("aria-expanded", "false")
 
     def test_session_page_stays_on_the_socket_it_opened(self, page: Page, reference_server: str) -> None:
         sockets: list[str] = []
@@ -87,15 +111,15 @@ class TestReferenceServerPages:
     def test_operator_page_can_switch_modes_and_hijack(self, page: Page, reference_server: str) -> None:
         page.goto(_operator_url(reference_server), wait_until="domcontentloaded")
 
-        expect(page.get_by_role("button", name="Exclusive")).to_be_visible(timeout=5000)
-        page.get_by_role("button", name="Exclusive").click()
+        expect(page.get_by_role("button", name="One at a time")).to_be_visible(timeout=5000)
+        page.get_by_role("button", name="One at a time").click()
         expect(page.get_by_role("button", name="Take control")).to_be_visible(timeout=5000)
         expect(page.locator("#statustext")).to_have_text("Connected (watching)", timeout=5000)
 
         page.get_by_role("button", name="Take control").click()
         expect(page.locator("#statustext")).to_have_text("You have control", timeout=5000)
 
-        page.get_by_role("button", name="Shared").click()
+        page.get_by_role("button", name="Everyone").click()
         expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
 
     def test_replay_page_loads_events_and_navigation_works(self, page: Page, reference_server: str) -> None:
@@ -121,6 +145,11 @@ class TestReferenceServerPages:
         # Navigate to first event and verify counter shows 1
         page.get_by_role("button", name="First event").click()
         expect(page.get_by_text("Event 1 of")).to_be_visible(timeout=5000)
+
+        # Reload should return to the saved event without starting playback.
+        page.reload(wait_until="domcontentloaded")
+        expect(page.get_by_text("Event 1 of")).to_be_visible(timeout=5000)
+        expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible(timeout=5000)
 
         # Navigate forward
         page.get_by_role("button", name="Next event").click()

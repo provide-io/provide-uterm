@@ -13,15 +13,16 @@
  *   vnc  = comma list of `workerId~hijackId~targetId` triples (VNC pane pool)
  *   term = comma list of `workerId~role` pairs (terminal pane pool; role=browser)
  *   fill=terminal also fills empty VNC slots when only terminal sources exist.
+ *   arrange=grid opens three or four terminal-only fill sources together.
  *   Panes round-robin through each pool, so one entry = shared, many = fan-out.
  */
 
+import { mountCommands } from "./commands.js";
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT } from "./connection-events.js";
-import { parseLayout, serializeLayout, type Binding } from "./panel-layout.js";
+import { DesktopPointers } from "./desktop-pointers.js";
 import { Director } from "./panel-director.js";
-import { SharedLocation } from "./shared-location.js";
+import { type Binding, parseLayout, serializeLayout } from "./panel-layout.js";
 import { PanelPresence } from "./panel-presence.js";
-import { registerTerminalElement } from "./terminal-element.js";
 import {
   closeLeaf,
   collectLeaves,
@@ -32,7 +33,10 @@ import {
   type Node,
   nautilusAdd,
   splitLeaf,
+  unit,
 } from "./panels-model.js";
+import { SharedLocation } from "./shared-location.js";
+import { registerTerminalElement } from "./terminal-element.js";
 import { attachVnc, type VncAttachHandle, type VncStatusState } from "./vnc-page.js";
 
 registerTerminalElement();
@@ -99,9 +103,26 @@ export class PanelsPage {
     this.termPool = pools.term;
     this.terminalFill =
       !pools.vnc.length && pools.term.length > 0 && new URLSearchParams(search).get("fill") === "terminal";
-    this.layout = initialLayout(this.mkId);
+    const count = this.termPool.length;
+    // Preserve the two-pane default for existing multi-source links.
+    if (this.terminalFill && (count === 3 || count === 4) && new URLSearchParams(search).get("arrange") === "grid") {
+      this.layout = {
+        kind: "split",
+        id: this.mkId(),
+        dir: "col",
+        ratio: 0.5,
+        first: unit(this.mkId),
+        second: count === 4 ? unit(this.mkId) : { kind: "leaf", id: this.mkId(), pane: "terminal" },
+      };
+    } else {
+      this.layout = initialLayout(this.mkId);
+    }
     this.render();
     (window as unknown as { utermPanels?: PanelsPage }).utermPanels = this;
+  }
+
+  get sourceCounts() {
+    return { terminal: this.termPool.length, vnc: this.vncPool.length };
   }
 
   get leafCount(): number {
@@ -172,6 +193,17 @@ export class PanelsPage {
     return s;
   }
 
+  private readonly pointers = new Map<string, DesktopPointers>();
+
+  private pointersFor(worker: string) {
+    let group = this.pointers.get(worker);
+    if (!group) {
+      group = new DesktopPointers();
+      this.pointers.set(worker, group);
+    }
+    return group;
+  }
+
   private mountVnc(leaf: Leaf): MountedPane {
     const el = document.createElement("div");
     el.className = "pane pane-vnc";
@@ -185,15 +217,34 @@ export class PanelsPage {
     screen.className = "pane-screen";
     el.append(bar, screen);
     let handle: VncAttachHandle | null = null;
+    let detach: (() => void) | undefined;
     if (src) {
       handle = attachVnc(
         screen,
         { workerId: src.workerId, hijackId: src.hijackId, targetId: src.targetId, viewOnly: false, token: null },
         // Connection errors may contain the whole URL, including the lease.
-        { onStatus: status },
+        {
+          onStatus: (state) => {
+            status(state);
+            detach?.();
+            // Independent VNC leases can share one presence-enabled terminal.
+            // With multiple terminals only a matching worker is unambiguous.
+            const channel = this.termPool.length === 1 ? this.termPool[0]?.workerId : src.workerId;
+            detach =
+              state === "connected" && channel
+                ? this.pointersFor(channel).attach(screen, bar, src.targetId, channel)
+                : undefined;
+          },
+        },
       );
     }
-    return { el, dispose: () => handle?.disconnect() };
+    return {
+      el,
+      dispose: () => {
+        detach?.();
+        handle?.disconnect();
+      },
+    };
   }
 
   private mountTerminal(leaf: Leaf): MountedPane {
@@ -216,29 +267,35 @@ export class PanelsPage {
       const w = document.createElement("uterm-terminal");
       const preferences = document.createElement("button");
       preferences.className = "pane-preferences";
+      preferences.dataset.testid = "pane-settings";
+      preferences.setAttribute("aria-expanded", "false");
       preferences.textContent = "⚙";
       preferences.title = `Terminal settings for ${src.workerId}`;
       preferences.setAttribute("aria-label", preferences.title);
       preferences.onclick = () => w.querySelector<HTMLButtonElement>(".gear-btn")?.click();
       bar.insertBefore(preferences, bar.querySelector(".pane-btn"));
-      const people = new PanelPresence(bar, host);
       const location = new SharedLocation(w, el);
+      const people = new PanelPresence(bar, host, location);
+      const pointers = this.pointersFor(src.workerId);
       w.config = {
         wsUrl: `/ws/${src.role}/${src.workerId}/term`,
         title: src.workerId,
         onPresenceMessage: (msg) => {
-          people.receive(msg);
+          pointers.receive(w, msg);
           location.receive(msg);
+          people.receive(msg);
         },
       };
       w.addEventListener(UTERM_CONNECTION_EVENT, ({ detail }) => {
         if (!detail.connected) {
+          pointers.disconnect(w);
           people.reset();
           location.reset();
         }
         status(detail.connected ? "connected" : "disconnected");
       });
       w.addEventListener(UTERM_CLOSE_EVENT, ({ detail }) => {
+        pointers.disconnect(w);
         people.reset();
         location.reset();
         status(detail.willReconnect ? "connecting" : "disconnected");
@@ -248,6 +305,7 @@ export class PanelsPage {
       return {
         el,
         dispose: () => {
+          pointers.disconnect(w);
           location.reset();
           window.clearTimeout(timer);
         },
@@ -260,6 +318,9 @@ export class PanelsPage {
     const bar = document.createElement("div");
     bar.className = "pane-bar";
     const number = ++this.paneNumber;
+    el.dataset.testid = `workspace-pane-${number}`;
+    el.tabIndex = -1;
+    bar.dataset.testid = "pane-controls";
     const view = document.createElement("span");
     view.className = "pane-number";
     view.textContent = `#${number}`;
@@ -293,6 +354,9 @@ export class PanelsPage {
     el.setAttribute("aria-label", bar.title);
     const badge = document.createElement("span");
     badge.className = "pane-badge";
+    badge.dataset.testid = "pane-connection";
+    badge.id = `connection-${leaf.id}`;
+    el.setAttribute("aria-describedby", badge.id);
     const status = (state: VncStatusState) => {
       el.dataset.state = state;
       badge.textContent = state.charAt(0).toUpperCase() + state.slice(1);
@@ -301,11 +365,13 @@ export class PanelsPage {
     if (!src) badge.textContent = `no ${kind.toLowerCase()} source`;
     const splitBtn = document.createElement("button");
     splitBtn.className = "pane-btn";
+    splitBtn.dataset.testid = "pane-split";
     splitBtn.title = "Split this pane";
     splitBtn.textContent = "⊞";
     splitBtn.addEventListener("click", () => this.splitPane(leaf.id));
     const closeBtn = document.createElement("button");
-    closeBtn.className = "pane-btn";
+    closeBtn.className = "pane-btn pane-close";
+    closeBtn.dataset.testid = "pane-close";
     closeBtn.title = "Close this pane";
     closeBtn.textContent = "×";
     closeBtn.addEventListener("click", () => this.closePane(leaf.id));
@@ -326,6 +392,20 @@ export class PanelsPage {
         !this.terminalFill && (leaf.pane === "vnc" || (this.termPool.length === 0 && this.vncPool.length > 0));
       mounted = asVnc ? this.mountVnc(leaf) : this.mountTerminal(leaf);
       this.panes.set(leaf.id, mounted);
+    }
+    if (!mounted.el.querySelector(".pane-name, .empty-source")) {
+      const message = document.createElement("div");
+      message.className = "empty-source";
+      const kind = mounted.el.classList.contains("pane-vnc") ? "a desktop" : "a terminal";
+      message.textContent = `Open a Panels link that includes ${kind} to use this pane.`;
+      if (this.termPool.length || this.vncPool.length) {
+        const choose = document.createElement("button");
+        choose.type = "button";
+        choose.textContent = "Choose another layout";
+        choose.onclick = () => document.getElementById("layouts")?.click();
+        message.append(choose);
+      }
+      mounted.el.querySelector(".pane-screen")?.append(message);
     }
     return mounted.el;
   }
@@ -349,6 +429,9 @@ export class PanelsPage {
   }
 
   private render(): void {
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.stage.contains(active) ? active : null;
+    const index = Array.from(this.stage.querySelectorAll(".pane")).findIndex((pane) => pane.contains(focused));
     this.stage.dispatchEvent(new Event("panels-reset"));
     // Dispose panes whose leaves no longer exist (moved-out DOM keeps live ones).
     const live = new Set(collectLeaves(this.layout).map((l) => l.id));
@@ -358,10 +441,23 @@ export class PanelsPage {
         this.panes.delete(id);
       }
     }
+    for (const [id] of this.bindings) {
+      if (!live.has(id)) this.bindings.delete(id);
+    }
     const tree = this.buildNode(this.layout);
     this.stage.replaceChildren(tree);
+    for (const { el } of this.panes.values()) {
+      const close = el.querySelector<HTMLButtonElement>(".pane-close");
+      if (close) close.disabled = this.panes.size === 1;
+    }
     this.stage.dispatchEvent(new Event("panels-ready"));
     if (this.countEl) this.countEl.textContent = String(this.leafCount);
+    // Reparenting the split tree clears focus even when its original control survives.
+    if (index >= 0 && focused) {
+      const panes = this.stage.querySelectorAll<HTMLElement>(".pane");
+      if (focused.isConnected && !focused.matches(":disabled") && !focused.closest("[hidden],[inert]")) focused.focus();
+      else panes[Math.min(index, panes.length - 1)]?.focus();
+    }
   }
 }
 
@@ -372,6 +468,7 @@ function boot(): void {
   const page = new PanelsPage(stage);
   const controls = document.getElementById("director");
   if (controls) new Director(stage, controls, page);
+  mountCommands(document.querySelector(".panels-topbar"));
   document.getElementById("panels-nautilus")?.addEventListener("click", () => page.nautilus());
 }
 

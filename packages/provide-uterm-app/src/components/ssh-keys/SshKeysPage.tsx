@@ -55,8 +55,8 @@ export function SshKeysPage({ bootstrap }: SshKeysPageProps) {
   return (
     <PageShell>
       <AppHeader bootstrap={bootstrap} crumbs={[{ label: "SSH keys" }]} />
-      <main className={styles.content}>
-        <p className={styles.lead}>With a key that is registered here you can open your sessions with ssh.</p>
+      <main id="ut-main" tabIndex={-1} className={styles.content}>
+        <p className={styles.lead}>Open your uTerm sessions from an SSH client through the gateway. Register your public key here and keep the private key on your device.</p>
         {error && (
           <div role="alert" className={styles.error}>
             {error}
@@ -64,7 +64,7 @@ export function SshKeysPage({ bootstrap }: SshKeysPageProps) {
         )}
 
         <h1 className="section-label">Your keys</h1>
-        {keys === null && !error && <p className={styles.empty}>Loading…</p>}
+        {keys === null && !error && <p role="status" className={styles.empty}>Loading…</p>}
         {keys?.length === 0 && <p className={styles.empty}>No key is registered yet. Add the first one below.</p>}
         {keys && keys.length > 0 && (
           <ul className={styles.list}>

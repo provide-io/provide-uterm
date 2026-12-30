@@ -17,10 +17,11 @@
     </div>
   </header>
   <main>
-    <div id="vnc-screen" class="vnc-screen" aria-label="Remote desktop"></div>
+    <div id="vnc-screen" role="group" data-testid="vnc-screen" class="vnc-screen" aria-label="Remote desktop"></div>
     <section class="handoff">
       <h2>Open a desktop session</h2>
       <p>Use the VNC link from your active session. It tells uTerm which desktop to open and what you can control.</p>
+      <p>Joining someone else? Ask the host for the desktop link. A terminal link alone won’t open the desktop.</p>
       <details>
         <summary>What does the link need?</summary>
         <p>Include the session (<code>worker_id</code>), active lease (<code>hijack_id</code>) and desktop (<code>target_id</code>).</p>

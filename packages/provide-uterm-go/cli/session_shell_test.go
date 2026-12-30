@@ -38,7 +38,7 @@ func TestAShellSessionIsADemonstration(t *testing.T) {
 			made[name] = id
 		}
 		for name, id := range made {
-			if !s.eventually(func() bool { return strings.Contains(screen(id), "Input mode set to Shared input.") }) {
+			if !s.eventually(func() bool { return strings.Contains(screen(id), "mode: Shared input") }) {
 				t.Errorf("%s: %q", name, screen(id))
 			}
 			if _, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil); !errors.Is(err, syscall.ECHILD) {
@@ -56,7 +56,7 @@ func TestAShellSessionIsADemonstration(t *testing.T) {
 		s.do(ask{path: "/api/sessions/s1/mode", body: document{"input_mode": "hijack"}})
 		taken := s.do(ask{path: lease + "acquire", body: document{}})
 		held, _ := taken.object["hijack_id"].(string)
-		if held == "" || !s.eventually(func() bool { return strings.Contains(screen("s1"), "Paused for hijack") }) {
+		if held == "" || !s.eventually(func() bool { return strings.Contains(screen("s1"), "Under operator control") }) {
 			t.Fatalf("a lease: %d %s\n%s", taken.status, taken.body, screen("s1"))
 		}
 		s.do(ask{path: lease + held + "/send", body: document{"keys": "/nick ada\r"}})
@@ -82,7 +82,7 @@ func TestAShellSessionIsADemonstration(t *testing.T) {
 			t.Errorf("typed /mode open: %v\n%s", err, screen("s1"))
 		}
 		_ = link.Connected()
-		if !s.eventually(mode("Exclusive hijack")) {
+		if !s.eventually(mode("One person at a time")) {
 			t.Errorf("connected again: %s", screen("s1"))
 		}
 		return nil

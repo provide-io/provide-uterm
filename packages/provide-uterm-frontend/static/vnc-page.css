@@ -61,9 +61,8 @@ footer { border-top: 1px solid var(--ut-line); font: 12px var(--ut-mono); color:
   align-items: center;
   justify-content: center;
   background: var(--ut-bg) !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+  outline: 1px solid var(--ut-line);
+  outline-offset: -1px;
   overflow: hidden !important;
   margin: 0 !important;
   padding: 0 !important;

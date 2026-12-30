@@ -52,18 +52,25 @@ def _navigate_example(page: Page, base_url: str) -> None:
     page.goto(_example_url(base_url), wait_until="domcontentloaded")
 
 
+def _send_text(page: Page, text: str) -> None:
+    field = page.locator("#inputfield")
+    if not field.is_visible():
+        page.locator("#kbdtoggle").click()
+    field.fill(text + "\\r")
+    page.get_by_role("button", name="Send").click()
+
+
 class TestExamplePageSingleBrowser:
     def test_hijacked_input_updates_example_state_and_analysis(self, page: Page, example_server: str) -> None:
         _example_reset(example_server, mode="hijack")
 
         _navigate_example(page, example_server)
-        expect(page.locator("#demo-session-status")).to_contain_text("provide-shell", timeout=5000)
+        expect(page.locator("#demo-session-status")).to_have_attribute("title", "provide-shell", timeout=5000)
         expect(page.get_by_role("button", name="Take control")).to_be_enabled(timeout=5000)
         page.get_by_role("button", name="Take control").click()
         expect(page.locator("#statustext")).to_have_text("You have control", timeout=5000)
 
-        page.locator("#inputfield").fill("hello from playwright\n")
-        page.get_by_role("button", name="Send").click()
+        _send_text(page, "hello from playwright")
 
         state = _wait_for_example_state(
             example_server,
@@ -98,14 +105,14 @@ class TestExamplePageSingleBrowser:
         expect(page.locator("#statustext")).to_have_text("You have control", timeout=5000)
 
         for command in ("/help", "/mode open", "/mode hijack"):
-            page.locator("#inputfield").fill(command + "\n")
-            page.get_by_role("button", name="Send").click()
+            _send_text(page, command)
+            if command == "/mode open":
+                expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
 
         expect(page.get_by_role("button", name="Take control")).to_be_enabled(timeout=5000)
         page.get_by_role("button", name="Take control").click()
         expect(page.locator("#statustext")).to_have_text("You have control", timeout=5000)
-        page.locator("#inputfield").fill("/clear\n")
-        page.get_by_role("button", name="Send").click()
+        _send_text(page, "/clear")
 
         state = _wait_for_example_state(
             example_server,
@@ -130,6 +137,8 @@ class TestExamplePageTwoBrowsers:
             _navigate_example(page2, example_server)
             expect(page2.locator("#statustext")).to_have_text("Someone else has control", timeout=5000)
             expect(page2.get_by_role("button", name="Take control")).to_be_disabled(timeout=5000)
+            expect(page.locator("#demo-session-note")).to_contain_text("Choose Release")
+            expect(page2.locator("#demo-session-note")).to_contain_text("You can watch")
 
             page.get_by_role("button", name="Release").click()
             expect(page2.get_by_role("button", name="Take control")).to_be_enabled(timeout=5000)
@@ -147,20 +156,18 @@ class TestExamplePageTwoBrowsers:
         _navigate_example(page, example_server)
         page.select_option("#demo-mode", "open")
         page.locator("#demo-apply").click()
-        expect(page.locator("#demo-session-status")).to_contain_text("open", timeout=5000)
+        expect(page.locator("#demo-session-status")).to_contain_text("Shared input", timeout=5000)
 
         ctx2 = browser.new_context()  # type: ignore[attr-defined]
         page2 = ctx2.new_page()
         try:
             _navigate_example(page2, example_server)
-            expect(page2.locator("#demo-session-status")).to_contain_text("open", timeout=5000)
+            expect(page2.locator("#demo-session-status")).to_contain_text("Shared input", timeout=5000)
             expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
             expect(page2.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
 
-            page.locator("#inputfield").fill("from first browser\n")
-            page.get_by_role("button", name="Send").click()
-            page2.locator("#inputfield").fill("from second browser\n")
-            page2.get_by_role("button", name="Send").click()
+            _send_text(page, "from first browser")
+            _send_text(page2, "from second browser")
 
             state = _wait_for_example_state(
                 example_server,

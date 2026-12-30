@@ -3,8 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { LitElement, type PropertyValues, html } from "lit";
-import { property } from "lit/decorators.js";
+import { html, LitElement, type PropertyValues } from "lit";
+import { property, state } from "lit/decorators.js";
+import { ConnectionEvents, closeInfo } from "./connection-events.js";
+import { demoInput, editDemo, isDemo } from "./demo-input.js";
+import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
+import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
+import { whenClosed } from "./socket-refusal.js";
+import { installTerminalAccess } from "./terminal-access.js";
+import { safeLinkHandler } from "./terminal-links.js";
 import {
   buildSettingsPanelHtml,
   DEFAULTS,
@@ -13,12 +20,15 @@ import {
   type TerminalConfig,
   type TerminalSettings,
 } from "./terminal-settings.js";
-import { applyColors, applyThemeClasses, asThemeName, terminalPalette, lightTerminalPalette, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
-import { ConnectionEvents, closeInfo } from "./connection-events.js";
-import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
-import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
-import { whenClosed } from "./socket-refusal.js";
-import { safeLinkHandler } from "./terminal-links.js";
+import {
+  applyColors,
+  applyThemeClasses,
+  asThemeName,
+  lightTerminalPalette,
+  THEME_DEFAULTS,
+  type ThemeName,
+  terminalPalette,
+} from "./terminal-themes.js";
 
 const ACK_THROTTLE_MS = 100;
 
@@ -84,6 +94,7 @@ export class TerminalElement extends LitElement {
   @property({ type: Object }) config: TerminalConfig = {};
   @property({ type: Boolean }) connected = false;
 
+  @state() private demo = false;
   private uid = ++instanceCount;
   private term: XtermTerminal | null = null;
   private fitAddon: FitAddonInstance | null = null;
@@ -109,6 +120,8 @@ export class TerminalElement extends LitElement {
   override createRenderRoot() {
     return this; // Render to light DOM to avoid shadow boundary issues with xterm
   }
+
+  private removeTerminalAccess: (() => void) | undefined;
 
   override connectedCallback() {
     super.connectedCallback();
@@ -162,6 +175,7 @@ export class TerminalElement extends LitElement {
         <div class="screen-inset">
           <div class="terminal-div" id="terminalDiv-${this.uid}"></div>
         </div>
+        ${this.demo && this.connected ? demoInput((text) => this.sendData(text)) : ""}
         <div class="frame-statusbar">
           <span>ANSI Terminal</span>
           <div class="frame-statusbar-right">
@@ -407,6 +421,7 @@ export class TerminalElement extends LitElement {
 
     const terminalDiv = this.q<HTMLElement>("terminalDiv");
     this.term.open(terminalDiv);
+    this.removeTerminalAccess = installTerminalAccess(terminalDiv, this.term);
     this.fitAddon = new window.FitAddon.FitAddon();
     this.term.loadAddon(this.fitAddon);
     requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols));
@@ -415,7 +430,7 @@ export class TerminalElement extends LitElement {
     this.resizeObserver = new ResizeObserver(() => this.fitWithMinCols(this.settings.cols));
     this.resizeObserver.observe(terminalDiv);
 
-    this.term.focus();
+    if (!this.closest(".pane")) this.term.focus();
     this.term.onScroll?.(() => this.dispatchEvent(new Event("viewport-change")));
     this.term.onData((data) => this.handleTerminalInput(data));
 
@@ -464,6 +479,12 @@ export class TerminalElement extends LitElement {
 
   private handleTerminalInput(data: string): void {
     if (!data || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (this.demo) editDemo(this, data);
+    else this.sendData(data);
+  }
+
+  private sendData(data: string): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
     // Encode as a control-channel data frame (type=input). Plain text without
     // DLE is wire-identical to encodeDataFrame, but framing keeps mixed
     // streams correct when keys contain DLE.
@@ -558,16 +579,19 @@ export class TerminalElement extends LitElement {
         // type=term as terminal data). Control frames carry hello/hijack_state
         // and also snapshot (and any type=term still sent as control JSON).
         if (frame.type === "data") {
+          this.demo = false;
           this.writeData(frame.data);
           continue;
         }
         const msg = frame.control;
         const mtype = typeof msg.type === "string" ? msg.type : "";
         if (mtype === "term") {
+          this.demo = false;
           const data = typeof msg.data === "string" ? msg.data : "";
           if (data) this.writeData(data);
         } else if (mtype === "snapshot") {
           const screen = typeof msg.screen === "string" ? msg.screen : "";
+          this.demo = isDemo(msg.prompt_detected, screen);
           // Soft reset + home, then paint screen (same as session-element),
           // then put the cursor where the live stream resumes from.
           this.writeData(SNAPSHOT_PREAMBLE);
@@ -647,6 +671,10 @@ export class TerminalElement extends LitElement {
     return { top, rows, total: active.baseY + rows };
   }
 
+  public publishDesktopPin(pin: { desktop: string; x: number; y: number } | null) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encodeWsFrame({ type: "presence_update", pin }));
+  }
+
   public publishViewport(visible: boolean) {
     const v = this.viewport();
     if (!v || this.ws?.readyState !== WebSocket.OPEN) return;
@@ -693,6 +721,8 @@ export class TerminalElement extends LitElement {
   }
 
   public dispose(): void {
+    this.removeTerminalAccess?.();
+    this.removeTerminalAccess = undefined;
     this.disconnect();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

@@ -171,9 +171,14 @@ def _root_parser() -> argparse.ArgumentParser:
         description="uTerm  •  Host, share and inspect terminal sessions.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Examples:\n"
-            "  uterm server --host 127.0.0.1\n"
+            "Start on this computer:\n"
+            "  uterm server --host 127.0.0.1 --port 27780\n"
+            "  Check http://127.0.0.1:27780/api/health for ready.\n"
+            "  The default session is a demo shell. Press Ctrl+C to stop.\n\n"
+            "Share through an existing server:\n"
             "  uterm share --server https://example.com\n"
+            "  Replace example.com with your server address.\n\n"
+            "Inspect traffic through a tunnel:\n"
             "  uterm watch --help"
         ),
     )

@@ -17,7 +17,7 @@
         "cols": 80,
         "cursor": {
           "x": 6,
-          "y": 9
+          "y": 7
         },
         "cursor_at_end": true,
         "has_trailing_space": false,
@@ -25,8 +25,8 @@
           "prompt_id": "shell_prompt"
         },
         "rows": 25,
-        "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mTranscript cleared.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n\nuser> ",
-        "screen_hash": "8cdf551932104433",
+        "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mTranscript cleared.\u001b[0m\n\n\nuser> ",
+        "screen_hash": "127f9163b6cb1a8c",
         "ts": "<ts>",
         "type": "snapshot"
       }
@@ -39,7 +39,7 @@
       "cols": 80,
       "cursor": {
         "x": 6,
-        "y": 11
+        "y": 9
       },
       "cursor_at_end": true,
       "has_trailing_space": false,
@@ -47,8 +47,8 @@
         "prompt_id": "shell_prompt"
       },
       "rows": 25,
-      "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mReady. Type /help for commands.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n\nuser> ",
-      "screen_hash": "7ad397c4d4124b02",
+      "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mTry /nick Ada, then /say hello.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n\nuser> ",
+      "screen_hash": "8ffcc553f46ddc85",
       "ts": "<ts>",
       "type": "snapshot"
     },
@@ -68,7 +68,7 @@
         "cols": 80,
         "cursor": {
           "x": 6,
-          "y": 10
+          "y": 8
         },
         "cursor_at_end": true,
         "has_trailing_space": false,
@@ -76,8 +76,8 @@
           "prompt_id": "shell_prompt"
         },
         "rows": 25,
-        "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Exclusive hijack\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mInput mode set to Exclusive hijack.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: mode: Exclusive hijack\n\nuser> ",
-        "screen_hash": "8858935d3cbada37",
+        "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m One person at a time\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mTry /nick Ada, then /say hello.\u001b[0m\n\n system: mode: One person at a time\n\nuser> ",
+        "screen_hash": "9726dd71f6682aa3",
         "ts": "<ts>",
         "type": "snapshot"
       }
@@ -105,7 +105,7 @@
           "cols": 80,
           "cursor": {
             "x": 6,
-            "y": 13
+            "y": 11
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -113,8 +113,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mInput accepted.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n\nuser> ",
-          "screen_hash": "8d15b9becf042919",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mInput accepted.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n\nuser> ",
+          "screen_hash": "ff05c439a34b8d1e",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -131,7 +131,7 @@
           "cols": 80,
           "cursor": {
             "x": 6,
-            "y": 15
+            "y": 13
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -139,8 +139,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mInput accepted.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n\nuser> ",
-          "screen_hash": "c3ce5ca097f2bf06",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mInput accepted.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n\nuser> ",
+          "screen_hash": "3918ca42a5487e21",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -157,7 +157,7 @@
           "cols": 80,
           "cursor": {
             "x": 6,
-            "y": 15
+            "y": 13
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -165,8 +165,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mEmpty input ignored.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n\nuser> ",
-          "screen_hash": "999d720210bfc4f1",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mEmpty input ignored.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n\nuser> ",
+          "screen_hash": "381bf2c3d29f7594",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -183,7 +183,7 @@
           "cols": 80,
           "cursor": {
             "x": 6,
-            "y": 16
+            "y": 14
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -191,8 +191,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mCommand help printed below.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n\nuser> ",
-          "screen_hash": "d28b63c5995d1dc1",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mCommand help printed below.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n\nuser> ",
+          "screen_hash": "cf41dd362f451975",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -209,7 +209,7 @@
           "cols": 80,
           "cursor": {
             "x": 6,
-            "y": 17
+            "y": 15
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -217,8 +217,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mSession status printed below.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n\nuser> ",
-          "screen_hash": "4f3fd09dbce81d39",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mSession status printed below.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n\nuser> ",
+          "screen_hash": "fd5752214e0de4a9",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -235,7 +235,7 @@
           "cols": 80,
           "cursor": {
             "x": 7,
-            "y": 18
+            "y": 16
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -243,8 +243,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mNickname set to alice.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n\nalice> ",
-          "screen_hash": "e5b4abaa293c1ea4",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mNickname set to alice.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n\nalice> ",
+          "screen_hash": "eb850a69cebd76a7",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -261,7 +261,7 @@
           "cols": 80,
           "cursor": {
             "x": 7,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -269,8 +269,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mUsage: /nick <name>\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n\nalice> ",
-          "screen_hash": "9b25c40df07b0f07",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mUsage: /nick <name>\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n\nalice> ",
+          "screen_hash": "dc6531b36f4d3c14",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -287,7 +287,7 @@
           "cols": 80,
           "cursor": {
             "x": 26,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -295,8 +295,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mNickname set to nnnnnnnnnnnnnnnnnnnnnnnn.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n\nnnnnnnnnnnnnnnnnnnnnnnnn> ",
-          "screen_hash": "8b00ac278414bee2",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mNickname set to nnnnnnnnnnnnnnnnnnnnnnnn.\u001b[0m\n\nsession: Type /help to see all commands.\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n\nnnnnnnnnnnnnnnnnnnnnnnnn> ",
+          "screen_hash": "4f841f7cd27cb5e3",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -313,7 +313,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -321,8 +321,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mNickname set to bob.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n\nbob> ",
-          "screen_hash": "90fedd6005f5af80",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mNickname set to bob.\u001b[0m\n\n   user: user: hello there\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n\nbob> ",
+          "screen_hash": "424c348c6cc239ed",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -339,7 +339,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -347,8 +347,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mMessage appended.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n\nbob> ",
-          "screen_hash": "55bee4d8ec4a39c4",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mMessage appended.\u001b[0m\n\nsession: session: received \"hello there\"\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n\nbob> ",
+          "screen_hash": "72c2ce72b014a951",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -365,7 +365,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -373,8 +373,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mUsage: /say <text>\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\n\nbob> ",
-          "screen_hash": "7c1d70fc32efc770",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mUsage: /say <text>\u001b[0m\n\n   user: user: spaced out\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\n\nbob> ",
+          "screen_hash": "b1359c58e6c6c24e",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -391,7 +391,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -399,8 +399,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mShell response appended.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n\nbob> ",
-          "screen_hash": "6a5d33f72d0123c3",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mShell response appended.\u001b[0m\n\nsession: session: received \"spaced out\"\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n\nbob> ",
+          "screen_hash": "a7306198f14ce46c",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -427,7 +427,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -435,8 +435,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Exclusive hijack\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mInput mode set to Exclusive hijack.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: Exclusive hijack\n\nbob> ",
-          "screen_hash": "e75faa7a1dd8d3a7",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m One person at a time\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mTry /nick Ada, then /say hello.\u001b[0m\n\n system: Commands: /help /clear /mode open|hijack /status /nick <name> /say <text> /shell /reset\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: One person at a time\n\nbob> ",
+          "screen_hash": "10812443c3a1ecc8",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -453,7 +453,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -461,8 +461,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Exclusive hijack\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mUsage: /mode open|hijack\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: Exclusive hijack\n system: usage: /mode open|hijack\n\nbob> ",
-          "screen_hash": "7848e6259ebc5534",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m One person at a time\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mUsage: /mode open|hijack\u001b[0m\n\n system: mode=open paused=False turns=4\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: One person at a time\n system: usage: /mode open|hijack\n\nbob> ",
+          "screen_hash": "efc4e8620a227765",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -489,7 +489,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -497,8 +497,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mInput mode set to Shared input.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: Exclusive hijack\n system: usage: /mode open|hijack\n system: mode: Shared input\n\nbob> ",
-          "screen_hash": "0446cf156852e935",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mTry /nick Ada, then /say hello.\u001b[0m\n\n system: nickname: alice\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: One person at a time\n system: usage: /mode open|hijack\n system: mode: Shared input\n\nbob> ",
+          "screen_hash": "9b95ac09f5d2cf89",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -515,7 +515,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 19
+            "y": 17
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -523,8 +523,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mUnknown command: /wat\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: Exclusive hijack\n system: usage: /mode open|hijack\n system: mode: Shared input\n system: unknown command: /wat\n\nbob> ",
-          "screen_hash": "d5d4f9333ef9f6c5",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mUnknown command: /wat\u001b[0m\n\n system: usage: /nick <name>\n system: nickname: nnnnnnnnnnnnnnnnnnnnnnnn\n system: nickname: bob\n   user: bob: something\n system: usage: /say <text>\nsession: This hosted server is the reference implementation.\n system: mode: One person at a time\n system: usage: /mode open|hijack\n system: mode: Shared input\n system: unknown command: /wat\n\nbob> ",
+          "screen_hash": "054560bf66948447",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -541,7 +541,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 9
+            "y": 7
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -549,8 +549,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mTranscript cleared.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n\nbob> ",
-          "screen_hash": "995ab340b7c388b0",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mTranscript cleared.\u001b[0m\n\n\nbob> ",
+          "screen_hash": "d03663ec439dcb7e",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -567,7 +567,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 10
+            "y": 8
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -575,8 +575,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Paused for hijack\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mExclusive control active. Input is still accepted.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: control: hijack acquired\n\nbob> ",
-          "screen_hash": "1450e4792ba9c3ff",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Under operator control\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mExclusive control active. Input is still accepted.\u001b[0m\n\n system: control: acquired\n\nbob> ",
+          "screen_hash": "4442f2e325214b25",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -593,7 +593,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 11
+            "y": 9
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -601,8 +601,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Paused for hijack\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mSingle-step acknowledged.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: control: hijack acquired\n system: control: single step #17\n\nbob> ",
-          "screen_hash": "266470aa267ca7e2",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Under operator control\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mSingle-step acknowledged.\u001b[0m\n\n system: control: acquired\n system: control: single step #17\n\nbob> ",
+          "screen_hash": "b518a05896abcffe",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -619,7 +619,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 12
+            "y": 10
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -627,8 +627,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mExclusive control released.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: control: hijack acquired\n system: control: single step #17\n system: control: released\n\nbob> ",
-          "screen_hash": "c44e0985882c7be0",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mExclusive control released.\u001b[0m\n\n system: control: acquired\n system: control: single step #17\n system: control: released\n\nbob> ",
+          "screen_hash": "07343412e4d8d539",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -645,7 +645,7 @@
           "cols": 80,
           "cursor": {
             "x": 5,
-            "y": 13
+            "y": 11
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -653,8 +653,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mIgnored unknown control action: explode\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: control: hijack acquired\n system: control: single step #17\n system: control: released\n system: control: ignored explode\n\nbob> ",
-          "screen_hash": "485e7e82b0eb52d2",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mIgnored unknown control action: explode\u001b[0m\n\n system: control: acquired\n system: control: single step #17\n system: control: released\n system: control: ignored explode\n\nbob> ",
+          "screen_hash": "2ce5ebfe35e8cb68",
           "ts": "<ts>",
           "type": "snapshot"
         }
@@ -681,7 +681,7 @@
           "cols": 80,
           "cursor": {
             "x": 6,
-            "y": 11
+            "y": 9
           },
           "cursor_at_end": true,
           "has_trailing_space": false,
@@ -689,8 +689,8 @@
             "prompt_id": "shell_prompt"
           },
           "rows": 25,
-          "screen": "\u001b[1;36m[Reference session (w1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mHelp:\u001b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset\n\u001b[33mSession reset.\u001b[0m\n\n\u001b[1mTranscript\u001b[0m\n system: Session online.\nsession: Use /help, /mode open, /mode hijack, /clear, /status, /reset.\n\nuser> ",
-          "screen_hash": "9f51354f26cb4102",
+          "screen": "\u001b[1;36mReference session\u001b[0m\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[32mDemo:\u001b[0m Built-in commands only.\n\u001b[33mSession reset.\u001b[0m\n\n system: Session online.\nsession: Type /help to see all commands.\n\nuser> ",
+          "screen_hash": "540010579273149f",
           "ts": "<ts>",
           "type": "snapshot"
         }

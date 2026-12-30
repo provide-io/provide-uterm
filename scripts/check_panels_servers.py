@@ -140,6 +140,15 @@ def check_default_session(browser: Browser, base: str, name: str) -> None:
                 page.set_viewport_size({"width": width, "height": 850})
                 expect(page.locator(".xterm-rows")).to_contain_text("uTerm Shell")
                 page.screenshot(path=output / f"{name}-{width}.png")
+        field = page.get_by_role("textbox", name="Demo command")
+        expect(field).to_be_visible()
+        page.locator(".xterm-helper-textarea").focus()
+        page.keyboard.type("/nick Jules")
+        expect(field).to_have_value("/nick Jules")
+        expect(page.locator(".xterm-rows")).not_to_contain_text("Jules>")
+        field.press("Enter")
+        expect(page.locator(".xterm-rows")).to_contain_text("Jules>")
+        expect(field).to_be_focused()
     finally:
         page.context.close()
 
@@ -256,6 +265,48 @@ def check_preferences(page: Page) -> None:
     page.set_viewport_size({"width": 1600, "height": 1050})
 
 
+def check_discovery(page: Page, base: str) -> None:
+    """Find a live session by name and open its workspace without entering a URL."""
+    page.goto(base + "/app/")
+    expect(page.get_by_text("Panels check", exact=True).first).to_be_visible()
+    page.locator(".ut-commands").focus()
+    page.keyboard.press("Control+k")
+    search = page.get_by_role("combobox", name="Search actions")
+    expect(search).to_be_focused()
+    search.fill("open panels check")
+    search.press("Enter")
+    expect(page.locator("uterm-session")).to_be_visible()
+    terminal = page.locator(".xterm-helper-textarea")
+    terminal.focus()
+    page.keyboard.press("Tab")
+    expect(terminal).to_be_focused()
+    page.keyboard.press("Control+Shift+F6")
+    reader = page.get_by_role("button", name="Screen reader off")
+    expect(reader).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator(".xterm-accessibility")).to_be_attached()
+    page.keyboard.press("Space")
+    page.keyboard.press("Shift+Tab")
+    expect(terminal).not_to_be_focused()
+    page.locator(".ut-commands").click()
+    search.fill("theme light")
+    search.press("Enter")
+    expect(page.locator("html")).to_have_attribute("data-ut-theme", "light")
+    page.locator(".ut-commands").click()
+    search.fill("split")
+    search.press("Enter")
+    expect(page.locator('.pane[data-state="connected"]')).to_have_count(2)
+    expect(page.locator("html")).to_have_attribute("data-ut-theme", "light")
+    page.click("#layouts")
+    expect(page.locator("#starters button")).to_have_count(7)
+    page.get_by_role("button", name="Pair programming").click()
+    expect(page.locator("#preset-name")).to_have_value("Pair programming")
+    page.keyboard.press("Escape")
+    page.locator("uterm-terminal").first.evaluate("e=>e.focusTerminal()")
+    page.keyboard.press("Control+k")
+    expect(page.locator(".ut-palette")).to_be_hidden()
+
+
 def check(browser: Browser, base: str) -> None:
     errors: list[str] = []
     try:
@@ -272,6 +323,7 @@ def check(browser: Browser, base: str) -> None:
         check_preferences(a)
         check_layout(a)
         check_hosted_turns(a, b)
+        check_discovery(a, base)
         if errors:
             raise RuntimeError(str(errors))
     finally:
@@ -295,7 +347,7 @@ def main() -> None:
                 failed.append(name)
             else:
                 print(
-                    f"PASS {name}: default shell, two users, PTY, replay, jump/follow, layout, mobile settings, turn and operator jump",
+                    f"PASS {name}: default shell, two users, PTY, replay, jump/follow, layout, mobile settings, turn, operator follow and keyboard access",
                     flush=True,
                 )
         browser.close()

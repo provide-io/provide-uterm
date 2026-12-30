@@ -1,3 +1,4 @@
+import { seat } from "../../participant.js";
 import { LitElement, html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
@@ -120,7 +121,7 @@ export class CursorOverlayElement extends LitElement {
         })}
       >
         <div class="dm-pin-bar"></div>
-        <span class="dm-pin-label">${icon} ${u.name}</span>
+        <span class="dm-pin-label">${icon} <bdi>${seat(u.userId)} · ${u.name}</bdi></span>
       </div>
     `;
   }

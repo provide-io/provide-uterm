@@ -3,10 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { demoInput, editDemo, isDemo } from "./demo-input.js";
 import { getLogger } from "@provide-io/telemetry";
 import { terminalPalette } from "./terminal-themes.js";
+import { sessionView } from "./hijack-view.js";
+import { SessionFollow } from "./session-element-follow.js";
 import { TurnInput } from "./turn-input.js";
-import { LitElement, html, css, } from "lit";
+import { LitElement, html } from "lit";
+import { hijackStyles } from "./session-element-styles.js";
 import { property, query, state } from "lit/decorators.js";
 import type { AnyFrame } from "./generated/frames.js";
 import {
@@ -25,6 +29,7 @@ import { type HijackHandlers, HijackState } from "./hijack-state.js";
 import { MOBILE_KEYS } from "./hijack-ui.js";
 import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
 import { SEND_KEYS_HELP, unescapeSendKeys } from "./send-keys.js";
+import { installTerminalAccess } from "./terminal-access.js";
 import { safeLinkHandler } from "./terminal-links.js";
 import {
   clearHeartbeat,
@@ -33,166 +38,11 @@ import {
   restHijack,
   saveResumeToken,
   startHeartbeat,
-  stopReconnectAnim,
   wsSend,
 } from "./hijack-websocket.js";
 
 /** The page's link to the stylesheet of xterm.js, beside the script the terminal comes from. */
 const XTERM_STYLESHEET = 'link[rel~="stylesheet"][href*="/xterm.css"]';
-
-const hijackStyles = css`
-  :host {
-    --bg: var(--ut-bg, #091219);
-    --panel: var(--ut-panel, #101e27);
-    --raised: var(--ut-raised, #182b36);
-    --line: var(--ut-line, #304653);
-    --text: var(--ut-text, #eef6f4);
-    --muted: var(--ut-muted, #adc2ca);
-    --accent: var(--ut-accent, #86efc1);
-    --error: var(--ut-error, #ff9791);
-    --mono: var(--ut-mono, ui-monospace, monospace);
-    width: 100%;
-    height: 100%;
-    min-width: 0;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg);
-    color: var(--text);
-    font: 13px/1.4 var(--ut-ui, system-ui, sans-serif);
-    overflow: hidden;
-  }
-  * { box-sizing: border-box; }
-  .hijack-toolbar, .hijack-controls, .hijack-status {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .hijack-toolbar {
-    gap: 6px 12px;
-    padding: 7px 10px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
-  }
-  .hijack-title, .hijack-prompt {
-    font: 12px/1.5 var(--mono);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .hijack-title { font-weight: 600; max-width: 24ch; }
-  .hijack-prompt { color: var(--muted); max-width: 21ch; }
-  .hijack-prompt:empty { display: none; }
-  .hijack-status { flex-wrap: nowrap; font-weight: 550; overflow-wrap: anywhere; }
-  .hijack-status.live { color: var(--accent); }
-  .hijack-status.warn { color: var(--ut-warn, #ffca78); }
-  .hijack-status.bad { color: var(--error); }
-  .hijack-status-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: currentColor;
-    flex-shrink: 0;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .activity-flash { box-shadow: 0 0 6px currentColor; }
-  }
-  .hijack-controls { margin-left: auto; gap: 4px; }
-  .hbtn, .mkey, .hijack-input-send {
-    padding: 5px 9px;
-    min-height: 30px;
-    border-radius: 5px;
-    border: 1px solid var(--line);
-    background: var(--raised);
-    color: var(--text);
-    font: 600 12px/1.4 var(--ut-ui, system-ui, sans-serif);
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-  .hbtn.primary:enabled, .hijack-input-send {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--ut-on-accent, #082219);
-  }
-  .hbtn.danger:enabled { color: var(--ut-warn, #ffca78); }
-  .hbtn:disabled { color: var(--muted); background: transparent; cursor: not-allowed; }
-  .hbtn[aria-expanded="true"], .mkey:active { color: var(--accent); border-color: var(--accent); }
-  button:enabled:hover { border-color: var(--text); }
-  button:focus-visible, input:focus-visible, summary:focus-visible {
-    outline: 2px solid var(--ut-info, #8acaff);
-    outline-offset: 1px;
-  }
-  .hijack-terminal { flex: 1; min-height: 0; overflow: hidden; position: relative; }
-  .hijack-input-row, .mobile-keys {
-    display: none;
-    align-items: center;
-    gap: 5px;
-    padding: 6px 10px;
-    background: var(--panel);
-    border-top: 1px solid var(--line);
-    flex-shrink: 0;
-  }
-  .hijack-input-row.visible, .mobile-keys.visible { display: flex; }
-  .hijack-input-field {
-    flex: 1;
-    min-width: 0;
-    text-overflow: ellipsis;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    color: var(--text);
-    font: 13px/1.5 var(--mono);
-    padding: 5px 8px;
-  }
-  .hijack-input-row > .hbtn { flex: 0 0 36px; }
-  .send-help {
-    width: min(320px, 90vw);
-    padding: 16px;
-    background: var(--raised);
-    color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    font: 14px/1.6 var(--ut-ui, system-ui, sans-serif);
-  }
-  .send-help::backdrop { background: #02081066; }
-  .send-help code { display: block; margin: 10px 0; color: var(--accent); }
-  .hijack-input-field::placeholder { color: var(--muted); }
-  .mobile-keys { flex-wrap: wrap; gap: 4px; }
-  .mkey { font-family: var(--mono); min-width: 34px; flex: auto; }
-  .hijack-analysis {
-    border-top: 1px solid var(--line);
-    flex-shrink: 0;
-    max-height: min(160px, 30%);
-    overflow: auto;
-    color: var(--muted);
-    scrollbar-color: var(--line) transparent;
-  }
-  .hijack-analysis summary {
-    padding: 6px 10px;
-    font-weight: 550;
-    cursor: pointer;
-    background: var(--panel);
-    outline-offset: -3px;
-  }
-  .hijack-analysis summary:hover { color: var(--text); }
-  .hijack-analysis pre {
-    margin: 0;
-    padding: 8px 12px;
-    font: 12px/1.5 var(--mono);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 520px) {
-    .hijack-controls { margin-left: 0; }
-    .hbtn { padding-inline: 5px; flex: auto; }
-    .mkey { padding-inline: 3px; min-width: 28px; }
-  }
-  @media (pointer: coarse) {
-    .hbtn, .mkey, .hijack-input-send { min-height: 38px; }
-    .hijack-input-field { font-size: 16px; }
-  }
-`;
 
 type ValidatedHelloFrame = {
   type: "hello";
@@ -285,11 +135,12 @@ export class UtermSessionElement extends LitElement {
   @state() private _statusLevel = "bad";
   @state() private _statusText = "Connecting…";
   @state() private _mobileKeysVisible = false;
+  @state() private _demo = false;
   @state() private _promptId = "";
   @state() private _analysisText = "";
   @state() private _analysisOpen = false;
   @state() private _pendingApproval: { id: string; command: string; expiresAt: number } | null = null;
-  @state() private _connected = false;
+  private readonly _follow = new SessionFollow(() => this.requestUpdate());
 
   @query("#terminal") terminalElement!: HTMLElement;
   @query("#inputfield") inputField!: HTMLInputElement;
@@ -337,13 +188,17 @@ export class UtermSessionElement extends LitElement {
     return this._events.connected;
   }
 
+  private removeTerminalAccess: (() => void) | undefined;
+
   override connectedCallback() {
     super.connectedCallback();
+    this.addEventListener("keydown", this._historyEscape);
     this._init();
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
+    this.removeEventListener("keydown", this._historyEscape);
     this.disconnect();
     this.dispose();
   }
@@ -405,6 +260,8 @@ export class UtermSessionElement extends LitElement {
 
   disconnect(): void {
     if (!this._hijackState) return;
+    this._clearResumeFlash();
+    this._follow.detach();
     // Overrides any close handler mid-dispatch or backoff timer still pending.
     this._hijackState.epoch++;
     clearHeartbeat(this._hijackState);
@@ -430,9 +287,10 @@ export class UtermSessionElement extends LitElement {
   }
 
   dispose(): void {
+    this.removeTerminalAccess?.();
+    this.removeTerminalAccess = undefined;
     if (!this._hijackState) return;
     this.disconnect();
-    stopReconnectAnim(this._hijackState);
     this._pendingApproval = null;
     document.fonts?.removeEventListener("loadingdone", this._refitForFonts);
     if (this._activityFlashTimer) {
@@ -498,12 +356,16 @@ export class UtermSessionElement extends LitElement {
     });
     this._hijackState.term = term;
     term.open(termDiv);
+    this.removeTerminalAccess = installTerminalAccess(termDiv, term);
     term.focus();
 
-    if (this._resolvedConfig.onPresenceMessage) {
+    if (term.onScroll) {
       term.onScroll((viewportY: number) => {
         const rows = this._hijackState.term?.rows ?? 25;
         const totalLines = (this._hijackState.term?.buffer?.active?.length as number | undefined) ?? rows;
+        this._follow.scroll(viewportY, rows, totalLines);
+        // Never rebroadcast a remote movement, even when both users follow.
+        if (!this._resolvedConfig.onPresenceMessage || this._follow.active) return;
         this.dispatchEvent(
           new CustomEvent("uterm:scroll", { bubbles: false, detail: { viewportY, rows, totalLines } }),
         );
@@ -539,7 +401,12 @@ export class UtermSessionElement extends LitElement {
         nudgeReconnect(this._hijackState, this._handlers);
         return;
       }
-      if (this._hijackState.inputMode !== "open" && !this._hijackState.hijackedByMe) return;
+      if (!sessionView(this._hijackState).canInput) return;
+      this._follow.detach();
+      if (this._demo && !this.chromeless && this._resolvedConfig.showInput) {
+        editDemo(this.renderRoot, data);
+        return;
+      }
       // Show activity indicator (no local echo — let server echo drive the display).
       this._showActivityIndicator();
       this._turn.send(this._hijackState, data);
@@ -570,7 +437,8 @@ export class UtermSessionElement extends LitElement {
     const state = this._hijackState;
     switch (msg.type) {
       case "term":
-        state.workerOnline = true;
+        this._demo = false;
+        this._workerActive();
         if (msg.data) {
           try {
             this._ensureTerm().write(msg.data);
@@ -581,10 +449,10 @@ export class UtermSessionElement extends LitElement {
         break;
 
       case "snapshot": {
-        stopReconnectAnim(state);
-        state.workerOnline = true;
+        this._workerActive();
         const promptDetected = msg.prompt_detected as { prompt_id?: string } | null | undefined;
         this._promptId = promptDetected?.prompt_id ?? "";
+        this._demo = isDemo(promptDetected, msg.screen);
         try {
           const t = this._ensureTerm();
           // The session's size, for a page that sizes its terminal itself.
@@ -651,19 +519,16 @@ export class UtermSessionElement extends LitElement {
           saveResumeToken(state, msg.resume_token);
         }
         // Session reclaimed after browser reconnect (CF resume token) — brief chrome.
+        this._clearResumeFlash();
         if (msg.resumed === true) {
           this._handlers.setStatus("live", "Resumed");
-          if (this._resumeFlashTimer !== null) {
-            window.clearTimeout(this._resumeFlashTimer);
-          }
           this._resumeFlashTimer = window.setTimeout(() => {
             this._resumeFlashTimer = null;
             this._updateStatus();
             this.requestUpdate();
           }, 2500);
-        } else {
-          this._updateStatus();
         }
+        this._updateStatus();
         this.requestUpdate();
         break;
       }
@@ -699,6 +564,7 @@ export class UtermSessionElement extends LitElement {
       }
 
       case "worker_disconnected":
+        this._demo = false;
         this._turn.workerChanged();
         if (state.wakingTimer) {
           clearTimeout(state.wakingTimer);
@@ -755,38 +621,56 @@ export class UtermSessionElement extends LitElement {
       case "presence_update":
       case "presence_leave":
       case "control_transfer":
+        this._follow.receive(state.term, rawMsg);
         this._turn.receive(state, rawMsg);
         this._resolvedConfig.onPresenceMessage?.(rawMsg);
         break;
     }
   }
 
+  private _workerActive() {
+    if (this._hijackState.workerOnline) return;
+    this._hijackState.workerOnline = true;
+    this._updateStatus();
+  }
+
+  private _clearResumeFlash() {
+    if (this._resumeFlashTimer !== null) window.clearTimeout(this._resumeFlashTimer);
+    this._resumeFlashTimer = null;
+  }
+
   private _updateStatus(): void {
-    // Keep the brief "Resumed" flash after hello.resumed. Resume replies send
-    // hijack_state immediately afterward, which would otherwise clobber it.
-    if (this._resumeFlashTimer !== null) {
-      return;
+    const view = sessionView(this._hijackState);
+    if (!this._hijackState.ws || this._hijackState.ws.readyState !== WebSocket.OPEN) {
+      this._clearResumeFlash();
+      this._follow.detach();
     }
-    const state = this._hijackState;
-    const connected = !!(state.ws && state.ws.readyState === WebSocket.OPEN);
-    this._connected = connected;
-    if (!connected) {
-      this._handlers.setStatus("bad", "Disconnected");
-    } else if (!state.workerOnline) {
-      if (state.wakingTimedOut) {
-        this._handlers.setStatus("bad", "Offline");
-      } else {
-        this._handlers.setStatus("warn", "Waking…");
-      }
-    } else if (state.hijackedByMe) {
-      this._handlers.setStatus("live", "You have control");
-    } else if (state.hijacked) {
-      this._handlers.setStatus("warn", "Someone else has control");
-    } else if (state.inputMode === "open") {
-      this._handlers.setStatus("live", "Connected (shared)");
-    } else {
-      this._handlers.setStatus("live", "Connected (watching)");
-    }
+    if (view.canInput && this.shadowRoot?.activeElement?.id === "hijack") this.terminal?.focus();
+    if (!view.mine && this.shadowRoot?.activeElement?.id === "release") this.terminal?.focus();
+    // The transient resume label must never defer changes to actual permissions.
+    if (this._resumeFlashTimer === null) this._handlers.setStatus(view.level, view.text);
+    this.dispatchEvent(new CustomEvent("uterm:session-view", { detail: view }));
+  }
+
+  private async _toggleKeys() {
+    this._mobileKeysVisible = !this._mobileKeysVisible;
+    await this.updateComplete;
+    if (this._mobileKeysVisible && this._resolvedConfig.showInput) this.inputField?.focus();
+    else this.terminal?.focus();
+  }
+
+  private readonly _historyEscape = (event: KeyboardEvent): void => {
+    // Escape always belongs to the terminal when typing (including Vim and tmux).
+    if (event.key !== "Escape" || event.defaultPrevented || !this._follow.label) return;
+    const path = event.composedPath();
+    if (path.includes(this.terminalElement) || path.includes(this.inputField)) return;
+    if (!path.some(el => el instanceof Element && el.matches(".history, .dm-bar-host"))) return;
+    event.preventDefault();
+    this._follow.live(this.terminal);
+  };
+
+  private _scrollKey(event: KeyboardEvent) {
+    if (["PageUp", "PageDown", "Home", "End"].includes(event.key)) this._follow.detach();
   }
 
   private _effectiveRole(): string | undefined {
@@ -896,8 +780,8 @@ export class UtermSessionElement extends LitElement {
   private _sendInput() {
     const raw = this.inputField?.value;
     const state = this._hijackState;
-    if (!raw || (state.inputMode !== "open" && !state.hijackedByMe)) return;
-    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    if (!raw || !sessionView(state).canInput) return;
+    this._follow.detach();
     const data = unescapeSendKeys(raw);
     this._showActivityIndicator();
     this._turn.send(state, data);
@@ -918,8 +802,8 @@ export class UtermSessionElement extends LitElement {
 
   private _sendMkey(data: string) {
     const state = this._hijackState;
-    if (state.inputMode !== "open" && !state.hijackedByMe) return;
-    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    if (!sessionView(state).canInput) return;
+    this._follow.detach();
     this._showActivityIndicator();
     this._turn.send(state, data);
   }
@@ -927,13 +811,14 @@ export class UtermSessionElement extends LitElement {
   override render() {
     const state = this._hijackState;
     if (!state) return html``;
-    const title =
-      this._resolvedConfig?.title ?? (this._resolvedConfig?.workerId ? this._resolvedConfig.workerId : "Terminal");
+    const worker = state.workerId;
+    const title = this._resolvedConfig.title ?? (worker === "provide-shell" ? "Shell" : worker);
 
-    const connected = this._connected;
-    const isOpen = state.inputMode === "open";
-    const hideHijack = isOpen || !state.canHijack;
-    const canInput = state.hijackedByMe || isOpen;
+    const { online, canTake, mine, canInput } = sessionView(state);
+    const retry = state.reconnectTimer !== null;
+    const keys = this._resolvedConfig.mobileKeys;
+    const field = this._resolvedConfig.showInput;
+    const history = this._follow.label;
     // Terminal-only embed: skip every chrome surface and let the terminal fill
     // the host (`.hijack-terminal` is already flex:1 inside the column :host).
     const chrome = !this.chromeless;
@@ -943,46 +828,65 @@ export class UtermSessionElement extends LitElement {
         chrome
           ? html`
       <div class="hijack-toolbar" role="group" aria-label="Session controls">
-        <span class="hijack-title" title=${title}>${title}</span>
-        <span class="hijack-status ${this._statusLevel}" role="status">
+        <div class="session-context">
+        <span class="hijack-title" title=${this._promptId ? `${worker} · ${this._promptId}` : worker}>${title}</span>
+        <span class="hijack-status ${this._statusLevel} ${retry ? "retry" : ""}" role="status">
           <span class="hijack-status-dot ${this._statusLevel}" id="dot"></span>
           <span id="statustext">${this._statusText}</span>
         </span>
+      ${history && online ? html`
+        <div class="history">
+          <span title=${history}>${history}</span>
+          ${this._follow.active ? html`<button class="hbtn" @click=${() => this._follow.detach()} aria-label="Stop following" title="Stop following">×</button>` : ""}
+          <button class="hbtn" id="returnlive" title="Return to live output (Esc in viewing controls)" @click=${() => this._follow.live(state.term)} aria-label="Return to live">↓ Live</button>
+        </div>` : ""}
+        </div>
         <div class="hijack-controls">
-          <button class="hbtn primary" id="hijack"
-            .disabled=${!connected || hideHijack || state.hijacked || !state.workerOnline}
-            style=${hideHijack ? "display: none" : ""}
+          <button class="hbtn primary" id="hijack" ?hidden=${!canTake}
+            .disabled=${!online || !canTake || state.hijacked}
             @click=${this._doHijack} title="Take exclusive control">Take control</button>
-          <button class="hbtn" id="step"
-            .disabled=${!connected || hideHijack || !state.hijackedByMe || !state.hijackStepSupported}
-            style=${hideHijack ? "display: none" : ""}
+          <button class="hbtn danger" id="release" ?hidden=${!mine}
+            .disabled=${!online || !mine}
+            @click=${this._doRelease} title="Let another person take control">Release</button>
+          <button class="hbtn" id="step" ?hidden=${!mine || !state.hijackStepSupported}
+            .disabled=${!online || !mine || !state.hijackStepSupported}
             @click=${this._doStep} title="Send one step, then pause">Step</button>
-          <button class="hbtn danger" id="release"
-            .disabled=${!connected || hideHijack || !state.hijackedByMe}
-            style=${hideHijack ? "display: none" : ""}
-            @click=${this._doRelease} title="Release exclusive control">Release</button>
-          <button class="hbtn" id="resync"
-            .disabled=${!connected || !state.workerOnline}
-            @click=${this._doResync} title="Request full screen snapshot">⟳ Resync</button>
-          <button class="hbtn" id="analyze" ?hidden=${hideHijack || !this._resolvedConfig.showAnalysis}
-            .disabled=${!connected || hideHijack || !state.hijackedByMe}
-            @click=${this._doAnalyze} title="AI-readable screen description">Analyze</button>
+          <button class="hbtn" id="analyze" ?hidden=${!mine || !this._resolvedConfig.showAnalysis}
+            .disabled=${!online || !mine}
+            @click=${this._doAnalyze} title="Describe the terminal screen">Analyze</button>
+          <button class="hbtn" id="resync" ?hidden=${retry} .disabled=${!online}
+            @click=${this._doResync} title="Refresh terminal without restarting the session">Refresh</button>
+          <button class="hbtn primary" id="reconnect" ?hidden=${!retry}
+            @click=${() => nudgeReconnect(state, this._handlers)}>Reconnect now</button>
           <button class="hbtn" id="kbdtoggle"
-            ?hidden=${!this._resolvedConfig.mobileKeys || !canInput || !connected}
-            aria-expanded=${String(this._mobileKeysVisible)} aria-controls="mobilekeys"
-            @click=${() => (this._mobileKeysVisible = !this._mobileKeysVisible)} title="Toggle mobile key toolbar">Keys</button>
+            ?hidden=${this._demo || !(field || keys) || !canInput}
+            aria-expanded=${String(this._mobileKeysVisible)} aria-controls=${keys ? "inputrow mobilekeys" : "inputrow"}
+            @click=${this._toggleKeys} title="Show keyboard controls and send text">Keys</button>
         </div>
         <span class="hijack-prompt" id="prompt" title="Current prompt ID">${this._promptId ? `prompt: ${this._promptId}` : ""}</span>
       </div>`
           : ""
       }
-      <div class="hijack-terminal" id="terminal"></div>
+      <div class="hijack-terminal" id="terminal"
+        @deckmux:follow_view=${(event: CustomEvent) => this._follow.follow(state.term, event.detail)}
+        @deckmux:jump_to_view=${() => this._follow.detach()}
+        @wheel=${() => this._follow.detach()} @touchmove=${() => this._follow.detach()}
+        @pointerdown=${(e: PointerEvent) => {
+          if (e.target instanceof Element && e.target.closest(".scrollbar, .xterm-viewport")) this._follow.detach();
+        }}
+        @keydown=${this._scrollKey}></div>
+
       ${
-        chrome
-          ? html`
-      <div class="hijack-input-row ${connected && canInput && this._resolvedConfig.showInput ? "visible" : ""}" id="inputrow">
+        chrome && field && this._demo && canInput
+          ? demoInput(text => {
+              if (!sessionView(state).canInput || !this._demo) return;
+              this._follow.detach();
+              this._turn.send(state, text);
+            })
+          : chrome && !this._demo ? html`
+      <div class="hijack-input-row ${canInput && field ? "visible" : ""} ${this._mobileKeysVisible ? "expanded" : ""}" id="inputrow">
         <input class="hijack-input-field" id="inputfield" aria-label="Send keystrokes" autocapitalize="off" autocorrect="off"
-          placeholder="Type keys to send" aria-describedby="sendhelp"
+          placeholder="Send text · add &#92;r for Return" aria-describedby="sendhelp"
           title=${`Escapes: ${SEND_KEYS_HELP}. Anything else is sent as typed.`}
           autocomplete="off" spellcheck="false"
           @keydown=${this._onInputKeydown}>
@@ -997,9 +901,9 @@ export class UtermSessionElement extends LitElement {
           : ""
       }
       ${
-        chrome && this._resolvedConfig.mobileKeys
+        chrome && !this._demo && this._resolvedConfig.mobileKeys
           ? html`
-        <div class="mobile-keys ${connected && canInput && this._mobileKeysVisible ? "visible" : ""}" id="mobilekeys" role="group" aria-label="Special keys">
+        <div class="mobile-keys ${canInput && this._mobileKeysVisible ? "visible" : ""}" id="mobilekeys" role="group" aria-label="Special keys">
           ${MOBILE_KEYS.map((k) => html`<button class="mkey" @click=${() => this._sendMkey(k.data)}>${k.label}</button>`)}
         </div>
       `

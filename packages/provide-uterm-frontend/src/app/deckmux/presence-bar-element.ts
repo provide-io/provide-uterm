@@ -98,6 +98,14 @@ export class PresenceBar extends LitElement {
       background: var(--ut-accent, #86efc1);
     }
     .dm-avatar-details.empty { display: none; }
+    .dm-spoken-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
     .dm-avatar-details {
       display: grid;
       text-align: left;
@@ -212,7 +220,7 @@ export class PresenceBar extends LitElement {
             class="dm-toggle-btn ${this._ghostBoxVisible ? "dm-toggle-btn--active" : ""}"
             ?hidden=${!this.viewportsAvailable}
             aria-pressed="${this._ghostBoxVisible}"
-            aria-label="Toggle participant viewport dimensions"
+            aria-label="Toggle participant viewport sizes"
             @click="${this._toggleDims}"
             title="Show viewport outlines and sizes"
           ><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M5 10V6h4m2 8h4v-4"/></svg><span>Sizes</span></button>
@@ -232,13 +240,14 @@ export class PresenceBar extends LitElement {
     };
     
     const self = user.userId === this.localId;
-    const description = [user.name, self && "you", user.role, isOwner && "current turn",
+    const details = [user.role, isOwner && "current turn",
       user.requesting && "requested control", user.typing && "typing", user.idle && "idle",
       user.cols && user.rows && `${user.cols} columns by ${user.rows} rows`].filter(Boolean).join(", ");
+    const description = [user.name, self && "you", details].filter(Boolean).join(", ");
     const showDims = user.cols > 0 && user.rows > 0 && (this._ghostBoxVisible || !this.viewportsAvailable);
 
     return html`
-      <button type="button" title=${description} aria-label=${description}
+      <button type="button" title=${description} aria-description=${details}
         class=${classMap(wrapClasses)}
         data-user-id=${user.userId}
         @mouseenter=${() => this.dispatchEvent(new CustomEvent("presence:hover-avatar", { detail: user.userId }))}
@@ -254,6 +263,7 @@ export class PresenceBar extends LitElement {
         <span class="dm-avatar-name" style=${styleMap({ display: this._namesVisible ? "" : "none" })}>${user.name}</span>
         <span class="dm-avatar-dims" style=${styleMap({ display: showDims ? "" : "none" })}>${showDims ? `${user.cols}×${user.rows}` : ""}</span>
         </span>
+        ${this._namesVisible ? "" : html`<span class="dm-spoken-name">${user.name}</span>`}
       </button>
     `;
   }
