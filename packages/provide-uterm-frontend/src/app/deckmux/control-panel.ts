@@ -19,13 +19,14 @@ export class DeckMuxControlPanel {
   private _keystrokeEls = new Map<string, { el: HTMLElement; timer: ReturnType<typeof setTimeout> | null }>();
   private _menuCloseHandler: ((e: MouseEvent) => void) | null = null;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, private readonly hostedTurns = false) {
     this._container = container;
     this._buildToastContainer();
   }
 
   private _buildToastContainer(): void {
     const tc = document.createElement("div");
+    tc.setAttribute("role", "status");
     tc.className = "dm-toast-container";
     this._toastContainer = tc;
     this._container.appendChild(tc);
@@ -36,15 +37,31 @@ export class DeckMuxControlPanel {
     user: DeckMuxUser,
     position: { x: number; y: number },
     actions: ContextAction[],
+    trigger?: HTMLElement | null,
   ): void {
     this.hideContextMenu();
 
     const menu = document.createElement("uterm-context-menu") as ContextMenu;
     menu.user = user;
+    menu.setAttribute("role", "group");
+    menu.tabIndex = -1;
+    menu.setAttribute("aria-label", `Actions for ${user.name}`);
+    menu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.hideContextMenu();
+        trigger?.focus();
+      }
+    });
+    menu.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && !menu.contains(event.relatedTarget as Node)) this.hideContextMenu();
+    });
     menu.actions = actions.map((a) => ({
       ...a,
       onClick: () => {
         this.hideContextMenu();
+        trigger?.focus();
         a.onClick();
       },
     }));
@@ -58,26 +75,24 @@ export class DeckMuxControlPanel {
     requestAnimationFrame(() => {
       if (!menu.isConnected) return;
       const rect = menu.getBoundingClientRect();
-      if (rect.right > window.innerWidth) {
-        menu.style.left = `${position.x - rect.width}px`;
-      }
-      if (rect.bottom > window.innerHeight) {
-        menu.style.top = `${position.y - rect.height}px`;
-      }
+      const clamp = (offset: number, limit: number) => Math.max(8, Math.min(offset, limit - 8));
+      menu.style.left = `${clamp(position.x, window.innerWidth - rect.width)}px`;
+      menu.style.top = `${clamp(position.y, window.innerHeight - rect.height)}px`;
+      (menu.shadowRoot?.querySelector("button") ?? menu).focus({ preventScroll: true });
     });
 
     const closeHandler = (e: MouseEvent) => {
-      if (!menu.contains(e.target as Node)) {
+      if (!e.composedPath().includes(menu)) {
         this.hideContextMenu();
       }
     };
     this._menuCloseHandler = closeHandler;
-    setTimeout(() => document.addEventListener("click", closeHandler), 0);
+    document.addEventListener("click", closeHandler, true);
   }
 
   hideContextMenu(): void {
     if (this._menuCloseHandler) {
-      document.removeEventListener("click", this._menuCloseHandler);
+      document.removeEventListener("click", this._menuCloseHandler, true);
       this._menuCloseHandler = null;
     }
     this._contextMenu?.remove();
@@ -135,7 +150,7 @@ export class DeckMuxControlPanel {
 
     const msg = document.createElement("span");
     msg.className = "dm-toast-message";
-    msg.textContent = `Control transferred to ${toName}`;
+    msg.textContent = this.hostedTurns ? `Turn · ${toName}` : `Control transferred to ${toName}`;
 
     toast.appendChild(dot);
     toast.appendChild(msg);
@@ -151,7 +166,8 @@ export class DeckMuxControlPanel {
 
     const msg = document.createElement("span");
     msg.className = "dm-toast-message";
-    msg.textContent = `Auto-transferring control to ${toName} in ${secondsRemaining}s`;
+    msg.textContent = this.hostedTurns ? `${toName} takes the next turn in ${secondsRemaining}s`
+      : `Auto-transferring control to ${toName} in ${secondsRemaining}s`;
 
     const countdownBar = document.createElement("div");
     countdownBar.className = "dm-countdown-bar";

@@ -13,7 +13,9 @@ interface ModeToggleProps {
 
 export function ModeToggle({ mode, disabled, onChange }: ModeToggleProps) {
   return (
-    <div style={{
+    <fieldset aria-label="Who can type?" style={{
+      border: 0,
+      minWidth: 0,
       display: "flex",
       gap: 4,
       background: "var(--bg-tertiary)",
@@ -21,18 +23,18 @@ export function ModeToggle({ mode, disabled, onChange }: ModeToggleProps) {
       padding: 3,
     }}>
       <ToggleOption
-        label="Shared"
+        label="Everyone"
         active={mode === "open"}
         disabled={disabled}
         onClick={() => onChange("open")}
       />
       <ToggleOption
-        label="Exclusive"
+        label="One at a time"
         active={mode === "hijack"}
         disabled={disabled}
         onClick={() => onChange("hijack")}
       />
-    </div>
+    </fieldset>
   );
 }
 
@@ -52,18 +54,8 @@ function ToggleOption({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      style={{
-        flex: 1,
-        textAlign: "center",
-        padding: 6,
-        borderRadius: 6,
-        fontSize: 12,
-        fontWeight: active ? 500 : 400,
-        background: active ? "var(--bg-primary)" : "transparent",
-        border: active ? "0.5px solid var(--border-primary)" : "none",
-        color: active ? "var(--text-primary)" : "var(--text-secondary)",
-        cursor: disabled ? "not-allowed" : "pointer",
-      }}
+      aria-pressed={active}
+      className="mode-option"
     >
       {label}
     </button>

@@ -175,7 +175,7 @@ class TestShellSessionConnector:
         await c.start()
         msgs = await c.handle_control("pause")
         assert msgs[-1]["type"] == "snapshot"
-        assert "Paused" in msgs[-1]["screen"]
+        assert "Under operator control" in msgs[-1]["screen"]
         msgs = await c.handle_control("resume")
         assert "Live" in msgs[-1]["screen"]
 

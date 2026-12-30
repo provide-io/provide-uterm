@@ -36,7 +36,7 @@ describe("ContextMenu", () => {
     el.user = mockUser;
     await el.updateComplete;
 
-    const nameEl = el.shadowRoot!.querySelector(".dm-context-menu-header span:last-child");
+    const nameEl = el.shadowRoot!.querySelector(".dm-context-name");
     expect(nameEl!.textContent).toBe("Alice");
 
     const dotEl = el.shadowRoot!.querySelector(".dm-context-menu-dot") as HTMLElement;

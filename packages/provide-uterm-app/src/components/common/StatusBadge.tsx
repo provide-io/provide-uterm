@@ -29,12 +29,13 @@ export function StatusBadge({ tone, children, glow }: StatusBadgeProps) {
   const style = toneStyles[tone];
   return (
     <span style={{
-      fontSize: 11,
+      fontSize: 12,
+      fontWeight: 500,
       padding: "2px 8px",
       borderRadius: "var(--radius-pill)",
       background: style.bg,
       color: style.color,
-      border: tone === "neutral" ? "0.5px solid var(--border-primary)" : "none",
+      border: tone === "neutral" ? "1px solid var(--border-primary)" : "none",
       boxShadow: glow && style.glowColor ? `0 0 6px ${style.glowColor}` : undefined,
       whiteSpace: "nowrap",
     }}>

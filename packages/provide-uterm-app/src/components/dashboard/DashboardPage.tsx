@@ -3,13 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { quickConnect } from "../../api/sessions";
 import type { AppBootstrap } from "../../api/types";
 import { useDashboardStore } from "../../stores/dashboardStore";
 import { FilterInput } from "../common/FilterInput";
 import { MetricCard } from "../common/MetricCard";
 import { AppHeader } from "../layout/AppHeader";
 import { PageShell } from "../layout/PageShell";
+import { WorkspacePicker } from "./WorkspacePicker";
 import { SessionList } from "./SessionList";
 import styles from "./DashboardPage.module.css";
 
@@ -24,10 +26,24 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
     void refresh();
   }, [refresh]);
 
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState("");
+
+  async function openDemo() {
+    setOpening(true);
+    setOpenError("");
+    try {
+      const result = await quickConnect({ connector_type: "shell", display_name: "uTerm Shell" });
+      window.location.assign(result.url);
+    } catch (err) {
+      setOpening(false);
+      setOpenError(err instanceof Error ? err.message : "Could not open the demo shell.");
+    }
+  }
+
   const live = sessions.filter((s) => s.connected && s.lifecycleState === "running");
   const errors = sessions.filter((s) => s.lifecycleState === "error" || s.lastError !== null);
   const recording = sessions.filter((s) => s.recordingEnabled);
-  const healthy = errors.length === 0;
 
   return (
     <PageShell>
@@ -46,44 +62,49 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
           </>
         }
       />
-      <div className={styles.content}>
+      <main id="ut-main" tabIndex={-1} className={styles.content}>
         <div className={styles.headerRow}>
-          <div className={styles.titleArea}>
-            <div className={styles.healthDot} data-healthy={healthy ? "" : undefined} />
-            <span className={styles.title}>Provide Terminal</span>
-            {!loading && (
-              <span style={{
-                fontSize: 12, padding: "3px 10px", borderRadius: "var(--radius-pill)",
-                background: healthy ? "var(--bg-success)" : "var(--bg-danger)",
-                color: healthy ? "var(--text-success)" : "var(--text-danger)",
-              }}>
-                {healthy ? "All systems healthy" : `${errors.length} error(s)`}
-              </span>
-            )}
-          </div>
+          <h1 className={styles.title}>Session overview</h1>
           <button type="button" onClick={() => void refresh()} disabled={loading}>
             {loading ? "Loading…" : "Refresh"}
           </button>
         </div>
 
-        {error && <div className={styles.error}>{error}</div>}
+        {error && <div role="alert" className={styles.error}>{error}</div>}
+        {openError && <div role="alert" className={styles.error}>{openError}</div>}
+        <WorkspacePicker bootstrap={bootstrap} sessions={sessions} />
+        {!loading && !error && sessions.length === 0 && (
+          <section className={styles.welcome}>
+            <h2>Open your first session</h2>
+            <p>Try built-in commands in a private demo shell, or connect to a remote machine.</p>
+            <div className={styles.choices}>
+              <button type="button" className="btn-primary" disabled={opening} onClick={() => void openDemo()}>
+                {opening ? "Opening…" : "Try uTerm Shell"}
+              </button>
+              <a className="action-link" href={`${bootstrap.app_path}/connect?transport=ssh`}>Connect with SSH</a>
+            </div>
+          </section>
+        )}
 
-        <div className={styles.metricGrid}>
-          <MetricCard label="Sessions" value={sessions.length} />
-          <MetricCard label="Live" value={live.length} color="var(--success)" />
-          <MetricCard label="Errors" value={errors.length} color="var(--danger)" />
-          <MetricCard label="Recording" value={recording.length} />
-        </div>
+        {sessions.length > 0 && (
+          <>
+            <div className={styles.metricGrid}>
+              <MetricCard label="Sessions" value={sessions.length} />
+              <MetricCard label="Live" value={live.length} color="var(--success)" />
+              <MetricCard label="Errors" value={errors.length} color={errors.length ? "var(--danger)" : undefined} />
+              <MetricCard label="Recording" value={recording.length} />
+            </div>
 
-        <div className={styles.listHeader}>
-          <span style={{ fontSize: 14, fontWeight: 500 }}>Sessions</span>
-          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>sorted by status</span>
-          <div className="flex-spacer" />
-          <FilterInput value={filter} onChange={setFilter} placeholder="Filter sessions..." />
-        </div>
+            <div className={styles.listHeader}>
+              <h2>Sessions</h2>
+              <div className="flex-spacer" />
+              <FilterInput value={filter} onChange={setFilter} placeholder="Filter sessions..." />
+            </div>
 
-        <SessionList bootstrap={bootstrap} filter={filter} />
-      </div>
+            <SessionList bootstrap={bootstrap} filter={filter} />
+          </>
+        )}
+      </main>
     </PageShell>
   );
 }

@@ -154,7 +154,7 @@ def add_tunnel_subcommand(subparsers: Any) -> None:
         "-s",
         required=True,
         metavar="URL",
-        help="CF worker / tunnel server URL",
+        help="URL of the tunnel server or Cloudflare Worker",
     )
     tunnel_p.add_argument(
         "--token",

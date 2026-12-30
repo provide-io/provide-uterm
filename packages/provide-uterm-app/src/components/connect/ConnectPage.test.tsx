@@ -29,15 +29,15 @@ describe("connect workflow", () => {
   it("rejects a host transport without a host before calling the API", async () => {
     render(<ConnectForm bootstrap={bootstrap} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    expect(await screen.findByText("Host is required for TELNET connections.")).toBeInTheDocument();
+    expect(await screen.findByText("Host is required for SSH connections.")).toBeInTheDocument();
     expect(quickConnect).not.toHaveBeenCalled();
   });
 
   it("adapts fields when switching between SSH and local shell", () => {
     render(<ConnectForm bootstrap={bootstrap} />);
     const transport = screen.getByRole("combobox");
-    const host = screen.getByPlaceholderText("bbs.example.com");
-    const port = screen.getByPlaceholderText("23");
+    const host = screen.getByPlaceholderText("server.example.com");
+    const port = screen.getByLabelText("Port");
 
     fireEvent.change(transport, { target: { value: "ssh" } });
     expect(port).toHaveValue("22");
@@ -45,19 +45,19 @@ describe("connect workflow", () => {
 
     fireEvent.change(transport, { target: { value: "shell" } });
     expect(host).toBeDisabled();
-    expect(host).toHaveValue("(local)");
+    expect(host).toHaveValue("Built-in demo");
   });
 
   it("surfaces connection failures and re-enables submission", async () => {
     vi.mocked(quickConnect).mockRejectedValue(new Error("gateway unavailable"));
     render(<ConnectForm bootstrap={bootstrap} />);
-    fireEvent.change(screen.getByPlaceholderText("bbs.example.com"), { target: { value: "bbs.example" } });
+    fireEvent.change(screen.getByPlaceholderText("server.example.com"), { target: { value: "bbs.example" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
     expect(await screen.findByText("gateway unavailable")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled());
     expect(quickConnect).toHaveBeenCalledWith(
-      expect.objectContaining({ connector_type: "telnet", host: "bbs.example", port: 23, recording_enabled: true }),
+      expect.objectContaining({ connector_type: "ssh", host: "bbs.example", port: 22, recording_enabled: true }),
     );
   });
 
@@ -65,8 +65,8 @@ describe("connect workflow", () => {
     vi.mocked(quickConnect).mockReturnValue(new Promise(() => {}));
     render(<ConnectForm bootstrap={bootstrap} />);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "ssh" } });
-    fireEvent.change(screen.getByPlaceholderText("bbs.example.com"), { target: { value: "host.test" } });
-    fireEvent.change(screen.getByPlaceholderText("23"), { target: { value: "invalid" } });
+    fireEvent.change(screen.getByPlaceholderText("server.example.com"), { target: { value: "host.test" } });
+    fireEvent.change(screen.getByLabelText("Port"), { target: { value: "2222" } });
     fireEvent.change(screen.getByPlaceholderText("username"), { target: { value: " alice " } });
     fireEvent.change(screen.getByPlaceholderText("password"), { target: { value: "secret" } });
     const checks = screen.getAllByRole("checkbox");
@@ -76,7 +76,7 @@ describe("connect workflow", () => {
 
     expect(await screen.findByRole("button", { name: "Connecting…" })).toBeDisabled();
     expect(quickConnect).toHaveBeenCalledWith({
-      connector_type: "ssh", host: "host.test", port: 22, username: "alice", password: "secret", auto_start: true, // pragma: allowlist secret
+      connector_type: "ssh", host: "host.test", port: 2222, username: "alice", password: "secret", // pragma: allowlist secret
     });
   });
 
@@ -123,5 +123,48 @@ describe("connect workflow", () => {
     rerender(<PresetCard connection={{ host: "days", transport: "ssh", port: 22, lastUsed: "2026-01-01T12:00:00Z" }} />);
     expect(screen.getByText(/2d ago/)).toBeInTheDocument();
     vi.useRealTimers();
+  });
+});
+
+describe("connection safety", () => {
+  it("rejects an invalid port and credentials in a host", () => {
+    render(<ConnectPage bootstrap={bootstrap} />);
+    fireEvent.change(screen.getByLabelText("Host"), { target: { value: "user@host" } });
+    fireEvent.click(screen.getByText("Connect"));
+    expect(screen.getByRole("alert")).toHaveTextContent("hostname");
+    fireEvent.change(screen.getByLabelText("Host"), { target: { value: "host.test" } });
+    fireEvent.change(screen.getByLabelText("Port"), { target: { value: "70000" } });
+    fireEvent.click(screen.getByText("Connect"));
+    expect(screen.getByRole("alert")).toHaveTextContent("65535");
+    expect(quickConnect).not.toHaveBeenCalled();
+  });
+
+  it("prefills transport without submitting or retaining credentials and clears local history", () => {
+    const host = { host: "host.test", port: 2222, transport: "ssh", lastUsed: new Date().toISOString(), username: "user" };
+    saveRecent(host);
+    expect(localStorage.getItem("uterm-recent-connections")).not.toContain("username");
+    render(<ConnectPage bootstrap={bootstrap} />);
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test" } });
+    fireEvent.click(screen.getByText("host.test"));
+    expect(screen.getByLabelText("Host")).toHaveValue("host.test");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(screen.getByLabelText("Port")).toHaveValue("2222");
+    expect(quickConnect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Clear history"));
+    expect(localStorage.getItem("uterm-recent-connections")).toBeNull();
+    expect(screen.queryByText("host.test")).toBeNull();
+  });
+
+  it("recognizes only an explicit transport in the URL", () => {
+    window.history.replaceState({}, "", "/connect?transport=telnet&host=ignore");
+    try {
+      render(<ConnectPage bootstrap={bootstrap} />);
+      expect(screen.getByRole("combobox")).toHaveValue("telnet");
+      expect(screen.getByLabelText("Port")).toHaveValue("23");
+      expect(screen.getByLabelText("Host")).toHaveValue("");
+      expect(screen.getByText(/plain text/)).toBeInTheDocument();
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
   });
 });

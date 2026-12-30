@@ -279,8 +279,8 @@ def add_share_subcommand(subparsers: Any) -> None:
     """Register the ``share`` subcommand on the given subparsers action."""
     share_p = subparsers.add_parser(
         "share",
-        help="share a terminal session via tunnel server",
-        description="Spawn a PTY (or attach to current TTY) and share via a remote tunnel.",
+        help="share a terminal through a tunnel",
+        description="Share a new terminal or attach to your current one.",
     )
     share_p.add_argument(
         "cmd",
@@ -294,7 +294,7 @@ def add_share_subcommand(subparsers: Any) -> None:
         "-s",
         required=True,
         metavar="URL",
-        help="CF worker / tunnel server URL",
+        help="URL of the tunnel server or Cloudflare Worker",
     )
     share_p.add_argument(
         "--token",

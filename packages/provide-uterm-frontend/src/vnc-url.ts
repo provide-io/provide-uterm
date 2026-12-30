@@ -77,7 +77,7 @@ export function buildVncWsUrl(
 
 export function statusFromCloseCode(code: number | undefined): VncStatusInfo {
   if (code === 1008) {
-    return { state: "denied", message: "Denied (authz / lease)" };
+    return { state: "denied", message: "Desktop access denied. Ask the host for a new session link." };
   }
   if (code === SIGN_IN_ENDED_CLOSE_CODE) {
     return { state: "denied", message: SIGN_IN_ENDED_TEXT };
@@ -89,7 +89,7 @@ export function statusFromCloseCode(code: number | undefined): VncStatusInfo {
     return { state: "denied", message: "Access revoked" };
   }
   if (code === 1013) {
-    return { state: "unavailable", message: "Upstream unavailable (1013)" };
+    return { state: "unavailable", message: "The remote desktop is unavailable. Try connecting again in a moment." };
   }
   if (code === 1000 || code === 1001) {
     return { state: "disconnected", message: "Disconnected" };

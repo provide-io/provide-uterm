@@ -16,20 +16,26 @@ export function PlaybackControls({ sessionId }: PlaybackControlsProps) {
   return (
     <div className={styles.controlBar}>
       <div className={styles.navButtons}>
-        <NavButton onClick={first} label="|<" />
-        <NavButton onClick={prev} label="<" />
+        <NavButton onClick={first} label="First event" path="M5 5v14M17 5l-7 7 7 7" disabled={index === 0} />
+        <NavButton onClick={prev} label="Previous event" path="M15 5l-7 7 7 7" disabled={index === 0} />
         <button
           type="button"
-          onClick={() => setPlaying(!playing)}
+          aria-label={playing ? "Pause" : "Play"}
+          data-command={playing ? "Pause recording playback" : "Play recording"}
+          disabled={entries.length < 2}
+          onClick={() => {
+            if (!playing && index === entries.length - 1) first();
+            setPlaying(!playing);
+          }}
           className="play-btn btn-primary"
         >
           {playing ? "\u23F8" : "\u25B6"}
         </button>
-        <NavButton onClick={next} label=">" />
-        <NavButton onClick={last} label=">|" />
+        <NavButton onClick={next} label="Next event" path="M9 5l7 7-7 7" disabled={index >= entries.length - 1} />
+        <NavButton onClick={last} label="Last event" path="M19 5v14M7 5l7 7-7 7" disabled={index >= entries.length - 1} />
       </div>
 
-      <select value={String(speed)}
+      <select aria-label="Playback speed" value={String(speed)}
         onChange={(e) => setSpeed(Number(e.target.value) as 0.5 | 1 | 2 | 4)}
         className="select-sm">
         <option value="0.5">0.5x</option>
@@ -38,7 +44,7 @@ export function PlaybackControls({ sessionId }: PlaybackControlsProps) {
         <option value="4">4x</option>
       </select>
 
-      <select value={filter}
+      <select aria-label="Event type" value={filter}
         onChange={(e) => { setFilter(e.target.value); void load(sessionId); }}
         className="select-sm">
         <option value="">All events</option>
@@ -48,7 +54,7 @@ export function PlaybackControls({ sessionId }: PlaybackControlsProps) {
         <option value="runtime_error">runtime_error</option>
       </select>
 
-      <select value={String(limit)}
+      <select aria-label="Event limit" value={String(limit)}
         onChange={(e) => { setLimit(Number(e.target.value)); void load(sessionId); }}
         className="select-sm">
         <option value="25">25</option>
@@ -64,10 +70,17 @@ export function PlaybackControls({ sessionId }: PlaybackControlsProps) {
   );
 }
 
-function NavButton({ onClick, label }: { onClick: () => void; label: string }) {
+function NavButton({ onClick, label, path, disabled }: {
+  onClick: () => void;
+  label: string;
+  path: string;
+  disabled: boolean;
+}) {
   return (
-    <button type="button" onClick={onClick} className="nav-btn">
-      {label}
+    <button type="button" onClick={onClick} className="nav-btn" title={label} aria-label={label} disabled={disabled}>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+        <path d={path} stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
     </button>
   );
 }

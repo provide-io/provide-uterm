@@ -4,6 +4,7 @@
 //
 
 interface PresetCardProps {
+  onSelect?: () => void;
   connection: {
     host: string;
     transport: string;
@@ -21,16 +22,13 @@ function formatTimeAgo(iso: string): string {
   return `${days}d ago`;
 }
 
-export function PresetCard({ connection }: PresetCardProps) {
+export function PresetCard({ connection, onSelect }: PresetCardProps) {
   return (
-    <div className="preset-card">
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-        <div className="status-dot" style={{ background: "var(--text-tertiary)" }} />
-        <span style={{ fontSize: 13, fontWeight: 500 }}>{connection.host}</span>
-      </div>
-      <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-        {connection.transport}:{connection.port} · last used {formatTimeAgo(connection.lastUsed)}
-      </div>
-    </div>
+    <button type="button" className="preset-card" onClick={onSelect} style={{ textAlign: "left" }}>
+      <span style={{ display: "block", marginBottom: 4 }}>{connection.host}</span>
+      <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+        {connection.transport.toUpperCase()} · port {connection.port} · {formatTimeAgo(connection.lastUsed)}
+      </span>
+    </button>
   );
 }

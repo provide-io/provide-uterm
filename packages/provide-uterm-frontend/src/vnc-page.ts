@@ -14,6 +14,7 @@
  * pull in noVNC's CJS graph under vitest.
  */
 
+import { mountCommands } from "./commands.js";
 import {
   buildVncWsUrl,
   readVncPageParams,
@@ -52,7 +53,26 @@ export type RfbConstructor = new (
   options?: Record<string, unknown>,
 ) => RfbInstance;
 
-/** Apply the shared noVNC display settings to a freshly-constructed RFB. */
+/** Expose the canvas and provide a keyboard route back to local controls. */
+export function labelDesktop(host: HTMLElement, name: string) {
+  const canvas = host.querySelector("canvas");
+  if (!canvas) return;
+  canvas.dataset.testid = "vnc-desktop";
+  canvas.setAttribute("aria-label", `Remote desktop · ${name}`);
+  canvas.setAttribute("aria-description", "Control Shift F6 returns to page controls.");
+  canvas.setAttribute("aria-keyshortcuts", "Control+Shift+F6");
+  canvas.addEventListener("keydown", event => {
+    if (!event.ctrlKey || !event.shiftKey || event.key !== "F6") return;
+    const target = host.closest(".pane")?.querySelector<HTMLElement>(".pane-bar button") ??
+      document.querySelector<HTMLElement>(".ut-commands");
+    if (target) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      target.focus();
+    }
+  }, true);
+}
+
 function configureRfb(inst: RfbInstance, viewOnly: boolean): void {
   inst.viewOnly = viewOnly;
   // Fit desktop into the host; noVNC owns canvas CSS size (do not CSS-stretch
@@ -61,7 +81,7 @@ function configureRfb(inst: RfbInstance, viewOnly: boolean): void {
   inst.clipViewport = false;
   inst.resizeSession = false;
   // Match .vnc-screen so any residual letterbox blends into the panel.
-  inst.background = "#0b0f14";
+  inst.background = "#091219";
   // Prefer quality over compression thrash for readable terminal glyphs.
   try {
     (inst as { qualityLevel?: number }).qualityLevel = 9;
@@ -144,6 +164,7 @@ export function attachVnc(screenEl: HTMLElement, params: VncPageParams, opts: Vn
       if (disposed) return;
       const inst = new RfbClass(screenEl, url, { wsProtocols: [] });
       configureRfb(inst, params.viewOnly);
+      labelDesktop(screenEl, params.targetId);
       inst.addEventListener("connect", () => {
         status("connected", `Connected · ${params.targetId}`);
         window.setTimeout(refreshDims, 200);
@@ -212,7 +233,7 @@ export class VncConsolePage {
       this.disconnect();
     });
 
-    this.setStatus("idle", this.describeParams());
+    this.setStatus("idle", "Waiting for a session");
     // Auto-connect when all required ids are present (bookmarkable URL).
     if (params.workerId && params.hijackId && params.targetId) {
       void this.connect();
@@ -235,9 +256,10 @@ export class VncConsolePage {
   }
 
   setStatus(state: VncStatusState, message: string): void {
+    this.connectBtn.textContent = state === "idle" || state === "connecting" ? "Connect" : "Reconnect";
     this.statusEl.dataset.state = state;
     this.statusEl.textContent = message;
-    this.detailEl.textContent = this.describeParams();
+    this.detailEl.textContent = `${this.params.viewOnly ? "View only" : "Interactive"} · ${this.params.workerId}`;
   }
 
   private setDims(text: string): void {
@@ -282,6 +304,7 @@ export class VncConsolePage {
       };
       const rfb = new RfbClass(this.screenEl, url, options);
       configureRfb(rfb, this.params.viewOnly);
+      labelDesktop(this.screenEl, this.params.targetId);
 
       rfb.addEventListener("connect", () => {
         this.setStatus("connected", `Connected · ${this.params.targetId}`);
@@ -347,6 +370,7 @@ function boot(): void {
   if (typeof document === "undefined") return;
   if (!document.getElementById("vnc-screen")) return;
   new VncConsolePage();
+  mountCommands(document.querySelector("header"));
 }
 
 boot();

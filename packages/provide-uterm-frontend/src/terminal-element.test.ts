@@ -132,6 +132,20 @@ describe("TerminalElement", () => {
     expect(MockXterm.instances.length).toBe(1);
   });
 
+  it("does not take focus from the current pane when mounting another one", async () => {
+    const focus = vi.spyOn(MockXterm.prototype, "focus");
+    const pane = document.createElement("section");
+    pane.className = "pane";
+    const terminal = document.createElement("uterm-terminal");
+    pane.appendChild(terminal);
+    document.body.appendChild(pane);
+    await terminal.updateComplete;
+    expect(focus).not.toHaveBeenCalled();
+    terminal.focusTerminal();
+    expect(focus).toHaveBeenCalledOnce();
+    focus.mockRestore();
+  });
+
   it("exposes writeData and getBufferText", async () => {
     const el = document.createElement("uterm-terminal") as TerminalElement;
     document.body.appendChild(el);

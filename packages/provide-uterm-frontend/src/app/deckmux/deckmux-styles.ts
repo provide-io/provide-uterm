@@ -32,7 +32,8 @@ const deckMuxStyles = css`
     flex-direction: column;
     gap: 8px;
     pointer-events: none;
-    max-width: 320px;
+    max-width: min(320px, calc(100% - 24px));
+    font-family: var(--ut-ui, system-ui, sans-serif);
   }
 
   .dm-toast {
@@ -40,29 +41,29 @@ const deckMuxStyles = css`
     align-items: center;
     gap: 10px;
     padding: 10px 14px;
-    background: #161b22;
-    border: 1px solid #30363d;
+    background: var(--ut-panel, #101e27);
+    border: 1px solid var(--ut-line, #304653);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(1, 4, 9, 0.5);
     font-size: 13px;
-    color: #e6edf3;
+    color: var(--ut-text, #eef6f4);
     pointer-events: all;
     animation: dm-toast-in 0.2s ease;
     flex-wrap: wrap;
   }
 
   .dm-toast--request {
-    border-color: #388bfd;
+    border-color: var(--ut-info, #8acaff);
   }
 
   .dm-toast--warning {
-    border-color: #d29922;
+    border-color: var(--ut-warn, #ffca78);
     flex-direction: column;
     align-items: flex-start;
   }
 
   .dm-toast--transfer {
-    border-color: #3fb950;
+    border-color: var(--ut-accent, #86efc1);
   }
 
   .dm-toast-dot {
@@ -76,6 +77,7 @@ const deckMuxStyles = css`
     flex: 1;
     min-width: 0;
     line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
   .dm-toast-actions {
@@ -87,6 +89,8 @@ const deckMuxStyles = css`
 
   .dm-toast-btn {
     font-size: 12px;
+    min-height: 36px;
+    font-family: inherit;
     padding: 4px 10px;
     border-radius: 5px;
     border: 1px solid transparent;
@@ -98,31 +102,42 @@ const deckMuxStyles = css`
       border-color 0.15s ease;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .dm-toast { animation: none; }
+    .dm-toast .dm-countdown-fill { transition: none; }
+  }
+
+  .dm-toast-btn:focus-visible {
+    outline: 2px solid var(--ut-info, #8acaff);
+    outline-offset: 2px;
+  }
+
   .dm-toast-btn--accept {
-    background: #238636;
-    color: #fff;
-    border-color: #2ea043;
+    background: var(--ut-accent, #86efc1);
+    color: var(--ut-on-accent, #082219);
+    border-color: var(--ut-accent, #86efc1);
   }
 
   .dm-toast-btn--accept:hover {
-    background: #2ea043;
+    background: var(--ut-accent, #86efc1);
+    filter: brightness(1.08);
   }
 
   .dm-toast-btn--deny {
-    background: #21262d;
-    color: #c9d1d9;
-    border-color: #30363d;
+    background: var(--ut-raised, #182b36);
+    color: var(--ut-text, #eef6f4);
+    border-color: var(--ut-line, #304653);
   }
 
   .dm-toast-btn--deny:hover {
-    background: #30363d;
-    color: #e6edf3;
+    background: var(--ut-line, #304653);
+    color: var(--ut-text, #eef6f4);
   }
 
   .dm-countdown-bar {
     width: 100%;
     height: 3px;
-    background: #30363d;
+    background: var(--ut-line, #304653);
     border-radius: 2px;
     overflow: hidden;
     margin-top: 6px;
@@ -130,7 +145,7 @@ const deckMuxStyles = css`
 
   .dm-countdown-fill {
     height: 100%;
-    background: #d29922;
+    background: var(--ut-warn, #ffca78);
     border-radius: 2px;
     transition: width 0.1s linear;
   }
@@ -138,13 +153,13 @@ const deckMuxStyles = css`
   .dm-keystroke-queue {
     position: absolute;
     z-index: 50;
-    background: rgba(22, 27, 34, 0.92);
-    border: 1px solid #30363d;
+    background: var(--ut-panel, #101e27);
+    border: 1px solid var(--ut-line, #304653);
     border-radius: 4px;
     padding: 3px 8px;
     font-size: 12px;
-    font-family: "Fira Code", "DejaVu Sans Mono", "Consolas", monospace;
-    color: #e6edf3;
+    font-family: var(--ut-mono, monospace);
+    color: var(--ut-text, #eef6f4);
     pointer-events: none;
     white-space: nowrap;
     box-shadow: 0 2px 8px rgba(1, 4, 9, 0.4);

@@ -551,11 +551,16 @@ describe("message dispatch", () => {
 
 // ── Heartbeat ─────────────────────────────────────────────────────────────────
 
+function openWithControl() {
+  getWs().open();
+  sendMessage({ type: "hello", worker_online: true, can_hijack: true });
+  sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+}
+
 describe("heartbeat", () => {
   it("sends heartbeat to WS when hijackedByMe", () => {
     makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const sentBefore = getWs().sent.length;
     vi.advanceTimersByTime(5100);
     const newFrames = getWs().sent.slice(sentBefore);
@@ -687,19 +692,18 @@ describe("button clicks", () => {
 
   it("kbd toggle button toggles mobile keys visibility", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const toggleBtn = q(container, "kbdtoggle") as HTMLButtonElement;
     toggleBtn.click(); // show
     const mkRow = q(container, "mobilekeys");
-    // visibility depends on connected+canInput+mobileKeysVisible — just check no throw
-    expect(mkRow).toBeTruthy();
+    flushLit(container);
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(mkRow?.classList.contains("visible")).toBe(true);
   });
 
   it("mobile key buttons send input when hijackedByMe", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const escBtn = Array.from(q(container, "mobilekeys")?.querySelectorAll(".mkey") || []).find(
       (b) => b.textContent === "ESC",
     ) as HTMLButtonElement;
@@ -730,10 +734,12 @@ describe("button clicks", () => {
 describe("text input field", () => {
   it("sends input on Enter key when hijackedByMe", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "hello";
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }));
+    expect(field.value).toBe("hello");
+    expect(getWs().sent).not.toContain("hello");
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(getWs().sent.some((f) => f === "hello")).toBe(true);
     expect(field.value).toBe(""); // cleared after send
@@ -741,8 +747,7 @@ describe("text input field", () => {
 
   it("does not send on Enter when field is empty", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "";
     const sentBefore = getWs().sent.length;
@@ -752,8 +757,7 @@ describe("text input field", () => {
 
   it("unescapes \\r \\n \\t \\e in input", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "\\r\\n\\t\\e";
     const sendBtn = q(container, "inputsend") as HTMLButtonElement;
@@ -761,13 +765,12 @@ describe("text input field", () => {
     expect(getWs().sent.some((f) => f.includes("\r\n\t\x1b"))).toBe(true);
   });
 
-  it("sends \\x1b as ESC rather than typing it, and says so in the box", () => {
+  it("sends \\x1b as ESC rather than typing it, and explains the escape in the field help", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
-    expect(field.placeholder).toContain("\\x1b");
-    expect(field.placeholder).toContain("\\xHH (00–7F)");
+    expect(q(container, "sendhelp")?.textContent).toContain("\\x1b");
+    expect(q(container, "sendhelp")?.textContent).toContain("\\xHH (00–7F)");
     expect(field.title).toContain("\\\\");
     field.value = "\\x1b[A\\\\";
     (q(container, "inputsend") as HTMLButtonElement).click();
@@ -777,8 +780,7 @@ describe("text input field", () => {
 
   it("send button sends input", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "test";
     (q(container, "inputsend") as HTMLButtonElement).click();
@@ -846,7 +848,7 @@ describe("local echo and activity indicator", () => {
   it("mobile key buttons send input (tests local echo code path)", () => {
     const { container } = makeWidget();
     getWs().open();
-    sendMessage({ type: "hello", hijacked: true, hijacked_by_me: true });
+    sendMessage({ type: "hello", worker_online: true, hijacked: true, hijacked_by_me: true });
 
     flushLit(container);
     // Find and click ESC button (which calls _echoInput internally)
@@ -865,7 +867,7 @@ describe("local echo and activity indicator", () => {
   it("text input field sends input (tests local echo code path)", () => {
     const { container } = makeWidget();
     getWs().open();
-    sendMessage({ type: "hello", hijacked: true, hijacked_by_me: true });
+    sendMessage({ type: "hello", worker_online: true, hijacked: true, hijacked_by_me: true });
 
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "test";
@@ -1048,8 +1050,7 @@ describe("message handling continuation", () => {
 describe("heartbeat (continued)", () => {
   it("sends heartbeat to WS when hijackedByMe", () => {
     makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const sentBefore = getWs().sent.length;
     vi.advanceTimersByTime(5100);
     const newFrames = getWs().sent.slice(sentBefore);
@@ -1181,8 +1182,7 @@ describe("button clicks (continued)", () => {
 
   it("kbd toggle button toggles mobile keys visibility", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const toggleBtn = q(container, "kbdtoggle") as HTMLButtonElement;
     toggleBtn.click(); // show
     const mkRow = q(container, "mobilekeys");
@@ -1192,8 +1192,7 @@ describe("button clicks (continued)", () => {
 
   it("mobile key buttons send input when hijackedByMe", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const escBtn = Array.from(q(container, "mobilekeys")?.querySelectorAll(".mkey") || []).find(
       (b) => b.textContent === "ESC",
     ) as HTMLButtonElement;
@@ -1227,8 +1226,7 @@ describe("button clicks (continued)", () => {
 describe("text input field (continued)", () => {
   it("sends input on Enter key when hijackedByMe", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "hello";
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -1238,8 +1236,7 @@ describe("text input field (continued)", () => {
 
   it("does not send on Enter when field is empty", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "";
     const sentBefore = getWs().sent.length;
@@ -1249,8 +1246,7 @@ describe("text input field (continued)", () => {
 
   it("unescapes \\r \\n \\t \\e in input", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "\\r\\n\\t\\e";
     const sendBtn = q(container, "inputsend") as HTMLButtonElement;
@@ -1260,8 +1256,7 @@ describe("text input field (continued)", () => {
 
   it("send button sends input", () => {
     const { container } = makeWidget();
-    getWs().open();
-    sendMessage({ type: "hijack_state", hijacked: true, owner: "me" });
+    openWithControl();
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "test";
     (q(container, "inputsend") as HTMLButtonElement).click();
@@ -1329,7 +1324,7 @@ describe("local echo and activity indicator (continued)", () => {
   it("mobile key buttons send input (tests local echo code path)", () => {
     const { container } = makeWidget();
     getWs().open();
-    sendMessage({ type: "hello", hijacked: true, hijacked_by_me: true });
+    sendMessage({ type: "hello", worker_online: true, hijacked: true, hijacked_by_me: true });
 
     flushLit(container);
 
@@ -1349,7 +1344,7 @@ describe("local echo and activity indicator (continued)", () => {
   it("text input field sends input (tests local echo code path)", () => {
     const { container } = makeWidget();
     getWs().open();
-    sendMessage({ type: "hello", hijacked: true, hijacked_by_me: true });
+    sendMessage({ type: "hello", worker_online: true, hijacked: true, hijacked_by_me: true });
 
     const field = q(container, "inputfield") as HTMLInputElement;
     field.value = "test";

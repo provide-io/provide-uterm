@@ -1,3 +1,4 @@
+import { seat } from "../../participant.js";
 import { LitElement, html, css } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
@@ -48,14 +49,18 @@ export class CursorOverlayElement extends LitElement {
     .dm-pin-bar {
       width: 2px;
       height: 100%;
-      background: var(--dm-user-color, #6b7280);
+      background: var(--dm-user-color, var(--ut-muted, #adc2ca));
       border-radius: 1px;
       flex-shrink: 0;
     }
     .dm-pin-label {
       font-size: 11px;
-      color: #e6edf3;
-      background: color-mix(in srgb, var(--dm-user-color, #6b7280) 90%, #161b22);
+      color: var(--ut-text, #eef6f4);
+      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 18%, var(--ut-panel, #101e27));
+      font-family: var(--ut-ui, system-ui, sans-serif);
+      max-width: 16ch;
+      overflow: hidden;
+      text-overflow: ellipsis;
       padding: 1px 5px 1px 4px;
       border-radius: 0 3px 3px 0;
       white-space: nowrap;
@@ -68,8 +73,8 @@ export class CursorOverlayElement extends LitElement {
       position: absolute;
       left: 0;
       width: 100%;
-      background: color-mix(in srgb, var(--dm-user-color, #6b7280) 20%, transparent);
-      border-left: 2px solid color-mix(in srgb, var(--dm-user-color, #6b7280) 60%, transparent);
+      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 20%, transparent);
+      border-left: 2px solid color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 60%, transparent);
       pointer-events: none;
     }
   `;
@@ -116,7 +121,7 @@ export class CursorOverlayElement extends LitElement {
         })}
       >
         <div class="dm-pin-bar"></div>
-        <span class="dm-pin-label">${icon} ${u.name}</span>
+        <span class="dm-pin-label">${icon} <bdi>${seat(u.userId)} · ${u.name}</bdi></span>
       </div>
     `;
   }

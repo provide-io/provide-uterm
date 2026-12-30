@@ -134,7 +134,7 @@ export class ShellSessionConnector implements SessionConnector {
     if (action === "pause") {
       this.#paused = true;
       this.#banner = "Exclusive control active. Input is still accepted.";
-      this.#append("system", "control: hijack acquired");
+      this.#append("system", "control: acquired");
     } else if (action === "resume") {
       this.#paused = false;
       this.#banner = "Exclusive control released.";
@@ -185,7 +185,7 @@ export class ShellSessionConnector implements SessionConnector {
       // Otherwise a session left paused stays paused with nobody holding it.
       this.#paused = false;
     }
-    this.#banner = `Input mode set to ${this.#modeLabel()}.`;
+    this.#banner = "Try /nick Ada, then /say hello.";
     this.#append("system", `mode: ${this.#modeLabel()}`);
     return [this.#hello(), this.#snapshot()];
   }
@@ -208,10 +208,10 @@ export class ShellSessionConnector implements SessionConnector {
     this.#turns = 0;
     this.#nickname = "user";
     this.#lastCommand = undefined;
-    this.#banner = "Ready. Type /help for commands.";
+    this.#banner = "Try /nick Ada, then /say hello.";
     this.#transcript = [];
     this.#append("system", "Session online.");
-    this.#append("session", "Use /help, /mode open, /mode hijack, /clear, /status, /reset.");
+    this.#append("session", "Type /help to see all commands.");
   }
 
   /** Add a line, dropping the oldest once the bound is reached. */
@@ -224,12 +224,12 @@ export class ShellSessionConnector implements SessionConnector {
 
   /** How the mode reads on screen. */
   #modeLabel(): string {
-    return this.#inputMode === "open" ? "Shared input" : "Exclusive hijack";
+    return this.#inputMode === "open" ? "Shared input" : "One person at a time";
   }
 
   /** How the control state reads on screen. */
   #controlLabel(): string {
-    return this.#paused ? "Paused for hijack" : "Live";
+    return this.#paused ? "Under operator control" : "Live";
   }
 
   /** The prompt line. */
@@ -241,22 +241,20 @@ export class ShellSessionConnector implements SessionConnector {
    * Draw the screen.
    *
    * The height clamp and the cursor clamps below can never fire as things
-   * stand: eight fixed lines plus at most {@link SHELL_TRANSCRIPT_LIMIT}
-   * transcript entries and two more come to twenty, and the last line is
+   * stand: six fixed lines plus at most {@link SHELL_TRANSCRIPT_LIMIT}
+   * transcript entries and two more come to eighteen, and the last line is
    * always the prompt, which a nickname bound at {@link NICKNAME_LIMIT}
    * cannot push past the width. They are kept because the reference keeps
    * them — the bounds they guard are the ones that would change first.
    */
   #renderScreen(): string {
     const lines = [
-      `\x1b[1;36m[${this.#displayName} (${this.#sessionId})]\x1b[0m`,
-      "-".repeat(60),
+      `\x1b[1;36m${this.#displayName}\x1b[0m`,
       `\x1b[32mMode:\x1b[0m ${this.#modeLabel()}`,
       `\x1b[32mControl:\x1b[0m ${this.#controlLabel()}`,
-      "\x1b[32mHelp:\x1b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset",
+      "\x1b[32mDemo:\x1b[0m Built-in commands only.",
       `\x1b[33m${this.#banner}\x1b[0m`,
       "",
-      "\x1b[1mTranscript\x1b[0m",
       ...this.#transcript.map((entry) => `${entry.speaker.padStart(7)}: ${entry.text}`),
       "",
       this.#prompt(),

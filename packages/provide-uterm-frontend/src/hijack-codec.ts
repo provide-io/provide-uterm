@@ -57,6 +57,7 @@ export type StreamFrame = StreamDataFrame | StreamControlFrame;
 
 /** Minimal interface for xterm.js Terminal (loaded via CDN). */
 export interface XTerminal {
+  scrollToLine?(line: number): void;
   readonly cols: number;
   readonly rows: number;
   readonly options: { fontFamily: string };
@@ -77,7 +78,6 @@ export interface FitAddonInstance {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-export const _RECONNECT_ANIM_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 export const _DLE = "\x10";
 export const _STX = "\x02";
 // Lowercase only: for a field of exactly eight zero-padded digits this is

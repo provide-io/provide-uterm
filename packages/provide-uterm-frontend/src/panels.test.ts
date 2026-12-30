@@ -211,3 +211,66 @@ it("keeps all views connected across splits in a terminal-only exhibit", () => {
   expect(stage.querySelectorAll("uterm-terminal")).toHaveLength(5);
   expect(page.exportLayout()).toBe(saved);
 });
+
+it("follows only participants who share a viewport and preserves focus across motion", () => {
+  const stage = document.getElementById("panels-stage") as HTMLElement;
+  new PanelsPage(stage, "?term=lab");
+  const terminal = Object.assign(stage.querySelector("uterm-terminal")!, {
+    moveViewport: vi.fn(),
+    viewport: () => ({ top: 80, rows: 20, total: 100 }),
+  });
+  const receive = terminal.config.onPresenceMessage!;
+  receive({
+    type: "presence_sync",
+    your_id: "x",
+    users: [
+      { user_id: "x", name: "Me", scroll_range: [0.1, 0.3] },
+      { user_id: "y", name: "Jo", scroll_range: [0.2, 0.4] },
+      { user_id: "z", name: "Sam" },
+    ],
+  });
+  const buttons = stage.querySelectorAll<HTMLButtonElement>(".pane-people button");
+  expect(buttons).toHaveLength(1);
+  const follow = buttons[0]!;
+  expect(follow.title).toContain("Jo");
+  follow.focus();
+  follow.click();
+  expect(terminal.moveViewport).toHaveBeenCalledWith(20);
+  receive({ type: "presence_update", user_id: "y", scroll_range: [0.4, 0.6] });
+  expect(document.activeElement).toBe(follow);
+  expect(terminal.moveViewport).toHaveBeenCalledWith(40);
+  receive({ type: "presence_update", user_id: "y", scroll_range: [0, 0] });
+  expect(stage.querySelector(".pane-people button")).toBeNull();
+  follow.click();
+  expect(terminal.moveViewport).toHaveBeenCalledTimes(2);
+});
+
+it("suggests another layout when a desktop slot is missing and disables closing the final pane", () => {
+  const stage = document.getElementById("panels-stage")!;
+  const layouts = document.createElement("button");
+  layouts.id = "layouts";
+  const choose = vi.fn();
+  layouts.onclick = choose;
+  document.body.append(layouts);
+  new PanelsPage(stage, "?term=lab");
+  stage.querySelector<HTMLButtonElement>(".empty-source button")!.click();
+  expect(choose).toHaveBeenCalledOnce();
+  stage.querySelector<HTMLButtonElement>(".pane-vnc .pane-close")!.click();
+  expect(stage.querySelector<HTMLButtonElement>(".pane-close")!.disabled).toBe(true);
+});
+
+it.each(["gamma,alpha,beta", "delta,beta,alpha,gamma"])("opens all ordered dashboard terminals for %s", (pool) => {
+  const stage = document.getElementById("panels-stage") as HTMLElement;
+  const page = new PanelsPage(stage, `?term=${pool}&fill=terminal&arrange=grid`);
+  const names = pool.split(",");
+  expect(page.leafCount).toBe(names.length);
+  const terminals = Array.from(stage.querySelectorAll<StubTerminal>("uterm-terminal"));
+  expect(terminals.map((term) => term.config.wsUrl)).toEqual(names.map((id) => `/ws/browser/${id}/term`));
+  expect(attachVnc).not.toHaveBeenCalled();
+});
+
+it("keeps existing multi-source links at two panes until a grid is requested", () => {
+  const stage = document.getElementById("panels-stage") as HTMLElement;
+  const page = new PanelsPage(stage, "?term=alpha,beta,gamma&fill=terminal");
+  expect(page.leafCount).toBe(2);
+});

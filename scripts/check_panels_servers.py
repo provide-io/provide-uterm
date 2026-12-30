@@ -19,6 +19,11 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect, sync_playwright
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.check_hosted_turns import check_hosted_turns
+
 if TYPE_CHECKING:
     from collections.abc import Generator
 
@@ -40,14 +45,14 @@ COMMANDS = {
 
 
 @contextmanager
-def server(name: str) -> Generator[str, None, None]:
+def server(name: str, *, defaults: bool = False) -> Generator[str, None, None]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
     with TemporaryDirectory(prefix="panels-") as tmp:
         config = Path(tmp) / "server.toml"
-        config.write_text(f'''[server]
+        settings = f'''[server]
 host = "127.0.0.1"
 port = {port}
 public_base_url = "{base}"
@@ -55,7 +60,9 @@ public_base_url = "{base}"
 mode = "header"
 header_mode_acknowledged = true
 worker_bearer_token = "{secrets.token_hex(24)}"
-[[sessions]]
+'''
+        if not defaults:
+            settings += """[[sessions]]
 session_id = "check"
 display_name = "Panels check"
 connector_type = "pty"
@@ -64,7 +71,8 @@ args = ["-c", 'echo Ready; while read -r line; do for i in $(seq 0 83); do echo 
 input_mode = "open"
 auto_start = true
 presence = true
-''')
+"""
+        config.write_text(settings)
         command = [*COMMANDS[name], "--config", str(config)]
         if name != "python":
             command.extend(["--frontend-dir", str(UI)])
@@ -90,7 +98,7 @@ presence = true
                     proc.wait()
 
 
-def connect(browser: Browser, base: str, user: str, errors: list[str]) -> Page:
+def new_page(browser: Browser, user: str, errors: list[str]) -> Page:
     page = browser.new_page(
         extra_http_headers={"X-Uterm-Principal": user, "X-Uterm-Role": "admin"},
         viewport={"width": 1600, "height": 1050},
@@ -111,6 +119,42 @@ def connect(browser: Browser, base: str, user: str, errors: list[str]) -> Page:
         route.fulfill(path=ROOT / "node_modules" / filename, headers={"Access-Control-Allow-Origin": "*"})
 
     page.route("https://cdn.jsdelivr.net/npm/@xterm/**", asset)
+    return page
+
+
+def check_default_session(browser: Browser, base: str, name: str) -> None:
+    """Use the actual server defaults. Custom fixture labels can mask stale branding."""
+    errors: list[str] = []
+    page = new_page(browser, "jules", errors)
+    try:
+        page.goto(base + "/app/session/provide-shell")
+        expect(page.get_by_role("link", name="uTerm home")).to_be_visible()
+        expect(page.get_by_text("uTerm Shell", exact=True).first).to_be_visible()
+        expect(page.locator(".xterm-rows")).to_contain_text("uTerm Shell")
+        if errors:
+            raise RuntimeError(str(errors))
+        if directory := os.environ.get("UTERM_CAPTURE_DIR"):
+            output = Path(directory)
+            output.mkdir(parents=True, exist_ok=True)
+            for width in (1320, 390):
+                page.set_viewport_size({"width": width, "height": 850})
+                expect(page.locator(".xterm-rows")).to_contain_text("uTerm Shell")
+                page.screenshot(path=output / f"{name}-{width}.png")
+        field = page.get_by_role("textbox", name="Demo command")
+        expect(field).to_be_visible()
+        page.locator(".xterm-helper-textarea").focus()
+        page.keyboard.type("/nick Jules")
+        expect(field).to_have_value("/nick Jules")
+        expect(page.locator(".xterm-rows")).not_to_contain_text("Jules>")
+        field.press("Enter")
+        expect(page.locator(".xterm-rows")).to_contain_text("Jules>")
+        expect(field).to_be_focused()
+    finally:
+        page.context.close()
+
+
+def connect(browser: Browser, base: str, user: str, errors: list[str]) -> Page:
+    page = new_page(browser, user, errors)
     response = page.goto(base + "/_terminal/panels.html?term=check&fill=terminal")
     if response is None or response.body() != (UI / "panels.html").read_bytes():
         raise RuntimeError("server returned a different Panels build")
@@ -204,6 +248,65 @@ def check_layout(page: Page) -> None:
     expect(page.locator(".runtime").first).to_have_text("Proofreader")
 
 
+def check_preferences(page: Page) -> None:
+    page.set_viewport_size({"width": 390, "height": 850})
+    panes = page.locator(".pane")
+    first = panes.first.bounding_box()
+    second = panes.nth(1).bounding_box()
+    if not first or not second or second["y"] < first["y"] + first["height"] - 1:
+        raise AssertionError("Expected stacked panes on mobile")
+    expect(page.locator(".frame-header").first).to_be_hidden()
+    trigger = page.locator(".pane-preferences").first
+    trigger.click()
+    expect(page.get_by_role("button", name="Done")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+    expect(page.locator(".settings-panel").first).to_be_hidden()
+    page.set_viewport_size({"width": 1600, "height": 1050})
+
+
+def check_discovery(page: Page, base: str) -> None:
+    """Find a live session by name and open its workspace without entering a URL."""
+    page.goto(base + "/app/")
+    expect(page.get_by_text("Panels check", exact=True).first).to_be_visible()
+    page.locator(".ut-commands").focus()
+    page.keyboard.press("Control+k")
+    search = page.get_by_role("combobox", name="Search actions")
+    expect(search).to_be_focused()
+    search.fill("open panels check")
+    search.press("Enter")
+    expect(page.locator("uterm-session")).to_be_visible()
+    terminal = page.locator(".xterm-helper-textarea")
+    terminal.focus()
+    page.keyboard.press("Tab")
+    expect(terminal).to_be_focused()
+    page.keyboard.press("Control+Shift+F6")
+    reader = page.get_by_role("button", name="Screen reader off")
+    expect(reader).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator(".xterm-accessibility")).to_be_attached()
+    page.keyboard.press("Space")
+    page.keyboard.press("Shift+Tab")
+    expect(terminal).not_to_be_focused()
+    page.locator(".ut-commands").click()
+    search.fill("theme light")
+    search.press("Enter")
+    expect(page.locator("html")).to_have_attribute("data-ut-theme", "light")
+    page.locator(".ut-commands").click()
+    search.fill("split")
+    search.press("Enter")
+    expect(page.locator('.pane[data-state="connected"]')).to_have_count(2)
+    expect(page.locator("html")).to_have_attribute("data-ut-theme", "light")
+    page.click("#layouts")
+    expect(page.locator("#starters button")).to_have_count(7)
+    page.get_by_role("button", name="Pair programming").click()
+    expect(page.locator("#preset-name")).to_have_value("Pair programming")
+    page.keyboard.press("Escape")
+    page.locator("uterm-terminal").first.evaluate("e=>e.focusTerminal()")
+    page.keyboard.press("Control+k")
+    expect(page.locator(".ut-palette")).to_be_hidden()
+
+
 def check(browser: Browser, base: str) -> None:
     errors: list[str] = []
     try:
@@ -217,7 +320,10 @@ def check(browser: Browser, base: str) -> None:
             await_output(page, "first")
         check_replay(a, b)
         check_location(a, b)
+        check_preferences(a)
         check_layout(a)
+        check_hosted_turns(a, b)
+        check_discovery(a, base)
         if errors:
             raise RuntimeError(str(errors))
     finally:
@@ -232,13 +338,18 @@ def main() -> None:
         browser = pw.chromium.launch()
         for name in names:
             try:
+                with server(name, defaults=True) as base:
+                    check_default_session(browser, base, name)
                 with server(name) as base:
                     check(browser, base)
             except Exception as exc:
                 print(f"FAIL {name}: {exc}", flush=True)
                 failed.append(name)
             else:
-                print(f"PASS {name}: two users, PTY, replay, jump/follow, layout and focus", flush=True)
+                print(
+                    f"PASS {name}: default shell, two users, PTY, replay, jump/follow, layout, mobile settings, turn, operator follow and keyboard access",
+                    flush=True,
+                )
         browser.close()
     if failed:
         raise SystemExit(f"Failed: {', '.join(failed)}")

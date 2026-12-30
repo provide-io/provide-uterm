@@ -1,0 +1,88 @@
+.menu {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+
+.menu > button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+  padding: 4px 6px;
+  font-weight: 600;
+  font-size: inherit;
+  border-color: transparent;
+}
+
+.menu > button > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.list:not([hidden]) {
+  display: grid;
+  gap: 2px;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(320px, 92vw);
+  max-height: 75dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 50;
+  padding: 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  box-shadow: 0 12px 36px #0004;
+  overflow-wrap: anywhere;
+}
+
+.menu > .copy {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.list strong, .list a, .list button, .list > .note {
+  padding: 7px 10px;
+}
+
+.list a, .list button {
+  text-align: left;
+  font-size: 14px;
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  border: 0;
+}
+
+.list a:hover, .list button:hover {
+  background: var(--bg-tertiary);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.list strong:not(:first-child) {
+  margin-top: 8px;
+  border-top: 1px solid var(--border-primary);
+}
+
+@media (max-width: 640px) {
+  .list:not([hidden]) {
+    position: fixed;
+    top: 51px;
+    left: 10px;
+    width: calc(100vw - 20px);
+  }
+  .list a, .list button {
+    padding-block: 11px;
+  }
+}

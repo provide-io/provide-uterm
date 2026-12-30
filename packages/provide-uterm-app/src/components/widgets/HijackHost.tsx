@@ -11,6 +11,7 @@ import {
 import type { DetailedHTMLProps, HTMLAttributes, Ref } from "react";
 import { useEffect, useRef } from "react";
 import type { SessionSurface } from "../../api/types";
+import { useSessionStore } from "../../stores/sessionStore";
 import { useTerminalStore } from "../../stores/terminalStore";
 
 declare module "react" {
@@ -49,6 +50,19 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
     const ownDimsRef = { cols: 0, rows: 0 };
     let myUserId: string | null = null;
 
+    // xterm may emit a scroll on every output chunk. Keep the latest viewport
+    // and resize together, leaving room in the server's control budget for turns.
+    let presenceTimer: ReturnType<typeof setTimeout> | undefined;
+    let viewport = { scroll_line: 0, scroll_range: [0, 1] };
+    const schedulePresence = () => {
+      if (presenceTimer !== undefined) return;
+      presenceTimer = setTimeout(() => {
+        presenceTimer = undefined;
+        const dims = ownDimsRef.cols > 0 ? ownDimsRef : {};
+        widget.sendControlMessage({ type: "presence_update", ...dims, ...viewport });
+      }, 180);
+    };
+
     widget.config = {
       workerId: sessionId,
       showAnalysis: isOperator,
@@ -58,7 +72,7 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
         ownDimsRef.cols = cols;
         ownDimsRef.rows = rows;
         deckMux?.setOwnDimensions(cols, rows);
-        widget.sendControlMessage({ type: "presence_update", cols, rows });
+        schedulePresence();
         // Update own avatar directly — don't wait for server echo which can race
         if (deckMux && myUserId) {
           deckMux.handleMessage({ type: "dm_presence", user_id: myUserId, cols, rows });
@@ -77,6 +91,11 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
             const rawCfg = (msg.config as Record<string, unknown> | undefined) ?? {};
             deckMux = new DeckMux(termDiv, null);
             deckMux.enable({
+              hostedTurns: true,
+              canRequestControl: () => {
+                const { summary } = useSessionStore.getState();
+                return summary?.sessionId === sessionId && summary.inputMode === "open";
+              },
               autoTransferIdleS: (rawCfg.auto_transfer_idle_s as number | undefined) ?? 30,
               keystrokeQueue: (rawCfg.keystroke_queue as string | undefined) === "replay" ? "replay" : "display",
               ghostBox: rawCfg.ghost_box !== false,
@@ -95,7 +114,7 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
           if (typeof msg.owner_id === "string") {
             deckMux.handleMessage({ type: "dm_owner_change", user_id: msg.owner_id });
           }
-          widget.sendControlMessage({ type: "presence_update", scroll_line: 0, scroll_range: [0, 1] });
+          schedulePresence();
           // Push known dims into own avatar immediately (no server roundtrip needed)
           if (myUserId && ownDimsRef.cols > 0) {
             deckMux.handleMessage({
@@ -142,7 +161,11 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
       },
     };
     
-    // Explicitly connect the session
+    const { setConnectionStatus } = useTerminalStore.getState();
+    const updateConnection = () => setConnectionStatus(widget.connected ? "connected" : "disconnected");
+    widget.addEventListener("uterm:connection", updateConnection);
+    widget.addEventListener("uterm:close", updateConnection);
+    setConnectionStatus("connecting");
     widget.connect();
 
     // Forward xterm scroll events → presence_update (normalized to 0-1 fractions).
@@ -154,20 +177,26 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
       const total = Math.max(rows, totalLines ?? rows);
       const normTop = viewportY / total;
       const normBottom = (viewportY + rows) / total;
-      widget.sendControlMessage({
-        type: "presence_update",
-        scroll_line: normTop,
-        scroll_range: [normTop, normBottom],
-      });
+      viewport = { scroll_line: normTop, scroll_range: [normTop, normBottom] };
+      schedulePresence();
     };
     widget.addEventListener("uterm:scroll", onScroll);
 
-    // Forward DeckMux outbound events → WS (request_control and hand_off both ask for control)
+    // Each viewer has a local history length. Map a shared fraction to this buffer.
+    const onJumpToView = (event: Event) => {
+      const position = (event as CustomEvent<{ scrollLine?: number }>).detail?.scrollLine;
+      const term = widget.terminal;
+      if (!term || typeof position !== "number" || !Number.isFinite(position)) return;
+      const fraction = Math.min(1, Math.max(0, position));
+      term.scrollToLine?.(Math.round(fraction * term.buffer.active.length));
+    };
+    widget.addEventListener("deckmux:jump_to_view", onJumpToView);
+
+    // A hosted control_request asks for our own turn. It cannot hand control to another user.
     const onRequestControl = () => {
       widget.sendControlMessage({ type: "control_request" });
     };
     widget.addEventListener("deckmux:request_control", onRequestControl);
-    widget.addEventListener("deckmux:hand_off", onRequestControl);
 
     // Keepalive: send dims every 15 s so server-side idle pruning can evict dead connections
     const keepaliveInterval = setInterval(() => {
@@ -179,7 +208,13 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
     return () => {
       widget.removeEventListener("uterm:scroll", onScroll);
       widget.removeEventListener("deckmux:request_control", onRequestControl);
-      widget.removeEventListener("deckmux:hand_off", onRequestControl);
+      widget.removeEventListener("deckmux:jump_to_view", onJumpToView);
+      widget.removeEventListener("uterm:connection", updateConnection);
+      widget.removeEventListener("uterm:close", updateConnection);
+      setConnectionStatus("disconnected");
+      setMounted(false);
+      deckMux?.disable();
+      clearTimeout(presenceTimer);
       clearInterval(keepaliveInterval);
       mountedRef.current = false;
     };

@@ -50,7 +50,7 @@ public sealed class ReferenceShellConnector : IHostedConnector
         get { lock (_gate) return _inputMode; }
     }
 
-    private string ModeLabel => _inputMode == "open" ? "Shared input" : "Exclusive hijack";
+    private string ModeLabel => _inputMode == "open" ? "Shared input" : "One person at a time";
 
     private void Reset()
     {
@@ -58,10 +58,10 @@ public sealed class ReferenceShellConnector : IHostedConnector
         _turns = 0;
         _nickname = "user";
         _lastCommand = null;
-        _banner = "Ready. Type /help for commands.";
+        _banner = "Try /nick Ada, then /say hello.";
         _transcript.Clear();
         Append("system", "Session online.");
-        Append("session", "Use /help, /mode open, /mode hijack, /clear, /status, /reset.");
+        Append("session", "Type /help to see all commands.");
     }
 
     private void Append(string speaker, string text)
@@ -158,7 +158,7 @@ public sealed class ReferenceShellConnector : IHostedConnector
     {
         _inputMode = mode;
         if (mode == "open") _paused = false;
-        return [ShellFrames.WorkerHello(mode), .. Said($"Input mode set to {ModeLabel}.", "system", $"mode: {ModeLabel}")];
+        return [ShellFrames.WorkerHello(mode), .. Said("Try /nick Ada, then /say hello.", "system", $"mode: {ModeLabel}")];
     }
 
     public IReadOnlyList<Dictionary<string, object?>> HandleControl(string action)
@@ -169,7 +169,7 @@ public sealed class ReferenceShellConnector : IHostedConnector
             {
                 case "pause":
                     _paused = true;
-                    return Said("Exclusive control active. Input is still accepted.", "system", "control: hijack acquired");
+                    return Said("Exclusive control active. Input is still accepted.", "system", "control: acquired");
                 case "resume":
                     _paused = false;
                     return Said("Exclusive control released.", "system", "control: released");
@@ -202,14 +202,12 @@ public sealed class ReferenceShellConnector : IHostedConnector
     {
         List<string> lines =
         [
-            $"\x1b[1;36m[{_displayName} ({_sessionId})]\x1b[0m",
-            new('-', 60),
+            $"\x1b[1;36m{_displayName}\x1b[0m",
             $"\x1b[32mMode:\x1b[0m {ModeLabel}",
-            $"\x1b[32mControl:\x1b[0m {(_paused ? "Paused for hijack" : "Live")}",
-            "\x1b[32mHelp:\x1b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset",
+            $"\x1b[32mControl:\x1b[0m {(_paused ? "Under operator control" : "Live")}",
+            "\x1b[32mDemo:\x1b[0m Built-in commands only.",
             $"\x1b[33m{_banner}\x1b[0m",
             "",
-            "\x1b[1mTranscript\x1b[0m",
             .. _transcript.Select(entry => $"{entry.Speaker,7}: {entry.Text}"),
             "",
             $"{_nickname}> ",

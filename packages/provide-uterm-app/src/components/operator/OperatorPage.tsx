@@ -3,12 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { AppBootstrap } from "../../api/types";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useTerminalStore } from "../../stores/terminalStore";
+import { TerminalStatus } from "../common/TerminalStatus";
 import { StatusBadge } from "../common/StatusBadge";
+import { SessionMenu } from "../session/SessionMenu";
 import { AppHeader } from "../layout/AppHeader";
+import { PageTitle } from "../layout/PageTitle";
 import { PageShell } from "../layout/PageShell";
 import { HijackHost } from "../widgets/HijackHost";
 import styles from "./OperatorPage.module.css";
@@ -23,6 +26,7 @@ export function OperatorPage({ bootstrap }: OperatorPageProps) {
   if (!sessionId) throw new Error("operator bootstrap missing session_id");
 
   const { summary, loading, error, load } = useSessionStore();
+  const [controlsOpen, setControlsOpen] = useState(false);
   const termError = useTerminalStore((s) => s.error);
 
   useEffect(() => {
@@ -33,62 +37,43 @@ export function OperatorPage({ bootstrap }: OperatorPageProps) {
     <PageShell>
       <AppHeader
         bootstrap={bootstrap}
-        crumbs={[{ label: summary?.displayName ?? sessionId }]}
+        crumbs={[{
+          label: summary?.displayName ?? sessionId,
+          content: <SessionMenu bootstrap={bootstrap} sessionId={sessionId} summary={summary} />,
+        }]}
         right={
-          <>
-            {summary && (
-              <StatusBadge tone={summary.connected ? "ok" : summary.lastError ? "error" : "neutral"}>
-                {summary.connected ? "Live" : summary.lastError ? "Error" : "Stopped"}
-              </StatusBadge>
-            )}
-            {summary?.recordingEnabled && <StatusBadge tone="warning">recording</StatusBadge>}
-            {summary?.connected && <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>connected</span>}
-          </>
+          <button
+            className={styles.toggle}
+            type="button"
+            aria-expanded={controlsOpen}
+            aria-controls="operator-controls"
+            onClick={() => setControlsOpen((open) => !open)}
+          >
+            Controls
+          </button>
         }
       />
-      {loading && <div className={styles.loading}>Loading operator workspace…</div>}
-      {error && <div className={styles.error}>{error}</div>}
-      {termError && <div className={styles.error}>{termError}</div>}
+      <main id="ut-main" tabIndex={-1} style={{ display: "flex", flex: 1, minHeight: 0, flexDirection: "column" }}>
+        <PageTitle>Manage terminal · {summary?.displayName ?? sessionId}</PageTitle>
+        {loading && <div role="status" className={styles.loading}>Loading operator workspace…</div>}
+        {error && <div role="alert" className={styles.error}>{error}</div>}
+        {termError && <div role="alert" className={styles.error}>{termError}</div>}
 
-      <div className={styles.layout}>
-        <div className={styles.sidebar}>
-          <OperatorSidebar sessionId={sessionId} bootstrap={bootstrap} />
-        </div>
-        <div className={styles.main}>
-          <div className={styles.terminal}>
-            <HijackHost sessionId={sessionId} surface="operator" />
+        <div className={styles.layout}>
+          <aside aria-label="Session controls" id="operator-controls" className={styles.sidebar} data-open={controlsOpen}>
+            <OperatorSidebar sessionId={sessionId} bootstrap={bootstrap} />
+          </aside>
+          <div className={styles.main}>
+            <div className={styles.terminal} data-testid="terminal-surface">
+              <HijackHost sessionId={sessionId} surface="operator" />
+            </div>
+            <div className={styles.statusBar}>
+              <TerminalStatus />
+              {summary?.recordingEnabled && <StatusBadge tone="warning">recording</StatusBadge>}
+            </div>
           </div>
-          <div className={styles.statusBar}>
-            <TerminalStatusDot />
-          </div>
         </div>
-      </div>
+      </main>
     </PageShell>
-  );
-}
-
-function TerminalStatusDot() {
-  const mounted = useTerminalStore((s) => s.mounted);
-  const cols = useTerminalStore((s) => s.cols);
-  const rows = useTerminalStore((s) => s.rows);
-  return (
-    <>
-      <div
-        className="status-dot"
-        style={{
-          background: mounted ? "var(--success)" : "var(--text-tertiary)",
-          boxShadow: mounted ? "0 0 4px var(--success)" : undefined,
-        }}
-      />
-      <span>{mounted ? "Connected" : "Disconnected"}</span>
-      {cols > 0 && rows > 0 && (
-        <>
-          <span>·</span>
-          <span style={{ fontFamily: "var(--font-mono)" }}>
-            {rows}×{cols}
-          </span>
-        </>
-      )}
-    </>
   );
 }

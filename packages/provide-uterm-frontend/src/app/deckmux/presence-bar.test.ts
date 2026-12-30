@@ -22,7 +22,7 @@ afterEach(() => {
   container.remove();
 });
 
-function getToggle(name: "Names" | "Cursors" | "Dims"): HTMLButtonElement {
+function getToggle(name: "Names" | "Cursors" | "Sizes"): HTMLButtonElement {
   const pb = container.querySelector("uterm-presence-bar");
   if (!pb?.shadowRoot) throw new Error("pb not found");
   const buttons = pb.shadowRoot.querySelectorAll<HTMLButtonElement>(".dm-toggle-btn");
@@ -53,9 +53,9 @@ describe("DeckMuxPresenceBar accessibility", () => {
     expect(btn.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("Dims toggle has aria-label and aria-pressed", () => {
-    const btn = getToggle("Dims");
-    expect(btn.getAttribute("aria-label")).toBe("Toggle participant viewport dimensions");
+  it("Sizes toggle has aria-label and aria-pressed", () => {
+    const btn = getToggle("Sizes");
+    expect(btn.getAttribute("aria-label")).toBe("Toggle participant viewport sizes");
     expect(btn.getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -75,8 +75,8 @@ describe("DeckMuxPresenceBar accessibility", () => {
     expect(btn.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("Dims toggle flips aria-pressed when clicked", async () => {
-    const btn = getToggle("Dims");
+  it("Sizes toggle flips aria-pressed when clicked", async () => {
+    const btn = getToggle("Sizes");
     btn.click();
     const pb = container.querySelector("uterm-presence-bar") as any;
     await pb.updateComplete;

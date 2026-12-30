@@ -14,7 +14,7 @@ body,
 #app {
   width: 100%;
   height: 100dvh;
-  background: #0a0a0a;
+  background: var(--ut-bg);
   overflow: hidden;
 }
 
@@ -31,5 +31,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: none;
+  touch-action: manipulation;
 }
+#app > .ut-commands { position: absolute; z-index: 2000; top: 7px; right: 53px; }
+#app .provide-uterm.theme-code .frame-header { padding-right: 101px; }

@@ -112,7 +112,7 @@ public sealed class SessionReferenceParityTests
 
         var session = Assert.Single(cfg.Sessions);
         Assert.Equal("provide-shell", session.SessionId);
-        Assert.Equal("Provide Shell", session.DisplayName);
+        Assert.Equal("uTerm Shell", session.DisplayName);
         Assert.Equal("shell", session.ConnectorType);
         Assert.Equal("open", session.InputMode);
         Assert.Equal("public", session.Visibility);
@@ -163,7 +163,7 @@ public sealed class SessionReferenceParityTests
             ReferenceSessionKeys,
             session.EnumerateObject().Select(property => property.Name).ToArray());
         Assert.Equal("provide-shell", session.GetProperty("session_id").GetString());
-        Assert.Equal("Provide Shell", session.GetProperty("display_name").GetString());
+        Assert.Equal("uTerm Shell", session.GetProperty("display_name").GetString());
         Assert.Equal("shell", session.GetProperty("connector_type").GetString());
         Assert.Equal("open", session.GetProperty("input_mode").GetString());
         Assert.Equal("public", session.GetProperty("visibility").GetString());

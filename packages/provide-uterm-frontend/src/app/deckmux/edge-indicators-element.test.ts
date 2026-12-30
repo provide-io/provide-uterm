@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./edge-indicators-element.js";
 import type { EdgeIndicatorsElement, EdgeIndicatorUser } from "./edge-indicators-element.js";
 
@@ -23,6 +23,18 @@ describe("uterm-edge-indicators", () => {
     await element.updateComplete;
     const track = element.shadowRoot?.querySelector(".dm-edge-track");
     expect(track).not.toBeNull();
+  });
+
+  it("allows following a visible collaborator label by keyboard or pointer", async () => {
+    const follow = vi.fn();
+    element.users = [{ userId: "peer", slot: 0, color: "#ff0000", range: { top: 0, height: 1 },
+      options: { name: "Mina", follow } }];
+    await element.updateComplete;
+    expect(element.shadowRoot?.querySelector("button")).toBeNull();
+    element.namesVisible = true;
+    await element.updateComplete;
+    element.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-label="Follow Mina"]')?.click();
+    expect(follow).toHaveBeenCalledOnce();
   });
 
   it("renders users", async () => {

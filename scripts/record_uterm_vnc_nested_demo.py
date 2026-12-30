@@ -72,7 +72,7 @@ def _write_nested_config(path: Path, *, host: str, port: int) -> None:
         f"""
 [[sessions]]
 session_id = "{SHELL_SESSION}"
-display_name = "Provide Shell Demo"
+display_name = "uTerm Shell Demo"
 connector_type = "shell"
 input_mode = "hijack"
 auto_start = true

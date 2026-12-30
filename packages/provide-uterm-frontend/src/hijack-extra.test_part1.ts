@@ -175,13 +175,13 @@ describe("hijack.ts additional branch coverage - activity flash timer", () => {
 });
 
 describe("hijack.ts additional branch coverage", () => {
-  it("shows 'Hijacked (other)' when hijacked but not by me", () => {
+  it("shows 'Someone else has control' when hijacked but not by me", () => {
     const { container } = makeWidget();
     getWs().open();
     // Connected, hijacked by someone else (not me)
     sendMessage({ type: "hello", worker_online: true, can_hijack: true });
     sendMessage({ type: "hijack_state", hijacked: true, owner: "someone-else", input_mode: "hijack" });
-    expect(q(container, "statustext")?.textContent).toBe("Hijacked (other)");
+    expect(q(container, "statustext")?.textContent).toBe("Someone else has control");
   });
 
   it("step button with rest control calls _restHijack('step') after acquiring", async () => {
@@ -544,50 +544,44 @@ describe("hijack.ts branch coverage - WS handlers", () => {
   });
 });
 
-describe("hijack.ts branch coverage - xterm and reconnect anim", () => {
-  it("_startReconnectAnim starts spinning then _stopReconnectAnim stops it", () => {
-    const { container } = makeWidget();
+describe("reconnection without altering terminal contents", () => {
+  it("preserves the terminal while retrying, including after the socket opens", () => {
+    const { container, widget } = makeWidget();
     const ws = getWs();
     ws.open();
     sendMessage({ type: "hello", worker_online: true });
-    sendMessage({ type: "term", data: "hello" }); // triggers _ensureTerm
-    ws.close(); // triggers _scheduleReconnect → _startReconnectAnim
-    // Advance to let reconnect anim fire
+    sendMessage({ type: "term", data: "hello" });
+    const write = vi.spyOn(widget.terminal!, "write");
+    ws.close();
     vi.advanceTimersByTime(200);
-    // Advance for reconnect to succeed
-    vi.advanceTimersByTime(2000);
-    const newWs = getWs();
-    newWs.open();
-    // opening new WS calls _stopReconnectAnim
-    sendMessage({ type: "snapshot" }); // also calls _stopReconnectAnim
-    expect(q(container, "statustext")?.textContent).not.toBeNull();
+    expect(q(container, "reconnect")?.hidden).toBe(false);
+    vi.advanceTimersByTime(1000);
+    getWs().open();
+    expect(q(container, "reconnect")?.hidden).toBe(true);
+    expect(write).not.toHaveBeenCalled();
   });
 
-  it("reconnect anim doesn't start if already running", () => {
+  it("lets the user retry immediately without a second automatic retry", () => {
     const { container } = makeWidget();
-    const ws = getWs();
-    ws.open();
-    sendMessage({ type: "term", data: "x" }); // ensure term
-    ws.close();
-    vi.advanceTimersByTime(100); // let anim start
-    // Close triggers another call to _scheduleReconnect (which internally calls _startReconnectAnim)
-    // but _startReconnectAnim guard (_reconnectAnimTimer truthy) should prevent double-start
-    // Just verify no error
-    expect(q(container, "statustext")).toBeTruthy();
+    getWs().open();
+    getWs().close();
+    q(container, "reconnect")?.click();
+    expect(instances).toHaveLength(2);
+    expect(q(container, "reconnect")?.hidden).toBe(true);
+    vi.advanceTimersByTime(1200);
+    expect(instances).toHaveLength(2);
   });
 
-  it("_stopReconnectAnim when no term is set", () => {
-    // Create widget without Terminal so _term stays null
-    (window as any).Terminal = undefined;
+  it("does not expose typing in a shared session for a viewer", () => {
     const { container } = makeWidget();
-    const ws = getWs();
-    ws.open();
-    ws.close();
-    vi.advanceTimersByTime(2000);
-    const newWs = getWs();
-    newWs.open();
-    // _stopReconnectAnim is called, _term is null — should not throw
-    expect(q(container, "statustext")).toBeTruthy();
+    getWs().open();
+    sendMessage({ type: "hello", worker_online: true, input_mode: "open", role: "viewer" });
+    expect(q(container, "statustext")?.textContent).toBe("Watching");
+    expect(q(container, "kbdtoggle")?.hidden).toBe(true);
+    const input = q(container, "inputfield") as HTMLInputElement;
+    input.value = "no";
+    q(container, "inputsend")?.click();
+    expect(getWs().sent).not.toContain("no");
   });
 
   it("onData with no WS calls nudgeReconnect", () => {

@@ -396,6 +396,38 @@ describe("ProvideTerminal settings", () => {
     expect(root.classList.contains("theme-glass")).toBe(true);
   });
 
+  it("keeps keyboard navigation inside settings and restores focus", async () => {
+    const { container } = await makeTerminal();
+    const gear = container.querySelector<HTMLButtonElement>(".gear-btn")!;
+    const done = container.querySelector<HTMLButtonElement>('[id^="closeSettings-"]')!;
+    const last = container.querySelector<HTMLInputElement>('[id^="fxGlow-"]')!;
+    const press = (key: string, shiftKey = false) =>
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
+    gear.click();
+    expect(gear.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(done);
+    press("Tab", true);
+    expect(document.activeElement).toBe(last);
+    press("Tab");
+    expect(document.activeElement).toBe(done);
+    press("Escape");
+    expect(gear.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(gear);
+    gear.click();
+    done.click();
+    expect(document.activeElement).toBe(gear);
+  });
+
+  it("keeps session details out of appearance preferences", async () => {
+    vi.mocked(localStorage.getItem).mockReturnValue(JSON.stringify({ wsUrl: "/old", title: "old", termBg: "#ffffff" }));
+    const { container } = await makeTerminal({ title: "current", wsUrl: "/new" });
+    expect(container.querySelector(".frame-header-title")?.textContent).toBe("current");
+    const saved = JSON.parse(vi.mocked(localStorage.setItem).mock.calls.at(-1)![1]);
+    expect(saved.termBg).toBe("#ffffff");
+    expect(saved).not.toHaveProperty("wsUrl");
+    expect(saved).not.toHaveProperty("title");
+  });
+
   it("gear button toggles settings panel", async () => {
     const { container } = await makeTerminal();
     const gear = container.querySelector<HTMLButtonElement>(`[id^="gearBtn-"]`)!;
@@ -552,12 +584,12 @@ describe("ProvideTerminal title display", () => {
 
   it("uses default title when none provided", async () => {
     const { container } = await makeTerminal();
-    expect(container.innerHTML).toContain("WARP AGENT RUNTIME PLATFORM");
+    expect(container.querySelector(".frame-header-title")?.textContent).toBe("uTerm");
   });
 
   it("uses null title gracefully", async () => {
     const { container } = await makeTerminal({ title: null });
-    expect(container.innerHTML).toContain("WARP AGENT RUNTIME PLATFORM");
+    expect(container.querySelector(".frame-header-title")?.textContent).toBe("uTerm");
   });
 });
 
