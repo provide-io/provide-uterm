@@ -68,7 +68,7 @@ SERVER_FILES = ("src/audit/chain.rs", "src/audit/torn.rs")
 PARTS = ("core", "hub", "server")
 #: The tests that part runs: the unit tests of the hub, which it also builds,
 #: are of no use to it.
-SERVER_TESTS = ("audit::chain::", "server::", "server_suites::")
+SERVER_TESTS = ("audit::chain::", "audit::torn::", "server::", "server_suites::")
 
 #: Property-test cases per property, and the seed they start from.
 PROPTEST_CASES = "32"
