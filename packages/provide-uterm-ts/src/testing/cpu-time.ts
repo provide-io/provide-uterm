@@ -25,9 +25,17 @@ const NOTHING_MS = 5;
 export function taken(work: (text: string) => unknown, text: string): number {
   const once = (): number => {
     const before = process.threadCpuUsage();
-    work(text);
-    const { user, system } = process.threadCpuUsage(before);
-    return (user + system) / 1000;
+    // A short call can fit between CPU clock ticks. Measure a bounded batch
+    // against the same start time and keep both limits in milliseconds per call.
+    let calls = 0;
+    let elapsed: number;
+    do {
+      work(text);
+      calls++;
+      const { user, system } = process.threadCpuUsage(before);
+      elapsed = (user + system) / 1000;
+    } while (elapsed < NOTHING_MS && calls < 16);
+    return elapsed / calls;
   };
   return Math.min(once(), once(), once());
 }
