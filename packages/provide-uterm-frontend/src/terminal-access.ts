@@ -51,7 +51,15 @@ export function installTerminalAccess(
     box.hidden = false;
   };
   const hideHint = () => { box.hidden = true; };
+  let navigationFrame: number | undefined;
   const dismiss = () => {
+    if (navigationFrame !== undefined) cancelAnimationFrame(navigationFrame);
+    navigationFrame = undefined;
+    if (box.hasAttribute("popover")) {
+      box.hidePopover();
+      box.removeAttribute("popover");
+      box.style.position = "absolute";
+    }
     hideHint();
     toggle.hidden = true;
     box.style.pointerEvents = "none";
@@ -72,13 +80,36 @@ export function installTerminalAccess(
     box.style.pointerEvents = "auto";
     toggle.hidden = false;
     box.hidden = false;
-    toggle.focus({ preventScroll: true });
+    // Very short split panes clip their entire lower edge. Use the top layer
+    // only in this case, without changing the number of terminal rows.
+    if (container.clientHeight < box.offsetHeight + 8 && typeof box.showPopover === "function") {
+      box.setAttribute("popover", "manual");
+      Object.assign(box.style, { position: "fixed", top: "auto", insetInlineStart: "auto", margin: "0" });
+      box.showPopover();
+    }
+    toggle.focus();
+    toggle.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   };
   toggle.onclick = () => {
     options.screenReaderMode = !options.screenReaderMode;
     reflect();
   };
   toggle.onkeydown = event => {
+    if (event.key === "Tab") {
+      // Some browsers leave focus on the last button in a shadow root.
+      // Give native navigation priority, then return to local controls.
+      if (navigationFrame !== undefined) cancelAnimationFrame(navigationFrame);
+      navigationFrame = requestAnimationFrame(() => {
+        navigationFrame = undefined;
+        if (!toggle.matches(":focus") || !doc.hasFocus()) return;
+        const root = container.getRootNode() as Document | ShadowRoot;
+        const target = root.querySelector<HTMLElement>(".hijack-toolbar button:enabled:not([hidden])")
+          ?? container.closest(".pane")?.querySelector<HTMLElement>(".pane-btn:enabled")
+          ?? doc.querySelector<HTMLElement>(".ut-commands");
+        if (target) target.focus();
+        else toggle.blur();
+      });
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();

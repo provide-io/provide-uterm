@@ -72,6 +72,7 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
 
         {error && <div role="alert" className={styles.error}>{error}</div>}
         {openError && <div role="alert" className={styles.error}>{openError}</div>}
+        <WorkspacePicker bootstrap={bootstrap} sessions={sessions} />
         {!loading && !error && sessions.length === 0 && (
           <section className={styles.welcome}>
             <h2>Open your first session</h2>
@@ -94,7 +95,6 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
               <MetricCard label="Recording" value={recording.length} />
             </div>
 
-            {!error && <WorkspacePicker bootstrap={bootstrap} sessions={live} />}
             <div className={styles.listHeader}>
               <h2>Sessions</h2>
               <div className="flex-spacer" />

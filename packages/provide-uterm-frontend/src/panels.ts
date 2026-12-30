@@ -19,6 +19,7 @@
 
 import { mountCommands } from "./commands.js";
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT } from "./connection-events.js";
+import { DesktopPointers } from "./desktop-pointers.js";
 import { Director } from "./panel-director.js";
 import { type Binding, parseLayout, serializeLayout } from "./panel-layout.js";
 import { PanelPresence } from "./panel-presence.js";
@@ -192,6 +193,17 @@ export class PanelsPage {
     return s;
   }
 
+  private readonly pointers = new Map<string, DesktopPointers>();
+
+  private pointersFor(worker: string) {
+    let group = this.pointers.get(worker);
+    if (!group) {
+      group = new DesktopPointers();
+      this.pointers.set(worker, group);
+    }
+    return group;
+  }
+
   private mountVnc(leaf: Leaf): MountedPane {
     const el = document.createElement("div");
     el.className = "pane pane-vnc";
@@ -205,15 +217,34 @@ export class PanelsPage {
     screen.className = "pane-screen";
     el.append(bar, screen);
     let handle: VncAttachHandle | null = null;
+    let detach: (() => void) | undefined;
     if (src) {
       handle = attachVnc(
         screen,
         { workerId: src.workerId, hijackId: src.hijackId, targetId: src.targetId, viewOnly: false, token: null },
         // Connection errors may contain the whole URL, including the lease.
-        { onStatus: status },
+        {
+          onStatus: (state) => {
+            status(state);
+            detach?.();
+            // Independent VNC leases can share one presence-enabled terminal.
+            // With multiple terminals only a matching worker is unambiguous.
+            const channel = this.termPool.length === 1 ? this.termPool[0]?.workerId : src.workerId;
+            detach =
+              state === "connected" && channel
+                ? this.pointersFor(channel).attach(screen, bar, src.targetId, channel)
+                : undefined;
+          },
+        },
       );
     }
-    return { el, dispose: () => handle?.disconnect() };
+    return {
+      el,
+      dispose: () => {
+        detach?.();
+        handle?.disconnect();
+      },
+    };
   }
 
   private mountTerminal(leaf: Leaf): MountedPane {
@@ -245,22 +276,26 @@ export class PanelsPage {
       bar.insertBefore(preferences, bar.querySelector(".pane-btn"));
       const location = new SharedLocation(w, el);
       const people = new PanelPresence(bar, host, location);
+      const pointers = this.pointersFor(src.workerId);
       w.config = {
         wsUrl: `/ws/${src.role}/${src.workerId}/term`,
         title: src.workerId,
         onPresenceMessage: (msg) => {
+          pointers.receive(w, msg);
           location.receive(msg);
           people.receive(msg);
         },
       };
       w.addEventListener(UTERM_CONNECTION_EVENT, ({ detail }) => {
         if (!detail.connected) {
+          pointers.disconnect(w);
           people.reset();
           location.reset();
         }
         status(detail.connected ? "connected" : "disconnected");
       });
       w.addEventListener(UTERM_CLOSE_EVENT, ({ detail }) => {
+        pointers.disconnect(w);
         people.reset();
         location.reset();
         status(detail.willReconnect ? "connecting" : "disconnected");
@@ -270,6 +305,7 @@ export class PanelsPage {
       return {
         el,
         dispose: () => {
+          pointers.disconnect(w);
           location.reset();
           window.clearTimeout(timer);
         },

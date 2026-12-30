@@ -4,6 +4,7 @@
 //
 import { renderStarters } from "./panel-workspaces.js";
 import type { PanelsPage } from "./panels.js";
+import { layoutPrefix as prefix, takeLayoutRequest, validLayoutName } from "./workspace-handoff.js";
 
 type Sample = { text: string } | { image: string } | null;
 interface Frame {
@@ -60,11 +61,18 @@ export class Director {
     page: PanelsPage,
   ) {
     const restore = get("restore-layout");
+    const layoutStatus = get("workspace-layout");
+    const describe = (text: string) => {
+      layoutStatus.textContent = text;
+      layoutStatus.title = text;
+      layoutStatus.hidden = !text;
+    };
     const refreshRestore = () => {
       restore.hidden = true;
       try {
         const key = localStorage.getItem(recent);
-        const text = key && localStorage.getItem(prefix + key);
+        if (!validLayoutName(key)) return;
+        const text = localStorage.getItem(prefix + key);
         if (!text) return;
         const layout = page.normalizeLayout(text);
         restore.textContent = `Restore ${key}`;
@@ -74,6 +82,7 @@ export class Director {
           try {
             if (localStorage.getItem(prefix + key) === text) {
               page.restoreLayout(layout);
+              describe(`Layout · ${key}`);
               return;
             }
           } catch {
@@ -137,6 +146,7 @@ export class Director {
       this.show(Number(this.timeline.value));
     };
     stage.addEventListener("panels-reset", () => {
+      describe("");
       this.focus();
       this.clear();
     });
@@ -149,6 +159,8 @@ export class Director {
       "keydown",
       (e) => {
         if (e.target instanceof Element && e.target.closest("uterm-terminal, .pane-vnc canvas")) return;
+        const tools = e.target instanceof Element && e.target.closest(".desktop-tools");
+        if (tools && (tools.querySelector("[aria-pressed=true]") || tools.querySelector("select")?.value)) return;
         if (e.key === "Escape" && stage.querySelector(".spotlight") && !document.querySelector("dialog[open]")) {
           e.stopPropagation();
           e.preventDefault();
@@ -164,6 +176,18 @@ export class Director {
     });
     controls.title = "Record samples this tab only. Changing the layout clears replay.";
     this.prepare();
+    const request = takeLayoutRequest();
+    if (request) {
+      if ("problem" in request) describe(request.problem);
+      else {
+        try {
+          page.restoreLayout(request.plan);
+          describe(`Layout · ${request.name}`);
+        } catch {
+          describe("Saved layout unavailable. Check the terminal sources in Layouts.");
+        }
+      }
+    }
   }
   private prepare() {
     this.panes = Array.from(this.stage.querySelectorAll<HTMLElement>(".pane"));
@@ -392,7 +416,9 @@ export class Director {
     advance();
   }
   private setLiveControls(pane: HTMLElement, reviewing: boolean) {
-    for (const el of pane.querySelectorAll<HTMLElement>(".shared-location,.pane-people,.pane-preferences")) {
+    for (const el of pane.querySelectorAll<HTMLElement>(
+      ".shared-location,.pane-people,.pane-preferences,.desktop-tools",
+    )) {
       el.inert = reviewing;
     }
   }
@@ -420,7 +446,6 @@ export class Director {
   }
 }
 
-const prefix = "uterm.layout.v1.";
 const recent = "uterm.recent-layout.v1";
 
 function openLayouts(page: PanelsPage, refreshRestore: () => void) {
@@ -462,7 +487,9 @@ function openLayouts(page: PanelsPage, refreshRestore: () => void) {
   function refresh() {
     select.length = 1;
     for (const key of Object.keys(localStorage).sort()) {
-      if (key.startsWith(prefix)) select.add(new Option(key.slice(prefix.length), key.slice(prefix.length)));
+      if (!key.startsWith(prefix)) continue;
+      const title = key.slice(prefix.length);
+      if (validLayoutName(title)) select.add(new Option(title, title));
     }
   }
   function load() {
@@ -489,7 +516,8 @@ function openLayouts(page: PanelsPage, refreshRestore: () => void) {
       const key = name.value
         .trim()
         .replace(/[\p{Cc}\p{Cf}]/gu, "")
-        .slice(0, 48);
+        .slice(0, 48)
+        .trim();
       if (!key) {
         name.focus();
         throw new Error("Enter a name first.");

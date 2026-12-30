@@ -50,3 +50,33 @@ it.each([false, true])("leaves raw shell keys alone and exposes a local screen r
   expect(box.isConnected).toBe(false);
   expect(press("F6", shortcut)).toBe(true);
 });
+
+it("moves focus to local controls only when native Tab leaves it stranded", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = '<div class="hijack-toolbar"><button>Refresh</button></div><div id="term"><textarea class="xterm-helper-textarea"></textarea></div>';
+  const container = root.querySelector<HTMLElement>("#term")!;
+  const input = root.querySelector("textarea")!;
+  const cleanup = installTerminalAccess(container, { focus: () => input.focus(), options: {} });
+  const move = () => {
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", ctrlKey: true, shiftKey: true }));
+    const button = container.querySelector("button")!;
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+  };
+  move();
+  await new Promise(requestAnimationFrame);
+  expect(root.activeElement).toBe(root.querySelector(".hijack-toolbar button"));
+  move();
+  // A new shortcut before the old Tab frame must retain focus.
+  input.focus();
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", ctrlKey: true, shiftKey: true }));
+  await new Promise(requestAnimationFrame);
+  expect(root.activeElement).toBe(container.querySelector("button"));
+  move();
+  const other = document.body.appendChild(document.createElement("button"));
+  other.focus();
+  await new Promise(requestAnimationFrame);
+  expect(document.activeElement).toBe(other);
+  cleanup();
+});

@@ -27,7 +27,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import prove_uterm_vnc_console as lab
-from scripts.check_panels_servers import COMMANDS, UI
+from scripts.check_panels_servers import COMMANDS, UI, new_page
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -95,7 +95,9 @@ def server(name: str, rfb: int) -> Generator[tuple[str, str]]:
             cfg, host="127.0.0.1", port=port, plain_port=rfb, tls_port=lab._free_port(), token=secrets.token_hex(32)
         )
         # Bind the shell to the same tenant as the graphical target and local reviewer.
-        cfg.write_text(cfg.read_text().replace("[[sessions]]", '[[sessions]]\ntenant_id = "lab"'))
+        cfg.write_text(cfg.read_text().replace("[[sessions]]", '[[sessions]]\ntenant_id = "lab"\npresence = true'))
+        session = cfg.read_text().split("[[sessions]]")[1].split("[[graphical_targets]]")[0]
+        cfg.write_text(cfg.read_text() + "\n[[sessions]]" + session.replace(lab.SERVER_SESSION, "bob-shell"))
         cmd = [*COMMANDS[name], "--config", str(cfg)]
         if name != "python":
             cmd.extend(["--frontend-dir", str(UI)])
@@ -131,6 +133,56 @@ MATCH = """([selector,channels])=>{
 }"""
 
 
+def check_pointer(browser: Browser, base: str, params: str, errors: list[str]) -> None:
+    pages = []
+    try:
+        for name in ("alice", "bob"):
+            page = new_page(browser, name, errors)
+            pages.append(page)
+            page.set_extra_http_headers({**lab.ADMIN_HEADERS, "x-uterm-principal": name})
+            page.context.add_cookies(
+                [
+                    {"name": "uterm_" + k, "value": v, "url": base}
+                    for k, v in [("principal", name), ("role", "admin"), ("tenant", "lab")]
+                ]
+            )
+            if name == "bob":
+                status, payload = lab.http_json(
+                    "POST",
+                    base + "/worker/bob-shell/hijack/acquire",
+                    headers={**lab.ADMIN_HEADERS, "x-uterm-principal": name},
+                    body={"owner": name, "lease_s": 120},
+                )
+                assert status == 200 and isinstance(payload, dict)
+                params = f"bob-shell~{payload['hijack_id']}~{lab.TARGET_PLAIN}"
+            page.goto(base + "/_terminal/panels.html?vnc=" + params + "&term=" + lab.SERVER_SESSION)
+            page.get_by_test_id("desktop-point").wait_for()
+        alice, bob = pages
+        point = alice.get_by_test_id("desktop-point")
+        point.click()
+        point.press("ArrowRight")
+        follow = bob.get_by_test_id("desktop-follow")
+        follow.wait_for()
+        follow.select_option(index=1)
+        bob.wait_for_function(
+            """()=>document.querySelector(".pane-vnc canvas").style.transformOrigin.startsWith("55")"""
+        )
+        for page in pages:
+            assert page.get_by_test_id("vnc-desktop").evaluate("c=>c.inert")
+            assert page.get_by_test_id("desktop-marker").is_visible()
+        assert bob.get_by_test_id("vnc-desktop").evaluate("c=>c.style.transform") == "scale(2)"
+        follow.press("Escape")
+        assert not bob.get_by_test_id("vnc-desktop").evaluate("c=>c.inert")
+        follow.select_option(index=1)
+        point.press("Escape")
+        follow.wait_for(state="hidden")
+        for page in pages:
+            assert page.get_by_test_id("vnc-desktop").evaluate("c=>!c.inert && !c.style.transform")
+    finally:
+        for page in pages:
+            page.close()
+
+
 def check(browser: Browser, base: str, lease: str, cid: str) -> None:
     page = browser.new_page(extra_http_headers=lab.ADMIN_HEADERS, viewport={"width": 1500, "height": 920})
     page.set_default_timeout(6500)
@@ -152,6 +204,7 @@ def check(browser: Browser, base: str, lease: str, cid: str) -> None:
     try:
         paint(cid, "blue")
         params = f"{lab.SERVER_SESSION}~{lease}~{lab.TARGET_PLAIN}"
+        check_pointer(browser, base, params, errors)
         response = page.goto(base + "/_terminal/panels.html?vnc=" + params)
         if response is None or response.body() != (UI / "panels.html").read_bytes():
             raise RuntimeError("server returned a different Panels build")
@@ -218,7 +271,7 @@ def main() -> None:
                 with server(name, port) as (base, lease):
                     check(browser, base, lease, cid)
                 print(
-                    f"PASS {name}: two VNC canvases, record, local/global scrub, live, clear and phone disconnect",
+                    f"PASS {name}: two operators, pointer, follow, record, local/global scrub, live, clear and phone disconnect",
                     flush=True,
                 )
             except Exception as e:

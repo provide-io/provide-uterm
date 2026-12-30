@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Director } from "./panel-director.js";
 import { PanelsPage } from "./panels.js";
+import { queueLayout } from "./workspace-handoff.js";
 
 // Exercise production markup, rendering, layout validation and event bindings.
 // Simulate the network endpoints, canvas encoder and dialog methods absent in jsdom.
@@ -53,6 +54,13 @@ let page: PanelsPage;
 let detach: () => void;
 beforeEach(async () => {
   vi.useFakeTimers();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
   localStorage.clear();
   document.body.innerHTML = new DOMParser().parseFromString(markup, "text/html").body.innerHTML;
   dialog().showModal = () => {
@@ -63,16 +71,19 @@ beforeEach(async () => {
   };
   const stage = el("#panels-stage");
   page = new PanelsPage(stage, "?term=review~browser,queue,monitor&vnc=studio~private-lease~desktop");
-  const events = vi.spyOn(document, "addEventListener");
-  new Director(stage, el("#director"), page);
-  const handler = events.mock.calls.find(([name]) => name === "keydown")![1];
-  detach = () => document.removeEventListener("keydown", handler, true);
-  events.mockRestore();
+  mountDirector(stage);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as any);
   vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,AA==");
   vi.advanceTimersByTime(0);
   await Promise.resolve();
 });
+function mountDirector(stage: HTMLElement) {
+  const events = vi.spyOn(document, "addEventListener");
+  new Director(stage, el("#director"), page);
+  const handler = events.mock.calls.find(([name]) => name === "keydown")![1];
+  detach = () => document.removeEventListener("keydown", handler, true);
+  events.mockRestore();
+}
 afterEach(() => {
   detach();
   el("#panels-stage").dispatchEvent(new Event("panels-reset"));
@@ -629,6 +640,7 @@ describe("keyboard access across dynamic workspaces", () => {
     click("#play");
     expect(el(".pane-term .shared-location").inert).toBe(true);
     expect(el(".pane-term .pane-preferences").inert).toBe(true);
+    expect(el(".pane-vnc .desktop-tools").inert).toBe(true);
     expect(el(".pane-term .review div").tabIndex).toBe(0);
     click(".pane-term .review button");
     expect(el(".pane-term .shared-location").inert).toBe(false);
@@ -661,3 +673,53 @@ describe("keyboard access across dynamic workspaces", () => {
     expect(document.querySelector(".spotlight")).toBeNull();
   });
 });
+
+it.each(["valid", "removed", "incompatible"])(
+  "handles a %s dashboard handoff without leaking names into links",
+  (mode) => {
+    const href = "/assets/panels.html?term=review,queue&fill=terminal";
+    const original = location.href;
+    try {
+      history.replaceState(null, "", href);
+      vi.spyOn(document, "referrer", "get").mockReturnValue(`${location.origin}/app/`);
+      const name = "Triage";
+      const leaf = (slot: number, label: string) => ({ pane: "terminal", slot, label });
+      localStorage.setItem(
+        key + name,
+        JSON.stringify({
+          version: 1,
+          layout: { dir: "col", ratio: 0.5, first: leaf(2, "Logs"), second: leaf(1, "Shell") },
+        }),
+      );
+      queueLayout(["review", "queue"], name, href);
+      if (mode === "removed") localStorage.clear();
+      const next = document.createElement("main");
+      const stage = el("#panels-stage");
+      stage.dispatchEvent(new Event("panels-reset"));
+      detach();
+      next.id = "panels-stage";
+      stage.replaceWith(next);
+      page = new PanelsPage(next, mode === "incompatible" ? "?term=review&fill=terminal" : location.search);
+      mountDirector(next);
+      const status = el("#workspace-layout");
+      expect(location.search).not.toContain(name);
+      expect(status.hidden).toBe(false);
+      if (mode === "valid") {
+        expect(status.textContent).toContain(name);
+        expect(Array.from(document.querySelectorAll(".pane-name"), (el) => el.textContent)).toEqual([
+          "queue",
+          "review",
+        ]);
+        expect(el(".runtime").textContent).toBe("Logs");
+        page.nautilus();
+        expect(status.hidden).toBe(true);
+      } else {
+        expect(status.textContent).toContain(mode === "removed" ? "removed" : "unavailable");
+        expect(el(".pane-name").textContent).toBe("review");
+      }
+    } finally {
+      history.replaceState(null, "", original);
+      sessionStorage.clear();
+    }
+  },
+);

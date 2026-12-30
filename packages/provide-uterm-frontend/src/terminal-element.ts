@@ -3,9 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { demoInput, editDemo, isDemo } from "./demo-input.js";
-import { LitElement, type PropertyValues, html } from "lit";
+import { html, LitElement, type PropertyValues } from "lit";
 import { property, state } from "lit/decorators.js";
+import { ConnectionEvents, closeInfo } from "./connection-events.js";
+import { demoInput, editDemo, isDemo } from "./demo-input.js";
+import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
+import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
+import { whenClosed } from "./socket-refusal.js";
+import { installTerminalAccess } from "./terminal-access.js";
+import { safeLinkHandler } from "./terminal-links.js";
 import {
   buildSettingsPanelHtml,
   DEFAULTS,
@@ -14,13 +20,15 @@ import {
   type TerminalConfig,
   type TerminalSettings,
 } from "./terminal-settings.js";
-import { applyColors, applyThemeClasses, asThemeName, terminalPalette, lightTerminalPalette, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
-import { ConnectionEvents, closeInfo } from "./connection-events.js";
-import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
-import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
-import { whenClosed } from "./socket-refusal.js";
-import { installTerminalAccess } from "./terminal-access.js";
-import { safeLinkHandler } from "./terminal-links.js";
+import {
+  applyColors,
+  applyThemeClasses,
+  asThemeName,
+  lightTerminalPalette,
+  THEME_DEFAULTS,
+  type ThemeName,
+  terminalPalette,
+} from "./terminal-themes.js";
 
 const ACK_THROTTLE_MS = 100;
 
@@ -167,7 +175,7 @@ export class TerminalElement extends LitElement {
         <div class="screen-inset">
           <div class="terminal-div" id="terminalDiv-${this.uid}"></div>
         </div>
-        ${this.demo && this.connected ? demoInput(text => this.sendData(text)) : ""}
+        ${this.demo && this.connected ? demoInput((text) => this.sendData(text)) : ""}
         <div class="frame-statusbar">
           <span>ANSI Terminal</span>
           <div class="frame-statusbar-right">
@@ -661,6 +669,10 @@ export class TerminalElement extends LitElement {
     if (!active || !rows) return null;
     const top = active.viewportY ?? active.baseY;
     return { top, rows, total: active.baseY + rows };
+  }
+
+  public publishDesktopPin(pin: { desktop: string; x: number; y: number } | null) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encodeWsFrame({ type: "presence_update", pin }));
   }
 
   public publishViewport(visible: boolean) {

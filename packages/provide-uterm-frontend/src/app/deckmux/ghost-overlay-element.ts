@@ -52,6 +52,13 @@ export class UtermGhostOverlayElement extends LitElement {
       animation: dm-ghost-flash 1.8s ease forwards;
     }
 
+    @media (prefers-reduced-motion: reduce) {
+      .dm-ghost-box--flash {
+        animation: none;
+        opacity: 0;
+      }
+    }
+
     @keyframes dm-ghost-flash {
       0% {
         opacity: 1;

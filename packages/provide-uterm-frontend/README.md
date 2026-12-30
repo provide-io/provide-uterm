@@ -103,6 +103,37 @@ a desktop lease as private.
    same sources in the same order before applying it. Leave private data out of
    labels. Applying a layout reconnects the panes.
 
+### Pick up a workspace later
+
+On the dashboard, select **Build a workspace**, choose the live terminals in
+order and give the workspace a name. If you already saved a layout that uses
+all those slots, you can select it too. **Save workspace** stores the name,
+ordered terminal IDs and optional layout name in this browser profile. Anyone
+using the profile can see these details. Avoid sensitive names on shared systems.
+
+Select **Restore** to reconnect. If a session is missing, offline or inaccessible,
+the dashboard shows which slot needs attention. A removed layout can be replaced
+with the default arrangement. **Forget** removes the shortcut and leaves the
+sessions running. Opening a saved layout from the dashboard applies it once.
+Refreshing the Panels URL uses the default arrangement.
+
+### Point out a detail on a shared desktop
+
+Each operator needs their own authorized VNC connection to the same target.
+Keep one common terminal with participant presence enabled open beside it in
+Panels. If you open several terminal sources, the desktop uses the terminal
+whose worker matches its own. Keep lease URLs private.
+
+1. Select **Point**. Move over the desktop or use arrow keys on the button.
+   Hold Shift for smaller steps. The target ID and relative position go to
+   participants in that terminal through its presence pin. No desktop pixels
+   or lease credentials travel in the pin.
+2. On the other screen, choose the presenter under **Follow…** for a 2× view.
+   Both controls act locally and suspend input to that desktop while active.
+   The remote screen resolution and the other operator’s view stay unchanged.
+3. With the control focused, press Escape to return to normal interaction.
+   Stopping the pointer also returns followers to the full desktop.
+
 ## Check browser accessibility
 
 Build the frontend and install Chromium as described in the browser test
@@ -115,7 +146,10 @@ uv run --frozen python scripts/check_browser_access.py /tmp/uterm-a11y/node_modu
 ```
 
 The script checks desktop dark, phone light and narrow high-contrast views.
-It reports incomplete axe checks separately. Use a screen reader to verify
+Use `--browser firefox` or `--browser webkit` to select a different engine.
+Add `--reduced-motion --zoom` for reduced motion and layout sizes equivalent
+to 200% and 400% zoom on a 1280 × 1024 display. Check native zoom separately.
+The script reports incomplete axe checks separately. Use a screen reader to verify
 the spoken order, changing ownership and output announcements. Test the
 keyboard path on the operating systems you support, including shortcuts that
 the desktop may intercept. Automated checks alone cannot establish conformance.

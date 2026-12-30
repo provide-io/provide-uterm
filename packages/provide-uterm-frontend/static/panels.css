@@ -501,3 +501,37 @@ body {
   .panels-shell :focus-visible,.panels-skip:focus { outline:3px solid Highlight; }
   .view-track button::after { background:ButtonText; }
 }
+#workspace-layout {
+  max-width: min(100%, 32ch);
+  color: var(--ut-muted);
+  overflow-wrap: anywhere;
+}
+.desktop-tools:not([hidden]) { display:flex; gap:4px; }
+.desktop-tools :is(button,select) {
+  background:var(--panel-2); color:var(--text); border:1px solid var(--border);
+  border-radius:6px; font:inherit; min-height:30px; max-width:15ch;
+}
+.desktop-tools button { cursor:pointer; }
+.desktop-tools button:is([aria-pressed=true],:hover) { border-color:var(--source); color:var(--source); }
+.desktop-guide { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+.desktop-guide:is(.pointing,.zoomed) { pointer-events:auto; }
+.desktop-guide.pointing { cursor:crosshair; touch-action:none; }
+.desktop-guide span {
+  position:absolute; pointer-events:none; width:24px; height:24px;
+  margin:-12px; border-radius:50%; box-sizing:border-box;
+  border:3px solid #61ffdb; box-shadow:0 0 0 2px #071827,inset 0 0 0 1px #071827;
+  font-size:0;
+}
+.desktop-guide span::after {
+  content:attr(data-name); position:absolute; left:24px; top:20px;
+  max-width:15ch; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  font:600 12px/1.5 system-ui; padding:1px 6px; color:#071827; background:#61ffdb;
+  border:1px solid #071827; border-radius:5px;
+}
+.desktop-guide span.left::after { left:auto; right:24px; }
+.desktop-guide span.above::after { top:auto; bottom:20px; }
+
+.desktop-tools .pointer-position {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+.pane-vnc .pane-bar:has(.desktop-tools:not([hidden])) { overflow-x:auto; }

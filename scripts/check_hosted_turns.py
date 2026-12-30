@@ -41,6 +41,23 @@ def check_hosted_turns(a: Page, b: Page) -> None:
           return buf.viewportY > 0 && buf.getLine(buf.length - 2)?.translateToString().includes('done-hosted');
         }""")
 
+    # A late PTY size report can still reflow the last line after it appears.
+    # Wait for a stable buffer and fitted rows before choosing a fractional row.
+    for page in (a, b):
+        page.evaluate("""async () => {
+          await document.fonts.ready;
+          const t = document.querySelector('uterm-session').terminal;
+          const snapshot = () => [t.cols, t.rows, t.buffer.active.length, t.buffer.active.viewportY].join();
+          let last = snapshot(), since = performance.now();
+          for (let i = 0; i < 120; ++i) {
+            await new Promise(requestAnimationFrame);
+            const now = snapshot();
+            if (last !== now) { last = now; since = performance.now(); }
+            if (performance.now() - since >= 200) return;
+          }
+          throw new Error("Terminal size did not settle");
+        }""")
+
     # The two screens can have different scrollback lengths. Wait for the
     # peer's viewport marker to move before opening the participant menu.
     a.locator("uterm-session").evaluate("e => e.terminal.scrollToLine(Math.round(e.terminal.buffer.active.length / 4))")
