@@ -46,6 +46,12 @@ function ended(worker: WorkerProcess): Promise<number> {
   );
 }
 
+/** No live member may remain at stop. Linux can still report a group until its zombies are reaped. */
+async function expectGroupGone(worker: WorkerProcess): Promise<void> {
+  expect(groupLives(worker.pid)).toBe(false);
+  await vi.waitFor(() => expect(isAlive(-worker.pid)).toBe(false), { timeout: 1000, interval: 10 });
+}
+
 describe("a worker process", () => {
   it("leads a group, has the environment it is given and no other, and prints to its log", async () => {
     const { worker, logPath } = await start('echo "$PATH|$HOME|$(cat)"; echo oops >&2; exec sleep 60');
@@ -54,7 +60,7 @@ describe("a worker process", () => {
     expect(worker).toMatchObject({ exitCode: undefined, isStopping: false });
     expect(await worker.stop()).toBe(true);
     expect(worker).toMatchObject({ exitCode: -15, isStopping: true });
-    expect(isAlive(-worker.pid)).toBe(false);
+    await expectGroupGone(worker);
   });
 
   it("tells what it ended with", async () => {
@@ -73,7 +79,7 @@ describe("a worker process", () => {
     await readOnce(logPath, "ready");
     expect(await worker.stop(50)).toBe(false);
     expect(worker.exitCode).toBe(-9);
-    expect(isAlive(-worker.pid)).toBe(false);
+    await expectGroupGone(worker);
   });
 
   it("takes those it started along, also those that would stay", async () => {
@@ -83,7 +89,7 @@ describe("a worker process", () => {
     await readOnce(logPath, "ready");
     expect(await worker.stop()).toBe(true);
     expect(worker.exitCode).toBe(0);
-    expect(isAlive(-worker.pid)).toBe(false);
+    await expectGroupGone(worker);
   });
 
   it("takes them along after it has ended itself", async () => {
@@ -92,7 +98,7 @@ describe("a worker process", () => {
     expect(await ended(worker)).toBe(0);
     expect(isAlive(-worker.pid)).toBe(true);
     expect(await worker.stop()).toBe(true);
-    expect(isAlive(-worker.pid)).toBe(false);
+    await expectGroupGone(worker);
   });
 
   it("cannot be one that is no program", async () => {
