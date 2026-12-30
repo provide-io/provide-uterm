@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 import { describe, expect, it, vi } from "vitest";
+import { seat } from "./participant.js";
 import { destination, readRange, SharedLocation } from "./shared-location.js";
 import type { TerminalElement } from "./terminal-element.js";
 
@@ -118,7 +119,7 @@ describe("participant viewport lifecycle", () => {
     jump.click();
     expect(move).toHaveBeenLastCalledWith(80);
     location.receive({ type: "presence_update", user_id: "b", name: "Sam 2" });
-    expect(select.selectedOptions[0]?.textContent).toBe("Sam 2 · live");
+    expect(select.selectedOptions[0]?.textContent).toBe(`${seat("b")} · Sam 2 · live`);
     expect(move).toHaveBeenCalledTimes(2);
     location.receive({ type: "presence_update", user_id: "b", scroll_range: [0, 0] });
     expect(select.value).toBe("a");

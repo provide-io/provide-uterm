@@ -288,3 +288,7 @@ and includes the desktop check on scheduled and manual runs.
 ## License
 
 AGPL-3.0-or-later. Copyright (c) 2025-2026 provide.io llc.
+
+### Recognize a participant across panes
+
+A letter beside each name connects the participant list, scroll marker, terminal pin and desktop pointer when they share a presence ID. Two people named Lee can have the same color and still be distinguishable. Letters belong to the current page and can differ on another operator’s screen or after a reload. A letter identifies a participant locally. It grants no permissions. The turn label is advisory and the server still checks input rights.
