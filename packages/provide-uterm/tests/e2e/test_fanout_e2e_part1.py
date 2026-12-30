@@ -6,7 +6,7 @@
 
 Each test spins up a live uvicorn server with dev auth, connects workers via
 WebSocket, and exercises the fan-out REST API (create group, send, delete, etc.).
-Output is injected via ``hub.append_event()`` to feed the ``OutputCollector``.
+Some tests inject output via ``hub.append_event()`` to feed the ``OutputCollector``.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ async def test_parallel_broadcast_5_sessions() -> None:
     """All 5 workers receive input and results are aggregated correctly."""
     sessions = _sessions(5)
     wids = [s["session_id"] for s in sessions]
-    async with live_server_with_bus(sessions, label="fanout_parallel_5") as (hub, base_url):
+    async with live_server_with_bus(sessions, label="fanout_parallel_5") as (_, base_url):
         workers = []
         contexts = []
         for wid in wids:
@@ -92,29 +92,27 @@ async def test_parallel_broadcast_5_sessions() -> None:
                 assert resp.status_code == 200
                 group_id = resp.json()["group_id"]
 
-                # Emit output once the fanout send has subscribed its collectors
-                # (deterministic hand-off, not a racy fixed sleep).
-                async def _emit() -> None:
-                    await _await_collectors(hub, wids)
-                    for wid in wids:
-                        await hub.append_event(wid, "term", {"data": "hello world\n"})
+                async def reply(wid: str, worker: Any) -> None:
+                    frame = await asyncio.wait_for(worker.recv_frame(), timeout=3.0)
+                    assert frame == {"type": "input", "data": "echo hello\n"}, wid
+                    await worker.send(f"hello {wid}\n")
 
-                task = asyncio.create_task(_emit())
-                resp = await http.post(
-                    f"/api/fanout/groups/{group_id}/send",
-                    json={
-                        "data": "echo hello\n",
-                        "quiesce_ms": 200,
-                        "max_response_ms": 3000,
-                    },
-                )
-                await task
+                # Only answer an input that actually arrived on this worker's socket.
+                async with asyncio.TaskGroup() as group:
+                    for wid, worker in zip(wids, workers, strict=True):
+                        group.create_task(reply(wid, worker))
+                    resp = await http.post(
+                        f"/api/fanout/groups/{group_id}/send",
+                        json={"data": "echo hello\n", "quiesce_ms": 200, "max_response_ms": 3000},
+                    )
                 assert resp.status_code == 200
                 body = resp.json()
                 assert body["group_id"] == group_id
-                assert len(body["results"]) == 5
-                assert all(r["ok"] for r in body["results"])
+                results = body["results"]
+                assert len(results) == 5
+                assert all(r["ok"] for r in results), results
                 assert body["failed_sessions"] == []
+                assert {r["worker_id"]: r["output_delta"] for r in results} == {wid: f"hello {wid}\n" for wid in wids}
         finally:
             for ctx in contexts:
                 with contextlib.suppress(Exception):
