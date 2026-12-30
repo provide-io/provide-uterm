@@ -580,6 +580,36 @@
     {
       "cleaned": "/app",
       "fallback": "/app",
+      "name": "space before a slash",
+      "value": "/app /"
+    },
+    {
+      "cleaned": "/",
+      "fallback": "/app",
+      "name": "only alternating slashes and spaces",
+      "value": "/ //"
+    },
+    {
+      "cleaned": "/a b/c",
+      "fallback": "/app",
+      "name": "nested with padded separators",
+      "value": "/a b/c/\t /\u0085/"
+    },
+    {
+      "cleaned": "/asset files",
+      "fallback": "/_terminal",
+      "name": "padded assets mount",
+      "value": "\u001c/asset files/\u2003// "
+    },
+    {
+      "cleaned": "/ops//a b/ /c",
+      "fallback": "/app",
+      "name": "interior separators survive",
+      "value": "/ops//a b/ /c"
+    },
+    {
+      "cleaned": "/app",
+      "fallback": "/app",
       "name": "padded",
       "value": "  /app  "
     },

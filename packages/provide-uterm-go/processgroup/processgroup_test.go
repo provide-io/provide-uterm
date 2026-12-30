@@ -14,6 +14,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup/processgrouptest"
@@ -171,4 +172,40 @@ func TestWhoeverIsForkedDuringTheKillIsKilledToo(t *testing.T) {
 			t.Error("somebody got away")
 		}
 	}
+}
+
+func TestCleanupRetriesUntilTheGroupIsGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		attempts := 0
+		retryCleanup(func(deadline time.Time) bool {
+			if !deadline.Equal(started.Add(killedGrace)) {
+				t.Fatal("cleanup moved its deadline")
+			}
+			if elapsed := time.Since(started); elapsed != time.Duration(attempts)*killedPoll {
+				t.Fatalf("attempt %d after %v", attempts, elapsed)
+			}
+			attempts++
+			return attempts < 3
+		})
+		if attempts != 3 || time.Since(started) != 2*killedPoll {
+			t.Fatalf("got %d attempts in %v", attempts, time.Since(started))
+		}
+	})
+}
+
+func TestCleanupStopsWhenTheLastCheckUsesTheRemainingTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		retryCleanup(func(deadline time.Time) bool {
+			if time.Since(started) != 0 {
+				t.Fatal("another attempt after the deadline")
+			}
+			time.Sleep(time.Until(deadline))
+			return true
+		})
+		if elapsed := time.Since(started); elapsed != killedGrace {
+			t.Fatalf("cleanup took %v", elapsed)
+		}
+	})
 }

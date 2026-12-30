@@ -4,6 +4,18 @@ All notable changes to provide-uterm are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-29
+
+### Fixed
+
+- The standalone manager honors `--log-level` in Rust, Python, TypeScript,
+  Go and C#. Embedded managers preserve the host's logging configuration.
+- The Windows C# SSH gateway now handles rejected peer keys consistently
+  when the platform wraps a cryptographic error.
+- Python avoids redundant JSON encoding for ordinary integer scroll positions
+  and ranges. Invalid updates still leave the stored presence unchanged.
+- Editable Python installs refresh package metadata when the version changes.
+
 ## [0.6.0] — 2026-12-27
 
 ### Added

@@ -19,12 +19,14 @@ from starlette.requests import HTTPConnection
 
 from provide.uterm.control.plane.ssh_key import SshKeyRecord
 from provide.uterm.server import gateway_login
+from provide.uterm.server.app import gateways
 from provide.uterm.server.app.gateways import _knock
 from provide.uterm.server.gateway_login import GatewayLogin, GatewayLogins, Knock, KnockRefusedError
-from provide.uterm.server.gateway_pass import GatewayPass
+from provide.uterm.server.gateway_pass import GatewayPass, PassRefusedError
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.ssh_keys import SshKeys
 from provide.uterm.server.withdrawal import End, Visit
+from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
 from .gateway_helpers import KEYS, NOW, PUBLIC_URL, STARTED_AT, fingerprint
 
@@ -159,3 +161,50 @@ async def test_what_was_not_verified_leaves_nothing_but_the_reason(audited: Any)
 def test_a_knock_says_who_sent_it_if_that_is_known(client: Any, peer: str) -> None:
     scope = {"type": "http", "method": "POST", "path": "/api/gateway/key", "headers": [], "client": client}
     assert _knock(HTTPConnection(scope), ["x"]) == Knock(["x"], False, ("key", None), peer)
+
+
+async def test_a_refusal_after_verification_retains_the_audit_context(audited: Any) -> None:
+    logins = Logins().logins
+    said = GatewayPass(
+        "office", PUBLIC_URL, int(NOW), int(NOW) + 30, "0" * 32, "open", fingerprint("one"), "192.0.2.7", "s1"
+    )
+    refusal = PassRefusedError("expired", said)
+    with mock.patch.object(logins._verifier, "verify", side_effect=refusal), pytest.raises(KnockRefusedError):
+        await logins.admit(Knock([], False, ("open", "s1"), "192.0.2.1"))
+    audited.assert_called_once_with(
+        "gateway.refused",
+        principal="",
+        tenant_id=None,
+        session_id="s1",
+        session_tenant_id="acme",
+        source_ip="192.0.2.1",
+        detail={
+            "reason": "expired",
+            "gateway": "office",
+            "fingerprint": fingerprint("one"),
+            "address": "192.0.2.7",
+            "act": "open",
+        },
+    )
+
+
+async def test_no_gateway_configured_leaves_the_request_to_the_application() -> None:
+    connection = HTTPConnection({"type": "http", "headers": []})
+    count = mock.Mock()
+    assert await gateways.admit_through_gateway(connection, None, count) is False
+    count.assert_not_called()
+
+
+async def test_a_websocket_refusal_records_its_status_and_metric() -> None:
+    connection = HTTPConnection({"type": "websocket", "path": "/", "headers": []})
+    count = mock.Mock()
+    logins = mock.Mock(admit=mock.AsyncMock(side_effect=KnockRefusedError(429)))
+    with (
+        mock.patch("provide.uterm.server.gateway_pass.carries_pass", return_value=True),
+        mock.patch.object(gateways, "_knock"),
+        mock.patch.object(gateways, "logger") as logger,
+        pytest.raises(WebSocketAuthDenied),
+    ):
+        await gateways.admit_through_gateway(connection, logins, count)
+    logger.info.assert_called_once_with("gateway_login_refused status=%d", 429)
+    count.assert_called_once_with("auth_failures_ws_total")

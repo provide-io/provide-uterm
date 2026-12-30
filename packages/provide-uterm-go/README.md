@@ -99,6 +99,12 @@ server with Ctrl+C before running the gates below. The build also creates
 server, configure authentication in your MCP client. A URL alone does not
 grant access.
 
+Run `bin/uterm-manager --port 0 --log-level warn` to print the selected port
+on stdout even when startup diagnostics are filtered. The standalone manager
+accepts trace, debug, info, warn, error and critical, plus warning and fatal.
+It trims whitespace and ignores case. Omit the flag to keep the
+provide-telemetry defaults. Embedded managers retain the host logger.
+
 See [CLI tools](../../README.md#cli-tools) for proxy, listener, tunnel and
 inspection workflows. Compare the [Python client](../provide-uterm-client/README.md)
 and [C# server](../provide-uterm-csharp/README.md) for interop.

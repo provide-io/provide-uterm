@@ -7,4 +7,14 @@ import { defineConfig, mergeConfig } from "vitest/config";
 import whole from "./vitest.config.ts";
 
 /** Every test, for Stryker, which runs them in threads and not in processes. */
-export default mergeConfig(whole, defineConfig({ test: { setupFiles: ["src/testing/in-a-thread.ts"] } }));
+export default mergeConfig(
+  whole,
+  defineConfig({
+    test: {
+      setupFiles: ["src/testing/in-a-thread.ts"],
+      // Per-test instrumentation makes large fixtures slower on shared runners.
+      // Stryker still enforces its own deadline for each mutation.
+      testTimeout: 20_000,
+    },
+  }),
+);

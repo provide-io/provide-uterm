@@ -222,10 +222,13 @@ async def test_a_data_chunk_becomes_an_exact_input_message_reaching_the_handler(
     omission on ``handle_browser_message`` -- ``TIMEOUT`` ids 271/273/276/
     278-283 fail this recorder's ``assert`` instantly instead of hanging)."""
     hub, ws = _Hub(), _WS()
+    activity: list[tuple[str, _WS]] = []
+    monkeypatch.setattr(hub, "presence_activity", lambda name, browser: activity.append((name, browser)), raising=False)
     msg_b = {"type": "input", "data": "hello"}
     recorder = _patch_hbm(monkeypatch, (hub, ws, WID, ROLE_IN, msg_b, OWNED_IN), "HBM_RETURN")
     result = await _dispatch(hub, ws, DataChunk(data="hello"))
     assert result == (ROLE_IN, CAN_HIJACK_IN, "HBM_RETURN")
+    assert activity == [(WID, ws)]
     assert hub.touch_calls == [WID]
     assert recorder.calls == [((hub, ws, WID, ROLE_IN, msg_b, OWNED_IN), {})]
     assert hub.metric_calls == []
@@ -237,10 +240,13 @@ async def test_a_hijack_release_control_frame_also_touches_activity(monkeypatch:
     268/269 (the ``"hijack_release"`` literal mangled) via the third member
     of the ``touch_activity`` gate tuple."""
     hub, ws = _Hub(), _WS()
+    activity: list[tuple[str, _WS]] = []
+    monkeypatch.setattr(hub, "presence_activity", lambda name, browser: activity.append((name, browser)), raising=False)
     msg_b = {"type": "hijack_release"}
     recorder = _patch_hbm(monkeypatch, (hub, ws, WID, ROLE_IN, msg_b, OWNED_IN), "HBM_RETURN")
     result = await _dispatch(hub, ws, SimpleNamespace(control=msg_b))
     assert result == (ROLE_IN, CAN_HIJACK_IN, "HBM_RETURN")
+    assert activity == []
     assert hub.touch_calls == [WID]
     assert recorder.calls == [((hub, ws, WID, ROLE_IN, msg_b, OWNED_IN), {})]
 

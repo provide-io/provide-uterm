@@ -45,6 +45,36 @@ async def test_that_a_session_came_and_went(tmp_path: Path) -> None:
     assert told.heard == [("created", "c"), ("removed", "a")]
 
 
+async def test_creation_notice_follows_release_of_the_name(tmp_path: Path) -> None:
+    registry = Told(tmp_path).registry
+    observed: list[tuple[str, bool]] = []
+
+    def created(name: str) -> None:
+        observed.append((name, name in registry._retiring))
+
+    with patch.object(registry, "_on_created", created):
+        await registry.create_session({"session_id": "c", "connector_type": "shell"})
+    assert observed == [("c", False)]
+
+
+@pytest.mark.parametrize("custom", [False, True], ids=["defaults", "explicit"])
+async def test_creation_keeps_the_collaboration_settings(tmp_path: Path, custom: bool) -> None:
+    registry = Told(tmp_path).registry
+    options = {
+        "presence": True,
+        "auto_transfer_idle_s": 0,
+        "keystroke_queue": "replay",
+        "keystroke_replay_confirm": False,
+    }
+    await registry.create_session({"session_id": "c", "connector_type": "shell", **(options if custom else {})})
+    definition = await registry.get_definition("c")
+    assert definition is not None
+    assert definition.presence is custom
+    assert definition.auto_transfer_idle_s == (0 if custom else 30)
+    assert definition.keystroke_queue == ("replay" if custom else "display")
+    assert definition.keystroke_replay_confirm is (not custom)
+
+
 async def test_that_a_session_was_restored(tmp_path: Path) -> None:
     told = Told(tmp_path, capture_state=MagicMock())
     definition = SessionDefinition(session_id="c", connector_type="shell")

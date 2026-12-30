@@ -10,6 +10,7 @@ import { Edge } from "../testing/cf-edge.ts";
 import { type Asked, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 import { PEOPLE, TENANTS, tokenOf } from "../testing/cf-tenancy.ts";
 import { must } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 
 beforeEach(stubWorkerd);
 afterEach(() => void vi.unstubAllGlobals());
@@ -208,7 +209,7 @@ describe("a login on a host", () => {
   });
 
   it("is told to its object first, and is none if that cannot be", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = sdkLogs();
     const edge = new Edge();
     const body = { event: "open", username: "alice", tty: "pts/7" };
     const asked = await as("alice of globex", { method: "POST", body });
@@ -233,8 +234,11 @@ describe("a login on a host", () => {
     }
     delete edge.env.SESSION_RUNTIME;
     expect((await edge.ask("/api/pam-events", asked)).status).toBe(503);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("worker_login_notification_failed"));
-    expect(warn.mock.calls.join("")).not.toMatch(/alice|gone/);
+    // Only the thrown error is logged. An absent binding and a 404 are normal unavailability.
+    expect(warn).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_login_notification_failed", error: "Error" },
+    ]);
+    expect(JSON.stringify(warn)).not.toMatch(/alice|gone/);
   });
 
   it("stays of its tenant when an admin of all reports it again", async () => {

@@ -423,6 +423,7 @@ async def test_start_parent_branch_sets_state_and_keeps_the_slave() -> None:
         await conn.start()
     assert conn._master_fd == 31
     assert conn._slave_fd == 32
+    assert conn._drain_until is None
     assert conn._child_pid == 4242
     assert conn._connected is True
     assert close_mock.call_args_list == [call(REFUSED), call(REFUSAL)]

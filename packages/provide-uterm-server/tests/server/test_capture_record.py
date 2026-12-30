@@ -183,7 +183,8 @@ def test_no_directory_reads_as_no_records(tmp_path: Path, caplog: pytest.LogCapt
     ("content", "error"),
     [
         (b"{not json", "not an object"),
-        (json.dumps(valid(format=0)).encode(), "unknown format"),
+        # Collect a fixed example even when the serializer under test cannot run.
+        (json.dumps(_golden()["records"]["live"] | {"format": 0}).encode(), "unknown format"),
         (b"\xc3\x28", "not an object"),
         (b"[" * 20_000, "not an object"),
     ],

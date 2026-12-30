@@ -6,7 +6,7 @@
 use ::url::Url;
 
 use super::error::ErrorDetail;
-use crate::pycompat::strip;
+use crate::pycompat::{is_py_space, strip};
 
 const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
@@ -67,7 +67,8 @@ fn names_loopback(raw: &str, parsed: &Url) -> bool {
 pub(super) fn clean_path(value: &str, fallback: &str) -> String {
     let text = strip(if value.is_empty() { fallback } else { value });
     let text = text.trim_start_matches(['/', '\\', '\t', '\r', '\n']);
-    let text = text.trim_end_matches('/');
+    // A trailing slash can hide whitespace until the next config load.
+    let text = text.trim_end_matches(|c| c == '/' || is_py_space(c));
     format!("/{text}")
 }
 

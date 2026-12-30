@@ -384,14 +384,16 @@ public static class ManagerProgram
     public static Task<int> RunAsync(string[] args) =>
         RunAsync(args, Environment.GetEnvironmentVariable, Console.Error);
 
-    internal static async Task<int> RunAsync(string[] args, Func<string, string?> getenv, TextWriter errors)
+    internal static async Task<int> RunAsync(string[] args, Func<string, string?> getenv, TextWriter errors,
+        Action<string>? configureDiagnostics = null)
     {
         if (args.Any(a => a is "-h" or "--help" or "help"))
         {
             Console.WriteLine("uterm-manager — provide-uterm agent fleet manager");
             Console.WriteLine();
             Console.WriteLine("Usage:");
-            Console.WriteLine("  uterm-manager [--host HOST] [--port PORT] [--token TOKEN]");
+            Console.WriteLine("  uterm-manager [--host HOST] [--port PORT] [--token TOKEN] [--log-level LEVEL]");
+            Console.WriteLine("  Levels: trace, debug, info, warn, error, critical (aliases warning, fatal)");
             Console.WriteLine();
             Console.WriteLine("Routes:");
             Console.WriteLine("  GET  /health");
@@ -411,6 +413,7 @@ public static class ManagerProgram
             return 0;
         }
         var cfg = new ManagerConfig();
+        string? level = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--once") continue;
@@ -420,13 +423,29 @@ public static class ManagerProgram
                 cfg.Port = p;
                 i++;
             }
+            else if (args[i] == "--log-level")
+            {
+                level = i + 1 < args.Length ? args[++i].Trim().ToUpperInvariant() : "";
+                level = level switch
+                {
+                    "WARNING" => "WARN",
+                    "FATAL" => "CRITICAL",
+                    _ => level,
+                };
+                if (level is not ("TRACE" or "DEBUG" or "INFO" or "WARN" or "ERROR" or "CRITICAL"))
+                {
+                    await errors.WriteLineAsync("Invalid or missing --log-level").ConfigureAwait(false);
+                    return 2;
+                }
+            }
             else if (args[i] == "--token" && i + 1 < args.Length) cfg.AuthToken = args[++i];
             else
             {
-                await errors.WriteLineAsync("Expected --host HOST, --port PORT or --token TOKEN").ConfigureAwait(false);
+                await errors.WriteLineAsync("Expected --host HOST, --port PORT, --log-level LEVEL or --token TOKEN").ConfigureAwait(false);
                 return 2;
             }
         }
+        if (level != null) configureDiagnostics?.Invoke(level);
         var manager = new AgentManager(cfg);
         await using var server = new ManagerServer(manager) { Getenv = getenv };
         try
@@ -440,7 +459,7 @@ public static class ManagerProgram
         }
 
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager");
-        log.Info("uterm-manager listening");
+        log.Info("swarm_manager_starting");
         // Interactive wait: production blocks on Ctrl-C; tests assign WaitForCancel.
         if (!args.Contains("--once")) await Task.Run(WaitForCancel).ConfigureAwait(false);
         return 0;

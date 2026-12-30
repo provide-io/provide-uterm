@@ -21,7 +21,7 @@ import {
 } from "../../tunnel/index.ts";
 import type { StoredEvent } from "../event-log.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
-import { serveTunnel } from "./tunnel-socket.ts";
+import { httpMessage, SHARE_SCREEN_CHARS, serveTunnel } from "./tunnel-socket.ts";
 
 interface Row {
   name: string;
@@ -266,7 +266,7 @@ describe("what the program sends", () => {
       ["tunnel_close", about],
       ["tunnel_unknown_control", about],
       ["tunnel_bad_control", about],
-      ["tunnel_bad_snapshot", { ...about, error }],
+      ["tunnel_bad_snapshot", { ...about, error: "InvalidWorkerFrameError" }],
       ["tunnel_bad_http_frame", { ...about, error }],
     ]);
     expect(agent.closed).toBeUndefined();
@@ -420,4 +420,50 @@ it("keeps the last bytes of a departing channel out of the replacement's screen"
   await agent.leave();
   expect(hub.registry.get("w1")?.lastSnapshot?.screen).toBe("next");
   await later.leave();
+});
+
+it("explains why a non-HTTP message is not accepted as an exchange", () => {
+  expect(() => httpMessage(bytes('{"type":"resize"}'))).toThrow("not a message about HTTP");
+});
+
+it("keeps other channels out of the stored terminal screen", async () => {
+  const { hub, agent } = await build();
+  await agent.type(output("terminal"));
+  await agent.type(encodeFrame(CHANNEL_TCP, bytes("other")));
+  expect(hub.registry.get("w1")?.lastSnapshot?.screen).toBe("terminal");
+  await agent.leave();
+});
+
+it("drops a received frame before decoding it if the worker has left", async () => {
+  const { hub, agent, lines } = await build();
+  const get = vi.spyOn(hub.registry, "get").mockReturnValueOnce(undefined);
+  await agent.type("ignored");
+  get.mockRestore();
+  await agent.leave();
+  expect(lines.map((line) => line.event)).not.toContain("tunnel_text_message");
+});
+
+it("can lose the session between receiving and storing output", async () => {
+  const { hub, agent } = await build();
+  const state = must(hub.registry.get("w1"), "session");
+  const get = vi.spyOn(hub.registry, "get").mockReturnValueOnce(state).mockReturnValueOnce(undefined);
+  await agent.type(output("removed"));
+  get.mockRestore();
+  await agent.leave();
+  expect(state.lastSnapshot).toBeUndefined();
+});
+
+it("only slices beyond the screen limit and bounds the text expanded into code points", async () => {
+  const { hub, agent } = await build();
+  const slice = vi.spyOn(String.prototype, "slice");
+  try {
+    await agent.type(output("a".repeat(SHARE_SCREEN_CHARS)));
+    expect(slice).not.toHaveBeenCalledWith(-2 * SHARE_SCREEN_CHARS);
+    await agent.type(output("🙂".repeat(SHARE_SCREEN_CHARS + 1)));
+    expect(slice).toHaveBeenCalledWith(-2 * SHARE_SCREEN_CHARS);
+    expect(hub.registry.get("w1")?.lastSnapshot?.screen).toBe("🙂".repeat(SHARE_SCREEN_CHARS));
+  } finally {
+    slice.mockRestore();
+    await agent.leave();
+  }
 });

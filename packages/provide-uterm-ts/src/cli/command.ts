@@ -23,6 +23,8 @@ export interface Surroundings {
   print(line: string): void;
   /** Where it was started. Not looked at by a command that has no use for it. */
   terminal(): Console;
+  /** Only the standalone binary owns SDK settings. */
+  managerDiagnostics?(level: string | undefined): void;
   /** Resolves when it is time to stop. */
   until(): Promise<void>;
 }

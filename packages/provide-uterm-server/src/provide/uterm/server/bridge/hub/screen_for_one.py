@@ -56,10 +56,13 @@ async def _timeout(hub: Any, worker_id: str, worker: WebSocket) -> None:
             return
         if hub.join_screen_timeout == "retry":
             st.screen_asked_at = time.monotonic()
-    if hub.join_screen_timeout == "retry":
-        await hub.send_worker(worker_id, _question(), expected_worker=worker)
-    else:
+            question = _question()
+        else:
+            question = None
+    if question is None:
         await hub.router.broadcast(worker_id, dict(SCREEN_WARNING), only=waiting)
+    else:
+        await hub.send_worker(worker_id, question, expected_worker=worker)
 
 
 async def request_screen_for(hub: Any, worker_id: str, ws: WebSocket) -> None:
@@ -74,11 +77,11 @@ async def request_screen_for(hub: Any, worker_id: str, ws: WebSocket) -> None:
         now = time.monotonic()
         if st.screen_asked_at is not None and now - st.screen_asked_at < SCREEN_QUESTION_LOST_S:
             return
-        st.screen_asked_at = now
         if hub.join_screen_timeout != "keep":
             if st.screen_timeout is not None:
                 st.screen_timeout.cancel()
             st.screen_timeout = asyncio.create_task(_timeout(hub, worker_id, st.worker_ws))
+        st.screen_asked_at = now
     await hub.send_worker(worker_id, _question())
 
 

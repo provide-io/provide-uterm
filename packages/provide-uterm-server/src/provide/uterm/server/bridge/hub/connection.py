@@ -261,15 +261,14 @@ class ConnectionManager:
                             st.apply_lease(lease)
                             st.ownership_generation += 1
                         lease_ended = expired and lease.is_idle
-                        to_pause = not lease.is_idle and not is_tunnel_worker
-                        if not to_pause:
+                        if lease.is_idle or is_tunnel_worker:
                             replaced = _let_stand(st, ws, arrival, is_tunnel_worker=is_tunnel_worker)
-                    if to_pause:
-                        # Not under the hub's lock, for it may take a while. The lease
-                        # keeps the state, and nobody ends a lease without the fence.
-                        await _tell_whose_it_is(worker_id, ws, lease)
-                        async with hub._lock:
-                            replaced = _let_stand(st, ws, arrival, is_tunnel_worker=False)
+                            break
+                    # Keep the fence while telling the worker to pause, but release
+                    # the hub lock so other sessions can make progress.
+                    await _tell_whose_it_is(worker_id, ws, lease)
+                    async with hub._lock:
+                        replaced = _let_stand(st, ws, arrival, is_tunnel_worker=False)
                     break
             if replaced is not None:
                 # Not awaited: a peer that is gone answers no close.

@@ -12,7 +12,7 @@ mod tunnelclient_support;
 use cli_support::{start, uterm, Running};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tunnelclient_support::*;
@@ -202,8 +202,13 @@ async fn a_browser_is_connected_to_the_remote_host() {
 
 #[tokio::test]
 async fn a_remote_that_is_not_there_is_told_to_the_browser() {
-    let (gone, port) = listener().await;
-    drop(gone);
+    // Keep the remote port reserved without listening. Dropping a listener
+    // would let the proxy itself or a parallel test claim the same port.
+    let remote = TcpSocket::new_v4().expect("a socket");
+    remote
+        .bind("127.0.0.1:0".parse().expect("loopback"))
+        .expect("bind");
+    let port = remote.local_addr().expect("bound address").port();
     let (running, url) = proxy(port, &[]).await;
     assert_eq!(close_code(&mut browser(&url).await).await, 1011);
     assert_eq!(running.stop().await.0, 0);

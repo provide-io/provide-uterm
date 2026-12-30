@@ -11,8 +11,11 @@ import re
 from typing import Any
 
 import pytest
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.routing import APIRoute
 
 from provide.uterm.server.gateway_pass import KEYS_PAGE
+from provide.uterm.server.routes.ssh_keys import create_ssh_keys_page_router
 
 from .gateway_helpers import Server, person
 
@@ -24,6 +27,14 @@ def _bootstrap(html: str) -> dict[str, Any]:
     assert found is not None
     told: dict[str, Any] = json.loads(found[1])
     return told
+
+
+def test_the_router_declares_the_page_and_redirect_response_types() -> None:
+    router = create_ssh_keys_page_router("/console")
+    assert {route.path: route.response_class for route in router.routes if isinstance(route, APIRoute)} == {
+        "/console/ssh-keys": HTMLResponse,
+        KEYS_PAGE: RedirectResponse,
+    }
 
 
 def test_the_page_is_among_the_others() -> None:

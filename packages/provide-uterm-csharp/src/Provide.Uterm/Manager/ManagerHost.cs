@@ -8,8 +8,9 @@ namespace Provide.Uterm.Manager;
 /// <summary>Entry point for the uterm-manager binary.</summary>
 public static class ManagerHost
 {
-    public static int Run(string[] args) => Run(args, Environment.GetEnvironmentVariable, Console.Error);
+    public static int Run(string[] args, Action<string>? configureDiagnostics = null) =>
+        Run(args, Environment.GetEnvironmentVariable, Console.Error, configureDiagnostics);
 
-    internal static int Run(string[] args, Func<string, string?> getenv, TextWriter errors) =>
-        ManagerProgram.RunAsync(args, getenv, errors).GetAwaiter().GetResult();
+    internal static int Run(string[] args, Func<string, string?> getenv, TextWriter errors, Action<string>? configureDiagnostics = null) =>
+        ManagerProgram.RunAsync(args, getenv, errors, configureDiagnostics).GetAwaiter().GetResult();
 }

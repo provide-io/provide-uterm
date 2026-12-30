@@ -192,7 +192,7 @@ def test_a_background_writer_can_only_extend_the_session_for_two_seconds() -> No
         assert connector._read_master() == b"late"
         assert connector.is_connected()
         assert connector._read_master() == b""
-        assert not connector.is_connected()
+        assert connector.is_connected() is False
 
 
 def test_a_terminal_that_the_server_has_let_go_is_only_read() -> None:

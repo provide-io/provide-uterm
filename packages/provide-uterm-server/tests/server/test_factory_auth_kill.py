@@ -651,17 +651,12 @@ def test_the_tunnel_worker_resolver_is_given_this_servers_config(
     assert seen and seen[0] is app.state.uterm_config
 
 
-def test_a_missing_bearer_never_matches_the_configured_worker_token() -> None:
-    """The ``or ""`` fallback must not become a value the comparison can match.
-
-    ``extract_bearer_token`` returns None when there is no header, so the
-    fallback is what gets compared. Any non-empty fallback is a token an
-    unauthenticated caller supplies for free — and the config accepts short
-    tokens, so this is reachable rather than theoretical. The comparison here
-    is the whole worker admission check.
-    """
-    app = _app(worker_token="XXXX")
-
+def test_a_missing_bearer_never_matches_the_configured_worker_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing bearer must be compared as the empty string and the request refused."""
+    compare = MagicMock(wraps=factory_impl.same_secret)
+    monkeypatch.setattr(factory_impl, "same_secret", compare)
+    app = _app()
     with _anon(app) as client, pytest.raises(WebSocketDenialResponse):
         with client.websocket_connect("/ws/worker/w1/term"):
             pass
+    compare.assert_any_call("", _WORKER_TOKEN)

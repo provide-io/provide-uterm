@@ -7,11 +7,19 @@ using System.Runtime.InteropServices;
 
 namespace Provide.Uterm.Pty;
 
+internal interface ILocalTerminal : IDisposable
+{
+    void Start();
+    Task<int> ReadAsync(Memory<byte> buffer, CancellationToken ct);
+    (int Columns, int Rows) Size();
+    void Write(ReadOnlySpan<byte> data);
+}
+
 /// <summary>
 /// The terminal that this program was started in, with every key as it is pressed. Port of
 /// <c>TtyProxy</c>. Disposed of, the terminal is as it was before.
 /// </summary>
-internal sealed class LocalUnixTerminal : IDisposable
+internal sealed class LocalUnixTerminal : ILocalTerminal
 {
     private const int Flush = 2; // TCSAFLUSH, on Darwin and on Linux.
     private const short IsThereInput = 1; // POLLIN
@@ -32,7 +40,7 @@ internal sealed class LocalUnixTerminal : IDisposable
     internal static bool IsTerminal(int descriptor) => NativeUnixPty.IsSupported && isatty(descriptor) == 1;
 
     /// <summary>From now on no key means anything to the terminal itself.</summary>
-    internal void Start()
+    public void Start()
     {
         _ = tcgetattr(_input, _before);
         var raw = _before.ToArray();
@@ -42,7 +50,7 @@ internal sealed class LocalUnixTerminal : IDisposable
     }
 
     /// <summary>What is typed next; nothing once nobody can type any more. It looks for the end now and then.</summary>
-    internal async Task<int> ReadAsync(Memory<byte> buffer, CancellationToken ct)
+    public async Task<int> ReadAsync(Memory<byte> buffer, CancellationToken ct)
     {
         // A read that waits cannot be given up, and would eat the next key of whoever is there afterwards.
         while (await Task.Run(() => IsTyped(ToLook), ct).ConfigureAwait(false) == false) ct.ThrowIfCancellationRequested();
@@ -56,11 +64,11 @@ internal sealed class LocalUnixTerminal : IDisposable
     }
 
     /// <summary>How many columns and rows it has.</summary>
-    internal (int Columns, int Rows) Size() => NativeUnixPty.SizeOf(_output);
+    public (int Columns, int Rows) Size() => NativeUnixPty.SizeOf(_output);
 
     /// <summary>Show it all.</summary>
     /// <exception cref="IOException">Nobody sees it.</exception>
-    internal void Write(ReadOnlySpan<byte> data)
+    public void Write(ReadOnlySpan<byte> data)
     {
         while (data.Length > 0)
         {

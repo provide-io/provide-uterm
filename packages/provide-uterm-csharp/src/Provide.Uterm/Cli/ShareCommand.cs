@@ -27,7 +27,7 @@ internal static class ShareCommand
         RunAsync);
 
     /// <summary>The terminal of whoever runs this; null if there is none. Tests have their own.</summary>
-    internal static Func<LocalUnixTerminal?> OwnTerminal { get; set; } = () => LocalUnixTerminal.IsTerminal(0) ? new() : null;
+    internal static Func<ILocalTerminal?> OwnTerminal { get; set; } = () => LocalUnixTerminal.IsTerminal(0) ? new LocalUnixTerminal() : null;
 
     private static async Task<int> RunAsync(Given given, TextWriter o, TextWriter e)
     {

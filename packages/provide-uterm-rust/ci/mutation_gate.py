@@ -61,14 +61,14 @@ CORE = (
     "redaction",
     "sanitizer",
 )
-#: The part built with ``--cfg mutation_server`` as well.
+#: Server tests use the full library, including the hosted CLI and connectors.
 SERVER = ("server",)
 #: Files of other modules that only the server builds.
 SERVER_FILES = ("src/audit/chain.rs", "src/audit/torn.rs")
 PARTS = ("core", "hub", "server")
 #: The tests that part runs: the unit tests of the hub, which it also builds,
 #: are of no use to it.
-SERVER_TESTS = ("audit::chain::", "server::", "server_suites::")
+SERVER_TESTS = ("audit::chain::", "audit::torn::", "server::", "server_suites::")
 
 #: Property-test cases per property, and the seed they start from.
 PROPTEST_CASES = "32"
@@ -197,7 +197,11 @@ def gate_environment(scratch: Path, part: str) -> dict[str, str]:
         RUSTUP_HOME=env.get("RUSTUP_HOME", str(user_home / ".rustup")),
         CARGO_INCREMENTAL="0",
         CARGO_PROFILE_DEV_DEBUG="0",
-        RUSTFLAGS="--cfg mutation_slice" + ("" if part == "hub" else f" --cfg mutation_{part}"),
+        RUSTFLAGS={
+            "core": "--cfg mutation_slice --cfg mutation_core",
+            "hub": "--cfg mutation_slice",
+            "server": "--cfg mutation_server",
+        }[part],
         PROPTEST_CASES=PROPTEST_CASES,
         PROPTEST_RNG_SEED=PROPTEST_SEED,
         RUST_TEST_THREADS=TEST_THREADS,

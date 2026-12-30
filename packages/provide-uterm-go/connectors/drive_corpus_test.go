@@ -110,7 +110,12 @@ func listen(c *transportConnector) func() string {
 
 func (d driven) check(t *testing.T, c *transportConnector, said func() string) {
 	t.Helper()
-	eventually(t, d.Name, func() bool { return said() == d.output() && c.IsConnected() == d.Connected })
+	// listen registers the text watcher before Start registers the byte counter.
+	// Seeing the last character alone does not mean the counter has caught up.
+	output, count := d.output(), received(d.Analysis)
+	eventually(t, d.Name, func() bool {
+		return said() == output && c.IsConnected() == d.Connected && received(c.Analysis()) == count
+	})
 	act(t, c, d.Name)
 	if got := c.Analysis(); got != d.Analysis {
 		t.Errorf("%s, %s: %q, want %q", c.kind, d.Name, got, d.Analysis)

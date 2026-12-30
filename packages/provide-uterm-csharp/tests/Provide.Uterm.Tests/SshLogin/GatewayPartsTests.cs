@@ -293,6 +293,19 @@ public sealed class GatewayPartsTests : IDisposable
     }
 
     [Fact]
+    public void Peer_key_import_normalizes_only_wrapped_crypto_errors()
+    {
+        var rejected = new PlatformNotSupportedException("import", new CryptographicException());
+        var error = Assert.Throws<CryptographicException>(() =>
+            SshPeerKey.Import<ECDsa>(default, _ => throw rejected));
+        Assert.Same(rejected, error.InnerException);
+
+        var unavailable = new PlatformNotSupportedException("provider");
+        Assert.Same(unavailable, Assert.Throws<PlatformNotSupportedException>(() =>
+            SshPeerKey.Import<ECDsa>(default, _ => throw unavailable)));
+    }
+
+    [Fact]
     public void What_is_no_signature_proves_nothing()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);

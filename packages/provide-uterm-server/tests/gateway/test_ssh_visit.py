@@ -381,3 +381,11 @@ async def test_a_fault_here_is_not_hidden() -> None:
 
     with pytest.raises(RuntimeError, match="broken"):
         await _visit(Broken(stays=True), Server(Socket("boom", hears="never")))
+
+
+async def test_no_retry_budget_reports_the_first_failure_without_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ssh_visit, "MAX_RECONNECTS", 0)
+    terminal, server = Terminal(stays=True), Server(NoAnswerError())
+    assert await _visit(terminal, server) == 1
+    assert len(server.opened) == 1
+    assert terminal.text == GREETING + f"{CANNOT_ASK}\r\n"

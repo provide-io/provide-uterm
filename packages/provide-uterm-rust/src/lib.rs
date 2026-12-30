@@ -11,8 +11,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 // per mutant affordable, and runs the perimeter's integration suites as unit
 // tests so that a mutant links one binary (ci/mutation_slice/). `mutation_core`
 // is set with it for the part of the perimeter that needs neither hub nor server,
-// and `mutation_server` for the part that needs the server.
-#[cfg(all(test, mutation_slice))]
+// while `mutation_server` adds integration suites to the full library so
+// hosted server tests use the real CLI and connector registry.
+#[cfg(all(test, any(mutation_slice, mutation_server)))]
 extern crate self as provide_uterm;
 #[cfg(all(test, mutation_slice, not(mutation_server)))]
 #[path = "../ci/mutation_slice/suites.rs"]

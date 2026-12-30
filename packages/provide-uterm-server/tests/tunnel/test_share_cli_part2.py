@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -177,6 +178,32 @@ class TestDisplayNameEdgeCases:
 
 
 class TestBridgeLoopExceptions:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("error", [OSError, EOFError])
+    async def test_send_failure_ends_the_bridge(self, error: type[Exception]) -> None:
+        """A failed send ends the tunnel even while its receive side stays open."""
+        from provide.uterm.cli.share import _bridge_loop
+        from provide.uterm.tunnel.protocol import CHANNEL_DATA, encode_frame
+
+        pty = AsyncMock()
+        pty.read.side_effect = [b"hello", b""]
+        receiving = asyncio.Event()
+
+        async def fail_send(data: bytes) -> None:
+            await receiving.wait()
+            raise error("closed")
+
+        send = AsyncMock(side_effect=fail_send)
+        pending: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
+
+        async def receive() -> bytes:
+            receiving.set()
+            return await pending
+
+        assert await asyncio.wait_for(_bridge_loop(pty, send, receive), timeout=2)
+        send.assert_awaited_once_with(encode_frame(CHANNEL_DATA, b"hello"))
+        assert pending.cancelled()
+
     @pytest.mark.asyncio
     async def test_pty_read_oserror(self) -> None:
         """Line 145-146: OSError in pty_to_ws is caught."""

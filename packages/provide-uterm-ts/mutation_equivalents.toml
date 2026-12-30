@@ -767,3 +767,24 @@ code = "kept = text.slice(line < 0 ? from : line + 1);"
 original = "line < 0"
 replacement = "line <= 0"
 reason = "The search starts at from - 1 with from positive. A newline at zero requires from equal to one, so both slice offsets are one."
+
+[[equivalent]]
+file = "src/shell/connector.ts"
+mutator = "CallExpression"
+code = "resolve();"
+original = "resolve();"
+replacement = ";"
+reason = """The abort listener always clears the outstanding frame timer. Its private wait \
+has no other observer. Resolving it after abort resumes #play only to read stopped.aborted \
+and return before drawing a frame or publishing a prompt. The caller discards the #play \
+promise and drops the controller. Without resolve the unreachable wait can be collected, \
+with no timer, frame, prompt or change to the next animation. The stop and interrupt tests \
+check both the absence of extra output and the absence of pending timers."""
+
+[[equivalent]]
+file = "src/cloudflare/tunnel-socket.ts"
+mutator = "StringLiteral"
+code = 'throw new TunnelProtocolError("not about a request");'
+original = '"not about a request"'
+replacement = '""'
+reason = """The private httpMessage helper is called only inside handleFrame. Its only caller catches TunnelProtocolError by class and reports worker_tunnel_frame_invalid without the exception message. The same frame is discarded and the next one is handled in both cases."""

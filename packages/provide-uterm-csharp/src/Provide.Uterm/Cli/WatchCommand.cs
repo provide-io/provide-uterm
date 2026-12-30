@@ -136,7 +136,7 @@ internal static partial class WatchCommand
         return 0;
     }
 
-    private static async Task DrawAsync(LocalUnixTerminal terminal, WatchModel model, SemaphoreSlim changed, CancellationToken over)
+    private static async Task DrawAsync(ILocalTerminal terminal, WatchModel model, SemaphoreSlim changed, CancellationToken over)
     {
         try
         {
@@ -159,7 +159,7 @@ internal static partial class WatchCommand
         }
     }
 
-    private static async Task TypeAsync(LocalUnixTerminal terminal, WatchModel model, Action<Action> change, CancellationTokenSource over)
+    private static async Task TypeAsync(ILocalTerminal terminal, WatchModel model, Action<Action> change, CancellationTokenSource over)
     {
         var buffer = new byte[256];
         try

@@ -94,7 +94,8 @@ internal static class SshSignatures
     {
         var half = point.Length / 2;
         // The point begins with a byte that says that both numbers follow.
-        using var key = ECDsa.Create(new ECParameters { Curve = curve, Q = new ECPoint { X = point[1..(half + 1)], Y = point[(half + 1)..] } });
+        using var key = SshPeerKey.Import<ECDsa>(
+            new ECParameters { Curve = curve, Q = new ECPoint { X = point[1..(half + 1)], Y = point[(half + 1)..] } }, ECDsa.Create);
         byte[] numbers = [.. SshPublicKey.Strings(signature).SelectMany(number => Padded(number, half))];
         return key.VerifyData(data, Exactly(numbers, 2 * half), hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }

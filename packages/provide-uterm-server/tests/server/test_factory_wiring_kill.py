@@ -544,3 +544,49 @@ def test_no_configured_webhook_leaves_the_local_provider_in_place() -> None:
 
     assert provider is not None
     assert not hasattr(provider, "url")
+
+
+def test_the_registry_is_shared_by_presence_and_visit_callbacks(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = default_server_config()
+    config.join_screen_timeout = "retry"
+    make_registry = factory_impl.SessionRegistry
+    capture, send = MagicMock(), MagicMock()
+    monkeypatch.setattr(factory_impl, "build_capture_state", lambda _: capture)
+    monkeypatch.setattr(factory_impl, "ushell_send", lambda _: send)
+
+    def build(*args: Any, **kwargs: Any) -> Any:
+        hub = kwargs["hub"]
+        assert hub.session_tenant("s1") is None
+        assert hub.deckmux.definition("s1") is None
+        assert kwargs["on_created"].__self__._judge._definition("s1") is None
+        return make_registry(*args, **kwargs)
+
+    monkeypatch.setattr(factory_impl, "SessionRegistry", build)
+    state = _app(config).state
+    registry, hub, visits = state.uterm_registry, state.uterm_hub, state.uterm_visits
+    assert hub.join_screen_timeout == "retry"
+    assert hub.deckmux._hub is hub
+    assert hub.presence_enabled == hub.deckmux.enabled
+    assert hub.presence_activity == hub.deckmux.activity
+    assert hub.reset_turn == hub.deckmux.reset
+    assert registry._capture_state is state.uterm_capture_state is capture
+    assert registry._ushell_send is send
+    assert registry._on_created == visits.session_created
+    assert registry._on_changed == visits.session_changed
+    assert visits._judge._api_keys is state.uterm_api_key_store
+    definition = MagicMock()
+    monkeypatch.setattr(registry, "definition", definition)
+    monkeypatch.setattr(registry, "tenant_of", lambda name: f"tenant-{name}")
+    assert hub.session_tenant("s1") == "tenant-s1"
+    assert hub.deckmux.definition("s1") is definition.return_value
+    definition.assert_called_once_with("s1")
+    definition.reset_mock()
+    assert visits._judge._definition("s2") is definition.return_value
+    definition.assert_called_once_with("s2")
+    forget, end, changed = MagicMock(), MagicMock(), MagicMock()
+    monkeypatch.setattr(state.uterm_webhooks, "forget_session", forget)
+    monkeypatch.setattr(type(hub.registry), "end_session", end)
+    monkeypatch.setattr(type(visits), "session_changed", changed)
+    registry._on_removed("s3")
+    for callback in (forget, end, changed):
+        callback.assert_called_once_with("s3")

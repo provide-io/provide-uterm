@@ -214,3 +214,44 @@ async def test_only_nonempty_text_from_a_nonowner_can_enter_the_queue() -> None:
     turn = room.service.turns["w"]
     assert not turn.waiting and turn.timer is None
     room.private.assert_not_awaited()
+
+
+async def test_a_detached_idle_timer_cannot_issue_a_warning() -> None:
+    room = _Room(idle=5)
+    owner, waiter = await room.join("owner"), await room.join("next")
+    await room.send(owner, "control_request")
+    await room.send(waiter, "control_request")
+    turn = room.service.turns["w"]
+    stale = turn.timer
+    assert stale is not None
+    room.private.reset_mock()
+    turn.timer = None
+    try:
+        await stale
+        room.private.assert_not_awaited()
+        assert not turn.warned
+    finally:
+        room.service.reset("w")
+
+
+async def test_an_early_tick_preserves_the_next_waiter_through_a_transfer() -> None:
+    room = _Room(idle=60)
+    room.session.keystroke_queue = "replay"
+    owner, first, second = await room.join("owner"), await room.join("first"), await room.join("second")
+    try:
+        await room.send(owner, "control_request")
+        await room.send(first, "queued_input", keys="a")
+        await room.send(second, "queued_input", keys="b")
+        turn = room.service.turns["w"]
+        room.private.reset_mock()
+        await room.service.tick("w")
+        room.private.assert_not_awaited()
+        assert turn.timer is not None and not turn.warned
+        await room.send(owner, "control_request")
+        await room.send(first, "control_request")
+        assert set(turn.waiting) == {second}
+        assert turn.buffers.get_queue_display(str(id(second))) == "b"
+        assert room.private.await_args and room.private.await_args.kwargs["only"] == {first}
+        assert room.private.await_args.args[1]["queued_keys"] == "a"
+    finally:
+        room.service.reset("w")

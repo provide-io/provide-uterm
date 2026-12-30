@@ -104,12 +104,12 @@ class TcpForward:
         self._open.add(writer)
         try:
             async with self._free:
-                if not self._ended:
-                    self._turn = _Turn(writer)
-                    try:
+                try:
+                    if not self._ended:
+                        self._turn = _Turn(writer)
                         await self._carry(reader, self._turn)
-                    finally:
-                        self._turn = None
+                finally:
+                    self._turn = None
             # What it was sent may still be on its way, which holds up nobody.
             writer.close()
             with suppress(OSError):

@@ -79,8 +79,8 @@ func cleanPath(value, fallback string) string {
 	if text == "" {
 		text = fallback
 	}
-	text = "/" + strings.TrimLeft(strings.TrimSpace(text), "/\\\t\r\n")
-	text = strings.TrimRight(text, "/")
+	text = "/" + strings.TrimLeft(strings.TrimLeftFunc(text, pynumber.IsSpace), "/\\\t\r\n")
+	text = strings.TrimRightFunc(text, func(r rune) bool { return r == '/' || pynumber.IsSpace(r) })
 	if text == "" {
 		return "/"
 	}

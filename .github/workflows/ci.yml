@@ -205,7 +205,8 @@ jobs:
   # (paths, .exe publish names, ConPTY residual skips under CI=true).
   csharp-quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The isolated coverage batch starts after the full test and coverage runs.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
@@ -415,7 +416,8 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
-    timeout-minutes: 30
+    # The full Python server suite can still be running at the 30-minute mark.
+    timeout-minutes: 45
     env:
       # See the `quality` job — same profile selection, its own corpus.
       HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'deep' || 'ci' }}
@@ -708,7 +710,7 @@ jobs:
   # killed==100%-minus-documented-equivalents bar.
   go-mutation-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # Go toolchain pinned by the module's go.mod (go directive).
@@ -722,7 +724,7 @@ jobs:
           python-version: "3.11"
       # Run gremlins over the perimeter; fails on any unexcused survivor,
       # NOT_COVERED, or TIMED_OUT mutant. gremlins is fetched via `go run`.
-      # The gate carries its own 900s budget, deliberately below the 20 minutes
+      # The gate carries its own 1800s budget, deliberately below the 35 minutes
       # above: a slow runner scales every mutant's derived timeout at once, and
       # on 2026-08-03 that took a normally-5-minute run past this limit, where
       # it was killed without reporting which package it was in. The gate now
@@ -749,12 +751,51 @@ jobs:
     # Stryker runs its mutants through the real vitest suite (the
     # typescript-checker pre-filter is unavailable under tsgo, see the config),
     # so the perimeter is split by files to stay within the limit.
-    timeout-minutes: 30
+    # Two of sixteen file groups exceeded four hours. Keep the other groups
+    # intact and give the slow files their own jobs. The range planner checks
+    # the full inventory before each split configuration file runs.
+    timeout-minutes: 240
     strategy:
       # One part's survivors say nothing about another's.
       fail-fast: false
       matrix:
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard:
+          - "1/36"
+          - "2/36"
+          - "3/36"
+          - "4/36"
+          - "5/36"
+          - "6/36"
+          - "7/36"
+          - "8/36"
+          - "9/36"
+          - "10/36"
+          - "11/36"
+          - "12/36"
+          - "13/36"
+          - "14/36"
+          - "15/36"
+          - "16/36"
+          - "17/36"
+          - "18/36"
+          - "19/36"
+          - "20/36"
+          - "21/36"
+          - "22/36"
+          - "23/36"
+          - "24/36"
+          - "25/36"
+          - "26/36"
+          - "27/36"
+          - "28/36"
+          - "29/36"
+          - "30/36"
+          - "31/36"
+          - "32/36"
+          - "33/36"
+          - "34/36"
+          - "35/36"
+          - "36/36"
     steps:
       # The sources, and the shared corpora that tests read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

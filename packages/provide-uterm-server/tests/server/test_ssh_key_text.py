@@ -111,3 +111,10 @@ def test_no_blob_is_an_error(row: dict[str, Any], junk: bytes, at: int) -> None:
     except skt.SshKeyTextError:
         return
     assert (key.fingerprint == row["fingerprint"]) is (changed == blob)
+
+
+def test_single_letter_names_and_literal_spaces() -> None:
+    assert skt.clean_name(" X ") == "X"
+    assert skt.is_plain_text("X", 1)
+    assert skt.is_plain_text("\u00a0name", 5)
+    assert not skt.is_plain_text(" name", 5)

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -337,6 +338,11 @@ class TestScopedMutationSelection:
         assert "packages/provide-uterm-server/tests/bridge/hub/test_store_kill.py" in selected
         assert "packages/provide-uterm/tests/bridge/test_coordinator_stress.py" not in selected
 
+    def test_worker_dispatch_includes_screen_delivery(self) -> None:
+        selected = gate._scoped_test_selection(["src/provide/uterm/server/bridge/routes/websockets_worker.py"])
+        assert selected is not None
+        assert "packages/provide-uterm-server/tests/bridge/hub/test_screen_for_one.py" in selected
+
     def test_bridge_coordinator_path_uses_dedicated_tests_without_stress(self) -> None:
         selected = gate._scoped_test_selection(["src/provide/uterm/bridge/coordinator.py"])
 
@@ -562,3 +568,18 @@ class TestProvenKillsSurviveALaterTimeout:
         stats = gate.run_mutation_gate(None, 4, 1, 100.0, source_paths=["src/x.py"])
         assert stats["killed"] == 2
         assert stats["bad_total"] == 0
+
+
+@pytest.mark.parametrize("strip_workspace", [True, False])
+@pytest.mark.parametrize(("target", "warmup"), [("control_channel_builders", "import"), ("pty/connector", "collect")])
+def test_narrowed_mutation_runs_keep_worker_isolation(
+    tmp_path: Path, strip_workspace: bool, target: str, warmup: str
+) -> None:
+    project = tmp_path / "pyproject.toml"
+    project.write_bytes((_SCRIPT_PATH.parents[1] / "pyproject.toml").read_bytes())
+    sources = [f"src/provide/uterm/{target}.py"]
+    gate._sanitize_mutants_pyproject(project, source_paths=sources, strip_workspace=strip_workspace)
+    settings = tomllib.loads(project.read_text(encoding="utf-8"))["tool"]["mutmut"]
+    assert settings["source_paths"] == sources
+    assert settings["process_isolation"] == "forkserver"
+    assert settings["forkserver_warmup"] == warmup

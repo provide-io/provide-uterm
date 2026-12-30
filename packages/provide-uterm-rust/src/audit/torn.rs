@@ -15,6 +15,8 @@ use crate::pycompat::spelled_out;
 
 /// How much is read at a time, from the end on, to find the last line.
 const READ_BACK_BYTES: u64 = 64 * 1024;
+// A zero-sized block would leave the reverse scan at the same offset forever.
+const _: () = assert!(READ_BACK_BYTES > 0);
 
 /// Makes the log at `path` one that can be written on, and returns the record
 /// that was cut off, if there was one.
@@ -52,6 +54,10 @@ fn last_line(file: &mut File, length: u64) -> io::Result<Vec<u8>> {
     while from > 0 {
         let end = from;
         from = end.saturating_sub(READ_BACK_BYTES);
+        debug_assert!(
+            from < end,
+            "each reverse read must move toward the file start"
+        );
         file.seek(SeekFrom::Start(from))?;
         let mut before = Vec::new();
         file.take(end.saturating_sub(from))
@@ -91,5 +97,28 @@ fn may_go_on(data: &[u8]) -> bool {
     match std::str::from_utf8(data) {
         Ok(text) => serde_json::from_str::<IgnoredAny>(&spelled_out(text)).is_err(),
         Err(error) => error.error_len().is_none(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_stops_in_the_block_containing_the_separator() -> io::Result<()> {
+        for size in [65_535, 65_536] {
+            let mut file = tempfile::tempfile()?;
+            file.write_all(b"older\n")?;
+            let tail = vec![b'x'; size];
+            file.write_all(&tail)?;
+            let length = file.stream_position()?;
+
+            assert_eq!(last_line(&mut file, length)?, tail);
+            // With the separator in the last block, the read ends at EOF.
+            // Otherwise the second read ends where the last block started.
+            let expected_position = if size == 65_535 { length } else { 6 };
+            assert_eq!(file.stream_position()?, expected_position);
+        }
+        Ok(())
     }
 }

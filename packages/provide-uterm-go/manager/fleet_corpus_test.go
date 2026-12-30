@@ -388,6 +388,14 @@ func TestFleetCorpus(t *testing.T) {
 			run.start()
 			t.Cleanup(func() { run.end(false) })
 			for number, step := range scenario.Steps {
+				// Batch registration runs in the background. A removal immediately
+				// after an accepted batch exercises cancellation of a queued agent.
+				if number > 0 && step.Method == http.MethodDelete && strings.HasPrefix(step.Path, "/agent/") {
+					prev := scenario.Steps[number-1]
+					if prev.Path == "/swarm/spawn-batch" && prev.Status == http.StatusOK {
+						run.until(fleetStep{Agent: strings.TrimPrefix(step.Path, "/agent/"), State: "queued"})
+					}
+				}
 				run.take(number, step)
 			}
 		})

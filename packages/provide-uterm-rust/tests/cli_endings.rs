@@ -223,7 +223,23 @@ async fn nobody_takes_what_goes_to_a_port() {
 #[tokio::test(flavor = "multi_thread")]
 async fn nobody_takes_what_is_told_of_requests() {
     for how in [How::Stopped, How::Lost] {
-        let (target, _seen) = origin("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").await;
+        // Only the tunnel peer should stall. A serial origin can spend the
+        // entire shutdown grace period draining the burst of POST bodies.
+        const REQUESTS: usize = 40;
+        let (listener, target) = listener().await;
+        let origin = tokio::spawn(async move {
+            let mut handlers = tokio::task::JoinSet::new();
+            for _ in 0..REQUESTS {
+                let (mut stream, _) = listener.accept().await.expect("accepted");
+                handlers.spawn(async move {
+                    read_http(&mut stream).await;
+                    let reply =
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(reply).await;
+                });
+            }
+            handlers.join_all().await;
+        });
         let (running, peer) = tunnel("inspect", &[&target.to_string()]).await;
         let shown = running.shows(&running.err, "listening on http://").await;
         let address = shown.trim_end().rsplit('/').next().expect("an address");
@@ -233,7 +249,7 @@ async fn nobody_takes_what_is_told_of_requests() {
             body.len()
         );
         let mut clients = Vec::new();
-        for _ in 0..40 {
+        for _ in 0..REQUESTS {
             let mut client = TcpStream::connect(address).await.expect("connected");
             let sent = timeout(FULL, client.write_all(request.as_bytes())).await;
             sent.expect("taken").expect("sent");
@@ -241,6 +257,10 @@ async fn nobody_takes_what_is_told_of_requests() {
         }
         sleep(FULL).await;
         end(running, peer, how).await;
+        origin.abort();
+        if let Err(error) = origin.await {
+            assert!(error.is_cancelled(), "{error}");
+        }
     }
 }
 

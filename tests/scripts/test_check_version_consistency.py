@@ -17,6 +17,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -365,3 +366,16 @@ def test_the_real_repository_agrees_with_its_rust_crate() -> None:
     version = (_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
     assert check_version_consistency.cargo_version_drift(_ROOT, version, fix=False) == []
+
+
+def test_editable_installs_track_the_files_that_set_package_metadata() -> None:
+    projects = sorted(_ROOT.glob("packages/*/pyproject.toml"))
+    assert projects
+    for project in projects:
+        metadata = tomllib.loads(project.read_text(encoding="utf-8"))
+        dynamic = metadata["tool"]["setuptools"]["dynamic"]
+        inputs = {"pyproject.toml", dynamic["version"]["file"]}
+        if "readme" in metadata["project"]:
+            inputs.add(metadata["project"]["readme"])
+        watched = {key["file"] for key in metadata["tool"]["uv"]["cache-keys"] if "file" in key}
+        assert inputs <= watched, project

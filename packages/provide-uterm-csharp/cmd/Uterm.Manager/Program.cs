@@ -6,10 +6,14 @@
 using Provide.Uterm.Manager;
 using Provide.Telemetry;
 
-ProvideTelemetry.SetupTelemetry();
+var settings = ProvideTelemetry.SetupTelemetry();
 try
 {
-    return ManagerHost.Run(args);
+    return ManagerHost.Run(args, level =>
+    {
+        settings.Logging.ModuleLevels["provide.uterm.manager"] = level;
+        ProvideTelemetry.UpdateRuntimeConfig(new RuntimeOverrides { ModuleLevels = settings.Logging.ModuleLevels });
+    });
 }
 finally
 {

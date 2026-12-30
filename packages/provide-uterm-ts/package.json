@@ -1,6 +1,6 @@
 {
   "name": "provide-uterm-ts",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "TypeScript port of the provide-uterm terminal session platform",
@@ -44,6 +44,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/instrumenter": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.2",

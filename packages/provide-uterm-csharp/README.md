@@ -227,6 +227,11 @@ server with Ctrl+C. For a standalone `uterm-mcp` process, use the
 [Python client](../provide-uterm-client/README.md), [Go binaries](../provide-uterm-go/README.md)
 or [Rust crate](../provide-uterm-rust/README.md).
 
+Use `uterm-manager --log-level warn` to filter standalone manager diagnostics.
+Levels are trace, debug, info, warn, error and critical. Warning and fatal are
+aliases. Without the flag the SDK sets the threshold. Embedded managers keep
+the application’s telemetry settings.
+
 ## Quality gate
 
 ```bash

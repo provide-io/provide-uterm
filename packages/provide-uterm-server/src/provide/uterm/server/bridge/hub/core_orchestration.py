@@ -276,8 +276,9 @@ async def _release_rest_input(hub: TermHub, request: Any) -> None:
     async with hub._lock:
         state = hub.registry.get(request.worker_id)
         lease = None if state is None else state.hijack_session
-        if lease is not None and lease.awaiting_approval == request.id:
-            lease.awaiting_approval = None
+        if lease is None or lease.awaiting_approval != request.id:
+            return
+        lease.awaiting_approval = None
 
 
 async def handle_expired_approval(hub: TermHub, request: Any) -> None:

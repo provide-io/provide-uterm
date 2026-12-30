@@ -226,6 +226,7 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/test_dispatch_browser_event_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_worker_on_disconnect_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_build_worker_frame_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_screen_for_one.py",
     "packages/provide-uterm-server/tests/bridge/test_worker_hello_and_dispatch_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_workerctl_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_hijack_acquire_mutation_killing.py",
@@ -451,6 +452,11 @@ def sanitize_mutants_pyproject(
         )
         if count != 1:
             raise RuntimeError("failed to rewrite source_paths in mutants/pyproject.toml")
+    if source_paths == ["src/provide/uterm/pty/connector.py"]:
+        # The PTY module registers its class at import time. Load it before
+        # activating a mutant so pytest can collect the tests that explicitly
+        # exercise registration. Other suites need fresh parameter IDs.
+        updated = updated.replace('forkserver_warmup = "import"', 'forkserver_warmup = "collect"')
     if test_selection:
         encoded_tests = ",\n".join(f'    "{item}"' for item in test_selection)
         updated, count = re.subn(

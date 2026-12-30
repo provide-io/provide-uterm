@@ -295,6 +295,9 @@ fn mount_paths() {
         ("\\\\evil.example", "/evil.example"),
         ("/\t/evil.example", "/evil.example"),
         ("/a//b", "/a//b"),
+        ("/app /", "/app"),
+        ("/ //", "/"),
+        ("/a b/c/\t /\u{85}/", "/a b/c"),
         ("/admin/", "/admin"),
     ] {
         assert_eq!(url::clean_path(value, "/fallback"), want, "{value}");

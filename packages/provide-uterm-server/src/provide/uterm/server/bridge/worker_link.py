@@ -345,6 +345,12 @@ class TermBridge:
                 if exc:
                     raise exc
 
+    def _stop_if_replaced(self, ws: Any) -> None:
+        """A replaced worker must not reconnect and displace its successor."""
+        if getattr(ws, "close_code", None) == WORKER_REPLACED_CLOSE_CODE:
+            logger.warning("term_bridge_replaced")
+            self._running = False
+
     async def _run(self) -> None:
         try:
             import websockets
@@ -382,10 +388,7 @@ class TermBridge:
                     try:
                         await self._handle_connection(ws)
                     finally:
-                        if getattr(ws, "close_code", None) == WORKER_REPLACED_CLOSE_CODE:
-                            # Coming back would displace the other, and it this one, for ever.
-                            logger.warning("term_bridge_replaced")
-                            self._running = False
+                        self._stop_if_replaced(ws)
             except asyncio.CancelledError:
                 return
             except Exception as exc:

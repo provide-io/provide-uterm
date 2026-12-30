@@ -5,13 +5,13 @@
 
 [project]
 name = "provide-uterm-workspace"
-version = "0.6.0"
+version = "0.6.1"
 requires-python = ">=3.11"
 dependencies = [
-    "provide-uterm[emulator,ssh]>=0.6.0",
-    "provide-uterm-annotation>=0.6.0",
-    "provide-uterm-server[all]>=0.6.0",
-    "provide-uterm-platform[all]>=0.6.0",
+    "provide-uterm[emulator,ssh]>=0.6.1",
+    "provide-uterm-annotation>=0.6.1",
+    "provide-uterm-server[all]>=0.6.1",
+    "provide-uterm-platform[all]>=0.6.1",
     "provide-telemetry>=0.12.0",
 ]
 
@@ -302,6 +302,14 @@ max_modules = "D"
 max_average = "A"
 
 [tool.mutmut]
+# The default runner can mistake a pytest helper exiting for a mutant
+# result. The fork server matches child exits to its own worker pool.
+process_isolation = "forkserver"
+# pytest re-escapes cached parameter IDs on a second collection. Import
+# dependencies once, but collect tests only in the worker so the IDs from
+# the stats pass still match and the worker loads its own application copy.
+forkserver_warmup = "import"
+preload_modules = ["pytest", "fastapi", "httpx2"]
 source_paths = [
     "src/provide/uterm/pty/connector.py",
     "src/provide/uterm/pty/environment.py",

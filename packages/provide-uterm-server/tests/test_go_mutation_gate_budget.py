@@ -25,6 +25,7 @@ The gate now loses that race deliberately, and names the package.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -219,9 +220,7 @@ class TestGremlinsEnv:
 
 class TestBudgetIsBelowTheJobTimeout:
     def test_the_default_budget_leaves_the_job_room_to_report(self, gate: Any) -> None:
-        # The job is configured at timeout-minutes: 20. If the gate's budget
-        # were not comfortably below that, the job would still be the thing
-        # that kills the run and the diagnostic would still be lost.
+        # Leave time to print the stalled package before the workflow stops.
         ci = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml"
         text = ci.read_text(encoding="utf-8")
         marker = text.index("go-mutation-gate:")
@@ -234,6 +233,14 @@ class TestBudgetIsBelowTheJobTimeout:
 
 
 class TestMutationSelection:
+    def test_registry_checks_recording_availability_with_and_without_a_store(self, gate: Any) -> None:
+        # Both configurations reach the same statement but must return different values.
+        name = "TestRecordingAvailableFollowsEnabledWhenAStoreIsWired"
+        assert re.fullmatch(gate.test_pattern("cli", ("registry.go",)), name)
+        assert any(
+            f"func {name}(" in path.read_text(encoding="utf-8") for path in (gate.MODULE_ROOT / "cli").glob("*_test.go")
+        )
+
     def test_only_dedicated_tests_match(self, gate: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         package = tmp_path / "server"
         package.mkdir()

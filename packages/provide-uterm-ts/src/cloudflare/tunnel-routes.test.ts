@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { as, Edge } from "../testing/cf-edge.ts";
 import { type Asked, ORIGIN, stubWorkerd } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import { hashToken } from "../tunnel/token-hash.ts";
 import { seal, unseal } from "./invitations.ts";
 
@@ -217,7 +218,7 @@ describe("a tunnel's tokens", () => {
   describe.each(["revoke", "rotate"] as const)("to %s", (how) => {
     it("is told to the session's object first", async () => {
       const edge = new Edge();
-      const warn = vi.spyOn(console, "warn").mockReturnValue();
+      const warn = sdkLogs();
       const id = await made(edge);
       const before = edge.kv.entries.get(`session:${id}`);
       edge.answer = async (request) => {
@@ -234,7 +235,7 @@ describe("a tunnel's tokens", () => {
       expect((await change(edge, how, id))[0]).toBe(200);
       expect(edge.asked.map(({ name }) => name)).toEqual([id]);
       expect(edge.kv.session(id)).toMatchObject({ credentials_at: NOW_S });
-      expect(warn).not.toHaveBeenCalled();
+      expect(warn).toEqual([]);
     });
 
     it.each([
@@ -243,12 +244,14 @@ describe("a tunnel's tokens", () => {
       ["is not bound", {}, { SESSION_RUNTIME: undefined }],
     ])("is done although the object %s, which is said", async (_name, objects, settings) => {
       const edge = Object.assign(new Edge(settings), objects);
-      const warn = vi.spyOn(console, "warn").mockReturnValue();
+      const warn = sdkLogs();
       const id = await made(edge);
       expect((await change(edge, how, id))[0]).toBe(200);
       expect(edge.kv.session(id)).toMatchObject({ credentials_at: NOW_S });
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("worker_token_refresh_failed"));
-      expect(warn.mock.calls.join("")).not.toContain(id);
+      expect(warn).toMatchObject([
+        { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_token_refresh_failed" },
+      ]);
+      expect(JSON.stringify(warn)).not.toContain(id);
     });
 
     it("is for the owner and an admin", async () => {

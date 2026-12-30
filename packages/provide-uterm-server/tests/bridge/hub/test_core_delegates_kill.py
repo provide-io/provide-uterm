@@ -293,12 +293,14 @@ class TestRegisterWorker:
     async def test_forwards_what_it_is_told(self) -> None:
         hub = _make_hub()
         hub.connection_mgr.register_worker = AsyncMock(return_value=True)
+        hub.reset_turn = MagicMock()
         ws = MagicMock()
 
         result = await _await(cdc.register_worker(hub, "w1", ws, is_tunnel_worker=True, arrival=7))
 
         assert result is True
         hub.connection_mgr.register_worker.assert_awaited_once_with("w1", ws, is_tunnel_worker=True, arrival=7)
+        hub.reset_turn.assert_called_once_with("w1")
 
 
 # ===========================================================================
@@ -398,6 +400,7 @@ class TestDeregisterWorker:
     async def test_broadcast_closes_both_event_buses_with_worker_id(self) -> None:
         hub = _make_hub()
         hub.connection_mgr.deregister_worker = AsyncMock(return_value=(True, True))
+        hub.reset_turn = MagicMock()
         hub._event_bus = MagicMock()
         hub._operation_event_bus = MagicMock()
         ws = MagicMock()
@@ -405,6 +408,7 @@ class TestDeregisterWorker:
         result = await _await(cdc.deregister_worker(hub, "w1", ws))
 
         assert result == (True, True)
+        hub.reset_turn.assert_called_once_with("w1")
         hub._event_bus.close_worker.assert_called_once_with("w1")
         hub._operation_event_bus.close_worker.assert_called_once_with("w1")
 

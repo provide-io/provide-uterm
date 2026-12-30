@@ -145,9 +145,18 @@ public static class UiPaths
     /// <summary>The reference's <c>_clean_path</c>: one leading slash, no trailing one, root kept as <c>/</c>.</summary>
     public static string Clean(string? value, string fallback)
     {
-        var text = "/" + (string.IsNullOrEmpty(value) ? fallback : value).Trim().TrimStart(LeadingRun);
-        text = text.TrimEnd('/');
-        return text.Length == 0 ? "/" : text;
+        var text = string.IsNullOrEmpty(value) ? fallback : value;
+        var start = 0;
+        while (start < text.Length && Screen.PyText.IsPySpace(text[start]))
+        {
+            start++;
+        }
+        var end = text.Length;
+        while (end > start && (text[end - 1] == '/' || Screen.PyText.IsPySpace(text[end - 1])))
+        {
+            end--;
+        }
+        return "/" + text[start..end].TrimStart(LeadingRun);
     }
 
     /// <summary>

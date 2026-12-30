@@ -457,6 +457,7 @@ describe("ApiKeyStore", () => {
 
   it("reports revoking a key it does not have", () => {
     expect(new ApiKeyStore().revoke("nope")).toBe(keys.revoke_reports_unknown);
+    expect(new ApiKeyStore().tenantOf("nope")).toBeUndefined();
   });
 
   it("refuses an expired key", () => {

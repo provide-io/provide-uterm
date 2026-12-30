@@ -51,6 +51,20 @@ def _refuse_non_finite(field: str, value: Any) -> None:
     ``1e400`` decodes to infinity, which encodes to a bare ``Infinity`` that no
     viewer's decoder accepts, so it is refused before it is stored or repeated.
     """
+    # Ordinary scroll coordinates are finite and well below Python's decimal
+    # conversion limit. Leave subclasses and larger values to the JSON encoder.
+    if field == "scroll_line" and type(value) is int and value.bit_length() <= 64:
+        return
+    if (
+        field == "scroll_range"
+        and type(value) is tuple
+        and len(value) == 2
+        and type(value[0]) is int
+        and type(value[1]) is int
+        and value[0].bit_length() <= 64
+        and value[1].bit_length() <= 64
+    ):
+        return
     try:
         json.dumps(value, allow_nan=False, default=str)
     except ValueError as exc:

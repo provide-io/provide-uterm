@@ -217,6 +217,9 @@ export default {
   // checkout`. Revisit if Stryker ever supports including paths above cwd.
   inPlace: true,
   concurrency: 4,
+  // The baseline runs the full suite with per-test coverage on every shard.
+  // Leave the timeout for individual mutations independent of suite size.
+  dryRunTimeoutMinutes: 15,
   timeoutMS: 15000,
   timeoutFactor: 3,
 };

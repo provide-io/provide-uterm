@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from ._connector_helpers import (
+    REFUSED,
     _child_fork_patches,
     _child_fork_patches_recording,
     fork_parent,
@@ -392,6 +393,22 @@ async def test_start_mkdtemp_prefix_is_uterm_cap() -> None:
 
 
 # ── Exact child syscall arguments (mutmut survivor kills) ─────────────────────
+
+
+async def test_failed_start_reports_errno_on_the_child_pipe() -> None:
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        stack.enter_context(patch("provide.uterm.pty.connector.pty.openpty", return_value=(10, 11)))
+        for primitive in _child_fork_patches({}):
+            stack.enter_context(primitive)
+        stack.enter_context(
+            patch("provide.uterm.pty.connector.os.execve", side_effect=FileNotFoundError(errno.ENOENT, "missing"))
+        )
+        report = stack.enter_context(patch("provide.uterm.pty.connector.os.write"))
+        with pytest.raises(SystemExit):
+            await make_connector("/bin/echo").start()
+        report.assert_called_once_with(REFUSED, str(errno.ENOENT).encode())
 
 
 async def test_child_exec_passes_exact_fds_and_command() -> None:

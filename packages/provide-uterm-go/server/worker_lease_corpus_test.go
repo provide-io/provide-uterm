@@ -351,8 +351,13 @@ func (row leaseRow) play(t *testing.T) leaseRow {
 		s.browser.says(map[string]any{"type": "hijack_request"})
 		<-pause.asked
 		time.AfterFunc(20*time.Millisecond, func() { close(pause.goOn) })
-	default: // a tunnel is told nothing, so that there is no time in between
+	default:
 		s.browser.says(map[string]any{"type": "hijack_request"})
+		if between {
+			// A tunnel has no pause handshake. Wait for the browser's lease
+			// announcement before replacing it. Keep the frame for WatcherGot.
+			s.browser.await(func(item []any) bool { return item[0] == "hijack_state" })
+		}
 	}
 	if !between {
 		s.browser.got()

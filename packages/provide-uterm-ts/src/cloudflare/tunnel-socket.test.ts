@@ -8,6 +8,7 @@ import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { sdkLogs } from "../testing/sdk-logs.ts";
 import {
   CHANNEL_CONTROL,
   CHANNEL_DATA,
@@ -42,7 +43,7 @@ const PATH = "/tunnel/s1";
 beforeEach(async () => {
   vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance"] });
   await stubWorkerd();
-  vi.spyOn(console, "warn").mockReturnValue();
+  warnings = sdkLogs();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -50,7 +51,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const warnings = (): unknown[] => vi.mocked(console.warn).mock.calls.map(([text]) => text);
+let warnings: ReturnType<typeof sdkLogs>;
 
 /** Have the agent say something, in bytes. */
 async function send(app: Deployment, agent: FakeSocket, frame: Uint8Array): Promise<void> {
@@ -348,7 +349,7 @@ describe("the agent of a tunnel", () => {
     expect(browser.take()).toEqual([]);
     expect(app.ctx.rows("session_events")).toBe(before);
     expect(agent.closed).toEqual([]);
-    expect(warnings()).toEqual([]);
+    expect(warnings).toMatchObject([]);
   });
 
   it("passes on what it sees of requests", async () => {
@@ -414,8 +415,10 @@ describe("the agent of a tunnel", () => {
     const before = app.ctx.rows("session_events");
     await send(app, agent, frame);
     expect(app.ctx.rows("session_events")).toBe(before);
-    expect(warnings()).toEqual([expect.stringContaining("worker_tunnel_frame_invalid")]);
-    expect(warnings().join("")).not.toContain(problem);
+    expect(warnings).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_tunnel_frame_invalid" },
+    ]);
+    expect(JSON.stringify(warnings)).not.toContain(problem);
     await send(app, agent, shows("on"));
     expect(browser.take()).toEqual([{ type: "term", data: "on" }]);
   });
@@ -426,7 +429,9 @@ describe("the agent of a tunnel", () => {
     expect(browser.take()).toHaveLength(1);
     await send(app, agent, shows("a".repeat(4095)));
     expect(browser.take()).toEqual([]);
-    expect(warnings()).toEqual([expect.stringContaining("worker_tunnel_frame_oversized")]);
+    expect(warnings).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_tunnel_frame_oversized", bytes: 4097 },
+    ]);
   });
 
   it("speaks in bytes, and no other worker does", async () => {
@@ -441,8 +446,10 @@ describe("the agent of a tunnel", () => {
   it("has an error logged without what it says", async () => {
     const { app, agent } = await running();
     await send(app, agent, encodeControl({ type: "error", message: "hunter2" }));
-    expect(warnings()).toEqual([expect.stringContaining("worker_tunnel_agent_failed")]);
-    expect(warnings().join("")).not.toMatch(/hunter2|worker_id/);
+    expect(warnings).toMatchObject([
+      { name: "provide.uterm.cloudflare", level: "WARN", message: "worker_tunnel_agent_failed" },
+    ]);
+    expect(JSON.stringify(warnings)).not.toMatch(/hunter2|worker_id/);
   });
 
   it("does not have its faults hidden that are not the agent's", async () => {

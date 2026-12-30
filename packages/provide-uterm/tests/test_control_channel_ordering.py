@@ -83,12 +83,11 @@ def assert_ordering_matches(chunks: list[ControlFrameChunk], expected: list[Cont
 # Fixtures / constants
 # ---------------------------------------------------------------------------
 
-DATA_A = encode_terminal_data("AAAA-data-alpha")
-CTRL_B = encode_control_frame({"type": "beta", "seq": 1})
-DATA_C = encode_terminal_data("CCCC-data-charlie")
-CTRL_D = encode_control_frame({"type": "delta", "seq": 2})
-
-BASELINE_STREAM = DATA_A + CTRL_B + DATA_C + CTRL_D
+# The split positions must be stable even if an encoder emits a different
+# frame. Use independent wire examples and check the encoder at test time.
+BASELINE_STREAM = (
+    'AAAA-data-alpha\x10\x0200000017:{"type":"beta","seq":1}CCCC-data-charlie\x10\x0200000018:{"type":"delta","seq":2}'
+)
 
 BASELINE_CHUNKS: list[ControlFrameChunk] = [
     DataChunk("AAAA-data-alpha"),
@@ -101,6 +100,15 @@ BASELINE_CHUNKS: list[ControlFrameChunk] = [
 # ---------------------------------------------------------------------------
 # 1. Baseline — whole stream in one feed()
 # ---------------------------------------------------------------------------
+
+
+def test_encoder_matches_split_fixture() -> None:
+    assert (
+        encode_terminal_data("AAAA-data-alpha")
+        + encode_control_frame({"type": "beta", "seq": 1})
+        + encode_terminal_data("CCCC-data-charlie")
+        + encode_control_frame({"type": "delta", "seq": 2})
+    ) == BASELINE_STREAM
 
 
 def test_baseline_whole_feed() -> None:
