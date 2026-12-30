@@ -91,6 +91,18 @@ def test_clean_path_normalizes_edge_cases() -> None:
     assert _clean_path("///", "/fallback") == "/"
 
 
+def test_mount_paths_survive_reloading() -> None:
+    from provide.uterm.server.config_schema import _clean_path
+
+    source = Path(__file__).parents[3] / "provide-uterm-ts/testdata/serverconfig_golden.json"
+    for row in json.loads(source.read_text(encoding="utf-8"))["paths"]:
+        cleaned = _clean_path(row["value"], row["fallback"])
+        assert cleaned == row["cleaned"], row["name"]
+        assert _clean_path(cleaned, row["fallback"]) == cleaned, row["name"]
+    assert _clean_path("/app /", "/fallback") == "/app"
+    assert _clean_path("/ //", "/fallback") == "/"
+
+
 def test_config_from_mapping_parses_sessions_and_paths() -> None:
     config = config_from_mapping(
         {

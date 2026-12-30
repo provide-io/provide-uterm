@@ -56,7 +56,11 @@ def _clean_path(value: str, fallback: str) -> str:
     """
     text = str(value or fallback).strip()
     text = "/" + text.lstrip("/\\\t\r\n")
-    return text.rstrip("/") or "/"
+    # Strip the entire suffix in one pass so a reload cannot shorten the mount.
+    end = len(text)
+    while end > 1 and (text[end - 1] == "/" or text[end - 1].isspace()):
+        end -= 1
+    return text[:end]
 
 
 def mount_prefix(path: str) -> str:

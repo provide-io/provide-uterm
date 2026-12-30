@@ -295,6 +295,8 @@ fn validators() {
         } else {
             case["cleaned"].as_str().unwrap()
         };
+        let reloaded = read("UiConfig", &json!({field: got[field]})).unwrap();
+        assert_eq!(reloaded[field], got[field], "{case}");
         assert_eq!(got[field], want, "{case}");
     }
     for host in cases(&golden, "loopback_hosts") {

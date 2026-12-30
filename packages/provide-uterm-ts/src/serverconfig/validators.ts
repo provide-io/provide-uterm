@@ -15,7 +15,7 @@
 
 import * as defaults from "../defaults/capture.ts";
 import { CAPTURE_SOCKET_MODES } from "../pty/capture.ts";
-import { floatRepr, pyStrip } from "../pycompat/index.ts";
+import { floatRepr, PY_SPACE, pyStrip } from "../pycompat/index.ts";
 import { AUTH_DEFAULTS, AUTH_FIELDS } from "./defaults.ts";
 import { checkGateways, checkKeyMaxIdleDays, type GatewayConfig } from "./gateways.ts";
 
@@ -77,11 +77,13 @@ const LOOPBACK = new Set(LOOPBACK_HOSTS);
  * tab/CR/LF, so those join the run.
  */
 export function cleanPath(value: string | undefined, fallback: string): string {
-  const text = `/${String(value === undefined || value === "" ? fallback : value)
-    .trim()
-    .replace(/^[/\\\t\r\n]+/, "")}`;
-  // The root has to survive: stripping its trailing slash would leave nothing.
-  return text.replace(/\/+$/, "") || "/";
+  const text = pyStrip(value === undefined || value === "" ? fallback : value).replace(/^[/\\\t\r\n]+/, "");
+  let end = text.length;
+  // charAt returns "" before the start, so a root made entirely of separators terminates too.
+  while (text.endsWith("/", end) || PY_SPACE.test(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return `/${text.slice(0, end)}`;
 }
 
 /**
