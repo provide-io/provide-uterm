@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+import { participantColor, seat } from "./participant.js";
 import type { TerminalElement } from "./terminal-element.js";
 
 type Link = Pick<TerminalElement, "publishDesktopPin">;
 type Pin = { desktop: string; x: number; y: number };
-type Peer = { name: string; pin: Pin | undefined };
+type Peer = { name: string; color: string; pin: Pin | undefined };
 
 function parsePin(raw: unknown): Pin | undefined {
   if (!raw || typeof raw !== "object") return;
@@ -50,7 +51,7 @@ export class DesktopPointers {
     if (typeof id !== "string" || !id || Array.from(this.links.values()).includes(id)) return;
     const previous = this.peers.get(id);
     const name = typeof row.name === "string" ? row.name.trim().slice(0, 40) : previous?.name;
-    if (name) this.peers.set(id, { name, pin: "pin" in row ? parsePin(row.pin) : previous?.pin });
+    if (name) this.peers.set(id, { name, color: participantColor(row.color, previous?.color), pin: "pin" in row ? parsePin(row.pin) : previous?.pin });
   }
 
   receive(link: Link, msg: Record<string, unknown>) {
@@ -114,7 +115,8 @@ export class DesktopPointers {
       const box = screen.getBoundingClientRect();
       marker.style.left = `${rect.left - box.left + here.x * rect.width}px`;
       marker.style.top = `${rect.top - box.top + here.y * rect.height}px`;
-      marker.dataset.name = peer?.name ?? "You";
+      marker.dataset.name = peer ? `${seat(follow.value)} · ${peer.name}` : "You";
+      marker.style.setProperty("--participant", peer?.color ?? "#61ffdb");
       marker.classList.toggle("left", here.x > 0.5);
       marker.classList.toggle("above", here.y > 0.5);
       if (!marker.isConnected) layer.append(marker);
@@ -128,7 +130,7 @@ export class DesktopPointers {
       if (next !== signature) {
         signature = next;
         const id = follow.value;
-        follow.replaceChildren(new Option("Follow…", ""), ...list.map(([key, p]) => new Option(`2× · ${p.name}`, key)));
+        follow.replaceChildren(new Option("Follow…", ""), ...list.map(([key, p]) => new Option(`2× · ${seat(key)} · ${p.name}`, key)));
         follow.value = list.some(([key]) => key === id) ? id : "";
         follow.hidden = !list.length;
         if (follow.hidden && document.activeElement === follow) point.focus();

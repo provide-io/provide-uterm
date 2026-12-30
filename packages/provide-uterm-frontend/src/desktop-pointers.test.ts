@@ -105,3 +105,20 @@ it("stops sharing when the presence connection closes", () => {
   expect(point.getAttribute("aria-pressed")).toBe("false");
   dispose();
 });
+it("distinguishes namesakes in the keyboard picker and on the desktop", () => {
+  const { group, link, screen, follow, sync, dispose } = setup();
+  sync();
+  for (const user_id of ["first", "second"]) {
+    group.receive(link, {
+      type: "presence_update", name: "Lee", user_id, color: "#222222",
+      pin: { desktop: "logs", x: 0.3, y: 0.3 },
+    });
+  }
+  expect(follow.options[1]?.text).not.toBe(follow.options[2]?.text);
+  follow.selectedIndex = 2;
+  follow.dispatchEvent(new Event("change"));
+  const marker = screen.querySelector<HTMLElement>("[data-testid=desktop-marker]");
+  expect(marker?.dataset.name).toBe(follow.options[2]?.text.slice(5));
+  expect(marker?.style.getPropertyValue("--participant")).toBe("#222222");
+  dispose();
+});

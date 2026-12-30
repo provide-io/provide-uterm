@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+import { participantColor, seat } from "./participant.js";
 import type { TerminalElement } from "./terminal-element.js";
 
 type Range = [number, number];
@@ -160,8 +161,7 @@ export class SharedLocation {
     const name = typeof row.name === "string" ? row.name.trim().slice(0, 48) : previous?.name;
     if (!name) return;
     const range = "scroll_range" in row ? readRange(row.scroll_range) : (previous?.range ?? null);
-    const color =
-      typeof row.color === "string" && /^#[0-9a-f]{6}$/i.test(row.color) ? row.color : (previous?.color ?? "#8faace");
+    const color = participantColor(row.color, previous?.color);
     this.people.set(id, { name, range, color });
   }
   receive(msg: Record<string, unknown>) {
@@ -193,7 +193,8 @@ export class SharedLocation {
       this.track.append(marker);
     }
     marker.title = `Follow ${label}`;
-    marker.setAttribute("aria-label", marker.title);
+    marker.dataset.seat = seat(id);
+    marker.setAttribute("aria-label", `${marker.title} · seat ${seat(id)}`);
     marker.style.setProperty("--participant", color);
     marker.style.top = `${(range[0] + range[1]) * 50}%`;
   }
@@ -212,7 +213,7 @@ export class SharedLocation {
       if (id === this.mine || !range) continue;
       const location = range[1] === 1 ? "live" : `${Math.round(range[0] * 100)}%`;
       const label = `${name} · ${location}`;
-      options.push(new Option(label, id));
+      options.push(new Option(`${seat(id)} · ${label}`, id));
       this.mark(id, label, range, color);
     }
     this.track.hidden = !this.mine || !options.length;

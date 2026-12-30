@@ -32,6 +32,9 @@ def test_cli_color_is_optional_and_preserves_plain_help(monkeypatch: pytest.Monk
     text = plain.getvalue()
     assert "\x1b" not in text
     assert "uTerm" in text and "uterm server --host 127.0.0.1" in text
+    assert "http://127.0.0.1:27780/api/health" in text
+    assert "demo shell" in text
+    assert text.index("Start on this computer") < text.index("Share through an existing server")
     assert text.index("    server") < text.index("    proxy")
 
     color = _Terminal()
@@ -71,9 +74,12 @@ async def test_filter_and_selected_request_follow_live_responses() -> None:
         async with app.run_test(size=(88, 24)) as pilot:
             pane = app.query_one("#detail-pane", Static)
             bar = app.query_one("#status-bar", Static)
-            assert "Enter" in str(pane.render())
+            assert "No connection yet" in str(pane.render())
             app._connected = True
+            app._update_status()
+            assert "Waiting for traffic" in str(pane.render())
             app._handle_frame({"type": "http_req", "id": "1", "method": "GET", "url": "/[test]"})
+            assert "Enter" in str(pane.render())
             await pilot.press("enter")
             assert "/[test]" in str(pane.render())
             app._handle_frame({"type": "http_res", "id": "1", "status": 200, "duration_ms": 0})
@@ -82,5 +88,5 @@ async def test_filter_and_selected_request_follow_live_responses() -> None:
             await pilot.press("f", "f")
             assert "0/1 request " in str(bar.render())
             assert "POST" in str(bar.render())
-            assert "Enter" in str(pane.render())
+            assert "No matching requests" in str(pane.render())
             assert app.query_one("#request-table", DataTable).row_count == 0

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
+import { participantColor, seat } from "./participant.js";
 import { CursorOverlayElement, type OverlayUser } from "./app/deckmux/cursor-overlay-element.js";
 
 import type { SharedLocation } from "./shared-location.js";
@@ -20,6 +21,7 @@ export class PanelPresence {
     private readonly location: SharedLocation,
   ) {
     this.label.className = "pane-people";
+    this.label.dataset.testid = "pane-participants";
     this.label.hidden = true;
     bar.insertBefore(this.label, bar.querySelector(".pane-badge"));
     screen.append(this.overlay);
@@ -39,10 +41,7 @@ export class PanelPresence {
     const previous = this.users.get(id);
     const name = typeof item.name === "string" ? item.name.trim().slice(0, 48) : previous?.name;
     if (!name) return;
-    const color =
-      typeof item.color === "string" && /^#[0-9a-f]{6}$/i.test(item.color)
-        ? item.color
-        : (previous?.color ?? "#8faace");
+    const color = participantColor(item.color, previous?.color);
     const user: OverlayUser = { userId: id, name, color };
     if (!("pin" in item)) {
       if (previous?.pin) user.pin = previous.pin;
@@ -86,23 +85,25 @@ export class PanelPresence {
     this.signature = signature;
     this.label.hidden = !users.length;
     this.label.replaceChildren();
+    this.label.toggleAttribute("data-turn", !!lead);
     if (lead) this.label.append("Turn · ");
     (lead ? [lead] : users).forEach((user, index) => {
       if (index) this.label.append(", ");
       const name = document.createElement("bdi");
       name.style.setProperty("--participant", user.color);
+      name.dataset.seat = seat(user.userId);
       name.textContent = user.name;
       if (this.location.canFollow(user.userId)) {
         const follow = document.createElement("button");
         follow.type = "button";
         follow.title = `Follow ${user.name}’s view`;
-        follow.setAttribute("aria-label", follow.title);
+        follow.setAttribute("aria-label", `${follow.title} · seat ${name.dataset.seat}`);
         follow.onclick = () => this.location.followUser(user.userId);
         follow.append(name);
         this.label.append(follow);
       } else this.label.append(name);
     });
-    this.label.title = users.map((user) => user.name + (user === lead ? " (current turn)" : "")).join(", ");
+    this.label.title = users.map((user) => `${seat(user.userId)} · ${user.name}${user === lead ? " (current turn)" : ""}`).join(", ");
     this.label.style.setProperty("--participant", lead?.color ?? "#91a7bd");
   }
 }
