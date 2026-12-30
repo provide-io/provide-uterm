@@ -281,6 +281,23 @@ fn a_record_is_written_as_in_the_reference() {
     }
 }
 
+#[test]
+fn a_real_log_discards_only_the_partial_tail_before_appending() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("audit.log");
+    std::fs::write(&path, b"first\npartial").unwrap();
+    let file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    let mut torn_at = Some(6);
+
+    write_line(&file, &mut torn_at, "second\n").unwrap();
+
+    assert_eq!(torn_at, None);
+    assert_eq!(std::fs::read(&path).unwrap(), b"first\nsecond\n");
+}
+
 /// A file whose disk fails as it is told to.
 #[derive(Default)]
 struct Failing {
