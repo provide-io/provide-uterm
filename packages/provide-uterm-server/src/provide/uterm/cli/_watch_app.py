@@ -322,6 +322,16 @@ class WatchApp(App[None]):
         conn = "Connected" if self._connected else f"Disconnected{why}"
         color = "#86efc1" if self._connected else "#ffca78"
         count = self.query_one("#request-table", DataTable).row_count
+        if self._selected is None:
+            hint = self._HINT
+            if not count:
+                if self._method_filter and self._request_count:
+                    hint = "No matching requests. Press [bold]f[/] to change the method filter."
+                elif self._connected:
+                    hint = "Waiting for traffic. Send a request through this tunnel to see it here."
+                else:
+                    hint = "No connection yet. Check the tunnel and your sign-in, then run uterm watch again."
+            self.query_one("#detail-pane", Static).update(hint)
         visible = f"{count}/{self._request_count}" if self._method_filter else str(count)
         noun = "request" if self._request_count == 1 else "requests"
         bar.update(
@@ -355,7 +365,6 @@ class WatchApp(App[None]):
         idx = self._METHODS.index(self._method_filter) if self._method_filter in self._METHODS else 0
         self._method_filter = self._METHODS[(idx + 1) % len(self._METHODS)]
         self._selected = None
-        self.query_one("#detail-pane", Static).update(self._HINT)
         self._rebuild_table()
         self._update_status()
 

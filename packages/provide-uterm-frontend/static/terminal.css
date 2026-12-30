@@ -507,3 +507,13 @@
 @media (prefers-reduced-motion: reduce) {
   .provide-uterm .loading-spinner { animation: none; }
 }
+
+  .ut-demo { display: flex; gap: 6px; padding: 6px; margin: 0; background: var(--ut-panel, #101e27); }
+  .ut-demo input, .ut-demo button {
+    min-height: 36px; padding: 6px 10px; color: var(--ut-text, #eef6f4); background: var(--ut-bg, #091219);
+    border: 1px solid var(--ut-line, #304653); border-radius: 6px; font: 14px var(--ut-mono, monospace);
+  }
+  .ut-demo input { flex: 1; min-width: 0; }
+  .ut-demo input::placeholder { color: var(--ut-muted, #adc2ca); opacity: 1; }
+  .ut-demo button { cursor: pointer; background: var(--ut-accent, #86efc1); color: var(--ut-on-accent, #082219); }
+  .ut-demo :focus-visible { outline: 2px solid var(--ut-info, #8acaff); outline-offset: 1px; }

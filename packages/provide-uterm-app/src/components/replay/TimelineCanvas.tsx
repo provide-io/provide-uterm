@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useReplayStore } from "../../stores/replayStore";
+import styles from "./ReplayPage.module.css";
 import { formatElapsed } from "./replayTime";
 
 const BAR_WIDTH = 2;
@@ -95,26 +96,21 @@ export function TimelineCanvas() {
     return () => window.removeEventListener("resize", handleResize);
   }, [draw]);
 
-  function handleClick(e: React.MouseEvent<HTMLCanvasElement>) {
-    const canvas = canvasRef.current;
-    if (!canvas || entries.length === 0) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const fraction = x / rect.width;
-    setIndex(Math.round(fraction * (entries.length - 1)));
-  }
-
+  const current = entries[index];
+  const elapsed = formatElapsed(current?.ts ?? null, origin);
   return (
-    <canvas
-      ref={canvasRef}
-      onClick={handleClick}
-      style={{
-        width: "100%",
-        height: CANVAS_HEIGHT,
-        borderRadius: "var(--radius-md)",
-        cursor: "pointer",
-        display: "block",
-      }}
-    />
+    <div className={styles.timeline}>
+      <canvas ref={canvasRef} role="img" aria-label={`Recording activity across ${entries.length} events`} data-testid="replay-density" />
+      <input
+        type="range"
+        min={1}
+        max={Math.max(1, entries.length)}
+        value={index + 1}
+        disabled={entries.length < 2}
+        aria-label="Seek recording"
+        aria-valuetext={current ? `Event ${index + 1} of ${entries.length}, ${current.event}, ${elapsed}` : "No events"}
+        onChange={(event) => setIndex(event.currentTarget.valueAsNumber - 1)}
+      />
+    </div>
   );
 }

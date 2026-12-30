@@ -93,8 +93,8 @@ describe("inspect operational views", () => {
     render(
       <InspectToolbar onToggleInspect={toggleInspect} onToggleIntercept={toggleIntercept} filteredCount={1} />,
     );
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "POST" } });
-    fireEvent.change(screen.getByPlaceholderText("Filter URL..."), { target: { value: "upload" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "HTTP method" }), { target: { value: "POST" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter URL" }), { target: { value: "upload" } });
     fireEvent.click(screen.getByRole("button", { name: "Inspect: ON" }));
     fireEvent.click(screen.getByRole("button", { name: "Intercept: OFF" }));
 

@@ -24,12 +24,42 @@ requires a configured desktop and a backend that supports it.
 | VNC console | `/_terminal/vnc.html` | noVNC browser client via the VNC relay |
 | Panels | `/_terminal/panels.html` | Arrange terminal and VNC views, share locations and replay visible output |
 
+## Keyboard and screen reader controls
+
+Open a session from the dashboard. Use **Manage** for operator controls.
+The default uTerm Shell accepts complete messages and built-in commands.
+In a PTY or SSH session, keystrokes go straight to the remote program.
+**Keys** opens a text field for sending a sequence of keystrokes.
+
+| Goal | Keys |
+| --- | --- |
+| Skip the application header | Tab to **Skip to content**, then Enter |
+| Find an action or change the interface theme | Ctrl+K or Command+K outside the terminal and editable fields, or activate the magnifying glass |
+| Choose an action | Type part of its name, use ↑ or ↓, then Enter. Escape closes the menu. |
+| Leave an xterm terminal | Ctrl+Shift+F6, then Tab or Shift+Tab. Escape from the screen reader button resumes typing. |
+| Toggle xterm screen reader mode | Ctrl+Shift+F6, then Space. The setting belongs to this terminal. |
+| Leave a focused VNC canvas | Ctrl+Shift+F6 moves to the pane controls or the page action button |
+| Review recorded events | Focus the seek slider. Use arrow keys for a single step or Home and End for the endpoints. |
+
+A remote desktop sends pixels. The local controls have accessible names, but
+a browser screen reader cannot infer the remote application's controls from
+its framebuffer. Use accessibility tools on the remote desktop when needed.
+
+Select the session name to switch sessions. **Copy session link** copies a
+link for someone who already has access. It grants no permissions. Quick
+connect can remember a host and port on this device when you opt in. A
+server recording remembers your place in this tab when the same event is
+still available. It never resumes playback automatically.
+
 ## Who can type?
 
 In a shared session, select your initials in the operator view to take, request
 or release a turn when the server offers that option. The turn marker tells
 teammates who plans to type. Other participants still have their usual access.
-Select a teammate and **Jump to view** to find their position in the output.
+Select a teammate and **Jump to view** to find their position once. Use
+**Follow view** to keep moving with them. Scroll independently to detach,
+or choose **Live** to return to current output. Positions are relative to
+each browser’s available history. Different line wrapping can shift the text.
 
 In exclusive mode, **Take control** gives one authorized operator the keyboard.
 Other windows show **Someone else has control**. Select **Release** when you're
@@ -42,7 +72,13 @@ title bar.
 
 ## Review a session together
 
-Open `/_terminal/panels.html?term=build&fill=terminal` on your server, replacing
+Choose **Open in Panels** from a session menu for two views of one session.
+For different terminals choose **Build a workspace** on the dashboard and
+select two to four live sources in pane order. The layout chooser shows
+which arrangements fit the available sources. Templates arrange views without
+launching any programs. A disabled desktop layout needs a desktop source.
+
+For a direct link open `/_terminal/panels.html?term=build&fill=terminal` on your server, replacing
 `build` with a session you can access. Use a comma-separated list of session IDs
 to rotate through several terminals as you split. For VNC, start with a configured
 [desktop relay](../../README.md#remote-desktops-over-vnc). Treat any URL containing
@@ -66,6 +102,23 @@ a desktop lease as private.
    exports JSON. The JSON contains labels and numbered source positions. Open the
    same sources in the same order before applying it. Leave private data out of
    labels. Applying a layout reconnects the panes.
+
+## Check browser accessibility
+
+Build the frontend and install Chromium as described in the browser test
+instructions. From the repository root, run the checks with a local copy of
+axe-core. The second command starts a temporary Python server on loopback.
+
+```sh
+npm install --prefix /tmp/uterm-a11y --ignore-scripts axe-core@4.14.1
+uv run --frozen python scripts/check_browser_access.py /tmp/uterm-a11y/node_modules/axe-core/axe.min.js
+```
+
+The script checks desktop dark, phone light and narrow high-contrast views.
+It reports incomplete axe checks separately. Use a screen reader to verify
+the spoken order, changing ownership and output announcements. Test the
+keyboard path on the operating systems you support, including shortcuts that
+the desktop may intercept. Automated checks alone cannot establish conformance.
 
 ## Components
 

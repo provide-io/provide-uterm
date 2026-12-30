@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { mountCommands } from "./commands.js";
 import { apiJson, requireElement, type SessionStatus } from "./server-common.js";
+import type { SessionView } from "./hijack-view.js";
 import type { UtermSessionElement } from "./session-element.js";
 
 declare global {
@@ -24,6 +26,18 @@ class HijackDemoPage {
   private readonly statusElement: HTMLElement;
   private readonly noteElement: HTMLElement;
   readonly widget: unknown;
+  private liveView?: SessionView;
+  private session?: SessionStatus;
+
+  private renderSession(data: SessionStatus): void {
+    const shared = this.liveView?.shared ?? (data.input_mode === "open");
+    this.modeElement.value = shared ? "open" : "hijack";
+    const name = data.display_name || "Session";
+    this.statusElement.title = this.workerId;
+    this.statusElement.textContent = [name, shared ? "Shared input" : "One person at a time", data.lifecycle_state === "paused" && "paused"].filter(Boolean).join(" · ");
+    this.noteElement.textContent = this.liveView?.guidance ??
+      (shared ? "Everyone can type." : "Waiting for your access level.");
+  }
 
   constructor() {
     const params = new URLSearchParams(window.location.search);
@@ -34,6 +48,10 @@ class HijackDemoPage {
     this.noteElement = requireElement<HTMLElement>("#demo-session-note");
     const widget = document.createElement("uterm-session") as UtermSessionElement;
     widget.config = { workerId: this.workerId };
+    widget.addEventListener("uterm:session-view", (event) => {
+      this.liveView = (event as CustomEvent<SessionView>).detail;
+      if (this.session && !this.statusElement.classList.contains("error")) this.renderSession(this.session);
+    });
     appElement.appendChild(widget);
     // The element does not auto-connect (connectedCallback only initialises
     // state); open the WebSocket explicitly. config is set before append, so
@@ -51,15 +69,11 @@ class HijackDemoPage {
   async loadSession(): Promise<void> {
     try {
       const data = await apiJson<SessionStatus>(`/api/sessions/${encodeURIComponent(this.workerId)}`);
-      this.modeElement.value = data.input_mode || "hijack";
-      const state = data.input_mode === "open" ? "Input open to everyone" : "Exclusive input";
       const commands = document.getElementById("demo-commands");
       if (commands) commands.hidden = this.workerId !== "provide-shell" && this.workerId !== "demo-session";
-      this.statusElement.textContent = `${data.display_name || "Session"} · ${this.workerId} · ${state}${data.lifecycle_state === "paused" ? " · paused" : ""}`;
+      this.session = data;
       this.statusElement.classList.remove("error");
-      this.noteElement.textContent = data.input_mode === "open"
-        ? "Everyone can type. Switch to one person at a time to pass control between windows."
-        : "Select Take control to type. Select Release to let someone else type.";
+      this.renderSession(data);
     } catch (error) {
       this.noteElement.textContent = "Check the session name in the URL or ask the host to start the session.";
       this.statusElement.textContent = `Session load failed: ${String(error)}`;
@@ -92,6 +106,7 @@ class HijackDemoPage {
 }
 
 const page = new HijackDemoPage();
+mountCommands(document.querySelector("header"));
 void page.loadSession();
 window.demoHijack = {
   widget: page.widget,

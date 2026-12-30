@@ -379,12 +379,16 @@ describe("hosted advisory turns", () => {
     dm.handleMessage({ type: "dm_owner_change", user_id: "me" });
     expect(openActions("me").map((a) => a.label)).toEqual(["Release turn"]);
     const peer = openActions("peer");
-    expect(peer.map((a) => a.label)).toEqual(["Jump to view"]);
+    expect(peer.map((a) => a.label)).toEqual(["Jump to view", "Follow view"]);
+    const follow = vi.fn();
+    terminalContainer.addEventListener("deckmux:follow_view", follow);
+    peer[1]?.onClick();
+    expect(follow.mock.calls[0][0].detail).toEqual({ userId: "peer", name: "Jules", scrollLine: 0.43 });
     peer[0]?.onClick();
     expect(jump.mock.calls[0][0].detail).toEqual({ userId: "peer", scrollLine: 0.43 });
     expect(request).toHaveBeenCalledOnce();
     dm.handleMessage({ type: "dm_owner_change", user_id: "peer" });
-    expect(openActions("peer").map((a) => a.label)).toEqual(["Jump to view", "Request turn"]);
+    expect(openActions("peer").map((a) => a.label)).toEqual(["Jump to view", "Follow view", "Request turn"]);
     dm.handleMessage({ type: "dm_control_transfer", to_user_id: "me", to_name: "Mina", to_color: "#f00" });
     expect(terminalContainer.querySelector("uterm-context-menu")).toBeNull();
     expect(terminalContainer.textContent).toContain("Turn · Mina");

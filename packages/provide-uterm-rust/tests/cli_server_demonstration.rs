@@ -75,7 +75,7 @@ async fn is_seen_and_typed_into(server: &Hosted, id: &str) {
                 };
                 assert_ne!(frame["type"], "term", "{frame:?}");
                 let screen = frame.get("screen").and_then(Value::as_str);
-                shown |= screen.is_some_and(|screen| screen.contains("Exclusive hijack"));
+                shown |= screen.is_some_and(|screen| screen.contains("One person at a time"));
                 let mode = frame.get("input_mode").and_then(Value::as_str);
                 announced |= frame["type"] == "hijack_state" && mode == Some("hijack");
             }

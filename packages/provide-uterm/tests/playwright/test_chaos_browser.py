@@ -36,6 +36,8 @@ def _release_btn(page: Page) -> object:
 
 
 def _input_field(page: Page) -> object:
+    if not page.locator("#inputfield").is_visible():
+        page.locator("#kbdtoggle").click()
     return page.locator("#inputfield")
 
 

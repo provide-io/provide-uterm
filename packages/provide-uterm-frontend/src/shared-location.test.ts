@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-import { describe, it, expect, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { destination, readRange, SharedLocation } from "./shared-location.js";
 import type { TerminalElement } from "./terminal-element.js";
 
@@ -126,4 +126,35 @@ describe("participant viewport lifecycle", () => {
     expect(jump.hidden).toBe(true);
     expect(select.options).toHaveLength(0);
   });
+});
+
+it("tracks a shared marker and returns to live without sending keys or keeping a stale follow", () => {
+  const pane = document.createElement("section");
+  pane.innerHTML = '<div class="pane-screen"></div>';
+  const term = Object.assign(document.createElement("div"), {
+    moveViewport: vi.fn(),
+    focusTerminal: vi.fn(),
+    viewport: () => ({ top: 79, rows: 20, total: 100 }),
+  });
+  const location = new SharedLocation(term as unknown as TerminalElement, pane);
+  location.receive({
+    type: "presence_sync",
+    your_id: "me",
+    users: [{ user_id: "peer", name: "Jo", color: "#baffed", scroll_range: [0.2, 0.4] }],
+  });
+  const marker = pane.querySelector<HTMLButtonElement>(".view-track button")!;
+  expect(marker.title).toBe("Follow Jo · 20%");
+  expect(marker.style.getPropertyValue("--participant")).toBe("#baffed");
+  marker.click();
+  expect(term.moveViewport).toHaveBeenCalledWith(20);
+  expect(pane.querySelector(".shared-location")?.textContent).toContain("Following Jo · 1 line back");
+  location.receive({ type: "presence_update", user_id: "peer", scroll_range: [0.4, 0.6] });
+  expect(marker.style.top).toBe("50%");
+  pane.querySelector(".follow")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(term.moveViewport).toHaveBeenLastCalledWith(80);
+  expect(term.focusTerminal).toHaveBeenCalledOnce();
+  expect(pane.querySelector(".following")).toBeNull();
+  location.receive({ type: "presence_leave", user_id: "peer" });
+  expect(pane.querySelector(".view-track button")).toBeNull();
+  expect(term.moveViewport).toHaveBeenCalledTimes(3);
 });

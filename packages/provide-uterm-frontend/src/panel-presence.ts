@@ -4,6 +4,8 @@
 //
 import { CursorOverlayElement, type OverlayUser } from "./app/deckmux/cursor-overlay-element.js";
 
+import type { SharedLocation } from "./shared-location.js";
+
 /** DeckMux turns are advisory. Neither a turn nor keyboard focus grants a lease. */
 export class PanelPresence {
   private readonly users = new Map<string, OverlayUser>();
@@ -11,7 +13,12 @@ export class PanelPresence {
   private readonly overlay = new CursorOverlayElement();
   private readonly label = document.createElement("span");
 
-  constructor(bar: HTMLElement, screen: HTMLElement) {
+  private signature = "";
+  constructor(
+    bar: HTMLElement,
+    screen: HTMLElement,
+    private readonly location: SharedLocation,
+  ) {
     this.label.className = "pane-people";
     this.label.hidden = true;
     bar.insertBefore(this.label, bar.querySelector(".pane-badge"));
@@ -32,8 +39,10 @@ export class PanelPresence {
     const previous = this.users.get(id);
     const name = typeof item.name === "string" ? item.name.trim().slice(0, 48) : previous?.name;
     if (!name) return;
-    const color = typeof item.color === "string" && /^#[0-9a-f]{6}$/i.test(item.color)
-      ? item.color : previous?.color ?? "#8faace";
+    const color =
+      typeof item.color === "string" && /^#[0-9a-f]{6}$/i.test(item.color)
+        ? item.color
+        : (previous?.color ?? "#8faace");
     const user: OverlayUser = { userId: id, name, color };
     if (!("pin" in item)) {
       if (previous?.pin) user.pin = previous.pin;
@@ -65,9 +74,16 @@ export class PanelPresence {
 
   private render(): void {
     const users = Array.from(this.users.values());
-    this.overlay.users = users.filter(user => user.pin);
+    this.overlay.users = users.filter((user) => user.pin);
     this.overlay.ownerId = this.owner || null;
     const lead = this.users.get(this.owner);
+    // Moving cursors must not replace a participant button under keyboard focus.
+    const signature = JSON.stringify([
+      this.owner,
+      users.map(({ userId, name, color }) => [userId, name, color, this.location.canFollow(userId)]),
+    ]);
+    if (signature === this.signature) return;
+    this.signature = signature;
     this.label.hidden = !users.length;
     this.label.replaceChildren();
     if (lead) this.label.append("Turn · ");
@@ -76,9 +92,17 @@ export class PanelPresence {
       const name = document.createElement("bdi");
       name.style.setProperty("--participant", user.color);
       name.textContent = user.name;
-      this.label.append(name);
+      if (this.location.canFollow(user.userId)) {
+        const follow = document.createElement("button");
+        follow.type = "button";
+        follow.title = `Follow ${user.name}’s view`;
+        follow.setAttribute("aria-label", follow.title);
+        follow.onclick = () => this.location.followUser(user.userId);
+        follow.append(name);
+        this.label.append(follow);
+      } else this.label.append(name);
     });
-    this.label.title = users.map(user => user.name + (user === lead ? " (current turn)" : "")).join(", ");
+    this.label.title = users.map((user) => user.name + (user === lead ? " (current turn)" : "")).join(", ");
     this.label.style.setProperty("--participant", lead?.color ?? "#91a7bd");
   }
 }

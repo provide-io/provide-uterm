@@ -94,3 +94,16 @@
     padding-inline: 8px;
   }
 }
+
+.commands { display: flex; }
+
+.skip {
+  position: absolute;
+  inset-inline-start: 8px;
+  top: -120px;
+  z-index: 100;
+  padding: 10px;
+  background: var(--ut-panel);
+  color: var(--ut-text);
+}
+.skip:focus { top: 8px; }

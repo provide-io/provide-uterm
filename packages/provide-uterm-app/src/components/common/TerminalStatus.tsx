@@ -19,7 +19,7 @@ export function TerminalStatus() {
           boxShadow: connected ? "0 0 4px var(--success)" : undefined,
         }}
       />
-      <span>{connected ? "Connected" : status === "connecting" ? "Connecting…" : "Disconnected"}</span>
+      <span role="status">{connected ? "Connected" : status === "connecting" ? "Connecting…" : "Disconnected"}</span>
       {cols > 0 && rows > 0 && (
         <>
           <span>·</span>

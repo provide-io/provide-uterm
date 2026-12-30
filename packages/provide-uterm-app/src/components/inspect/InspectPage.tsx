@@ -7,6 +7,7 @@ import { useEffect, useMemo } from "react";
 import type { AppBootstrap } from "../../api/types";
 import { useInspectStore } from "../../stores/inspectStore";
 import { AppHeader } from "../layout/AppHeader";
+import { PageTitle } from "../layout/PageTitle";
 import { PageShell } from "../layout/PageShell";
 import { InspectDetail } from "./InspectDetail";
 import { InspectList } from "./InspectList";
@@ -78,7 +79,8 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
         bootstrap={bootstrap}
         crumbs={[{ label: "Inspect" }]}
       />
-      <div style={{ display: "flex", flexDirection: "column", flex: 1, overflow: "hidden", padding: "0 16px" }}>
+      <main id="ut-main" tabIndex={-1} style={{ display: "flex", flexDirection: "column", flex: 1, overflow: "auto", padding: "0 16px" }}>
+        <PageTitle>HTTP inspector · {sessionId}</PageTitle>
         <InspectToolbar
           onToggleInspect={handleToggleInspect}
           onToggleIntercept={handleToggleIntercept}
@@ -92,7 +94,7 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
             <InspectDetail exchange={selectedExchange} onAction={handleAction} />
           </div>
         </div>
-      </div>
+      </main>
     </PageShell>
   );
 }

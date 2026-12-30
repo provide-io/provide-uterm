@@ -157,6 +157,10 @@ def check(browser: Browser, base: str, lease: str, cid: str) -> None:
             raise RuntimeError("server returned a different Panels build")
         match(live, [2, 2])
         assert page.locator('.pane-vnc[data-state="connected"]').count() == 2
+        desktop_canvas = page.get_by_test_id("vnc-desktop").first
+        desktop_canvas.focus()
+        desktop_canvas.press("Control+Shift+F6")
+        assert page.locator(".pane-bar button:focus").count() == 1
         page.click("#capture")
         paint(cid, "red")
         match(live, [0, 0])

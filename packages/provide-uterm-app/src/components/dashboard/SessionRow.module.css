@@ -52,7 +52,8 @@
 .actions {
   display: flex;
   gap: 6px;
-  flex-shrink: 0;
+  align-items: center;
+  max-width: 70%;
   flex-wrap: wrap;
 }
 
@@ -63,6 +64,7 @@
 
   .actions {
     width: 100%;
+    max-width: none;
     padding-top: 8px;
     border-top: 1px solid var(--border-secondary);
     margin-top: 4px;
@@ -84,4 +86,13 @@
     flex: 1;
     padding-inline: 5px;
   }
+}
+
+.actions span {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--warning);
+}
+.actions > span:first-child {
+  flex: 1 1 180px;
 }

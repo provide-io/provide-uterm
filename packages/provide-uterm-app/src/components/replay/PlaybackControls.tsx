@@ -21,6 +21,7 @@ export function PlaybackControls({ sessionId }: PlaybackControlsProps) {
         <button
           type="button"
           aria-label={playing ? "Pause" : "Play"}
+          data-command={playing ? "Pause recording playback" : "Play recording"}
           disabled={entries.length < 2}
           onClick={() => {
             if (!playing && index === entries.length - 1) first();

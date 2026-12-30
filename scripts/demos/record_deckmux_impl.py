@@ -33,6 +33,7 @@ from scripts.demos import (
     wait_for_presence_bar,
     wait_for_terminal,
 )
+from scripts.demos.browser import type_in_terminal
 from scripts.demos.record_deckmux_scenario import (
     JOIN_MESSAGES,
     navigate_away,
@@ -183,8 +184,7 @@ def record(base_out: Path = BASE_OUT) -> dict[str, Path | None]:
             if page is None:
                 return
             with contextlib.suppress(Exception):
-                page.fill("#inputfield", cmd_text + "\\r")  # type: ignore[union-attr]
-                page.click("#inputsend")  # type: ignore[union-attr]
+                type_in_terminal(page, cmd_text + "\\r")  # type: ignore[arg-type]
             time.sleep(wait_s)
 
         return _do

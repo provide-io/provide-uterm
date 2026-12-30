@@ -72,9 +72,9 @@ func newShell(sessionID, displayName string, config map[string]any) (Connector, 
 
 func (c *ShellConnector) reset() {
 	c.paused, c.turns, c.nickname, c.lastCommand = false, 0, "user", ""
-	c.banner, c.transcript = "Ready. Type /help for commands.", nil
+	c.banner, c.transcript = "Try /nick Ada, then /say hello.", nil
 	c.write("system", "Session online.")
-	c.write("session", "Use /help, /mode open, /mode hijack, /clear, /status, /reset.")
+	c.write("session", "Type /help to see all commands.")
 }
 
 // write adds a line to the transcript.
@@ -87,23 +87,21 @@ func (c *ShellConnector) modeLabel() string {
 	if c.inputMode == "open" {
 		return "Shared input"
 	}
-	return "Exclusive hijack"
+	return "One person at a time"
 }
 
 func (c *ShellConnector) screen() string {
 	control := "Live"
 	if c.paused {
-		control = "Paused for hijack"
+		control = "Under operator control"
 	}
 	lines := []string{
-		fmt.Sprintf("\x1b[1;36m[%s (%s)]\x1b[0m", c.displayName, c.sessionID),
-		strings.Repeat("-", 60),
+		fmt.Sprintf("\x1b[1;36m%s\x1b[0m", c.displayName),
 		"\x1b[32mMode:\x1b[0m " + c.modeLabel(),
 		"\x1b[32mControl:\x1b[0m " + control,
-		"\x1b[32mHelp:\x1b[0m /help /mode open|hijack /clear /nick /say /status /shell /reset",
+		"\x1b[32mDemo:\x1b[0m Built-in commands only.",
 		"\x1b[33m" + c.banner + "\x1b[0m",
 		"",
-		"\x1b[1mTranscript\x1b[0m",
 	}
 	lines = append(append(lines, c.transcript...), "", c.nickname+"> ")
 	return strings.Join(lines, "\n")
@@ -308,7 +306,7 @@ func (c *ShellConnector) HandleControl(action string) error {
 	case "pause":
 		c.paused = true
 		c.banner = "Exclusive control active. Input is still accepted."
-		c.write("system", "control: hijack acquired")
+		c.write("system", "control: acquired")
 	case "resume":
 		c.paused = false
 		c.banner = "Exclusive control released."
@@ -345,7 +343,7 @@ func (c *ShellConnector) setMode(mode string) bool {
 	}
 	c.inputMode = mode
 	c.paused = c.paused && mode != "open"
-	c.banner = "Input mode set to " + c.modeLabel() + "."
+	c.banner = "Try /nick Ada, then /say hello."
 	c.write("system", "mode: "+c.modeLabel())
 	return true
 }

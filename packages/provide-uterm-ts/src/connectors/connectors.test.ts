@@ -167,9 +167,9 @@ describe("the snapshot", () => {
     // Read off the reference: a vertical tab and a line separator end a line.
     const shell = connector();
     const said = await shell.handleInput("/say one\x0btwo\u2028three");
-    expect(said.at(-1)?.cursor).toEqual({ x: 6, y: 14 });
+    expect(said.at(-1)?.cursor).toEqual({ x: 6, y: 12 });
     const named = await shell.handleInput("/nick a\x85b");
-    expect(named.at(-1)?.cursor).toEqual({ x: 3, y: 18 });
+    expect(named.at(-1)?.cursor).toEqual({ x: 3, y: 16 });
   });
 
   it("keeps the cursor on the screen", async () => {

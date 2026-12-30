@@ -4,6 +4,7 @@
 //
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as sessionsApi from "../../api/sessions";
 import type { AppBootstrap, SessionSummary } from "../../api/types";
 import { useDashboardStore } from "../../stores/dashboardStore";
 import { DashboardPage } from "./DashboardPage";
@@ -58,6 +59,18 @@ afterEach(() => {
 });
 
 describe("DashboardPage", () => {
+  it("starts a demo only on request and recovers when the server refuses", async () => {
+    const connect = vi.spyOn(sessionsApi, "quickConnect").mockRejectedValue(new Error("Access denied"));
+    render(<DashboardPage bootstrap={BOOTSTRAP} />);
+    expect(screen.queryByText("Errors")).toBeNull();
+    expect(screen.getByText("Connect with SSH")).toHaveAttribute("href", "/app/connect?transport=ssh");
+    expect(connect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Try uTerm Shell"));
+    expect(connect).toHaveBeenCalledWith({ connector_type: "shell", display_name: "uTerm Shell" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
+    expect(screen.getByText("Try uTerm Shell")).toBeEnabled();
+  });
+
   it("calls refresh on mount", async () => {
     render(<DashboardPage bootstrap={BOOTSTRAP} />);
     await waitFor(() => {
@@ -151,8 +164,56 @@ describe("DashboardPage", () => {
     expect(refreshMock).toHaveBeenCalledTimes(2);
   });
 
-  it("renders the filter input placeholder", () => {
+  it("renders the filter input placeholder when sessions exist", () => {
+    resetStore([makeSession()]);
     render(<DashboardPage bootstrap={BOOTSTRAP} />);
     expect(screen.getByPlaceholderText("Filter sessions...")).toBeInTheDocument();
+  });
+});
+
+describe("workspace picker", () => {
+  it("uses selection order, limits the workspace to four and resets removed sources", () => {
+    const sessions = ["alpha", "beta", "gamma", "delta", "omega"].map((sessionId) =>
+      makeSession({ sessionId, displayName: sessionId.toUpperCase() }));
+    resetStore(sessions);
+    const { rerender } = render(<DashboardPage bootstrap={BOOTSTRAP} />);
+    const open = screen.getByRole("button", { name: "Build a workspace" });
+    expect(open).toHaveAttribute("data-command", "Build a workspace");
+    fireEvent.click(open);
+    const check = (name: string) => screen.getByRole("checkbox", { name: new RegExp(name) });
+    fireEvent.click(check("BETA"));
+    expect(screen.getByRole("button", { name: "Open in Panels" })).toBeDisabled();
+    fireEvent.click(check("ALPHA"));
+    const href = () => screen.getByRole("link", { name: "Open in Panels" }).getAttribute("href");
+    expect(href()).toBe("/assets/panels.html?term=beta,alpha&fill=terminal");
+    fireEvent.click(check("GAMMA"));
+    fireEvent.click(check("BETA"));
+    fireEvent.click(check("BETA"));
+    fireEvent.click(check("DELTA"));
+    expect(check("OMEGA")).toBeDisabled();
+    expect(screen.getByText("T4")).toBeInTheDocument();
+    expect(href()).toBe("/assets/panels.html?term=alpha,gamma,beta,delta&fill=terminal&arrange=grid");
+    fireEvent.click(screen.getByText("Clear selection"));
+    expect(check("GAMMA")).not.toBeChecked();
+    fireEvent.keyDown(check("GAMMA"), { key: "Escape" });
+    expect(open).toHaveFocus();
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(open);
+    fireEvent.click(check("ALPHA"));
+    fireEvent.click(check("BETA"));
+    rerender(<DashboardPage bootstrap={{ ...BOOTSTRAP, assets_path: "//elsewhere.test" }} />);
+    expect(screen.queryByRole("link", { name: "Open in Panels" })).toBeNull();
+  });
+
+  it("requires multiple live, addressable terminal sources", () => {
+    resetStore([
+      makeSession(),
+      makeSession({ sessionId: "bad~role" }),
+      makeSession({ sessionId: "stopped", connected: false }),
+      makeSession({ sessionId: "paused", lifecycleState: "paused" }),
+      makeSession({ sessionId: "desktop", connectorType: "vnc" }),
+    ]);
+    render(<DashboardPage bootstrap={BOOTSTRAP} />);
+    expect(screen.queryByRole("button", { name: "Build a workspace" })).toBeNull();
   });
 });

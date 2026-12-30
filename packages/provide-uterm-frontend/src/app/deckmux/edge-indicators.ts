@@ -57,6 +57,7 @@ export class DeckMuxEdgeIndicators {
     range: { top: number; height: number },
     options: {
       isOwner?: boolean;
+      follow?: () => void;
       selection?: { top: number; height: number };
       pin?: number;
       name?: string;

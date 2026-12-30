@@ -10,6 +10,8 @@ import textwrap
 import time
 from pathlib import Path
 
+from scripts.demos.browser import type_in_terminal
+
 # ---------------------------------------------------------------------------
 # Fake incident data and scenario helpers
 # ---------------------------------------------------------------------------
@@ -167,8 +169,7 @@ def type_from_self(text: str, wait_s: float = 1.0):
         import contextlib
 
         with contextlib.suppress(Exception):
-            page.fill("#inputfield", cmd_text + "\\r")  # type: ignore[union-attr]
-            page.click("#inputsend")  # type: ignore[union-attr]
+            type_in_terminal(page, cmd_text + "\\r")  # type: ignore[arg-type]
         time.sleep(wait_s)
 
     return _do

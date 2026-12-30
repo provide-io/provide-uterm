@@ -55,7 +55,7 @@ describe("DeckMuxPresenceBar accessibility", () => {
 
   it("Sizes toggle has aria-label and aria-pressed", () => {
     const btn = getToggle("Sizes");
-    expect(btn.getAttribute("aria-label")).toBe("Toggle participant viewport dimensions");
+    expect(btn.getAttribute("aria-label")).toBe("Toggle participant viewport sizes");
     expect(btn.getAttribute("aria-pressed")).toBe("true");
   });
 

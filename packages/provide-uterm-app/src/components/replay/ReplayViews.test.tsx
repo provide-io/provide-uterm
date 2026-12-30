@@ -88,7 +88,7 @@ describe("replay workflow", () => {
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
   });
 
-  it("draws event density and seeks by click position", () => {
+  it("draws event density and exposes a native seek control with event and time", () => {
     const ctx = {
       scale: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), roundRect: vi.fn(), fill: vi.fn(), fillText: vi.fn(),
       fillStyle: "", globalAlpha: 1, font: "", textAlign: "left",
@@ -98,13 +98,17 @@ describe("replay workflow", () => {
       x: 0, y: 0, left: 0, top: 0, right: 300, bottom: 48, width: 300, height: 48, toJSON: () => ({}),
     });
 
-    const { container } = render(<TimelineCanvas />);
+    render(<TimelineCanvas />);
     expect(ctx.fillRect).toHaveBeenCalled();
     // The final bar in a short recording sits at the end of the seek track.
     expect(ctx.roundRect).toHaveBeenLastCalledWith(294, expect.any(Number), 2, expect.any(Number), 1);
     expect(ctx.fillText).toHaveBeenCalledWith("0:00:01.250", 4, 44);
     expect(ctx.fillText).toHaveBeenCalledWith("0:01:02.000", 296, 44);
-    fireEvent.click(container.querySelector("canvas") as HTMLCanvasElement, { clientX: 300 });
+    expect(screen.getByTestId("replay-density")).toHaveAccessibleName("Recording activity across 2 events");
+    const seek = screen.getByRole("slider", { name: "Seek recording" });
+    expect(seek).toHaveAttribute("aria-valuetext", "Event 1 of 2, read, 0:00:01.250");
+    fireEvent.change(seek, { target: { value: "2" } });
+    expect(seek).toHaveAttribute("aria-valuetext", "Event 2 of 2, send, 0:01:02.000");
     expect(useReplayStore.getState().index).toBe(1);
   });
 });

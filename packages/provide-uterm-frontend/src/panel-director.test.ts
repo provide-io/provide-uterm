@@ -512,3 +512,152 @@ describe("saved layouts", () => {
     expect(problem()).toBe("");
   });
 });
+
+describe("intent-based workspace controls", () => {
+  it("shows compatible starters and restores a named plan without retaining connection information", () => {
+    click("#layouts");
+    const starters = Array.from(document.querySelectorAll<HTMLButtonElement>("#starters button"));
+    expect(starters).toHaveLength(7);
+    expect(
+      starters.filter((button) => button.disabled).map((button) => button.querySelector("strong")?.textContent),
+    ).toEqual(["Infrastructure"]);
+    starters[2]!.click();
+    starters[1]!.click();
+    expect(el("#starters [aria-pressed=true] strong").textContent).toBe("Incident response");
+    expect(el<HTMLInputElement>("#preset-name").value).toBe("Incident response");
+    expect(el("#remove").disabled).toBe(true);
+    click("#save");
+    expect(JSON.stringify(localStorage)).not.toMatch(/private-lease|studio|queue|monitor|browser/);
+    click("#apply");
+    expect(page.leafCount).toBe(3);
+    expect(Array.from(document.querySelectorAll(".runtime"), (btn) => btn.textContent)).toEqual([
+      "Shell",
+      "Logs",
+      "Metrics",
+    ]);
+    page.nautilus();
+    expect(page.leafCount).toBe(5);
+    click("#restore-layout");
+    expect(page.leafCount).toBe(3);
+    localStorage.removeItem(`${key}Incident response`);
+    click("#restore-layout");
+    expect(el("#restore-layout").hidden).toBe(true);
+  });
+
+  it("restores current layout selection and keeps unedited JSON accessible", () => {
+    click("#layouts");
+    click("#starters button");
+    choose("");
+    expect(el<HTMLTextAreaElement>("#preset-json").value).toEqual(page.exportLayout());
+    click("#starters button");
+    el("#preset-json").dispatchEvent(new Event("input"));
+    expect(document.querySelector("#starters [aria-pressed=true]")).toBeNull();
+  });
+
+  it("exposes recording controls only when there is a replay and describes each seek in seconds", () => {
+    expect(timeline().hidden).toBe(true);
+    click("#capture");
+    expect(timeline().hidden).toBe(false);
+    expect(el("#play").hidden).toBe(true);
+    vi.advanceTimersByTime(1000);
+    click("#capture");
+    expect(el("#play").hidden).toBe(false);
+    seek(1);
+    expect(timeline().getAttribute("aria-valuetext")).toBe("0.5s");
+    expect(el(".review input").getAttribute("aria-valuetext")).toBe("0.5s");
+    click("#discard");
+    expect(timeline().hidden).toBe(true);
+  });
+
+  it("tracks keyboard and pointer focus, cycles maximized panes, and leaves seek arrows alone", () => {
+    const first = el(".pane-vnc");
+    const second = el(".pane-term");
+    expect(el(".pane.active")).toBe(first);
+    el(".pane-term .runtime").focus();
+    expect(el(".pane.active")).toBe(second);
+    first.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(el(".pane.active")).toBe(first);
+    click("#next-pane");
+    expect(el(".spotlight.active")).toBe(second);
+    click("#next-pane");
+    expect(el(".spotlight.active")).toBe(first);
+    const press = (target: HTMLElement, key: string) =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    expect(press(el("#layouts"), "ArrowRight")).toBe(false);
+    expect(document.activeElement).toBe(el("#next-pane"));
+    expect(press(el("#next-pane"), "ArrowLeft")).toBe(false);
+    expect(document.activeElement).toBe(el("#layouts"));
+    expect(press(el("#layouts"), "Tab")).toBe(true);
+    expect(press(timeline(), "ArrowLeft")).toBe(true);
+  });
+});
+
+it("protects a replay on incidental splits and keeps terminal escape available in focus mode", () => {
+  record();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  click(".pane-term .zoom");
+  expect(confirm).not.toHaveBeenCalled();
+  const escapeEvent = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  expect(terminal().dispatchEvent(escapeEvent)).toBe(true);
+  expect(el(".spotlight")).toBe(el(".pane-term"));
+  click(".pane-term .pane-btn:not(.zoom)");
+  expect(timeline().hidden).toBe(false);
+  expect(page.leafCount).toBe(2);
+  click(".pane-term .pane-btn:not(.zoom)");
+  expect(timeline().hidden).toBe(true);
+  expect(page.leafCount).toBe(3);
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+describe("keyboard access across dynamic workspaces", () => {
+  it("keeps the split control focused and moves to a surviving pane on close", () => {
+    const split = el('[data-testid="workspace-pane-2"] [data-testid="pane-split"]');
+    split.focus();
+    split.click();
+    expect(document.activeElement).toBe(split);
+    const close = el('[data-testid="workspace-pane-2"] [data-testid="pane-close"]');
+    close.focus();
+    close.click();
+    expect(document.activeElement).toBe(el('[data-testid="workspace-pane-3"]'));
+    click("#next-pane");
+    expect(document.activeElement).toBe(el(".spotlight .zoom"));
+    expect(el(".spotlight .zoom").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps live-only controls out of the replay tab order and restores keyboard focus", () => {
+    record();
+    click("#play");
+    expect(el(".pane-term .shared-location").inert).toBe(true);
+    expect(el(".pane-term .pane-preferences").inert).toBe(true);
+    expect(el(".pane-term .review div").tabIndex).toBe(0);
+    click(".pane-term .review button");
+    expect(el(".pane-term .shared-location").inert).toBe(false);
+    expect(document.activeElement).toBe(el(".pane-term .zoom"));
+    click("#live");
+    expect(document.activeElement).toBe(el("#play"));
+    click("#discard");
+    expect(document.activeElement).toBe(el("#capture"));
+  });
+
+  it("saves on Enter and returns from layout apply with keyboard focus", () => {
+    click("#layouts");
+    const name = el<HTMLInputElement>("#preset-name");
+    click("#save");
+    expect(document.activeElement).toBe(name);
+    name.value = "Shared review";
+    const enter = new KeyboardEvent("keydown", { key: "Enter", cancelable: true });
+    name.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(localStorage.getItem(`${key}Shared review`)).toBeTruthy();
+    click("#apply");
+    expect(document.activeElement).toBe(el("#layouts"));
+  });
+  it("stops touring once someone interacts with a pane", () => {
+    click("#tour");
+    const control = el(".spotlight .runtime");
+    control.focus();
+    vi.advanceTimersByTime(3500);
+    expect(document.activeElement).toBe(control);
+    expect(document.querySelector(".spotlight")).toBeNull();
+  });
+});

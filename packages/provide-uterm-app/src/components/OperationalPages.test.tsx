@@ -40,6 +40,9 @@ describe("operational pages", () => {
   it("loads and renders a user session with connectivity metadata", () => {
     render(<SessionPage bootstrap={base} />);
     expect(useSessionStore.getState().load).toHaveBeenCalledWith("session-1");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "ut-main");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Terminal · Primary");
+    expect(screen.getByTestId("terminal-surface")).toContainElement(screen.getByTestId("hijack-host"));
     expect(screen.getByTestId("hijack-host")).toHaveTextContent("session-1:user");
     expect(screen.getByText("120×40")).toBeInTheDocument();
     expect(screen.getByText("Shared")).toBeInTheDocument();
@@ -74,6 +77,8 @@ describe("operational pages", () => {
   it("loads and renders replay details and event count", () => {
     render(<ReplayPage bootstrap={{ ...base, page_kind: "replay" }} />);
     expect(useReplayStore.getState().load).toHaveBeenCalledWith("session-1");
+    expect(screen.getByRole("region", { name: "Screen snapshot" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Event details" })).toBeInTheDocument();
     expect(screen.getByText("1 event")).toBeInTheDocument();
     expect(screen.getAllByText("hello", { exact: false })).toHaveLength(2);
     expect(screen.getByTestId("timeline")).toBeInTheDocument();
@@ -88,5 +93,31 @@ describe("operational pages", () => {
     expect(() => render(<ReplayPage bootstrap={{ ...invalid, page_kind: "replay" }} />)).toThrow(
       "replay bootstrap missing session_id",
     );
+  });
+});
+
+describe("recording recovery", () => {
+  it("offers a recovery path instead of disabled playback on an empty recording", () => {
+    useReplayStore.setState({ entries: [], origin: null, filter: "" });
+    render(<ReplayPage bootstrap={{ ...base, page_kind: "replay" }} />);
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open session" })).toHaveAttribute("href", "/app/session/session-1");
+    fireEvent.click(screen.getByText("Check again"));
+    expect(useReplayStore.getState().load).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears an empty event filter", () => {
+    useReplayStore.setState({ entries: [], filter: "read" });
+    render(<ReplayPage bootstrap={{ ...base, page_kind: "replay" }} />);
+    fireEvent.click(screen.getByText("Show all events"));
+    expect(useReplayStore.getState().filter).toEqual("");
+  });
+
+  it("allows retrying failed loads", () => {
+    useReplayStore.setState({ entries: [], error: "Unavailable" });
+    render(<ReplayPage bootstrap={{ ...base, page_kind: "replay" }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Unavailable");
+    fireEvent.click(screen.getByText("Retry"));
+    expect(useReplayStore.getState().load).toHaveBeenCalledTimes(2);
   });
 });

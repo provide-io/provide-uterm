@@ -386,11 +386,15 @@ export class DeckMux {
     const height = Math.max(0.01, (scrollEnd - scrollStart) / total);
     const edgeOptions: {
       isOwner?: boolean;
+      follow?: () => void;
       selection?: { top: number; height: number };
       pin?: number;
       name?: string;
       idle?: boolean;
     } = { isOwner: user.isOwner, name: user.name, idle: false };
+    if (this._config?.hostedTurns && user.userId !== this._myUserId) {
+      edgeOptions.follow = () => this._follow(user);
+    }
     const lines = user.totalLines || Math.max(user.rows, total);
     if (user.pin !== null) edgeOptions.pin = user.pin.line / lines;
     if (user.selection !== null) {
@@ -415,6 +419,12 @@ export class DeckMux {
     this._terminalContainer.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }));
   }
 
+  private _follow(user: DeckMuxUser): void {
+    if (this._users.get(user.userId) === user && user.userId !== this._myUserId) {
+      this._announce("deckmux:follow_view", { userId: user.userId, name: user.name, scrollLine: user.scrollLine });
+    }
+  }
+
   private _hostedActions(user: DeckMuxUser): ContextAction[] {
     const actions: ContextAction[] = [];
     const me = this._myUserId ? this._users.get(this._myUserId) : undefined;
@@ -429,6 +439,12 @@ export class DeckMux {
             this._announce("deckmux:jump_to_view", { userId: user.userId, scrollLine });
           }
         },
+      });
+      actions.push({
+        icon: "◎",
+        label: "Follow view",
+        sublabel: "Scroll on your own to stop following",
+        onClick: () => this._follow(user),
       });
     }
     const eligible = () => me?.role === "admin" || (me?.role === "operator" && this._config?.canRequestControl?.());

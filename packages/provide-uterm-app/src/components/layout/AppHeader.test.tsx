@@ -81,8 +81,8 @@ describe("AppHeader", () => {
   it("does not render right section when not provided", () => {
     const { container } = render(<AppHeader bootstrap={BOOTSTRAP} />);
     const header = container.querySelector("header");
-    // Only the nav element, no right div
-    expect(header?.children).toHaveLength(2);
+    // Skip link, brand, navigation and command trigger
+    expect(header?.children).toHaveLength(4);
     expect(screen.getByRole("link", { name: "uTerm home" })).toHaveAttribute("href", "/app/");
   });
 

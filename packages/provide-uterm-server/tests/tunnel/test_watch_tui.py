@@ -29,6 +29,20 @@ def app(monkeypatch: pytest.MonkeyPatch) -> WatchApp:
 
 
 class TestWatchAppRenders:
+    async def test_guidance_tracks_visible_requests(self, app: WatchApp) -> None:
+        async with app.run_test(size=(120, 40)):
+            pane = app.query_one("#detail-pane", Static)
+            assert "Check the tunnel" in str(pane.render())
+            app._connected = True
+            app._update_status()
+            assert "Waiting for traffic" in str(pane.render())
+            app._handle_frame({"type": "http_req", "id": "1", "method": "POST", "url": "/"})
+            assert "Select a request" in str(pane.render())
+            app.action_cycle_method()
+            assert "No matching requests" in str(pane.render())
+            app.action_cycle_method()
+            assert "Select a request" in str(pane.render())
+
     async def test_replies_match_pending_requests_by_id(self, app: WatchApp) -> None:
         with patch.object(WatchApp, "_connect_ws") as dial:
             async with app.run_test(size=(120, 40)):
