@@ -87,6 +87,7 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
             "packages/provide-uterm-ts/testdata/gen_jsonnesting_golden.py",
             "packages/provide-uterm-ts/testdata/gen_slowbrowser_golden.py",
             "packages/provide-uterm-ts/testdata/jsonnesting_golden.json",
+            "packages/provide-uterm-ts/testdata/serverconfig_golden.json",
             "packages/provide-uterm-ts/testdata/slowbrowser_golden.json",
             "packages/provide-uterm-ts/testdata/sshkeys_golden.json",
         ),

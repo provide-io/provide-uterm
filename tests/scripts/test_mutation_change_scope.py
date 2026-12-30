@@ -170,6 +170,10 @@ class TestTheAllowlist:
         assert scope.irrelevant_entry(corpus) is None
         assert scope.irrelevant_entry("packages/provide-uterm-go/capturestate/store.go") is not None
 
+    def test_shared_mount_path_cases_trigger_python_mutation_checks(self) -> None:
+        corpus = "packages/provide-uterm-ts/testdata/serverconfig_golden.json"
+        assert _full(_scope([corpus])) == [corpus]
+
     def test_no_test_side_file_reads_into_an_allowlisted_area(self) -> None:
         """A literal repo path in test-side code must not point at something the allowlist skips.
 
