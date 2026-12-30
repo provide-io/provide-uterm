@@ -163,8 +163,7 @@ def add_title_card(
 ) -> Path | None:
     """Prepend a 1.5s title card to src. Returns *_titled.mp4 alongside src.
 
-    Card style: GitHub dark (#0d1117) background, "Provide Terminal" wordmark
-    in blue (#58a6ff), white feature title, grey subtitle.
+    The title card uses the same nested terminal mark and palette as the browser UI.
     Uses Playwright to screenshot an HTML page to PNG, then ffmpeg for the video.
     """
     if src is None or not src.exists():
@@ -178,30 +177,36 @@ def add_title_card(
     list_file = tmp / "concat.txt"
     out = src.with_name(src.stem + "_titled.mp4")
 
+    theme = (Path(__file__).resolve().parents[2] / "packages/provide-uterm-frontend/static/uterm-ui.css").read_text()
     safe_title = _html.escape(title)
     safe_subtitle = _html.escape(subtitle)
 
     html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
+{theme}
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 body {{
-  background: #0d1117;
+  background: var(--ut-bg);
   display: flex; align-items: center; justify-content: center;
   width: {w}px; height: {h}px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
 }}
 .card {{ text-align: center; }}
 .wordmark {{
-  color: #58a6ff; font-size: 11px; letter-spacing: 4px;
-  text-transform: uppercase; font-weight: 600; margin-bottom: 10px;
+  color: var(--ut-text); font-size: clamp(18px, 2vw, 32px);
+  font-weight: 650; margin-bottom: 1em;
+  display:flex; align-items:center; justify-content:center; gap:.4em;
 }}
-.title {{ color: #e6edf3; font-size: 28px; font-weight: 700; margin-bottom: 8px; }}
-.divider {{ width: 40px; height: 2px; background: #58a6ff; margin: 0 auto 10px; }}
-.subtitle {{ color: #8b949e; font-size: 12px; }}
+.wordmark::before {{
+  content:""; width:1.25em; height:1.1em; background:var(--ut-logo) center/contain no-repeat;
+}}
+.title {{ color: var(--ut-text); font-size: clamp(22px, 3vw, 56px); font-weight: 700; margin-bottom: 8px; }}
+.divider {{ width: 40px; height: 2px; background: var(--ut-accent); margin: 0 auto 10px; }}
+.subtitle {{ color: var(--ut-muted); font-size: clamp(14px, 1.5vw, 26px); }}
 </style></head>
 <body>
 <div class="card">
-  <div class="wordmark">Provide Terminal</div>
+  <div class="wordmark">uterm</div>
   <div class="title">{safe_title}</div>
   <div class="divider"></div>
   <div class="subtitle">{safe_subtitle}</div>

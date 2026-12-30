@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { resumeIndex } from "./replayPosition";
 import { create } from "zustand";
 import { fetchRecordingEntries } from "../api/sessions";
 import type { RecordingEntryView } from "../api/types";
@@ -105,7 +106,7 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
       set({
         entries,
         origin: start[0]?.ts ?? null,
-        index: entries.length > 0 ? entries.length - 1 : 0,
+        index: resumeIndex(sessionId, start[0]?.ts ?? null, entries),
         loading: false,
       });
     } catch (err) {

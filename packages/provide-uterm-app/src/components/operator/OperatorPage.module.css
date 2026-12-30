@@ -8,8 +8,8 @@
 
 @media (max-width: 768px) {
   .layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
 }
 
@@ -28,12 +28,13 @@
 
 .statusBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 16px;
-  border-top: 0.5px solid var(--border-primary);
+  border-top: 1px solid var(--border-primary);
   background: var(--bg-secondary);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
@@ -58,7 +59,7 @@
 }
 
 .sidebar {
-  border-right: 0.5px solid var(--border-primary);
+  border-right: 1px solid var(--border-primary);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -70,11 +71,27 @@
 @media (max-width: 768px) {
   .sidebar {
     border-right: none;
-    border-bottom: 0.5px solid var(--border-primary);
-    max-height: none;
+    border-bottom: 1px solid var(--border-primary);
+    max-height: 40dvh;
   }
 
-  .terminal {
-    min-height: 50vh;
+  .sidebar[data-open="false"] {
+    display: none;
+  }
+
+  .main {
+    grid-row: 2;
+  }
+
+  .toggle[aria-expanded="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+}
+
+
+@media (min-width: 769px) {
+  .toggle {
+    display: none;
   }
 }

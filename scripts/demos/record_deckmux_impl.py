@@ -33,6 +33,7 @@ from scripts.demos import (
     wait_for_presence_bar,
     wait_for_terminal,
 )
+from scripts.demos.browser import type_in_terminal
 from scripts.demos.record_deckmux_scenario import (
     JOIN_MESSAGES,
     navigate_away,
@@ -115,7 +116,7 @@ def record(base_out: Path = BASE_OUT) -> dict[str, Path | None]:
     cast_path = asciinema_record(__file__, feat_dir / "terminal.cast")
 
     # Commands are sent by typing into Tanuki Tim's browser input field (open/shared mode).
-    # Using the hijack REST API puts browsers into "Hijacked (other)" observer mode
+    # Using the hijack REST API puts browsers into "Someone else has control" observer mode
     # which shows a static snapshot instead of live terminal output.
     # The input field (id="inputfield", in the <uterm-session> shadow root)
     # unescapes \\r to \r before sending via WebSocket, so we append \\r to each
@@ -183,8 +184,7 @@ def record(base_out: Path = BASE_OUT) -> dict[str, Path | None]:
             if page is None:
                 return
             with contextlib.suppress(Exception):
-                page.fill("#inputfield", cmd_text + "\\r")  # type: ignore[union-attr]
-                page.click("#inputsend")  # type: ignore[union-attr]
+                type_in_terminal(page, cmd_text + "\\r")  # type: ignore[arg-type]
             time.sleep(wait_s)
 
         return _do
@@ -444,7 +444,7 @@ async def run_terminal_demo() -> None:
         sessions=[
             {
                 "session_id": "provide-shell",
-                "display_name": "Provide Shell",
+                "display_name": "uTerm Shell",
                 "connector_type": "shell",  # emulates + snapshots so the browser renders (raw pty = blank)
                 "input_mode": "open",
                 "auto_start": True,

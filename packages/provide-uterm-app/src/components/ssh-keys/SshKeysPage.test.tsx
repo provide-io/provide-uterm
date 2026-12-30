@@ -215,6 +215,12 @@ describe("removing a key", () => {
     await open({});
     fireEvent.click(screen.getByRole("button", { name: "Remove laptop" }));
     expect(screen.getByText(/is cut off at once/)).toBeInTheDocument();
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(keep).toHaveFocus();
+    expect(keep).toHaveAccessibleDescription(/cut off/);
+    fireEvent.keyDown(keep, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Remove laptop" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Remove laptop" }));
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByText(/is cut off at once/)).toBeNull();
     expect(sent).toHaveLength(1);

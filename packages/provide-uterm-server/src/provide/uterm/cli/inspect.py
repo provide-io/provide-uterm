@@ -205,7 +205,7 @@ async def _run_inspect(
         from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
     except ImportError as exc:  # pragma: no cover — can't test without uninstalling deps
         print(
-            f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm[cli]'",
+            f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm-server[cli]'",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -443,7 +443,7 @@ def add_inspect_subcommand(subparsers: Any) -> None:
     """Register the ``inspect`` subcommand."""
     inspect_p = subparsers.add_parser(
         "inspect",
-        help="HTTP reverse proxy with traffic inspection via tunnel server",
+        help="inspect HTTP traffic to a local service",
         description="Forward HTTP traffic to a local port through a remote tunnel server with structured inspection.",
     )
     inspect_p.add_argument(
@@ -457,7 +457,7 @@ def add_inspect_subcommand(subparsers: Any) -> None:
         "-s",
         required=True,
         metavar="URL",
-        help="CF worker / tunnel server URL",
+        help="URL of the tunnel server or Cloudflare Worker",
     )
     inspect_p.add_argument(
         "--listen-port",

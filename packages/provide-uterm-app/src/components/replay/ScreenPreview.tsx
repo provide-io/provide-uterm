@@ -36,6 +36,7 @@ export function ScreenPreview({ origin, entry, index }: ScreenPreviewProps) {
             type="button"
             className={rendered ? "btn-primary" : ""}
             style={{ fontSize: 10, padding: "2px 8px", borderRadius: "var(--radius-sm)" }}
+            aria-pressed={rendered}
             onClick={() => setRendered(true)}
           >
             Rendered
@@ -44,6 +45,7 @@ export function ScreenPreview({ origin, entry, index }: ScreenPreviewProps) {
             type="button"
             className={!rendered ? "btn-primary" : ""}
             style={{ fontSize: 10, padding: "2px 8px", borderRadius: "var(--radius-sm)" }}
+            aria-pressed={!rendered}
             onClick={() => setRendered(false)}
           >
             Raw

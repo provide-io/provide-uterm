@@ -22,7 +22,6 @@ export class HijackState {
 
   heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  reconnectAnimTimer: ReturnType<typeof setInterval> | null = null;
   reconnectAttempt = 0;
   /**
    * Bumped whenever the owner takes the connection over: a new socket

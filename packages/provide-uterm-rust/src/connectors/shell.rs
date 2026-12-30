@@ -30,7 +30,7 @@ const MAX_NICKNAME_CHARS: usize = 24;
 /// Digits of the screen's hash.
 const HASH_CHARS: usize = 16;
 
-const USAGE: &str = "/help /mode open|hijack /clear /nick /say /status /shell /reset";
+const USAGE: &str = "Built-in commands only.";
 
 struct Entry {
     speaker: &'static str,
@@ -54,14 +54,11 @@ impl Conversation {
             turns: 0,
             nickname: "user".to_owned(),
             last_command: None,
-            banner: "Ready. Type /help for commands.".to_owned(),
+            banner: "Try /nick Ada, then /say hello.".to_owned(),
             transcript: VecDeque::new(),
         };
         new.append("system", "Session online.");
-        new.append(
-            "session",
-            "Use /help, /mode open, /mode hijack, /clear, /status, /reset.",
-        );
+        new.append("session", "Type /help to see all commands.");
         new
     }
 
@@ -93,7 +90,7 @@ struct State {
 fn mode_label(mode: InputMode) -> &'static str {
     match mode {
         InputMode::Open => "Shared input",
-        InputMode::Hijack => "Exclusive hijack",
+        InputMode::Hijack => "One person at a time",
     }
 }
 
@@ -105,7 +102,7 @@ impl State {
         }
         let label = mode_label(mode);
         self.conversation.say(
-            format!("Input mode set to {label}."),
+            "Try /nick Ada, then /say hello.",
             "system",
             format!("mode: {label}"),
         );
@@ -241,17 +238,15 @@ impl Demonstration {
         let state = lock(&self.state);
         let talk = &state.conversation;
         let control = if talk.paused {
-            "Paused for hijack"
+            "Under operator control"
         } else {
             "Live"
         };
         let mut screen = format!(
-            "\x1b[1;36m[{} ({})]\x1b[0m\n{}\n\x1b[32mMode:\x1b[0m {}\n\
-             \x1b[32mControl:\x1b[0m {control}\n\x1b[32mHelp:\x1b[0m {USAGE}\n\
-             \x1b[33m{}\x1b[0m\n\n\x1b[1mTranscript\x1b[0m\n",
+            "\x1b[1;36m{}\x1b[0m\n\x1b[32mMode:\x1b[0m {}\n\
+             \x1b[32mControl:\x1b[0m {control}\n\x1b[32mDemo:\x1b[0m {USAGE}\n\
+             \x1b[33m{}\x1b[0m\n\n",
             self.display_name,
-            self.session_id,
-            "-".repeat(60),
             mode_label(state.input_mode),
             talk.banner,
         );
@@ -298,7 +293,7 @@ impl Connector for Demonstration {
                     talk.say(
                         "Exclusive control active. Input is still accepted.",
                         "system",
-                        "control: hijack acquired",
+                        "control: acquired",
                     );
                 }
                 "resume" => {

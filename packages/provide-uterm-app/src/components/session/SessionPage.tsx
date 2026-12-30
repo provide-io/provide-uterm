@@ -7,8 +7,11 @@ import { useEffect } from "react";
 import type { AppBootstrap, SessionSummary } from "../../api/types";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useTerminalStore } from "../../stores/terminalStore";
+import { TerminalStatus } from "../common/TerminalStatus";
 import { StatusBadge } from "../common/StatusBadge";
+import { SessionMenu } from "../session/SessionMenu";
 import { AppHeader } from "../layout/AppHeader";
+import { PageTitle } from "../layout/PageTitle";
 import { PageShell } from "../layout/PageShell";
 import { HijackHost } from "../widgets/HijackHost";
 import styles from "./SessionPage.module.css";
@@ -17,41 +20,17 @@ export interface SessionPageProps {
   bootstrap: AppBootstrap;
 }
 
-function SessionMeta({ summary }: { summary: SessionSummary | null }) {
-  if (!summary) return null;
-  return (
-    <div className={styles.meta}>
-      Mode: {summary.inputMode} · {summary.connectorType} · {summary.lifecycleState}
-    </div>
-  );
-}
-
 function SessionStatusBar({ summary }: { summary: SessionSummary | null }) {
-  const mounted = useTerminalStore((s) => s.mounted);
-  const cols = useTerminalStore((s) => s.cols);
-  const rows = useTerminalStore((s) => s.rows);
   return (
     <div className={styles.statusBar}>
-      <div
-        className="status-dot"
-        style={{
-          background: mounted ? "var(--success)" : "var(--text-tertiary)",
-          boxShadow: mounted ? "0 0 4px var(--success)" : undefined,
-        }}
-      />
-      <span>{mounted ? "Connected" : "Disconnected"}</span>
-      {cols > 0 && rows > 0 && (
-        <>
-          <span>·</span>
-          <span style={{ fontFamily: "var(--font-mono)" }}>
-            {rows}×{cols}
-          </span>
-        </>
-      )}
+      <TerminalStatus />
       {summary && (
         <>
           <span>·</span>
-          <span>{summary.inputMode === "open" ? "Shared" : "Exclusive"}</span>
+          <span className="text-mono">{summary.connectorType.toUpperCase()}</span>
+          <span>·</span>
+          <span>{summary.inputMode === "open" ? "Shared" : "One at a time"}</span>
+          {summary.recordingEnabled && <StatusBadge tone="warning">recording</StatusBadge>}
         </>
       )}
     </div>
@@ -73,27 +52,24 @@ export function SessionPage({ bootstrap }: SessionPageProps) {
     <PageShell>
       <AppHeader
         bootstrap={bootstrap}
-        crumbs={[{ label: summary?.displayName ?? sessionId }]}
-        right={
-          summary && (
-            <StatusBadge tone={summary.connected ? "ok" : summary.lastError ? "error" : "neutral"}>
-              {summary.connected ? "Live" : summary.lastError ? "Error" : "Stopped"}
-            </StatusBadge>
-          )
-        }
+        crumbs={[{
+          label: summary?.displayName ?? sessionId,
+          content: <SessionMenu bootstrap={bootstrap} sessionId={sessionId} summary={summary} />,
+        }]}
       />
 
-      {loading && <div className={styles.loading}>Loading session…</div>}
-      {error && <div className={styles.error}>{error}</div>}
-      {termError && <div className={styles.error}>{termError}</div>}
+      <main id="ut-main" tabIndex={-1} style={{ display: "flex", flex: 1, minHeight: 0, flexDirection: "column" }}>
+        <PageTitle>Terminal · {summary?.displayName ?? sessionId}</PageTitle>
+        {loading && <div role="status" className={styles.loading}>Loading session…</div>}
+        {error && <div role="alert" className={styles.error}>{error}</div>}
+        {termError && <div role="alert" className={styles.error}>{termError}</div>}
 
-      <SessionMeta summary={summary} />
+        <div className={styles.terminal} data-testid="terminal-surface">
+          <HijackHost sessionId={sessionId} surface="user" />
+        </div>
 
-      <div className={styles.terminal}>
-        <HijackHost sessionId={sessionId} surface="user" />
-      </div>
-
-      <SessionStatusBar summary={summary} />
+        <SessionStatusBar summary={summary} />
+      </main>
     </PageShell>
   );
 }

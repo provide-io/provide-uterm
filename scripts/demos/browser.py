@@ -59,7 +59,14 @@ def wait_for_presence_bar(page: Page, min_users: int = 2, timeout: float = 10.0)
 
 def type_in_terminal(page: Page, text: str) -> None:
     """Send input to the terminal via the hijack input row."""
+    editor = page.get_by_role("textbox", name="Demo command")
+    if editor.is_visible():
+        editor.fill(text.removesuffix("\r").rstrip("\r\n"))
+        editor.press("Enter")
+        return
     field = page.locator("#inputfield")
+    if not field.is_visible():
+        page.locator("#kbdtoggle").click()
     field.fill(text)
     page.locator("#inputsend").click()
 

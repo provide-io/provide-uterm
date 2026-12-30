@@ -58,7 +58,7 @@ def _spa_response(page_kind: str, **extra_bootstrap: object) -> Response:
     script, styles = files
     bootstrap: dict[str, object] = {
         "page_kind": page_kind,
-        "title": "Provide Terminal",
+        "title": "uTerm",
         "app_path": "/app",
         "assets_path": "/assets",
     }

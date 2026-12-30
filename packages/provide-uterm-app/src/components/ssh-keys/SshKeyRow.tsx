@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { SshKey, SshKeyRefusal } from "../../api/types";
+import { useConfirmationFocus } from "../common/useConfirmationFocus";
 import styles from "./SshKeysPage.module.css";
 
 const REFUSED: Record<SshKeyRefusal, string> = {
@@ -31,6 +32,8 @@ function facts(key: SshKey): string {
 
 export function SshKeyRow({ value, onRemove }: SshKeyRowProps) {
   const [asked, setAsked] = useState(false);
+  const warning = useId();
+  const { trigger, cancel } = useConfirmationFocus(asked);
   const [removing, setRemoving] = useState(false);
 
   const remove = async () => {
@@ -41,6 +44,10 @@ export function SshKeyRow({ value, onRemove }: SshKeyRowProps) {
     setAsked(false);
   };
 
+  function cancelOnEscape(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "Escape" && asked && !removing) setAsked(false);
+  }
+
   return (
     <li className={styles.row}>
       <div className={styles.info}>
@@ -50,12 +57,12 @@ export function SshKeyRow({ value, onRemove }: SshKeyRowProps) {
         </div>
         <div className={styles.fingerprint}>{value.fingerprint}</div>
         <div className={styles.meta}>{facts(value)}</div>
-        {asked && <div className={styles.warning}>Whatever is connected with this key is cut off at once.</div>}
+        {asked && <div id={warning} className={styles.warning}>Whatever is connected with this key is cut off at once.</div>}
       </div>
       <div className={styles.actions}>
         {asked ? (
           <>
-            <button type="button" onClick={() => setAsked(false)} disabled={removing}>
+            <button type="button" ref={cancel} onKeyDown={cancelOnEscape} aria-describedby={warning} onClick={() => setAsked(false)} disabled={removing}>
               Keep
             </button>
             <button
@@ -63,13 +70,14 @@ export function SshKeyRow({ value, onRemove }: SshKeyRowProps) {
               className="btn-danger-outline"
               onClick={() => void remove()}
               disabled={removing}
+              onKeyDown={cancelOnEscape} aria-describedby={warning}
               aria-label={`Remove ${value.name} now`}
             >
               {removing ? "Removing…" : "Remove now"}
             </button>
           </>
         ) : (
-          <button type="button" onClick={() => setAsked(true)} aria-label={`Remove ${value.name}`}>
+          <button type="button" ref={trigger} onClick={() => setAsked(true)} aria-label={`Remove ${value.name}`}>
             Remove
           </button>
         )}

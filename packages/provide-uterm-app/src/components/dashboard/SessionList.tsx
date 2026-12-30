@@ -14,7 +14,8 @@ interface SessionListProps {
 
 export function SessionList({ bootstrap, filter }: SessionListProps) {
   const sessions = useDashboardStore((s) => s.sessions);
-  const lowerFilter = filter.toLowerCase();
+  const clear = useDashboardStore((s) => s.setFilter);
+  const lowerFilter = filter.trim().toLowerCase();
 
   const filtered = lowerFilter
     ? sessions.filter(
@@ -34,7 +35,12 @@ export function SessionList({ bootstrap, filter }: SessionListProps) {
   });
 
   if (sorted.length === 0) {
-    return <div className="empty-state">No sessions found.</div>;
+    return (
+      <div className="empty-state">
+        <p role="status">No sessions found.</p>
+        {lowerFilter && <button type="button" onClick={() => clear("")}>Clear filter</button>}
+      </div>
+    );
   }
 
   return (

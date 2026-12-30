@@ -25,7 +25,7 @@ import { tellSession } from "./session-stub.ts";
 import type { SpaRoute } from "./worker-routes.ts";
 import type { WorkerEnv } from "./workerd.ts";
 
-const TITLE = "Provide Terminal";
+const TITLE = "uTerm";
 const APP_PATH = "/app";
 const ASSETS_PATH = "/assets";
 

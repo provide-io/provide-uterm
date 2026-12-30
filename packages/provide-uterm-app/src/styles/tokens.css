@@ -1,53 +1,44 @@
+@import '../../../provide-uterm-frontend/static/uterm-ui.css';
+
 :root {
-  /* Semantic colors */
-  --success: #1D9E75;
-  --danger: #E24B4A;
-  --info: #378ADD;
-  --warning: #BA7517;
-  --neutral: #64748b;
+  --success: var(--ut-accent);
+  --accent: var(--ut-accent);
+  --danger: var(--ut-error);
+  --info: var(--ut-info);
+  --warning: var(--ut-warn);
+  --neutral: var(--ut-muted);
+  --bg-primary: var(--ut-bg);
+  --bg-secondary: var(--ut-panel);
+  --bg-tertiary: var(--ut-raised);
+  --bg-terminal: var(--ut-bg);
 
-  /* Background surfaces */
-  --bg-primary: #0f1419;
-  --bg-secondary: #151b22;
-  --bg-tertiary: #1c2430;
-  --bg-terminal: #0d1117;
+  --bg-success: color-mix(in srgb, var(--success) 12%, transparent);
+  --bg-danger: color-mix(in srgb, var(--danger) 12%, transparent);
+  --bg-info: color-mix(in srgb, var(--info) 12%, transparent);
+  --bg-warning: color-mix(in srgb, var(--warning) 12%, transparent);
 
-  /* Semantic background tints */
-  --bg-success: rgba(29, 158, 117, 0.12);
-  --bg-danger: rgba(226, 75, 74, 0.12);
-  --bg-info: rgba(55, 138, 221, 0.12);
-  --bg-warning: rgba(186, 117, 23, 0.12);
+  --text-primary: var(--ut-text);
+  --text-secondary: var(--ut-muted);
+  --text-tertiary: color-mix(in srgb, var(--ut-muted) 86%, var(--ut-panel));
+  --text-success: var(--success);
+  --text-danger: var(--danger);
+  --text-info: var(--info);
+  --text-warning: var(--warning);
 
-  /* Text */
-  --text-primary: #e6edf3;
-  --text-secondary: #8b949e;
-  --text-tertiary: #484f58;
+  --border-primary: var(--ut-line);
+  --border-secondary: color-mix(in srgb, var(--ut-line) 65%, var(--ut-bg));
+  --border-info: color-mix(in srgb, var(--info) 40%, transparent);
+  --border-danger: color-mix(in srgb, var(--danger) 45%, transparent);
 
-  /* Semantic text */
-  --text-success: #3fb950;
-  --text-danger: #f85149;
-  --text-info: #58a6ff;
-  --text-warning: #d29922;
-
-  /* Borders */
-  --border-primary: #30363d;
-  --border-secondary: #21262d;
-  --border-info: rgba(55, 138, 221, 0.4);
-  --border-danger: rgba(226, 75, 74, 0.4);
-
-  /* Radii */
   --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
   --radius-pill: 999px;
-
-  /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-
-  /* Sizes */
-  --sidebar-width: 240px;
-  --header-height: 44px;
+  --font-sans: var(--ut-ui);
+  --font-mono: var(--ut-mono);
+  --sidebar-width: clamp(244px, 21vw, 292px);
+  --header-height: 56px;
+  accent-color: var(--accent);
 }
 
 *, *::before, *::after {
@@ -70,16 +61,32 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+button, .action-link {
+  min-height: 34px;
+  font-weight: 500;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
+}
+
 button {
   font-family: inherit;
   cursor: pointer;
-  border: 0.5px solid var(--border-primary);
+  border: 1px solid var(--border-primary);
   background: var(--bg-secondary);
   color: var(--text-primary);
   border-radius: var(--radius-md);
   padding: 6px 12px;
-  font-size: 12px;
-  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+  font-size: 13px;
+  transition: border-color 0.15s;
 }
 
 button:disabled {
@@ -100,12 +107,12 @@ input, select {
   font-family: inherit;
   background: var(--bg-tertiary);
   color: var(--text-primary);
-  border: 0.5px solid var(--border-primary);
+  border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   padding: 8px 12px;
   font-size: 13px;
   width: 100%;
-  outline: none;
+  min-width: 0;
   transition: border-color 0.15s;
 }
 
@@ -128,15 +135,15 @@ a:hover {
   align-items: center;
   justify-content: center;
   font-family: inherit;
-  font-size: 11px;
-  padding: 4px 10px;
-  border: 0.5px solid var(--border-primary);
+  font-size: 13px;
+  padding: 5px 12px;
+  border: 1px solid var(--border-primary);
   background: var(--bg-secondary);
   color: var(--text-primary);
   border-radius: var(--radius-md);
   text-decoration: none;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: border-color 0.15s;
 }
 
 .action-link:hover {
@@ -148,7 +155,7 @@ a:hover {
 /* --- Utility classes --- */
 
 .section-label {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-tertiary);
@@ -173,19 +180,19 @@ a:hover {
 
 .text-mono {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .border-section {
-  border-top: 0.5px solid var(--border-primary);
+  border-top: 1px solid var(--border-primary);
   padding-top: 16px;
 }
 
 .tag-pill {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  border: 0.5px solid var(--border-primary);
+  border: 1px solid var(--border-primary);
   color: var(--text-secondary);
 }
 
@@ -214,10 +221,25 @@ a:hover {
   gap: 4px;
 }
 
-.btn-primary {
-  background: var(--bg-info);
-  border-color: var(--border-info);
-  color: var(--text-info);
+.btn-primary, .play-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--ut-on-accent);
+  font-weight: 650;
+}
+
+.mode-option {
+  flex: 1;
+  padding: 6px;
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: transparent;
+}
+
+.mode-option[aria-pressed="true"] {
+  background: var(--bg-primary);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .btn-danger-outline {
@@ -296,7 +318,7 @@ a:hover {
 
 .detail-header {
   padding: 12px 14px;
-  border-bottom: 0.5px solid var(--border-primary);
+  border-bottom: 1px solid var(--border-primary);
 }
 
 .detail-title {
@@ -363,8 +385,10 @@ a:hover {
 }
 
 .card-value {
-  font-size: 24px;
-  font-weight: 500;
+  font-size: 26px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 /* --- Page shell (root layout wrapper) --- */
@@ -392,18 +416,19 @@ a:hover {
 
 .preset-card {
   padding: 12px;
-  border: 0.5px solid var(--border-primary);
+  border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
-  cursor: pointer;
+  background: var(--bg-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* --- Nav button (playback navigation) --- */
 
 .nav-btn {
-  font-size: 14px;
-  padding: 6px 12px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   width: 36px;
-  text-align: center;
 }
 
 /* --- Play/pause button --- */
@@ -415,11 +440,16 @@ a:hover {
   text-align: center;
 }
 
+.btn-primary:hover:not(:disabled), .play-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 80%, white);
+  border-color: var(--accent);
+}
+
 /* --- Restart button (small inline) --- */
 
 .btn-sm {
-  font-size: 11px;
-  padding: 4px 10px;
+  font-size: 13px;
+  padding: 5px 12px;
 }
 
 /* --- Session list vertical stack --- */
@@ -450,8 +480,26 @@ a:hover {
 /* --- Screen preview caption --- */
 
 .screen-caption {
-  color: #64748b;
+  color: var(--text-secondary);
   margin-bottom: 8px;
   font-family: var(--font-sans);
   font-size: 12px;
+}
+
+
+@media (pointer: coarse) {
+  button, .action-link {
+    min-height: 44px;
+  }
+
+  input:not([type="checkbox"]), select, textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button, a, input, select {
+    transition: none;
+  }
 }

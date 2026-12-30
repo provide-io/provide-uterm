@@ -132,6 +132,20 @@ describe("TerminalElement", () => {
     expect(MockXterm.instances.length).toBe(1);
   });
 
+  it("does not take focus from the current pane when mounting another one", async () => {
+    const focus = vi.spyOn(MockXterm.prototype, "focus");
+    const pane = document.createElement("section");
+    pane.className = "pane";
+    const terminal = document.createElement("uterm-terminal");
+    pane.appendChild(terminal);
+    document.body.appendChild(pane);
+    await terminal.updateComplete;
+    expect(focus).not.toHaveBeenCalled();
+    terminal.focusTerminal();
+    expect(focus).toHaveBeenCalledOnce();
+    focus.mockRestore();
+  });
+
   it("exposes writeData and getBufferText", async () => {
     const el = document.createElement("uterm-terminal") as TerminalElement;
     document.body.appendChild(el);
@@ -157,6 +171,20 @@ describe("TerminalElement", () => {
     dots.forEach((dot) => {
       expect(dot.classList.contains("connected")).toBe(true);
     });
+  });
+
+  it("routes presence to the pane without forwarding unrelated frames", async () => {
+    const el = document.createElement("uterm-terminal") as TerminalElement;
+    const onPresenceMessage = vi.fn();
+    el.config = { onPresenceMessage };
+    document.body.appendChild(el);
+    await el.updateComplete;
+    el.connect();
+    const ws = mockSockets[0]!;
+    ws.open();
+    ws.receive(encodeControlFrame({ type: "presence_sync", users: [] }));
+    ws.receive(encodeControlFrame({ type: "hijack_state", hijacked: false }));
+    expect(onPresenceMessage).toHaveBeenCalledExactlyOnceWith({ type: "presence_sync", users: [] });
   });
 
   it("ACKs received data using UTF-8 wire byte length", async () => {
@@ -215,5 +243,54 @@ describe("TerminalElement", () => {
       "\x1b[!p\x1b[2J\x1b[H",
       "\x1b[0mab\x1b[0m\x1b[1;2H",
     ]);
+  });
+});
+
+describe("Panels viewport transport", () => {
+  it("shares normalized rows only with an open transport, and clears the shared range", async () => {
+    const el = document.createElement("uterm-terminal") as TerminalElement;
+    expect(el.viewport()).toBeNull();
+    expect(el.viewportText()).toBe("");
+    el.publishViewport(true);
+    document.body.appendChild(el);
+    await el.updateComplete;
+    el.connect();
+    const ws = mockSockets[0]!;
+    ws.open();
+    const term = MockXterm.instances[0]!;
+    const scroll = vi.fn();
+    Object.assign(term, { rows: 2, scrollToLine: scroll });
+    Object.assign(term.buffer.active, {
+      baseY: 8,
+      viewportY: 3,
+      getLine: (index: number) => ({ translateToString: () => `row ${index}` }),
+    });
+    expect(el.viewport()).toEqual({ top: 3, total: 10, rows: 2 });
+    expect(el.viewportText()).toBe("row 3\nrow 4");
+    el.moveViewport(4);
+    expect(scroll).toHaveBeenCalledWith(4);
+    ws.sent = [];
+    el.publishViewport(true);
+    el.publishViewport(false);
+    ws.readyState = 3;
+    el.publishViewport(true);
+    expect(ws.sent).toEqual([
+      encodeControlFrame({ type: "presence_update", scroll_line: 0.3, scroll_range: [0.3, 0.5], total_lines: 10 }),
+      encodeControlFrame({ type: "presence_update", scroll_line: 0, scroll_range: [0, 0], total_lines: 0 }),
+    ]);
+  });
+  it("retains the terminal on synchronous pane moves and disposes once on removal", async () => {
+    const el = document.createElement("uterm-terminal") as TerminalElement;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    const dispose = vi.spyOn(MockXterm.instances[0]!, "dispose");
+    const other = document.createElement("section");
+    document.body.appendChild(other);
+    other.appendChild(el);
+    await Promise.resolve();
+    expect(dispose).not.toHaveBeenCalled();
+    el.remove();
+    await Promise.resolve();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });

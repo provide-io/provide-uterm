@@ -98,7 +98,7 @@ async def tunnel_socket(ws_endpoint: str, worker_token: str) -> AsyncGenerator[T
         from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
     except ImportError:
         print(
-            "error: missing dependency — websockets\ninstall the cli extra: pip install 'provide-uterm[cli]'",
+            "error: missing dependency — websockets\ninstall the cli extra: pip install 'provide-uterm-server[cli]'",
             file=sys.stderr,
         )
         sys.exit(1)

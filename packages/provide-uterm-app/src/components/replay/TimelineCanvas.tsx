@@ -5,18 +5,9 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useReplayStore } from "../../stores/replayStore";
+import styles from "./ReplayPage.module.css";
 import { formatElapsed } from "./replayTime";
 
-const EVENT_COLORS: Record<string, string> = {
-  read: "#1D9E75",
-  send: "#378ADD",
-  runtime_error: "#E24B4A",
-  runtime_started: "#BA7517",
-  log_start: "#BA7517",
-  log_stop: "#BA7517",
-};
-
-const DEFAULT_COLOR = "#1D9E75";
 const BAR_WIDTH = 2;
 const BAR_GAP = 1;
 const CANVAS_HEIGHT = 48;
@@ -38,16 +29,27 @@ export function TimelineCanvas() {
     ctx.scale(dpr, dpr);
     canvas.style.height = `${CANVAS_HEIGHT}px`;
 
-    // Background
-    ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--bg-secondary").trim() || "#151b22";
+    const theme = getComputedStyle(canvas);
+    const success = theme.getPropertyValue("--ut-accent").trim() || "#86efc1";
+    const warning = theme.getPropertyValue("--ut-warn").trim() || "#ffca78";
+    const colors: Record<string, string> = {
+      read: success,
+      send: theme.getPropertyValue("--ut-info").trim() || "#8acaff",
+      runtime_error: theme.getPropertyValue("--ut-error").trim() || "#ff9791",
+      runtime_started: warning,
+      log_start: warning,
+      log_stop: warning,
+    };
+    ctx.fillStyle = theme.getPropertyValue("--ut-panel").trim() || "#101e27";
     ctx.fillRect(0, 0, rect.width, CANVAS_HEIGHT);
 
     if (entries.length === 0) return;
 
-    const totalBarWidth = BAR_WIDTH + BAR_GAP;
-    const maxBars = Math.floor((rect.width - 8) / totalBarWidth);
+    const maxBars = Math.max(1, Math.floor((rect.width - 8) / (BAR_WIDTH + BAR_GAP)));
     const step = entries.length > maxBars ? entries.length / maxBars : 1;
     const barCount = Math.min(entries.length, maxBars);
+    // Match click position and playhead even on short recordings.
+    const totalBarWidth = (rect.width - 8 - BAR_WIDTH) / Math.max(1, barCount - 1);
     const startX = 4;
 
     // Draw bars
@@ -55,12 +57,12 @@ export function TimelineCanvas() {
       const entryIdx = Math.min(Math.floor(i * step), entries.length - 1);
       const entry = entries[entryIdx];
       if (!entry) continue;
-      const color = EVENT_COLORS[entry.event] ?? DEFAULT_COLOR;
+      const color = colors[entry.event] ?? success;
       // Height based on data size or fixed
       const dataSize = entry.payload ? JSON.stringify(entry.payload).length : 0;
-      const h = Math.max(6, Math.min(40, 6 + Math.log2(dataSize + 1) * 4));
+      const h = Math.max(6, Math.min(28, 6 + Math.log2(dataSize + 1) * 4));
       const x = startX + i * totalBarWidth;
-      const y = CANVAS_HEIGHT - 4 - h;
+      const y = CANVAS_HEIGHT - 17 - h;
 
       ctx.globalAlpha = 0.6;
       ctx.fillStyle = color;
@@ -72,13 +74,13 @@ export function TimelineCanvas() {
     // Draw seek indicator
     const seekX = startX + (index / Math.max(1, entries.length - 1)) * (barCount - 1) * totalBarWidth;
     ctx.globalAlpha = 0.8;
-    ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--text-info").trim() || "#58a6ff";
-    ctx.fillRect(seekX, 0, 2, CANVAS_HEIGHT);
+    ctx.fillStyle = theme.getPropertyValue("--ut-text").trim() || "#eef6f4";
+    ctx.fillRect(seekX, 0, 2, CANVAS_HEIGHT - 15);
     ctx.globalAlpha = 1;
 
     // Time labels
-    ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--text-tertiary").trim() || "#484f58";
-    ctx.font = "10px sans-serif";
+    ctx.fillStyle = theme.getPropertyValue("--ut-muted").trim() || "#adc2ca";
+    ctx.font = "11px monospace";
     ctx.fillText(formatElapsed(entries[0]?.ts ?? null, origin), 4, CANVAS_HEIGHT - 4);
     if (entries.length > 1) {
       ctx.textAlign = "right";
@@ -94,26 +96,21 @@ export function TimelineCanvas() {
     return () => window.removeEventListener("resize", handleResize);
   }, [draw]);
 
-  function handleClick(e: React.MouseEvent<HTMLCanvasElement>) {
-    const canvas = canvasRef.current;
-    if (!canvas || entries.length === 0) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const fraction = x / rect.width;
-    setIndex(Math.round(fraction * (entries.length - 1)));
-  }
-
+  const current = entries[index];
+  const elapsed = formatElapsed(current?.ts ?? null, origin);
   return (
-    <canvas
-      ref={canvasRef}
-      onClick={handleClick}
-      style={{
-        width: "100%",
-        height: CANVAS_HEIGHT,
-        borderRadius: "var(--radius-md)",
-        cursor: "pointer",
-        display: "block",
-      }}
-    />
+    <div className={styles.timeline}>
+      <canvas ref={canvasRef} role="img" aria-label={`Recording activity across ${entries.length} events`} data-testid="replay-density" />
+      <input
+        type="range"
+        min={1}
+        max={Math.max(1, entries.length)}
+        value={index + 1}
+        disabled={entries.length < 2}
+        aria-label="Seek recording"
+        aria-valuetext={current ? `Event ${index + 1} of ${entries.length}, ${current.event}, ${elapsed}` : "No events"}
+        onChange={(event) => setIndex(event.currentTarget.valueAsNumber - 1)}
+      />
+    </div>
   );
 }

@@ -12,12 +12,15 @@ export class ContextMenu extends LitElement {
       display: block;
       position: fixed;
       z-index: 200;
-      min-width: 180px;
-      background: #161b22;
-      border: 1px solid #30363d;
+      width: min(230px, 100vw - 16px);
+      max-height: calc(100dvh - 16px);
+      font-family: var(--ut-ui, system-ui, sans-serif);
+      overflow-wrap: anywhere;
+      background: var(--ut-panel, #101e27);
+      border: 1px solid var(--ut-line, #304653);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(1, 4, 9, 0.6);
-      overflow: hidden;
+      overflow: auto;
       padding: 4px 0;
       box-sizing: border-box;
     }
@@ -26,10 +29,15 @@ export class ContextMenu extends LitElement {
       align-items: center;
       gap: 8px;
       padding: 8px 12px;
-      border-bottom: 1px solid #30363d;
+      border-bottom: 1px solid var(--ut-line, #304653);
       font-size: 13px;
       font-weight: 600;
-      color: #e6edf3;
+      color: var(--ut-text, #eef6f4);
+    }
+    .dm-context-details {
+      color: var(--ut-muted, #adc2ca);
+      font-size: 12px;
+      padding: 8px 12px;
     }
     .dm-context-menu-dot {
       width: 10px;
@@ -43,25 +51,31 @@ export class ContextMenu extends LitElement {
       gap: 10px;
       width: 100%;
       padding: 8px 12px;
+      font-family: inherit;
+      min-height: 40px;
       background: none;
       border: none;
-      color: #c9d1d9;
+      color: var(--ut-text, #eef6f4);
       font-size: 13px;
       cursor: pointer;
       text-align: left;
       transition: background 0.1s ease;
       box-sizing: border-box;
     }
+    .dm-context-menu-item:focus-visible {
+      outline: 2px solid var(--ut-info, #8acaff);
+      outline-offset: -3px;
+    }
     .dm-context-menu-item:hover {
-      background: #21262d;
-      color: #e6edf3;
+      background: var(--ut-raised, #182b36);
+      color: var(--ut-text, #eef6f4);
     }
     .dm-context-menu-item--danger {
-      color: #f85149;
+      color: var(--ut-error, #ff9791);
     }
     .dm-context-menu-item--danger:hover {
       background: rgba(248, 81, 73, 0.1);
-      color: #ff7b72;
+      color: var(--ut-error, #ff9791);
     }
     .dm-context-menu-icon {
       width: 16px;
@@ -79,7 +93,7 @@ export class ContextMenu extends LitElement {
     }
     .dm-context-menu-sublabel {
       font-size: 11px;
-      color: #8b949e;
+      color: var(--ut-muted, #adc2ca);
       line-height: 1.2;
     }
   `;
@@ -90,15 +104,21 @@ export class ContextMenu extends LitElement {
     return html`
       <div class="dm-context-menu-header">
         <span class="dm-context-menu-dot" style="background: ${this.user.color}"></span>
-        <span>${this.user.name}</span>
+        <span class="dm-context-name">${this.user.name}</span>
+        <small class="dm-context-menu-sublabel">${this.user.role}</small>
+      </div>
+      <div class="dm-context-details">
+        ${this.user.isOwner ? "Current turn" : this.user.typing ? "Typing" : "Online"}
+        ${this.user.cols && this.user.rows ? ` · ${this.user.cols} cols × ${this.user.rows} rows` : ""}
       </div>
       ${this.actions.map(
         (action) => html`
           <button
+            type="button"
             class="dm-context-menu-item ${action.danger ? "dm-context-menu-item--danger" : ""}"
             @click=${() => action.onClick()}
           >
-            <span class="dm-context-menu-icon">${action.icon}</span>
+            <span class="dm-context-menu-icon" aria-hidden="true">${action.icon}</span>
             <span class="dm-context-menu-label-wrap">
               <span class="dm-context-menu-label">${action.label}</span>
               ${action.sublabel ? html`<span class="dm-context-menu-sublabel">${action.sublabel}</span>` : nothing}

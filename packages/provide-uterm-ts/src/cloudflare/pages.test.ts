@@ -108,7 +108,7 @@ describe("a page", () => {
   it("is for whoever signed in, and says what it is", async () => {
     const site = new Site();
     const viewer = await as("viewer");
-    const common = { title: "Provide Terminal", app_path: "/app", assets_path: "/assets" };
+    const common = { title: "uTerm", app_path: "/app", assets_path: "/assets" };
     for (const [path, about] of [
       ["/", { page_kind: "dashboard" }],
       ["/app/", { page_kind: "dashboard" }],
@@ -136,12 +136,12 @@ describe("a page", () => {
       [
         "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'>",
         "<meta name='viewport' content='width=device-width, initial-scale=1.0'>",
-        "<title>Provide Terminal</title>",
+        "<title>uTerm</title>",
         "<link rel='stylesheet' href='/assets/assets/main-1.css'>",
         "</head><body><div id='app-root'></div>",
         "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>",
         "<script type='application/json' id='app-bootstrap'>",
-        '{"page_kind":"dashboard","title":"Provide Terminal","app_path":"/app","assets_path":"/assets"}</script>',
+        '{"page_kind":"dashboard","title":"uTerm","app_path":"/app","assets_path":"/assets"}</script>',
         "<script type='module' src='/assets/assets/main-1.js'></script>",
         "</body></html>",
       ].join(""),

@@ -25,6 +25,10 @@ export interface DeckMuxUser {
 export interface DeckMuxConfig {
   autoTransferIdleS: number;
   keystrokeQueue: "display" | "replay";
+  /** Hosted WebSockets support advisory turn requests, not direct moderation. */
+  hostedTurns?: boolean;
+  /** Operators can request a turn in open sessions. The server decides eligibility. */
+  canRequestControl?: () => boolean;
   ghostBox?: boolean; // default true — show ghost box overlay
 }
 

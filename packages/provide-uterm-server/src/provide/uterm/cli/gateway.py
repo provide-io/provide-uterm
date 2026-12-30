@@ -104,7 +104,7 @@ async def _need_ssh_login(server: ServerClient, keys: GatewayKeys) -> None:
 
 def add_gateway_subcommand(sub: Any) -> None:
     """Register ``gateway`` with ``init`` and ``run``."""
-    gateway_p = sub.add_parser("gateway", help="let people log in to a server with ssh")
+    gateway_p = sub.add_parser("gateway", help="set up an SSH gateway for uTerm")
     action = gateway_p.add_subparsers(dest="gateway_command", metavar="ACTION")
     action.required = True
 

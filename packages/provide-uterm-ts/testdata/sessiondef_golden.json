@@ -519,11 +519,11 @@
       "name": "a display name of its own",
       "kwargs": {
         "session_id": "shell",
-        "display_name": "Provide Shell"
+        "display_name": "uTerm Shell"
       },
       "accepted": {
         "session_id": "shell",
-        "display_name": "Provide Shell",
+        "display_name": "uTerm Shell",
         "connector_type": "shell",
         "connector_config": {},
         "input_mode": "open",

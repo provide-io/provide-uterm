@@ -3,15 +3,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { LitElement, type PropertyValues, html } from "lit";
-import { property } from "lit/decorators.js";
-import { buildSettingsPanelHtml, DEFAULTS, loadSettings, saveSettings, type TerminalConfig, type TerminalSettings } from "./terminal-settings.js";
-import { applyColors, applyThemeClasses, asThemeName, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
+import { html, LitElement, type PropertyValues } from "lit";
+import { property, state } from "lit/decorators.js";
 import { ConnectionEvents, closeInfo } from "./connection-events.js";
+import { demoInput, editDemo, isDemo } from "./demo-input.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
 import { whenClosed } from "./socket-refusal.js";
+import { installTerminalAccess } from "./terminal-access.js";
 import { safeLinkHandler } from "./terminal-links.js";
+import {
+  buildSettingsPanelHtml,
+  DEFAULTS,
+  loadSettings,
+  saveSettings,
+  type TerminalConfig,
+  type TerminalSettings,
+} from "./terminal-settings.js";
+import {
+  applyColors,
+  applyThemeClasses,
+  asThemeName,
+  lightTerminalPalette,
+  THEME_DEFAULTS,
+  type ThemeName,
+  terminalPalette,
+} from "./terminal-themes.js";
 
 const ACK_THROTTLE_MS = 100;
 
@@ -21,6 +38,7 @@ interface XtermLine {
 
 interface XtermBuffer {
   active: {
+    viewportY?: number;
     baseY: number;
     cursorY: number;
     getLine(index: number): XtermLine | undefined;
@@ -28,6 +46,8 @@ interface XtermBuffer {
 }
 
 export interface XtermTerminal {
+  readonly cols?: number;
+  readonly rows?: number;
   options: {
     fontSize: number;
     theme?: Record<string, unknown>;
@@ -37,6 +57,8 @@ export interface XtermTerminal {
   open(element: HTMLElement): void;
   focus(): void;
   dispose(): void;
+  onScroll?(callback: (top: number) => void): unknown;
+  scrollToLine?(line: number): void;
   onData(callback: (data: string) => void): void;
   attachCustomKeyEventHandler(callback: (event: KeyboardEvent) => boolean): void;
   loadAddon(addon: unknown): void;
@@ -48,7 +70,7 @@ interface XtermCtor {
 
 export interface FitAddonInstance {
   fit(): void;
-  proposeDimensions(): { cols: number } | undefined;
+  proposeDimensions(): { cols: number; rows?: number } | undefined;
 }
 
 interface FitAddonCtor {
@@ -72,6 +94,7 @@ export class TerminalElement extends LitElement {
   @property({ type: Object }) config: TerminalConfig = {};
   @property({ type: Boolean }) connected = false;
 
+  @state() private demo = false;
   private uid = ++instanceCount;
   private term: XtermTerminal | null = null;
   private fitAddon: FitAddonInstance | null = null;
@@ -98,6 +121,8 @@ export class TerminalElement extends LitElement {
     return this; // Render to light DOM to avoid shadow boundary issues with xterm
   }
 
+  private removeTerminalAccess: (() => void) | undefined;
+
   override connectedCallback() {
     super.connectedCallback();
     this.className = "provide-uterm";
@@ -106,7 +131,11 @@ export class TerminalElement extends LitElement {
 
   override disconnectedCallback() {
     super.disconnectedCallback();
-    this.dispose();
+    // A panel split reparents the element synchronously. Keep its transport
+    // and xterm alive unless the element actually left the document.
+    queueMicrotask(() => {
+      if (!this.isConnected) this.dispose();
+    });
   }
 
   override firstUpdated() {
@@ -116,7 +145,7 @@ export class TerminalElement extends LitElement {
   }
 
   override updated(changedProperties: PropertyValues) {
-    if (changedProperties.has('connected')) {
+    if (changedProperties.has("connected")) {
       this.updateStatus(this.connected);
     }
   }
@@ -130,12 +159,13 @@ export class TerminalElement extends LitElement {
   }
 
   private buildFrame(): import("lit").TemplateResult {
-    const title = (this.config.title || "Warp Agent Runtime Platform").toUpperCase();
-    const label = this.config.title || "Warp Agent Runtime Platform";
+    const title = (this.config.title || "uTerm").toUpperCase();
+    const label = this.config.title || "uTerm";
     return html`
       <div class="terminal-frame">
         <div class="frame-header">
-          <span class="frame-header-title">${title}</span>
+          <span class="frame-header-title">${label}</span>
+          <span class="frame-geometry" data-connection-info="1"></span>
           <div class="frame-status">
             <span class="status-dot" data-status-dot="1" role="status" aria-label="Connecting"></span>
             <span data-status-text="1">Connecting...</span>
@@ -145,6 +175,7 @@ export class TerminalElement extends LitElement {
         <div class="screen-inset">
           <div class="terminal-div" id="terminalDiv-${this.uid}"></div>
         </div>
+        ${this.demo && this.connected ? demoInput((text) => this.sendData(text)) : ""}
         <div class="frame-statusbar">
           <span>ANSI Terminal</span>
           <div class="frame-statusbar-right">
@@ -178,7 +209,7 @@ export class TerminalElement extends LitElement {
         <div class="loading" id="loadingScreen-${this.uid}">
           <div>
             <div class="loading-spinner"></div>
-            Initializing Terminal Connection...
+            Starting terminal…
           </div>
         </div>
       </div>
@@ -188,7 +219,9 @@ export class TerminalElement extends LitElement {
   private applySettingsToUi(): void {
     this.querySelectorAll(".theme-btn").forEach((node) => {
       if (node instanceof HTMLElement) {
-        node.classList.toggle("active", node.dataset.theme === this.settings.theme);
+        const selected = node.dataset.theme === this.settings.theme;
+        node.classList.toggle("active", selected);
+        node.setAttribute("aria-pressed", String(selected));
       }
     });
     this.q<HTMLInputElement>("setCols").value = String(this.settings.cols);
@@ -211,11 +244,7 @@ export class TerminalElement extends LitElement {
     saveSettings(this.settings);
     if (this.term !== null) {
       this.term.options.fontSize = this.settings.fontSize;
-      this.term.options.theme = {
-        ...(this.term.options.theme || {}),
-        background: this.settings.termBg,
-        cursorAccent: this.settings.termBg,
-      };
+      this.term.options.theme = this.terminalColors();
     }
     requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols));
   }
@@ -224,10 +253,28 @@ export class TerminalElement extends LitElement {
     const overlay = this.q<HTMLElement>("settingsOverlay");
     const panel = this.q<HTMLElement>("settingsPanel");
     const gear = this.q<HTMLButtonElement>("gearBtn");
+    const done = this.q<HTMLButtonElement>("closeSettings");
     const togglePanel = (open: boolean): void => {
       panel.classList.toggle("open", open);
       overlay.classList.toggle("open", open);
+      gear.setAttribute("aria-expanded", String(open));
+      const trigger = this.closest(".pane")?.querySelector<HTMLButtonElement>(".pane-preferences") ?? gear;
+      trigger.setAttribute("aria-expanded", String(open));
+      (open ? done : trigger).focus();
     };
+    done.addEventListener("click", () => togglePanel(false));
+    panel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        togglePanel(false);
+      } else if (event.key === "Tab") {
+        const last = this.q<HTMLInputElement>("fxGlow");
+        if (event.target === (event.shiftKey ? done : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : done).focus();
+        }
+      }
+    });
     gear.addEventListener("click", () => togglePanel(!panel.classList.contains("open")));
     overlay.addEventListener("click", () => togglePanel(false));
 
@@ -320,10 +367,32 @@ export class TerminalElement extends LitElement {
     if (this.fitAddon === null || this.term === null) return;
     const proposed = this.fitAddon.proposeDimensions();
     if (!proposed || proposed.cols <= 0) return;
-    if (proposed.cols < minCols) {
-      this.term.options.fontSize = Math.max(6, Math.floor((this.term.options.fontSize * proposed.cols) / minCols));
-    }
+    // A split can shrink the type. Restore it as space returns on zoom or close.
+    const scale = Math.min(proposed.cols / minCols, (proposed.rows ?? Infinity) / this.settings.rows);
+    const fitted = Math.floor(this.term.options.fontSize * scale);
+    const tiled = this.closest(".pane:not(.spotlight)") && !window.matchMedia?.("(max-width: 600px)").matches;
+    const size = Math.max(tiled ? 6 : 11, Math.min(this.settings.fontSize, fitted));
+    if (size !== this.term.options.fontSize) this.term.options.fontSize = size;
     this.fitAddon.fit();
+    this.updateGeometry();
+  }
+
+  private terminalColors() {
+    const background = this.settings.termBg;
+    const rgb = Number.parseInt(background.slice(1), 16);
+    const channel = (shift: number) => {
+      const value = ((rgb >> shift) & 255) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const light = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0) > 0.18;
+    return {
+      ...(light ? lightTerminalPalette : terminalPalette),
+      background,
+      foreground: light ? "#000000" : "#ffffff",
+      cursor: light ? "#07543f" : "#86efc1",
+      cursorAccent: background,
+      selectionBackground: light ? "#07543f44" : "#86efc144",
+    };
   }
 
   private createTerminal(): void {
@@ -338,15 +407,8 @@ export class TerminalElement extends LitElement {
     applyColors(this, this.settings.pageBg, this.settings.termBg);
 
     this.term = new window.Terminal({
-      theme: {
-        background: this.settings.termBg,
-        foreground: "#e2e8f0",
-        cursor: "#22c55e",
-        cursorAccent: this.settings.termBg,
-        selection: "rgba(34, 197, 94, 0.15)",
-        black: "#000000",
-      },
-      fontFamily: "'Fira Code', 'DejaVu Sans Mono', 'Consolas', monospace",
+      theme: this.terminalColors(),
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: this.settings.fontSize,
       fontWeight: "normal",
       letterSpacing: 0,
@@ -359,6 +421,7 @@ export class TerminalElement extends LitElement {
 
     const terminalDiv = this.q<HTMLElement>("terminalDiv");
     this.term.open(terminalDiv);
+    this.removeTerminalAccess = installTerminalAccess(terminalDiv, this.term);
     this.fitAddon = new window.FitAddon.FitAddon();
     this.term.loadAddon(this.fitAddon);
     requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols));
@@ -367,7 +430,8 @@ export class TerminalElement extends LitElement {
     this.resizeObserver = new ResizeObserver(() => this.fitWithMinCols(this.settings.cols));
     this.resizeObserver.observe(terminalDiv);
 
-    this.term.focus();
+    if (!this.closest(".pane")) this.term.focus();
+    this.term.onScroll?.(() => this.dispatchEvent(new Event("viewport-change")));
     this.term.onData((data) => this.handleTerminalInput(data));
 
     // Flush any WS frames that arrived while xterm was not yet ready. Do not
@@ -404,13 +468,23 @@ export class TerminalElement extends LitElement {
     this.querySelectorAll<HTMLElement>("[data-status-text='1']").forEach((text) => {
       text.textContent = statusText;
     });
+    this.updateGeometry();
+  }
+
+  private updateGeometry(): void {
     this.querySelectorAll<HTMLElement>("[data-connection-info='1']").forEach((info) => {
-      info.textContent = `${this.settings.cols}×${this.settings.rows}`;
+      info.textContent = `${this.term?.cols ?? this.settings.cols}×${this.term?.rows ?? this.settings.rows}`;
     });
   }
 
   private handleTerminalInput(data: string): void {
     if (!data || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (this.demo) editDemo(this, data);
+    else this.sendData(data);
+  }
+
+  private sendData(data: string): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
     // Encode as a control-channel data frame (type=input). Plain text without
     // DLE is wire-identical to encodeDataFrame, but framing keeps mixed
     // streams correct when keys contain DLE.
@@ -505,25 +579,28 @@ export class TerminalElement extends LitElement {
         // type=term as terminal data). Control frames carry hello/hijack_state
         // and also snapshot (and any type=term still sent as control JSON).
         if (frame.type === "data") {
+          this.demo = false;
           this.writeData(frame.data);
           continue;
         }
         const msg = frame.control;
         const mtype = typeof msg.type === "string" ? msg.type : "";
         if (mtype === "term") {
+          this.demo = false;
           const data = typeof msg.data === "string" ? msg.data : "";
           if (data) this.writeData(data);
         } else if (mtype === "snapshot") {
           const screen = typeof msg.screen === "string" ? msg.screen : "";
+          this.demo = isDemo(msg.prompt_detected, screen);
           // Soft reset + home, then paint screen (same as session-element),
           // then put the cursor where the live stream resumes from.
           this.writeData(SNAPSHOT_PREAMBLE);
           this.writeData(snapshotRows(screen));
           const restore = snapshotCursorRestore(screen, msg.cursor);
           if (restore) this.writeData(restore);
+        } else if (["presence_sync", "presence_update", "presence_leave", "control_transfer"].includes(mtype)) {
+          this.config.onPresenceMessage?.(msg);
         }
-        // hello / hijack_state / presence / etc. — intentionally ignored here;
-        // this widget is terminal-only (no chrome).
       }
     };
     ws.onclose = (event?: CloseEvent) => {
@@ -586,6 +663,46 @@ export class TerminalElement extends LitElement {
     this.term.write(data);
   }
 
+  public viewport() {
+    const active = this.term?.buffer.active;
+    const rows = this.term?.rows;
+    if (!active || !rows) return null;
+    const top = active.viewportY ?? active.baseY;
+    return { top, rows, total: active.baseY + rows };
+  }
+
+  public publishDesktopPin(pin: { desktop: string; x: number; y: number } | null) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encodeWsFrame({ type: "presence_update", pin }));
+  }
+
+  public publishViewport(visible: boolean) {
+    const v = this.viewport();
+    if (!v || this.ws?.readyState !== WebSocket.OPEN) return;
+    const range = visible ? [v.top / v.total, (v.top + v.rows) / v.total] : [0, 0];
+    this.ws.send(
+      encodeWsFrame({
+        type: "presence_update",
+        scroll_line: range[0],
+        scroll_range: range,
+        total_lines: visible ? v.total : 0,
+      }),
+    );
+  }
+
+  public moveViewport(line: number) {
+    this.term?.scrollToLine?.(line);
+  }
+
+  public viewportText(): string {
+    if (!this.term) return "";
+    const active = this.term.buffer.active;
+    const start = active.viewportY ?? active.baseY;
+    return Array.from(
+      { length: this.term.rows ?? 0 },
+      (_, i) => active.getLine(start + i)?.translateToString(true) ?? "",
+    ).join("\n");
+  }
+
   public getBufferText(maxLines = 200): string {
     if (!this.term) return "";
     const active = this.term.buffer.active;
@@ -604,6 +721,8 @@ export class TerminalElement extends LitElement {
   }
 
   public dispose(): void {
+    this.removeTerminalAccess?.();
+    this.removeTerminalAccess = undefined;
     this.disconnect();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

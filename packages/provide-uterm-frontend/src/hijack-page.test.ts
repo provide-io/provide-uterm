@@ -22,6 +22,7 @@ function setupDom(): void {
     <select id="demo-mode"><option value="hijack">Hijack</option><option value="open">Open</option></select>
     <div id="demo-session-status"></div>
     <div id="demo-session-note"></div>
+    <div id="demo-commands" hidden></div>
     <button id="demo-apply">Apply</button>
     <button id="demo-reset">Reset</button>
   `;
@@ -92,6 +93,8 @@ describe("hijack-page module", () => {
     );
     await import("./hijack-page.js");
     expect((document.querySelector("uterm-session") as any).config.workerId).toBe("custom-worker");
+    await (window as any).demoHijack.loadSession();
+    expect(document.getElementById("demo-commands")?.hidden).toBe(true);
   });
 
   it("exposes demoHijack on window with all methods", async () => {
@@ -144,6 +147,7 @@ describe("hijack-page module", () => {
     await new Promise((r) => setTimeout(r, 20));
     const statusEl = document.getElementById("demo-session-status")!;
     expect(statusEl.textContent).toContain("Test Session");
+    expect(document.getElementById("demo-commands")?.hidden).toBe(false);
     expect(statusEl.classList.contains("error")).toBe(false);
   });
 
@@ -191,6 +195,7 @@ describe("hijack-page module", () => {
     await demoHijack.applyMode();
     // Called for: initial loadSession + applyMode POST + loadSession after apply
     expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(document.getElementById("demo-session-note")?.textContent).toContain("Everyone can type");
   });
 
   it("applyMode shows error on failure", async () => {

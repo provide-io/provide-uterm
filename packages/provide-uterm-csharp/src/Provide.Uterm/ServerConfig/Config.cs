@@ -536,7 +536,7 @@ public sealed class UtermServerConfig
     public static SessionDefinition DefaultShellSession() => new()
     {
         SessionId = "provide-shell",
-        DisplayName = "Provide Shell",
+        DisplayName = "uTerm Shell",
         ConnectorType = "shell",
         InputMode = "open",
         AutoStart = true,

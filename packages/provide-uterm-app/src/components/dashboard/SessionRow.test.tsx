@@ -84,14 +84,14 @@ describe("SessionRow", () => {
     render(
       <SessionRow session={makeSession({ recordingEnabled: true })} bootstrap={BOOTSTRAP} />,
     );
-    expect(screen.getByText("rec")).toBeInTheDocument();
+    expect(screen.getByText("Recording")).toBeInTheDocument();
   });
 
   it("does not show rec badge when recording is disabled", () => {
     render(
       <SessionRow session={makeSession({ recordingEnabled: false })} bootstrap={BOOTSTRAP} />,
     );
-    expect(screen.queryByText("rec")).toBeNull();
+    expect(screen.queryByText("Recording")).toBeNull();
   });
 
   it("shows visibility badge for non-public sessions", () => {
@@ -108,18 +108,18 @@ describe("SessionRow", () => {
     expect(screen.queryByText("public")).toBeNull();
   });
 
-  it("shows Shared mode for open input", () => {
+  it("shows Everyone can type for open input", () => {
     render(
       <SessionRow session={makeSession({ inputMode: "open" })} bootstrap={BOOTSTRAP} />,
     );
-    expect(screen.getByText(/Shared mode/)).toBeInTheDocument();
+    expect(screen.getByText(/Everyone can type/)).toBeInTheDocument();
   });
 
-  it("shows Exclusive mode for hijack input", () => {
+  it("shows One person at a time for hijack input", () => {
     render(
       <SessionRow session={makeSession({ inputMode: "hijack" })} bootstrap={BOOTSTRAP} />,
     );
-    expect(screen.getByText(/Exclusive mode/)).toBeInTheDocument();
+    expect(screen.getByText(/One person at a time/)).toBeInTheDocument();
   });
 
   it("shows error text in meta when lastError is set", () => {
@@ -132,25 +132,25 @@ describe("SessionRow", () => {
     expect(screen.getByText(/connection reset/)).toBeInTheDocument();
   });
 
-  it("renders Operate link with correct href", () => {
+  it("renders Manage link with correct href", () => {
     render(<SessionRow session={makeSession()} bootstrap={BOOTSTRAP} />);
-    const link = screen.getByText("Operate");
+    const link = screen.getByText("Manage");
     expect(link).toHaveAttribute("href", "/app/operator/s1");
   });
 
-  it("renders View link when connected", () => {
+  it("renders Open link when connected", () => {
     render(
       <SessionRow session={makeSession({ connected: true })} bootstrap={BOOTSTRAP} />,
     );
-    const link = screen.getByText("View");
+    const link = screen.getByText("Open");
     expect(link).toHaveAttribute("href", "/app/session/s1");
   });
 
-  it("does not render View link when disconnected", () => {
+  it("does not render Open link when disconnected", () => {
     render(
       <SessionRow session={makeSession({ connected: false })} bootstrap={BOOTSTRAP} />,
     );
-    expect(screen.queryByText("View")).toBeNull();
+    expect(screen.queryByText("Open")).toBeNull();
   });
 
   it("renders Replay link when recording is available", () => {
@@ -174,9 +174,19 @@ describe("SessionRow", () => {
     expect(screen.queryByText("Replay")).toBeNull();
   });
 
-  it("calls restart when Restart button is clicked", () => {
+  it("restarts only after explicit confirmation", () => {
     render(<SessionRow session={makeSession()} bootstrap={BOOTSTRAP} />);
     fireEvent.click(screen.getByText("Restart"));
+    expect(restartMock).not.toHaveBeenCalled();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    expect(cancel).toHaveAccessibleDescription(/This interrupts the session/);
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Restart Dev Session" })).toHaveFocus();
+    fireEvent.click(screen.getByText("Restart"));
+    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(screen.getByText("Restart"));
+    fireEvent.click(screen.getByText("Confirm restart"));
     expect(restartMock).toHaveBeenCalledWith("s1");
   });
 
@@ -187,7 +197,7 @@ describe("SessionRow", () => {
         bootstrap={BOOTSTRAP}
       />,
     );
-    const link = screen.getByText("Operate");
+    const link = screen.getByText("Manage");
     expect(link).toHaveAttribute("href", "/app/operator/has%20spaces");
   });
 });

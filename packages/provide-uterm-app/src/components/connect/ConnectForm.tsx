@@ -3,25 +3,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { quickConnect } from "../../api/sessions";
-import type { AppBootstrap } from "../../api/types";
-import { saveRecent } from "./ConnectPage";
+import type { AppBootstrap, QuickConnectPayload } from "../../api/types";
+import { saveRecent, type RecentConnection } from "./ConnectPage";
 import styles from "./ConnectPage.module.css";
 
 interface ConnectFormProps {
   bootstrap: AppBootstrap;
+  preset?: RecentConnection;
 }
 
-export function ConnectForm({ bootstrap: _bootstrap }: ConnectFormProps) {
-  const [connType, setConnType] = useState("telnet");
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState("23");
+export function ConnectForm({ preset }: ConnectFormProps) {
+  const requested = new URLSearchParams(window.location.search).get("transport");
+  const [connType, setConnType] = useState(preset?.transport ?? (requested === "shell" || requested === "telnet" ? requested : "ssh"));
+  const [host, setHost] = useState(preset?.host ?? "");
+  const [port, setPort] = useState(preset?.port.toString() ?? (connType === "ssh" ? "22" : "23"));
+  const hostField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (preset) hostField.current?.focus();
+  }, [preset]);
   const [portEdited, setPortEdited] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [recording, setRecording] = useState(true);
-  const [autoReconnect, setAutoReconnect] = useState(false);
+  const [remember, setRemember] = useState(!!preset);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -29,6 +35,8 @@ export function ConnectForm({ bootstrap: _bootstrap }: ConnectFormProps) {
 
   function handleTypeChange(value: string) {
     setConnType(value);
+    setPassword("");
+    setError("");
     if (!portEdited) {
       setPort(value === "telnet" ? "23" : "22");
     }
@@ -41,25 +49,32 @@ export function ConnectForm({ bootstrap: _bootstrap }: ConnectFormProps) {
       setError(`Host is required for ${connType.toUpperCase()} connections.`);
       return;
     }
+    if (needsHost && /[\s/@?#]/.test(host.trim())) {
+      setError("Enter a hostname or IP address. Leave out the protocol and credentials.");
+      return;
+    }
+    const portNumber = Number(port);
+    if (needsHost && (!/^\d+$/.test(port) || portNumber < 1 || portNumber > 65535)) {
+      setError("Enter a port from 1 to 65535.");
+      return;
+    }
     setSubmitting(true);
     try {
-      const payload: Record<string, unknown> = { connector_type: connType };
+      const payload: QuickConnectPayload & { recording_enabled?: boolean } = { connector_type: connType };
       if (needsHost) {
         payload.host = host.trim();
-        payload.port = parseInt(port, 10) || (connType === "telnet" ? 23 : 22);
+        payload.port = portNumber;
       }
       if (connType === "ssh") {
         if (username.trim()) payload.username = username.trim();
         if (password) payload.password = password;
       }
       if (recording) payload.recording_enabled = true;
-      if (autoReconnect) payload.auto_start = true;
-      // biome-ignore lint/suspicious/noExplicitAny: quickConnect payload
-      const result = await quickConnect(payload as any);
-      if (needsHost) {
+      const result = await quickConnect(payload);
+      if (needsHost && remember) {
         saveRecent({
           host: host.trim(), transport: connType,
-          port: parseInt(port, 10) || 23, lastUsed: new Date().toISOString(),
+          port: portNumber, lastUsed: new Date().toISOString(),
         });
       }
       window.location.href = result.url;
@@ -73,26 +88,32 @@ export function ConnectForm({ bootstrap: _bootstrap }: ConnectFormProps) {
     <form onSubmit={(e) => void handleSubmit(e)}>
       <div className={styles.formGrid}>
         <label>
-          <span className="form-label">Host</span>
-          <input type="text" value={needsHost ? host : "(local)"}
-            onChange={needsHost ? (e) => setHost(e.target.value) : undefined}
-            placeholder="bbs.example.com" disabled={!needsHost} readOnly={!needsHost} />
-        </label>
-        <label>
           <span className="form-label">Transport</span>
           <select value={connType} onChange={(e) => handleTypeChange(e.target.value)}>
-            <option value="telnet">telnet</option>
-            <option value="ssh">ssh</option>
-            <option value="shell">shell</option>
+            <option value="telnet">Telnet</option>
+            <option value="ssh">SSH</option>
+            <option value="shell">uTerm Shell</option>
           </select>
         </label>
         <label>
+          <span className="form-label">Host</span>
+          <input ref={hostField} type="text" autoCapitalize="none" spellCheck={false} value={needsHost ? host : "Built-in demo"}
+            onChange={needsHost ? (e) => setHost(e.target.value) : undefined}
+            placeholder="server.example.com" disabled={!needsHost} readOnly={!needsHost} />
+        </label>
+        <label>
           <span className="form-label">Port</span>
-          <input type="text" value={port}
+          <input type="text" inputMode="numeric" value={port}
             onChange={(e) => { setPort(e.target.value); setPortEdited(true); }}
-            placeholder="23" disabled={!needsHost} />
+            placeholder={connType === "telnet" ? "23" : "22"} disabled={!needsHost} />
         </label>
       </div>
+
+      <p className={styles.hint}>
+        {connType === "ssh" ? "Connect from the uTerm server to a remote machine. Use your account on that machine." :
+          connType === "telnet" ? "Telnet sends data in plain text. Only use it on a trusted network." :
+          "Try uTerm commands in a private demo session. This shell cannot run system commands."}
+      </p>
 
       {connType === "ssh" && (
         <div className="ssh-grid">
@@ -110,19 +131,22 @@ export function ConnectForm({ bootstrap: _bootstrap }: ConnectFormProps) {
       <div className={styles.formRow}>
         <label className="checkbox-label">
           <input type="checkbox" checked={recording} onChange={(e) => setRecording(e.target.checked)} className="checkbox-input" />
-          Record session
+          Request recording
         </label>
-        <label className="checkbox-label ml-16">
-          <input type="checkbox" checked={autoReconnect} onChange={(e) => setAutoReconnect(e.target.checked)} className="checkbox-input" />
-          Auto-reconnect
-        </label>
+        {needsHost && (
+          <label className="checkbox-label">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="checkbox-input" />
+            Remember host on this device
+          </label>
+        )}
         <div className="flex-spacer" />
         <button type="submit" disabled={submitting} className="btn-primary btn-connect">
           {submitting ? "Connecting…" : "Connect"}
         </button>
       </div>
 
-      {error && <div className="error-text mt-8">{error}</div>}
+      {!recording && <p className={styles.hint}>The server’s default recording policy will apply. It may still record this session.</p>}
+      {error && <div role="alert" className="error-text mt-8">{error}</div>}
     </form>
   );
 }

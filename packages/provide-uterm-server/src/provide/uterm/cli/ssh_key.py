@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""``uterm ssh-key`` — the keys you log in with through an SSH gateway.
+"""``uterm ssh-key`` — manage SSH login keys.
 
 Example::
 
@@ -136,7 +136,7 @@ def _day(seconds: float) -> str:
 
 def add_ssh_key_subcommand(sub: Any) -> None:
     """Register ``ssh-key`` with ``add``, ``list`` and ``remove``."""
-    key_p = sub.add_parser("ssh-key", help="the keys you log in with through an SSH gateway")
+    key_p = sub.add_parser("ssh-key", help="manage SSH login keys")
     action = key_p.add_subparsers(dest="ssh_key_command", metavar="ACTION")
     action.required = True
 

@@ -32,7 +32,7 @@ def _navigate(page: Page, base_url: str, worker_id: str) -> None:
 
 
 def _hijack_btn(page: Page) -> object:
-    return page.get_by_role("button", name="Hijack")
+    return page.get_by_role("button", name="Take control")
 
 
 def _release_btn(page: Page) -> object:
@@ -54,7 +54,7 @@ def _wait_connected(page: Page, timeout: int = 5000) -> None:
 def _wait_hijacked_by_me(page: Page, timeout: int = 5000) -> None:
     wait_for_state(
         page,
-        "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked (you)')",
+        "() => window.__deepQuery('#statustext')?.textContent?.includes('You have control')",
         timeout=timeout,
     )
 
@@ -77,7 +77,7 @@ def _wait_settled_after_reconnect(page: Page, timeout: int = 15000) -> str:
         page,
         """() => {
             const st = window.__deepQuery('#statustext')?.textContent || '';
-            if (st !== 'Connected (watching)' && st !== 'Hijacked (you)') {
+            if (st !== 'Connected (watching)' && st !== 'You have control') {
                 window.__settleStatus = null;
                 return false;
             }
@@ -100,7 +100,7 @@ def _wait_stable_state(page: Page, timeout: int = 10000) -> None:
         page,
         """() => {
             const st = window.__deepQuery('#statustext')?.textContent || '';
-            return st === 'Connected (watching)' || st === 'Hijacked (you)'
+            return st === 'Connected (watching)' || st === 'You have control'
                 || st === 'Offline' || st === 'Disconnected'
                 || st === 'Connected (shared)';
         }""",
@@ -158,7 +158,7 @@ class TestTabBackgroundedDuringHijack:
             # or gracefully released (heartbeat may or may not survive background)
             _wait_stable_state(page, timeout=10000)
             status = _status_text(page)
-            assert status in ("Connected (watching)", "Hijacked (you)", "Hijacked (other)"), (
+            assert status in ("Connected (watching)", "You have control", "Someone else has control"), (
                 f"Widget should recover after foregrounding, got: {status}"
             )
 
@@ -220,7 +220,7 @@ class TestRapidPageRefresh:
             # Verify the widget is functional whichever way it landed: an owner
             # must be able to release the lease it reclaimed, and the resulting
             # watcher must be able to acquire a fresh one.
-            if settled == "Hijacked (you)":
+            if settled == "You have control":
                 _release_btn(page).click()  # type: ignore[union-attr]
                 _wait_connected(page, timeout=10000)
             expect(_hijack_btn(page)).to_be_enabled(timeout=5000)  # type: ignore[union-attr]

@@ -28,7 +28,7 @@ def _navigate(page: Page, base_url: str, worker_id: str) -> None:
 
 
 def _hijack_btn(page: Page) -> object:
-    return page.get_by_role("button", name="Hijack")
+    return page.get_by_role("button", name="Take control")
 
 
 def _release_btn(page: Page) -> object:
@@ -36,6 +36,8 @@ def _release_btn(page: Page) -> object:
 
 
 def _input_field(page: Page) -> object:
+    if not page.locator("#inputfield").is_visible():
+        page.locator("#kbdtoggle").click()
     return page.locator("#inputfield")
 
 
@@ -58,7 +60,7 @@ def _wait_connected(page: Page, timeout: int = 5000) -> None:
 def _wait_hijacked_by_me(page: Page, timeout: int = 5000) -> None:
     wait_for_state(
         page,
-        "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked (you)')",
+        "() => window.__deepQuery('#statustext')?.textContent?.includes('You have control')",
         timeout=timeout,
     )
 
@@ -66,7 +68,7 @@ def _wait_hijacked_by_me(page: Page, timeout: int = 5000) -> None:
 def _wait_not_hijacked_by_me(page: Page, timeout: int = 5000) -> None:
     wait_for_state(
         page,
-        "() => !window.__deepQuery('#statustext')?.textContent?.includes('Hijacked (you)')",
+        "() => !window.__deepQuery('#statustext')?.textContent?.includes('You have control')",
         timeout=timeout,
     )
 
@@ -247,15 +249,15 @@ class TestThreeBrowserChurn:
             _hijack_btn(page_a).click()  # type: ignore[union-attr]
             _wait_hijacked_by_me(page_a)
 
-            # B and C should show "Hijacked (other)"
+            # B and C should show "Someone else has control"
             wait_for_state(
                 page_b,
-                "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked')",
+                "() => window.__deepQuery('#statustext')?.textContent?.includes('Someone else has control')",
                 timeout=5000,
             )
             wait_for_state(
                 page_c,
-                "() => window.__deepQuery('#statustext')?.textContent?.includes('Hijacked')",
+                "() => window.__deepQuery('#statustext')?.textContent?.includes('Someone else has control')",
                 timeout=5000,
             )
 
@@ -271,7 +273,7 @@ class TestThreeBrowserChurn:
 
             # A should still own hijack after C's departure
             status_a = _status_text(page_a)
-            assert "Hijacked (you)" in status_a, f"A should still own hijack after C leaves, got: {status_a}"
+            assert "You have control" in status_a, f"A should still own hijack after C leaves, got: {status_a}"
 
             # A sends more input
             _input_field(page_a).fill("after-crash\r")  # type: ignore[union-attr]

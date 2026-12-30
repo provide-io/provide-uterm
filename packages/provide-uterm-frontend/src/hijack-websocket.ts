@@ -12,7 +12,7 @@
 
 import { getLogger } from "@provide-io/telemetry";
 import { closeInfo, isFinalCloseCode } from "./connection-events.js";
-import { _RECONNECT_ANIM_FRAMES, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
+import { encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import type { HijackHandlers, HijackState } from "./hijack-state.js";
 import { whenClosed } from "./socket-refusal.js";
 
@@ -20,7 +20,6 @@ import { whenClosed } from "./socket-refusal.js";
 // subsequent attempts.
 const RECONNECT_DELAYS = [1, 2, 5, 10, 30] as const;
 const WAKING_TIMEOUT_MS = 10_000;
-const RECONNECT_ANIM_INTERVAL_MS = 80;
 // Throttle for outbound consumption ACKs: at most one ack per window, carrying
 // the cumulative bytes received so the DO can size its Tier-A backpressure
 // window (see docs/decisions/ard-cloudflare-backpressure.md).
@@ -130,36 +129,9 @@ export function startHeartbeat(state: HijackState): void {
   }, state.config.heartbeatInterval);
 }
 
-export function startReconnectAnim(state: HijackState): void {
-  if (state.reconnectAnimTimer || !state.term) return;
-  let i = 0;
-  state.reconnectAnimTimer = setInterval(() => {
-    if (!state.term) return;
-    const ch = _RECONNECT_ANIM_FRAMES[i % _RECONNECT_ANIM_FRAMES.length] ?? "⠋";
-    i++;
-    try {
-      state.term.write(`\x1b7\x1b[B\x1b[G\x1b[2;36m${ch}\x1b[0m\x1b8`);
-    } catch {
-      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: term.write failed during reconnect animation (best-effort)");
-    }
-  }, RECONNECT_ANIM_INTERVAL_MS);
-}
-
-export function stopReconnectAnim(state: HijackState): void {
-  if (!state.reconnectAnimTimer) return;
-  clearInterval(state.reconnectAnimTimer);
-  state.reconnectAnimTimer = null;
-  if (state.term) {
-    try {
-      state.term.write("\x1b7\x1b[B\x1b[G \x1b8");
-    } catch {
-      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: term.write failed clearing reconnect animation (best-effort)");
-    }
-  }
-}
-
 export function connectWs(state: HijackState, handlers: HijackHandlers): void {
   state.epoch++;
+  handlers.setStatus("warn", "Connecting…");
   // This connect supersedes any pending backoff reconnect.
   if (state.reconnectTimer) {
     clearTimeout(state.reconnectTimer);
@@ -200,7 +172,6 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
   ws.onopen = () => {
     if (ws !== state.ws) return; // stale handler — a newer socket replaced this one
     wasOpen = true;
-    stopReconnectAnim(state);
     state.reconnectAttempt = 0;
     state.wakingTimedOut = false;
     if (state.wakingTimer) clearTimeout(state.wakingTimer);
@@ -223,6 +194,7 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
   };
 
   ws.onmessage = (e: MessageEvent) => {
+    if (ws !== state.ws) return;
     try {
       const raw = typeof e.data === "string" ? (e.data as string) : String(e.data);
       // Count raw received bytes (pre-decode, matching the DO's per-frame
@@ -306,7 +278,6 @@ export function scheduleReconnect(state: HijackState, handlers: HijackHandlers):
   const delaySec = RECONNECT_DELAYS[Math.min(attempt, RECONNECT_DELAYS.length - 1)] ?? 30;
   state.reconnectAttempt = attempt + 1;
   handlers.setStatus("bad", `Reconnecting in ${delaySec}s…`);
-  startReconnectAnim(state);
   const epoch = state.epoch;
   state.reconnectTimer = setTimeout(() => {
     state.reconnectTimer = null;

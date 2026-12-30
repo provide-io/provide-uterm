@@ -120,3 +120,55 @@ describe("a private turn", () => {
     expect(sent.mock.calls.some((args) => args[0] === encodeWsFrame({ type: "input", data: "ignore" }))).toBe(false);
   });
 });
+
+describe("following a hosted collaborator", () => {
+  it("tracks only the selected user, detaches on local scroll and restores terminal focus", async () => {
+    const focus = vi.fn();
+    const scroll = vi.fn();
+    vi.stubGlobal("Terminal", class {
+      rows = 20;
+      buffer = { active: { length: 100 } };
+      focus = focus;
+      moved = (_top: number) => {};
+      onScroll(callback: (top: number) => void) { this.moved = callback; }
+      scrollToLine(line: number) { scroll(line); this.moved(line); }
+      onData() {}
+      open() {}
+      write() {}
+      dispose() {}
+    });
+    const ws = await connected(() => {});
+    const widget = element as UtermSessionElement;
+    const announce = vi.fn();
+    widget.addEventListener("uterm:scroll", announce);
+    const receive = (message: Record<string, unknown>) => ws.onmessage?.({ data: encodeWsFrame(message) });
+    receive({ type: "snapshot", screen: "hi" });
+    widget.terminalElement.dispatchEvent(new CustomEvent("deckmux:follow_view", {
+      detail: { userId: "a", name: "Mina", scrollLine: 0.35 },
+    }));
+    await widget.updateComplete;
+    expect(widget.shadowRoot?.textContent).toContain("Following Mina");
+    expect(scroll).toHaveBeenCalledWith(35);
+    receive({ type: "presence_update", user_id: "a", scroll_line: 0.4 });
+    expect(scroll).toHaveBeenLastCalledWith(40);
+    expect(announce).not.toHaveBeenCalled();
+    widget.terminalElement.dispatchEvent(new WheelEvent("wheel"));
+    await widget.updateComplete;
+    expect(widget.shadowRoot?.textContent).toContain("40 lines above live");
+    receive({ type: "presence_update", user_id: "a", scroll_line: 0.5 });
+    expect(scroll).toHaveBeenCalledTimes(2);
+    focus.mockClear();
+    widget.shadowRoot?.querySelector<HTMLButtonElement>("#returnlive")?.click();
+    await widget.updateComplete;
+    expect(focus).toHaveBeenCalledOnce();
+    expect(widget.shadowRoot?.querySelector("#returnlive")).toBeNull();
+    expect(announce).toHaveBeenCalledOnce();
+    widget.terminal?.scrollToLine?.(30);
+    await widget.updateComplete;
+    const escapeKey = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true });
+    expect(widget.terminalElement.dispatchEvent(escapeKey())).toBe(true);
+    const live = widget.shadowRoot?.querySelector("#returnlive");
+    expect(live?.dispatchEvent(escapeKey())).toBe(false);
+    expect(scroll).toHaveBeenLastCalledWith(100);
+  });
+});
