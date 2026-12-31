@@ -362,6 +362,33 @@ fn old_recordings_are_deleted() {
     sweeps::delete_recordings(&dir.path().join("absent"), 0.0, now, &HashSet::new());
 }
 
+#[tokio::test]
+async fn only_enabled_local_retention_removes_recording_files() {
+    use crate::serverconfig::RecordingStoreType::{Local, Memory, Null};
+
+    for (store, retention_s, keep) in [
+        (Local, 0, true),
+        (Memory, 60, true),
+        (Null, 60, true),
+        (Local, 60, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stopped.jsonl");
+        fs::File::create(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(120))
+            .unwrap();
+        let recording = |config: &mut UtermServerConfig| {
+            config.recording.store_type = store;
+            config.recording.retention_s = retention_s;
+            config.recording.directory = dir.path().to_owned();
+        };
+        let fixture = fixture(recording, |_| {}, |builder| builder);
+        sweeps::recordings(fixture.state.clone()).await;
+        assert_eq!(path.try_exists().unwrap(), keep, "{store:?} {retention_s}");
+    }
+}
+
 /// The reference's corpus of what retention takes, and what it leaves because
 /// somebody still writes it.
 #[tokio::test]
