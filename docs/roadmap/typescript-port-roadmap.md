@@ -3,7 +3,9 @@ SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reser
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# TypeScript port roadmap
+# TypeScript port history and runtime status
+
+[Roadmap](README.md) · [Node route inventory](../protocol/typescript.md#node-route-inventory) · [Worker comparison](../cloudflare-divergence-matrix.md)
 
 The [Node server](../../packages/provide-uterm-ts/README.md#the-server) is
 one of the five hosted servers in this checkout. The package also includes
@@ -26,7 +28,7 @@ exercise registration, gateway redirects, inspection and watch controls.
 See the [package workflow](../../packages/provide-uterm-ts/README.md#compatibility-contract)
 and the [corpus drift check](../../.ci/check_goldens.sh) for all five ports.
 
-Definition of done for a module:
+The original module acceptance criteria were as follows.
 
 1. A `testdata/gen_<name>_golden.py` generator recording CPython behaviour.
 2. Tests written against a throwing stub and observed failing on behaviour.
@@ -119,7 +121,9 @@ entry stays independent of the DOM. The [React application](../../packages/provi
 and [Lit widgets](../../packages/provide-uterm-frontend/README.md) live
 in their own workspaces.
 
-## Module status
+## Historical module milestones
+
+These rows track the initial implementation of individual libraries. For current server support use the [route inventory](../protocol/typescript.md#node-route-inventory).
 
 Ordered bottom-up by dependency. The Python column names the reference
 module; the Go column names the sibling package for cross-checking.

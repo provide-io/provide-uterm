@@ -1,14 +1,11 @@
-# Specification: Exponential-Backoff Reconnection Strategy
+# Browser reconnect delays
 
-> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+**Proposal** · [Roadmap](README.md)
 
-## Overview
-When a websocket connection drops, the frontend client attempts to reconnect. Without a properly jittered exponential backoff, a massive regional drop could result in all clients attempting to reconnect simultaneously, creating a thundering herd that overwhelms the backend.
+The [control socket](../../packages/provide-uterm-frontend/src/hijack-websocket.ts)
+waits 1, 2, 5, 10 and then 30 seconds between attempts. It repeats the last
+delay and lets the user retry immediately.
 
-## Requirements
-- Replace the current static retry interval with a formula: `delay = min(base_delay * (2 ^ attempt) + jitter, max_delay)`.
-- Ensure reconnect logic resets its attempt counter upon a successful stable connection.
-- Visually indicate the reconnect countdown to the user in the UI.
-
-## Scope
-- `packages/provide-uterm-app/src/hooks/useTerminal.ts` (or equivalent client connection logic).
+Evaluate adding jitter to spread reconnect attempts across time. Define when
+a stable connection resets the schedule. Use a controlled clock to check the
+countdown, cancellation and manual retry without depending on wall time.

@@ -1,14 +1,12 @@
-# Specification: Tunnels Endpoint Rate Limiting
+# Tunnel creation quotas
 
-> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+**Proposal** · [Roadmap](README.md)
 
-## Overview
-The `/api/tunnels` endpoints are responsible for provisioning new external connections. This is a computationally and network-heavy operation. Without explicit rate limits, an attacker could volumetrically exhaust infrastructure resources (DoS).
+The [tunnel protocol](../protocol/tunnels.md) documents registration and
+message limits. This proposal concerns how often a caller can create tunnels
+with `POST /api/tunnels`.
 
-## Requirements
-- Implement a token-bucket or fixed-window rate limiter on tunnel provisioning routes.
-- Return HTTP 429 (Too Many Requests) when thresholds are exceeded.
-- Provide configurable limit tiers based on user roles or IP address reputation.
-
-## Scope
-- FastAPI endpoints for tunnels. Cloudflare Worker routing rules.
+Define how to identify callers, how to scope quotas across tenants, and when a
+quota resets. Decide between a token bucket and a fixed window. Test the
+allowed request, an HTTP 429 response and recovery after the window in each
+runtime that supports registration.

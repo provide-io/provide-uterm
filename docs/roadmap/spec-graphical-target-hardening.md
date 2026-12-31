@@ -1,34 +1,12 @@
-# Specification: Graphical Target Hardening
+# Graphical target policies
 
-> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+**Proposal** · [Roadmap](README.md)
 
-## Overview
-
-A graphical target points the server at a remote console (`memory`, `rfb`,
-`litevirt`). Today `graphical.Definition` describes *where* to connect —
-protocol, endpoint, dimensions, secret refs — but carries no policy about
-*whether* that connection is allowed, how far it may be trusted, or how much it
-may allocate. Once a target is created, the server will dial whatever endpoint
-it names and accept whatever the far side sends.
-
-That leaves three gaps:
-
-- **Egress.** A target endpoint is operator-supplied and reaches the network
-  from inside the server. Nothing constrains it to an expected range, so a
-  target is an SSRF primitive against anything the server can route to.
-- **Resource bounds.** RFB and litevirt framebuffer geometry, rectangle counts
-  and clipboard payloads arrive from the *remote* side. Nothing caps them, so a
-  hostile or faulty console can drive allocation.
-- **Transport trust.** `ca_secret_ref` / `client_cert_secret_ref` /
-  `client_key_secret_ref` exist on the model, but there is no field saying
-  whether TLS is required, and no expected server name to verify against, so the
-  refs have no policy to apply.
-
-An abandoned branch (`fix/architecture-security-remediation`, archived as
-`archive/graphical-target-hardening`) modelled and validated all of this but
-**never enforced any of it** — no dial path in `vnc/`, `transports/` or
-`graphical/` ever read the fields. This spec recovers that design and states the
-enforcement work the branch did not do.
+The [Go target model](../../packages/provide-uterm-go/graphical/target.go)
+describes memory, RFB and litevirt targets. It includes endpoint validation
+and certificate references. The design below proposes common connection
+policies across connectors. Each policy needs a test at the point where the
+connector enforces it.
 
 ## Requirements
 
@@ -106,18 +84,8 @@ matters:
 4. Gate attach on `minimum_role` in the graphical REST handlers alongside the
    existing capability + tenant-scope check.
 
-## Non-goals
+## Verification
 
-Persisting these fields is not the deliverable. The archived branch proved that a
-schema which stores security intent without an enforcement point reads as
-protection while providing none — the fields were populated, validated and
-written to SQLite, and every connection ignored them. Any increment here should
-land a field **and** its check together, or not at all.
-
-## References
-
-- `archive/graphical-target-hardening` — the archived branch (local-only tag;
-  `serverconfig/graphical.go` holds the original field definitions and
-  validation).
-- `23d2f1ea` — canonical graphical-target registry + multi-tenancy.
-- `f7338bed` — control-plane persistence for runtime targets.
+Pair each setting with a test of its observable effect during connection,
+attachment or frame handling. A configuration round trip verifies storage
+only. Document supported connectors individually in the [runtime comparison](../protocol-matrix.md).

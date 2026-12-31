@@ -23,7 +23,7 @@ to click through a graphical app or check what an automation did on screen.
 
 Hosted servers and SDKs are available in Rust, Python, Go, C# and TypeScript.
 
-[Compare servers and SDKs](docs/protocol-matrix.md) · [Documentation by task](docs/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
+[Compare servers and SDKs](docs/protocol-matrix.md) · [Documentation by task](docs/README.md) · [Roadmap](docs/roadmap/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
 
 ## How a session works
 

@@ -1,13 +1,11 @@
-# Specification: Authz LRU Cache & Circuit Breaker
+# Authorization caching and upstream availability
 
-> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+**Proposal** · [Roadmap](README.md)
 
-## Overview
-Authentication and Authorization (such as fetching external JWKS or validating session tokens) currently rely on synchronous upstream network requests. During an upstream outage or an "auth storm" (thundering herd of reconnecting clients), this can exhaust limits or cascade failures.
+The [Python key resolver](../../packages/provide-uterm-server/src/provide/uterm/server/jwks.py)
+caches signing keys and limits upstream refreshes. A cached key does not grant a session permission.
 
-## Requirements
-- Implement an in-memory LRU cache for short-lived (e.g., 60-second) caching of successfully validated tokens.
-- Add a circuit-breaker mechanism: if the upstream identity provider throws consecutive 5xx errors, gracefully fall back or explicitly reject connections without waiting for timeouts.
-
-## Scope
-- Impacts the JWT validation routines in both FastAPI (`auth/jwt.py`) and Cloudflare Workers middleware.
+The original proposal suggested a short-lived cache for validated tokens and a
+circuit breaker for repeated provider failures. Before choosing either, measure
+provider calls and define how expiry, revocation and tenant changes affect every
+cached decision. Verify that an unavailable provider cannot expand access.

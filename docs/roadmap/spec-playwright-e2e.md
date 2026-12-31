@@ -1,14 +1,12 @@
-# Specification: Playwright E2E Automation Suite
+# Playwright browser testing
 
-> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+**Implemented** · [Roadmap](README.md)
 
-## Overview
-While the project has high unit and integration coverage, an end-to-end (E2E) UI testing framework is needed to catch visual regressions, DOM layout issues, and full-stack orchestration bugs (e.g., typing in the browser -> websocket -> DO -> PTY -> broadcast back to browser).
+[Browser tests](../../packages/provide-uterm/tests/playwright/) run in
+[continuous integration](../../.github/workflows/ci.yml). The original proposal
+to introduce Playwright is complete. Extend the existing suites for new
+session, terminal and approval behavior.
 
-## Requirements
-- Integrate Playwright into the testing CI pipeline.
-- Create core smoke tests for the primary "happy paths" (session creation, terminal interaction, approval flows).
-- Ensure E2E tests run against a localized stack (using miniflare/workerd and a local fastapi instance).
-
-## Scope
-- Add a new `tests/e2e/` package/directory.
+See the [testing guide](../TESTING.md) for running checks. A test against a
+hosted server establishes behavior for that backend. Worker tests have their
+own runtime and [support boundaries](../cloudflare-divergence-matrix.md).

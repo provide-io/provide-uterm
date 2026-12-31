@@ -1,5 +1,9 @@
 # Feature roadmap
 
+[All proposals and their status](README.md) · [Compare runtimes](../protocol-matrix.md)
+
+The open proposals are durable command approvals, generated recording chapters and summaries, and a fleet console. The sections below explain which parts already work.
+
 This page describes the five hosted servers (Python, Go, C#, Rust and
 TypeScript) and the Python and TypeScript Cloudflare Workers. Use the
 [protocol matrix](../protocol-matrix.md) and [parity labels](../parity-labels.md)
@@ -46,6 +50,6 @@ and [authorization rules](../security-language-parity.md#fan-out-authorization-a
 
 ## Related plans and verification
 
-- [TypeScript port roadmap](typescript-port-roadmap.md)
+- [TypeScript port history and runtime status](typescript-port-roadmap.md)
 - [Design proposals](../design/README.md) and [architecture decisions](../decisions/README.md)
 - [Test guide](../TESTING.md) and [cross-backend conformance](../decisions/ard-cross-backend-conformance-testing.md)
