@@ -329,6 +329,21 @@ async fn ended_capture_sessions_are_kept_for_their_days() {
 }
 
 #[test]
+fn recordings_expire_at_the_retention_cutoff() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("recording.jsonl");
+    fs::write(&path, b"{}\n").unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let cutoff = modified + Duration::from_secs(60);
+    let before = cutoff - Duration::from_nanos(1);
+
+    sweeps::delete_recordings(dir.path(), 60.0, before, &HashSet::new());
+    assert!(path.try_exists().unwrap());
+    sweeps::delete_recordings(dir.path(), 60.0, cutoff, &HashSet::new());
+    assert!(!path.try_exists().unwrap());
+}
+
+#[test]
 fn old_recordings_are_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let files = ["old.jsonl", "new.jsonl", "old.txt"].map(|name| dir.path().join(name));
