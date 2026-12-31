@@ -156,7 +156,7 @@ async fn doctor_json_reports_a_busy_port_without_failing() {
             .zip(["runtime", "pty", "server", "frontend", "port", "dev-token"])
     {
         assert_eq!(check["name"], name);
-        assert!(!check["message"].as_str().unwrap().is_empty());
+        assert_ne!(check["message"].as_str().unwrap(), "");
         assert!(matches!(check["status"].as_str(), Some("PASS" | "WARN")));
     }
     assert_eq!(checks[4]["status"], "WARN");
