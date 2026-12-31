@@ -15,7 +15,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from provide.uterm.server.connector_secrets import display_url
 
@@ -142,6 +142,12 @@ async def _run_listen(gateway: TelnetWsGateway, ws_url: str, bind: str, port: in
 
 class _HelpParser(argparse.ArgumentParser):
     """Apply color after wrapping so escape sequences never affect alignment."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # Keep argparse's own styling out of the text we wrap and color below.
+        if sys.version_info >= (3, 14):
+            kwargs["color"] = False
+        super().__init__(*args, **kwargs)
 
     def print_help(self, file: SupportsWrite[str] | None = None) -> None:
         target = sys.stdout if file is None else file

@@ -30,7 +30,7 @@ public sealed class CliCommandsTests : IDisposable
         return (Root.Execute(args, o, e), o.ToString().ReplaceLineEndings("\n"), e.ToString().ReplaceLineEndings("\n"));
     }
 
-    private static readonly string[] Names = ["proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "gateway", "ssh-key", "server"];
+    private static readonly string[] Names = ["server", "share", "tunnel", "inspect", "watch", "gateway", "ssh-key", "proxy", "listen", "audit"];
 
     [Fact]
     public void Help_lists_the_commands_and_each_has_its_own()
@@ -86,7 +86,7 @@ public sealed class CliCommandsTests : IDisposable
 
     [Theory]
     [InlineData("", "uterm", "the following arguments are required: COMMAND")]
-    [InlineData("help", "uterm", "argument COMMAND: invalid choice: 'help' (choose from proxy, listen, share, tunnel, inspect, watch, audit, gateway, ssh-key, server)")]
+    [InlineData("help", "uterm", "argument COMMAND: invalid choice: 'help' (choose from server, share, tunnel, inspect, watch, gateway, ssh-key, proxy, listen, audit)")]
     [InlineData("--url x", "uterm", "unrecognized arguments: --url")]
     [InlineData("proxy", "uterm proxy", "the following arguments are required: HOST, PORT")]
     [InlineData("proxy h x", "uterm proxy", "argument PORT: invalid int value: 'x'")]
