@@ -4,7 +4,9 @@ All notable changes to provide-uterm are documented in this file.
 
 ## [Unreleased]
 
-## [0.7.0]
+## [0.7.0] — 2026-12-31
+
+Release candidate prepared on this date. Publication is pending.
 
 ### Added
 
