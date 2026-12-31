@@ -485,17 +485,9 @@ def color_server() -> Generator[str, None, None]:
 
 
 # ---------------------------------------------------------------------------
-# spinner_server fixture
-#
-# Lives here rather than in test_reconnect_spinner.py because test_recovery.py
-# needs it too, and a fixture defined in a test module is invisible to its
-# siblings: test_hostile_client_disconnect_recovers errored at setup with
-# "fixture 'spinner_server' not found" and had never once run.
-# ---------------------------------------------------------------------------
-
-
+# Both test_reconnect and test_recovery use this session fixture.
 @pytest.fixture(scope="session")
-def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
+def reconnect_server() -> Generator[tuple[str, TermHub | None], None, None]:
     """Session-scoped server whose test page injects a mock xterm Terminal.
 
     Dual-mode (same contract as hijack_server):
@@ -504,7 +496,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
     """
     import os
 
-    from .ui_routes import multi_backend_env, spinner_mock_page_html
+    from .ui_routes import multi_backend_env, reconnect_mock_page_html
 
     if multi_backend_env():
         from .backend_server import WORKER_BEARER, spawn_backend_server
@@ -525,7 +517,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
 
     @app.get("/test-page/{worker_id}", response_class=HTMLResponse)
     async def test_page(worker_id: str) -> str:
-        return spinner_mock_page_html(worker_id)
+        return reconnect_mock_page_html(worker_id)
 
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="critical")
     server = uvicorn.Server(config)
@@ -535,7 +527,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
     deadline = time.monotonic() + 10.0
     while not server.started:
         if time.monotonic() > deadline:
-            raise RuntimeError("spinner_server: uvicorn failed to start within 10 s")
+            raise RuntimeError("reconnect_server: uvicorn failed to start within 10 s")
         time.sleep(0.05)
 
     port: int = server.servers[0].sockets[0].getsockname()[1]
