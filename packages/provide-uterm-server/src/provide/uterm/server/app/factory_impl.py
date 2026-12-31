@@ -491,9 +491,8 @@ def create_server_app(
         egress_proxy_url=config.security.egress_proxy_url,
     )
     # Annotation detector scans snapshot/send text for security-relevant patterns.
-    # Imported lazily — annotation lives in the separate provide-uterm-annotation
-    # package (optional extra "annotation"). If a deployment opts out of installing
-    # it, raise a clear runtime error instead of a bare ImportError.
+    # Both server and cli extras install the detector. Library-only installs
+    # can import this module without loading the annotation package.
     try:
         from provide.uterm.annotation import PatternDetector
     except ImportError as exc:  # pragma: no cover - exercised when extra is omitted
