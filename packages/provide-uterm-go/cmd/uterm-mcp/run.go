@@ -6,6 +6,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -78,6 +79,9 @@ func parseConfig(args []string, stderr io.Writer) (umcp.Config, error) {
 // run parses arguments, builds the MCP server, and serves it over stdio.
 func run(args []string, stderr io.Writer) error {
 	cfg, err := parseConfig(args, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
