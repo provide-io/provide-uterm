@@ -129,8 +129,8 @@ def check_default_session(browser: Browser, base: str, name: str) -> None:
     try:
         page.goto(base + "/app/session/provide-shell")
         expect(page.get_by_role("link", name="uTerm home")).to_be_visible()
-        expect(page.get_by_text("uTerm Shell", exact=True).first).to_be_visible()
-        expect(page.locator(".xterm-rows")).to_contain_text("uTerm Shell")
+        expect(page.get_by_text("ushell", exact=True).first).to_be_visible()
+        expect(page.locator(".xterm-rows")).to_contain_text("ushell")
         if errors:
             raise RuntimeError(str(errors))
         if directory := os.environ.get("UTERM_CAPTURE_DIR"):
@@ -138,7 +138,7 @@ def check_default_session(browser: Browser, base: str, name: str) -> None:
             output.mkdir(parents=True, exist_ok=True)
             for width in (1320, 390):
                 page.set_viewport_size({"width": width, "height": 850})
-                expect(page.locator(".xterm-rows")).to_contain_text("uTerm Shell")
+                expect(page.locator(".xterm-rows")).to_contain_text("ushell")
                 page.screenshot(path=output / f"{name}-{width}.png")
         field = page.get_by_role("textbox", name="Demo command")
         expect(field).to_be_visible()
@@ -258,7 +258,15 @@ def check_preferences(page: Page) -> None:
     expect(page.locator(".frame-header").first).to_be_hidden()
     trigger = page.locator(".pane-preferences").first
     trigger.click()
-    expect(page.get_by_role("button", name="Done")).to_be_focused()
+    done = page.get_by_role("button", name="Done")
+    expect(done).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    advanced = page.get_by_test_id("advanced-appearance").first
+    expect(advanced).to_be_focused()
+    expect(page.get_by_role("button", name="CRT theme")).to_be_hidden()
+    advanced.press("Enter")
+    expect(page.get_by_role("button", name="Code theme")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_test_id("match-app-colors").first).to_be_checked()
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
     expect(page.locator(".settings-panel").first).to_be_hidden()
@@ -292,11 +300,15 @@ def check_discovery(page: Page, base: str) -> None:
     search.fill("theme light")
     search.press("Enter")
     expect(page.locator("html")).to_have_attribute("data-ut-theme", "light")
+    expect(page.locator(".hijack-terminal")).to_have_css("background-color", "rgb(243, 247, 248)")
+    expect(page.locator(".hijack-terminal .xterm-rows")).to_have_css("color", "rgb(19, 39, 49)")
     page.locator(".ut-commands").click()
     search.fill("split")
     search.press("Enter")
     expect(page.locator('.pane[data-state="connected"]')).to_have_count(2)
     expect(page.locator("html")).to_have_attribute("data-ut-theme", "light")
+    expect(page.locator(".pane .screen-inset").first).to_have_css("background-color", "rgb(243, 247, 248)")
+    expect(page.locator(".pane .xterm-rows").first).to_have_css("color", "rgb(19, 39, 49)")
     page.click("#layouts")
     expect(page.locator("#starters button")).to_have_count(7)
     page.get_by_role("button", name="Pair programming").click()

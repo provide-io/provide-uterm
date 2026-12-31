@@ -63,6 +63,7 @@ describe("SessionRow", () => {
       />,
     );
     expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByText("Shared input")).toBeNull();
   });
 
   it("shows Error badge when lastError is set", () => {
@@ -108,18 +109,18 @@ describe("SessionRow", () => {
     expect(screen.queryByText("public")).toBeNull();
   });
 
-  it("shows Everyone can type for open input", () => {
+  it("shows Shared input for open input", () => {
     render(
       <SessionRow session={makeSession({ inputMode: "open" })} bootstrap={BOOTSTRAP} />,
     );
-    expect(screen.getByText(/Everyone can type/)).toBeInTheDocument();
+    expect(screen.getByText(/Shared input/)).toBeInTheDocument();
   });
 
-  it("shows One person at a time for hijack input", () => {
+  it("shows One person types at a time for hijack input", () => {
     render(
       <SessionRow session={makeSession({ inputMode: "hijack" })} bootstrap={BOOTSTRAP} />,
     );
-    expect(screen.getByText(/One person at a time/)).toBeInTheDocument();
+    expect(screen.getByText(/One person types at a time/)).toBeInTheDocument();
   });
 
   it("shows error text in meta when lastError is set", () => {

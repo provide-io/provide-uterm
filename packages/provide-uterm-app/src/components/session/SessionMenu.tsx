@@ -17,6 +17,7 @@ interface SessionMenuProps {
 
 export function SessionMenu({ bootstrap, sessionId, summary }: SessionMenuProps) {
   const [open, setOpen] = useState(false);
+  const [showIds, setShowIds] = useState(false);
   const [copy, setCopy] = useState<"idle" | "done" | "manual">("idle");
   const menu = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -28,10 +29,14 @@ export function SessionMenu({ bootstrap, sessionId, summary }: SessionMenuProps)
   const target = encodeURIComponent(sessionId);
   const view = `${app}/session/${target}`;
   const share = `${window.location.origin}${view}`;
-  const name = summary?.displayName ?? sessionId;
+  const name = summary?.displayName || sessionId;
+  const hasIds = name !== sessionId || other.some((s) => s.displayName && s.displayName !== s.sessionId);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setShowIds(false);
+      return;
+    }
     void refresh();
     function dismiss(event: Event) {
       if (!event.composedPath().includes(menu.current as HTMLElement)) setOpen(false);
@@ -78,7 +83,13 @@ export function SessionMenu({ bootstrap, sessionId, summary }: SessionMenuProps)
       </button>
       <span id={id} hidden={!open} className={styles.list}>
         <strong>{name}</strong>
-        <span className={styles.note}>{sessionId}</span>
+        {hasIds && (
+          <button type="button" className={styles.details} data-testid="session-details"
+            aria-expanded={showIds} onClick={() => setShowIds(!showIds)}>
+            <span aria-hidden="true">{showIds ? "−" : "+"}</span> Session IDs
+          </button>
+        )}
+        {showIds && name !== sessionId && <code className={styles.identifier}>{sessionId}</code>}
         {bootstrap.page_kind === "operator"
           ? <a href={view}>Return to terminal</a>
           : <a href={`${app}/operator/${target}`}>Manage session</a>}
@@ -94,7 +105,10 @@ export function SessionMenu({ bootstrap, sessionId, summary }: SessionMenuProps)
           error ? <button type="button" onClick={() => void refresh()}>Couldn’t load sessions · Retry</button> :
           other.length ? other.map((s) => (
             <a key={s.sessionId} href={`${app}/session/${encodeURIComponent(s.sessionId)}`}>
-              {s.displayName} <span className={styles.note}>{s.connectorType} · {s.sessionId}</span>
+              {s.displayName || s.sessionId} <span className={styles.note}>{s.connectorType}</span>
+              {showIds && s.displayName && s.displayName !== s.sessionId && (
+                <code className={styles.identifier}>{s.sessionId}</code>
+              )}
             </a>
           )) : <span className={styles.note}>No other live sessions</span>}
         <a href={`${app}/connect`}>New connection</a>

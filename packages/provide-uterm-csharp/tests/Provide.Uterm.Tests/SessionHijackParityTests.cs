@@ -135,7 +135,7 @@ public sealed class SessionHijackParityTests
             var body = await snapshot.Content.ReadFromJsonAsync<JsonElement>();
             var screen = body.GetProperty("snapshot").GetProperty("screen").GetString();
             // The connector's own screen: it answers as soon as it is asked.
-            Assert.Contains("uTerm Shell", screen!, StringComparison.Ordinal);
+            Assert.Contains("ushell", screen!, StringComparison.Ordinal);
         }
     }
 

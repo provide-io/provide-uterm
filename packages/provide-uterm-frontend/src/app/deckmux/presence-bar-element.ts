@@ -15,7 +15,8 @@ export class PresenceBar extends LitElement {
   @property({ type: String }) localId: string | null = null;
   @property({ type: Boolean }) viewportsAvailable = true;
 
-  @state() private _namesVisible = false;
+  @state() private _markerNamesVisible = false;
+  @state() private _activeToggle = 0;
   @state() private _cursorsVisible = true;
   @state() private _ghostBoxVisible = true;
 
@@ -39,10 +40,12 @@ export class PresenceBar extends LitElement {
       background: var(--ut-panel, #101e27);
     }
     .dm-avatar-row {
+      min-width: 0;
       overflow-x: auto;
+      scroll-padding-inline: 3px;
       scrollbar-width: thin;
       padding: 2px;
-      gap: 3px;
+      gap: 4px;
     }
     button {
       appearance: none;
@@ -97,6 +100,8 @@ export class PresenceBar extends LitElement {
       border: 2px solid var(--ut-panel, #101e27);
       background: var(--ut-accent, #86efc1);
     }
+    .dm-avatar-wrap--owner .dm-avatar-name { font-weight: 650; }
+    .dm-avatar-wrap[aria-expanded="true"] { background: var(--ut-raised, #182b36); }
     .dm-avatar-details.empty { display: none; }
     .dm-spoken-name {
       position: absolute;
@@ -109,7 +114,7 @@ export class PresenceBar extends LitElement {
     .dm-avatar-details {
       display: grid;
       text-align: left;
-      max-width: 12ch;
+      max-width: 15ch;
       white-space: nowrap;
     }
     .dm-avatar-name, .dm-count-badge span {
@@ -135,7 +140,7 @@ export class PresenceBar extends LitElement {
     }
     .dm-toggle-btn {
       justify-content: center;
-      min-height: 32px;
+      min-height: 36px;
       padding: 0 9px;
       color: var(--ut-muted, #adc2ca);
     }
@@ -156,14 +161,19 @@ export class PresenceBar extends LitElement {
     }
     @container (max-width: 610px) {
       .dm-presence-bar { gap: 4px; padding-inline: 5px; }
-      .dm-toggle-btn { width: 34px; min-height: 36px; }
+      .dm-toggle-btn { width: 38px; min-height: 40px; }
       .dm-toggle-btn span, .dm-avatar-dims { display: none; }
-      .dm-avatar-wrap { padding-inline: 3px; }
+      .dm-avatar-wrap { padding-inline: 4px; min-height: 40px; gap: 4px; }
+      .dm-avatar-details { max-width: 9ch; }
       .dm-avatar-details.compact { display: none; }
     }
-    @container (max-width: 310px) {
+    @container (max-width: 370px) {
+      .dm-avatar-details { max-width: 7ch; }
       .dm-count-badge:not(.active) { display: none; }
-      .dm-toggle-btn { width: 28px; }
+      .dm-toggle-btn { width: 36px; }
+    }
+    @container (max-width: 280px) {
+      .dm-toggle-btn { width: 30px; padding: 0; }
     }
   `;
 
@@ -185,7 +195,13 @@ export class PresenceBar extends LitElement {
     buttons[(next + buttons.length) % buttons.length]?.focus();
   }
 
+  private _rememberToggle(event: FocusEvent) {
+    const group = event.currentTarget as HTMLElement;
+    this._activeToggle = Array.from(group.querySelectorAll("button")).indexOf(event.target as HTMLButtonElement);
+  }
+
   override render() {
+    const activeToggle = !this.viewportsAvailable && this._activeToggle === 2 ? 0 : this._activeToggle;
     const owner = this.users.find((u) => u.userId === this.ownerId);
     const status = owner ? (owner.userId === this.localId ? "Your turn" : `Turn · ${owner.name}`)
       : `${this.users.length} online`;
@@ -198,14 +214,16 @@ export class PresenceBar extends LitElement {
         <div class="dm-avatar-row" role="group" aria-label="Participants" @keydown=${this._moveFocus}>
           ${repeat(this.users, (u) => u.userId, (u) => this._renderAvatar(u))}
         </div>
-        <div class="dm-toggles" role="toolbar" @keydown=${this._moveFocus} aria-label="Presence display options">
+        <div class="dm-toggles" role="toolbar" @focusin=${this._rememberToggle} @keydown=${this._moveFocus} aria-label="Presence display options">
           <button
             type="button"
-            class="dm-toggle-btn ${this._namesVisible ? "dm-toggle-btn--active" : ""}"
-            aria-pressed="${this._namesVisible}"
+            class="dm-toggle-btn ${this._markerNamesVisible ? "dm-toggle-btn--active" : ""}"
+            aria-pressed="${this._markerNamesVisible}"
             aria-label="Toggle participant names"
             @click="${this._toggleNames}"
-            title="Show participant names"
+            title=${this._markerNamesVisible ? "Hide names on scroll markers" : "Show names on scroll markers"}
+            tabindex=${activeToggle === 0 ? 0 : -1}
+            aria-description="Labels on scroll markers"
           ><svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="6" r="3"/><path d="M3 17a7 6 0 0 1 14 0Z"/></svg><span>Names</span></button>
           <button
             type="button"
@@ -213,7 +231,8 @@ export class PresenceBar extends LitElement {
             aria-pressed="${this._cursorsVisible}"
             aria-label="Toggle participant cursors"
             @click="${this._toggleCursors}"
-            title="Show cursors and selections"
+            tabindex=${activeToggle === 1 ? 0 : -1}
+            title=${this._cursorsVisible ? "Hide cursors and selections" : "Show cursors and selections"}
           ><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 2l14 8-6 1-3 6Z"/></svg><span>Cursors</span></button>
           <button
             type="button"
@@ -222,7 +241,8 @@ export class PresenceBar extends LitElement {
             aria-pressed="${this._ghostBoxVisible}"
             aria-label="Toggle participant viewport sizes"
             @click="${this._toggleDims}"
-            title="Show viewport outlines and sizes"
+            tabindex=${activeToggle === 2 ? 0 : -1}
+            title=${this._ghostBoxVisible ? "Hide viewport outlines and sizes" : "Show viewport outlines and sizes"}
           ><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M5 10V6h4m2 8h4v-4"/></svg><span>Sizes</span></button>
         </div>
       </div>
@@ -248,29 +268,30 @@ export class PresenceBar extends LitElement {
 
     return html`
       <button type="button" title=${description} aria-description=${details}
+        aria-expanded="false" data-testid="participant"
         class=${classMap(wrapClasses)}
         data-user-id=${user.userId}
         @mouseenter=${() => this.dispatchEvent(new CustomEvent("presence:hover-avatar", { detail: user.userId }))}
         @mouseleave=${() => this.dispatchEvent(new CustomEvent("presence:hover-out-avatar", { detail: user.userId }))}
         @click=${() => this.dispatchEvent(new CustomEvent("presence:click-avatar", { detail: user.userId }))}
       >
-        <span class="dm-avatar" style=${styleMap({ "--dm-user-color": user.color })}>
+        <span class="dm-avatar" aria-hidden="true" style=${styleMap({ "--dm-user-color": user.color })}>
           <span class="dm-avatar-initials">${user.initials.slice(0, 2)}</span>
           <span class="dm-typing-dot"></span>
         </span>
         ${self ? html`<span class="dm-local">You</span>` : ""}
-        <span class="dm-avatar-details ${this._namesVisible ? "" : showDims ? "compact" : "empty"}">
-        <span class="dm-avatar-name" style=${styleMap({ display: this._namesVisible ? "" : "none" })}>${user.name}</span>
-        <span class="dm-avatar-dims" style=${styleMap({ display: showDims ? "" : "none" })}>${showDims ? `${user.cols}×${user.rows}` : ""}</span>
+        <span class="dm-avatar-details ${!self ? "" : showDims ? "compact" : "empty"}">
+          ${self ? "" : html`<bdi class="dm-avatar-name">${user.name}</bdi>`}
+          <span class="dm-avatar-dims" aria-hidden="true" style=${styleMap({ display: showDims ? "" : "none" })}>${showDims ? `${user.cols}×${user.rows}` : ""}</span>
         </span>
-        ${this._namesVisible ? "" : html`<span class="dm-spoken-name">${user.name}</span>`}
+        ${self ? html`<span class="dm-spoken-name">${user.name}</span>` : ""}
       </button>
     `;
   }
 
   private _toggleNames() {
-    this._namesVisible = !this._namesVisible;
-    this.dispatchEvent(new CustomEvent("presence:toggle-names", { detail: this._namesVisible }));
+    this._markerNamesVisible = !this._markerNamesVisible;
+    this.dispatchEvent(new CustomEvent("presence:toggle-names", { detail: this._markerNamesVisible }));
   }
 
   private _toggleCursors() {

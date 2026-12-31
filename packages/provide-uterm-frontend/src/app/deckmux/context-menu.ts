@@ -12,7 +12,7 @@ export class ContextMenu extends LitElement {
       display: block;
       position: fixed;
       z-index: 200;
-      width: min(230px, 100vw - 16px);
+      width: min(264px, 100vw - 16px);
       max-height: calc(100dvh - 16px);
       font-family: var(--ut-ui, system-ui, sans-serif);
       overflow-wrap: anywhere;
@@ -52,7 +52,7 @@ export class ContextMenu extends LitElement {
       width: 100%;
       padding: 8px 12px;
       font-family: inherit;
-      min-height: 40px;
+      min-height: 44px;
       background: none;
       border: none;
       color: var(--ut-text, #eef6f4);
@@ -92,9 +92,12 @@ export class ContextMenu extends LitElement {
       line-height: 1.3;
     }
     .dm-context-menu-sublabel {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--ut-muted, #adc2ca);
-      line-height: 1.2;
+      line-height: 1.4;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .dm-context-menu-item { transition: none; }
     }
   `;
 
@@ -104,7 +107,7 @@ export class ContextMenu extends LitElement {
     return html`
       <div class="dm-context-menu-header">
         <span class="dm-context-menu-dot" style="background: ${this.user.color}"></span>
-        <span class="dm-context-name">${this.user.name}</span>
+        <bdi class="dm-context-name">${this.user.name}</bdi>
         <small class="dm-context-menu-sublabel">${this.user.role}</small>
       </div>
       <div class="dm-context-details">

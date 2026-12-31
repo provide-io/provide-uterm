@@ -42,6 +42,24 @@ describe("session navigation", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("keeps IDs available on demand without changing session links", () => {
+    render(<SessionMenu bootstrap={bootstrap} sessionId="demo" summary={summary} />);
+    const open = screen.getByRole("button", { name: /Session options/ });
+    fireEvent.click(open);
+    const details = screen.getByRole("button", { name: "Session IDs" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("demo")).toBeNull();
+    expect(screen.queryByText("test/1")).toBeNull();
+    fireEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("demo")).toBeVisible();
+    expect(screen.getByText("test/1")).toBeVisible();
+    expect(screen.getByRole("link", { name: /Second/ })).toHaveAttribute("href", "/ui/session/test%2F1");
+    fireEvent.keyDown(details, { key: "Escape" });
+    fireEvent.click(open);
+    expect(details).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("avoids cross-origin assets and unsafe session selectors", () => {
     for (const assets_path of ["//other.example", "https://other.example", "/\\other.example"]) {
       expect(panelsLink({ ...bootstrap, assets_path }, "demo")).toBeUndefined();

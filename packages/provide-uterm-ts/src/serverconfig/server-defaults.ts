@@ -180,7 +180,7 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
       auto_transfer_idle_s: 30,
       connector_config: {},
       connector_type: "shell",
-      display_name: "uTerm Shell",
+      display_name: "ushell",
       ephemeral: false,
       input_mode: "open",
       keystroke_queue: "display",

@@ -179,7 +179,7 @@ block_private_connector_targets = false
 # hijack mode so the recorder can inject live demo keystrokes via REST.
 [[sessions]]
 session_id = "{SHELL_SESSION}"
-display_name = "uTerm Shell Demo"
+display_name = "ushell demo"
 connector_type = "shell"
 input_mode = "hijack"
 auto_start = true
@@ -580,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
                 "nested browser",
                 "live stream",
                 "Transcript",
-                "uTerm Shell Demo",
+                "ushell demo",
                 "demo:",
                 "demo starting",
             )

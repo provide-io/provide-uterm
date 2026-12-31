@@ -81,7 +81,7 @@ browser can return `401` even when the health check succeeds. The default
 loopback server uses `dev_token` and writes a local credential to
 `~/.cache/uterm/dev_token`. Keep it private. Press **Ctrl+C** to stop the server.
 
-Once signed in, open **uTerm Shell** and try `/nick Ada` followed by
+Once signed in, open **ushell** and try `/nick Ada` followed by
 `/say hello`. Press Enter after each command. Choose the session name to
 switch sessions or open it in **Panels**. Use the magnifying glass to find
 actions and change the interface theme. From a terminal, **Ctrl+Shift+F6**

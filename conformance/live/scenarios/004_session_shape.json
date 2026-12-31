@@ -83,7 +83,7 @@
     {
       "step": "fetched",
       "path": "body.display_name",
-      "equals": "uTerm Shell",
+      "equals": "ushell",
       "why": "The human-facing name comes from the configuration."
     },
     {

@@ -112,7 +112,7 @@ def record(base_out: Path = BASE_OUT) -> dict[str, Path | None]:
         sessions=[
             {
                 "session_id": "provide-shell",
-                "display_name": "uTerm Shell",
+                "display_name": "ushell",
                 "connector_type": "ushell",
                 "input_mode": "open",
                 "auto_start": True,

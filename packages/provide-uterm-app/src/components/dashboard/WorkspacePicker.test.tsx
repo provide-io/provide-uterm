@@ -49,6 +49,19 @@ afterEach(() => {
 });
 
 describe("saved workspaces", () => {
+  it("lets people distinguish identical terminal names before selecting a source", () => {
+    useDashboardStore.setState({ sessions: [monitor, { ...log, displayName: monitor.displayName }] });
+    render(<DashboardPage bootstrap={bootstrap} />);
+    fireEvent.click(screen.getByRole("button", { name: "Build a workspace" }));
+    expect(screen.queryByText("logs")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show session IDs" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Machine 7.*logs/ }));
+    expect(screen.getByRole("checkbox", { name: /Machine 7.*monitor/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Hide session IDs" }));
+    expect(screen.queryByText("logs")).toBeNull();
+    expect(screen.getByRole("checkbox", { checked: true })).toHaveAccessibleName(/Machine 7/);
+  });
+
   it("persists only explicitly named, ordered source IDs with an optional layout reference", () => {
     localStorage.setItem(`${layoutPrefix}Stack`, JSON.stringify(layout));
     select();

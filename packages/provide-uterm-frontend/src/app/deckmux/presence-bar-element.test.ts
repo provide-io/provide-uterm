@@ -96,6 +96,37 @@ describe("PresenceBar (uterm-presence-bar)", () => {
     expect(spy.mock.calls[0][0].detail).toBe(false);
   });
 
+  it("keeps one tab stop on the toolbar and skips unavailable options", async () => {
+    el.viewportsAvailable = false;
+    await el.updateComplete;
+    const names = getToggle("Names");
+    const cursors = getToggle("Cursors");
+    expect(names.tabIndex).toBe(0);
+    expect(cursors.tabIndex).toBe(-1);
+    expect(getToggle("Sizes").hidden).toBe(true);
+    names.focus();
+    names.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await el.updateComplete;
+    expect(el.shadowRoot!.activeElement).toBe(cursors);
+    expect(names.tabIndex).toBe(-1);
+    expect(cursors.tabIndex).toBe(0);
+    cursors.click();
+    await el.updateComplete;
+    expect(cursors.title).toBe("Show cursors and selections");
+    cursors.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    expect(el.shadowRoot!.activeElement).toBe(names);
+  });
+
+  it("preserves a toolbar entry point if the selected toggle becomes unavailable", async () => {
+    getToggle("Sizes").focus();
+    await el.updateComplete;
+    expect(getToggle("Sizes").tabIndex).toBe(0);
+    el.viewportsAvailable = false;
+    await el.updateComplete;
+    expect(getToggle("Names").tabIndex).toBe(0);
+    expect(getToggle("Sizes").tabIndex).toBe(-1);
+  });
+
   it("renders avatars based on users property", async () => {
     const users: PresenceUser[] = [
       {
@@ -137,7 +168,12 @@ describe("PresenceBar (uterm-presence-bar)", () => {
     
     const u1Name = u1.querySelector(".dm-avatar-name") as HTMLElement;
     expect(u1Name.textContent).toBe("Alice");
-    expect(u1Name.style.display).toBe("none"); // Because names are hidden by default
+    expect(u1Name.style.display).not.toBe("none");
+    expect(u1.getAttribute("aria-expanded")).toBe("false");
+    getToggle("Names").click();
+    await el.updateComplete;
+    expect(u1Name.style.display).not.toBe("none");
+    expect(getToggle("Names").title).toBe("Hide names on scroll markers");
 
     const u1Dims = u1.querySelector(".dm-avatar-dims") as HTMLElement;
     expect(u1Dims.textContent).toBe("80×24");

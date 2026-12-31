@@ -82,3 +82,39 @@ export const lightTerminalPalette = {
   brightBlack: "#526670", brightRed: "#c13135", brightGreen: "#007249", brightYellow: "#935400",
   brightBlue: "#0066b4", brightMagenta: "#8c43b6", brightCyan: "#00737b", brightWhite: "#ffffff",
 };
+
+// xterm draws onto a canvas and can't resolve the interface's CSS light-dark() values.
+export function interfaceBackground(): string {
+  const theme = document.documentElement.dataset.utTheme;
+  if (theme === "contrast") return "#000000";
+  const light = theme === "light" || (theme === "system" && window.matchMedia?.("(prefers-color-scheme: light)").matches);
+  return light ? "#f3f7f8" : "#091219";
+}
+
+export function terminalColors(background = interfaceBackground()) {
+  const rgb = Number.parseInt(background.slice(1), 16);
+  const channel = (shift: number) => {
+    const value = ((rgb >> shift) & 255) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const light = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0) > 0.18;
+  return {
+    ...(light ? lightTerminalPalette : terminalPalette),
+    background,
+    foreground: background === "#f3f7f8" ? "#132731" : background === "#091219" ? "#eef6f4" : light ? "#000000" : "#ffffff",
+    cursor: light ? "#006647" : "#86efc1",
+    cursorAccent: background,
+    selectionBackground: light ? "#07543f44" : "#86efc144",
+  };
+}
+
+export function observeInterfaceTheme(refresh: () => void): () => void {
+  const observer = new MutationObserver(refresh);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-ut-theme"] });
+  const scheme = window.matchMedia?.("(prefers-color-scheme: light)");
+  scheme?.addEventListener?.("change", refresh);
+  return () => {
+    observer.disconnect();
+    scheme?.removeEventListener?.("change", refresh);
+  };
+}

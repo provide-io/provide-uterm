@@ -538,3 +538,16 @@ body {
   position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
 }
 .pane-vnc .pane-bar:has(.desktop-tools:not([hidden])) { overflow-x:auto; }
+
+/* A small split pane cannot hold the settings form at phone text sizes. */
+@media (max-width: 600px), (max-height: 500px) {
+  .pane-term .provide-uterm .settings-overlay.open { position: fixed; }
+  .pane-term .provide-uterm .settings-panel.open {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    max-height: calc(100dvh - 32px);
+    width: min(360px, 100vw - 24px);
+  }
+}

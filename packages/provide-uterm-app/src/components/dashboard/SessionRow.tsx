@@ -24,6 +24,7 @@ export function SessionRow({ session, bootstrap }: SessionRowProps) {
   const view = `${bootstrap.app_path}/session/${id}`;
   const manage = `${bootstrap.app_path}/operator/${id}`;
   const hasError = session.lastError !== null;
+  const name = session.displayName || session.sessionId;
   const dotColor = hasError
     ? "var(--danger)"
     : session.connected
@@ -45,7 +46,7 @@ export function SessionRow({ session, bootstrap }: SessionRowProps) {
       />
       <div className={styles.info}>
         <div className={styles.nameRow}>
-          <a className={styles.name} href={session.connected ? view : manage}>{session.displayName}</a>
+          <a className={styles.name} href={session.connected ? view : manage}>{name}</a>
           <StatusBadge tone={hasError ? "error" : session.connected ? "ok" : "neutral"}>
             {hasError ? "Error" : session.connected ? "Live" : "Stopped"}
           </StatusBadge>
@@ -54,14 +55,16 @@ export function SessionRow({ session, bootstrap }: SessionRowProps) {
           {session.visibility !== "public" && <StatusBadge tone="neutral">{session.visibility}</StatusBadge>}
         </div>
         <div className={styles.meta}>
-          {session.inputMode === "open" ? "Everyone can type" : "One person at a time"}
-          {hasError && ` · ${session.lastError}`}
+          {session.connected
+            ? session.inputMode === "open" ? "Shared input" : "One person types at a time"
+            : !hasError && "Restart to reconnect"}
+          {hasError && `${session.connected ? " · " : ""}${session.lastError}`}
         </div>
       </div>
       <div className={styles.actions}>
         {confirm ? (
           <>
-            <span id={warning}>Restart {session.displayName}? This interrupts the session.</span>
+            <span id={warning}>Restart {name}? This interrupts the session.</span>
             <button ref={cancel} type="button" onKeyDown={cancelOnEscape} aria-describedby={warning} onClick={() => setConfirm(false)}>Cancel</button>
             <button type="button" onKeyDown={cancelOnEscape} aria-describedby={warning} className="btn-danger" onClick={() => {
               setConfirm(false);
@@ -71,14 +74,14 @@ export function SessionRow({ session, bootstrap }: SessionRowProps) {
         ) : (
           <>
             {session.connected && (
-              <a className="action-link" href={view} aria-label={`Open ${session.displayName}`} data-command={`Open ${session.displayName}`}>Open</a>
+              <a className="action-link" href={view} aria-label={`Open ${name}`} data-command={`Open ${name}`}>Open</a>
             )}
-            <a className="action-link" href={manage} aria-label={`Manage ${session.displayName}`} data-command={`Manage ${session.displayName}`}>Manage</a>
+            <a className="action-link" href={manage} aria-label={`Manage ${name}`} data-command={`Manage ${name}`}>Manage</a>
             {session.recordingAvailable && (
               <a className="action-link" href={`${bootstrap.app_path}/replay/${id}`}
-                aria-label={`Replay ${session.displayName}`} data-command={`Replay ${session.displayName}`}>Replay</a>
+                aria-label={`Replay ${name}`} data-command={`Replay ${name}`}>Replay</a>
             )}
-            <button type="button" ref={trigger} aria-label={`Restart ${session.displayName}`} className="btn-sm" onClick={() => setConfirm(true)}>Restart</button>
+            <button type="button" ref={trigger} aria-label={`Restart ${name}`} className="btn-sm" onClick={() => setConfirm(true)}>Restart</button>
           </>
         )}
       </div>

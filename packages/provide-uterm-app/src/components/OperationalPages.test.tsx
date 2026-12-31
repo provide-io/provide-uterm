@@ -45,7 +45,7 @@ describe("operational pages", () => {
     expect(screen.getByTestId("terminal-surface")).toContainElement(screen.getByTestId("hijack-host"));
     expect(screen.getByTestId("hijack-host")).toHaveTextContent("session-1:user");
     expect(screen.getByText("120×40")).toBeInTheDocument();
-    expect(screen.getByText("Shared")).toBeInTheDocument();
+    expect(screen.getByText("Shared input")).toBeInTheDocument();
   });
 
   it("loads and renders the operator surface with recording state", () => {

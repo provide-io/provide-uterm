@@ -220,5 +220,5 @@ export function HijackHost({ sessionId, surface }: HijackHostProps) {
     };
   }, [sessionId, surface, setMounted, setDimensions]);
 
-  return <uterm-session ref={containerRef} style={{ width: "100%", height: "100%" }} />;
+  return <uterm-session data-session-header="app" ref={containerRef} style={{ width: "100%", height: "100%" }} />;
 }

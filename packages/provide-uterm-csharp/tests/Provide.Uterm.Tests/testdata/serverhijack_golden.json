@@ -183,7 +183,7 @@
       },
       "body": {
         "session_id": "provide-shell",
-        "display_name": "uTerm Shell",
+        "display_name": "ushell",
         "created_at": "<volatile>",
         "connector_type": "shell",
         "lifecycle_state": "<volatile>",
@@ -698,7 +698,7 @@
       },
       "body": {
         "session_id": "provide-shell",
-        "display_name": "uTerm Shell",
+        "display_name": "ushell",
         "created_at": "<volatile>",
         "connector_type": "shell",
         "lifecycle_state": "<volatile>",

@@ -27,7 +27,7 @@ requires a configured desktop and a backend that supports it.
 ## Keyboard and screen reader controls
 
 Open a session from the dashboard. Use **Manage** for operator controls.
-The default uTerm Shell accepts complete messages and built-in commands.
+The default ushell accepts complete messages and built-in commands.
 In a PTY or SSH session, keystrokes go straight to the remote program.
 **Keys** opens a text field for sending a sequence of keystrokes.
 
@@ -50,6 +50,14 @@ link for someone who already has access. It grants no permissions. Quick
 connect can remember a host and port on this device when you opt in. A
 server recording remembers your place in this tab when the same event is
 still available. It never resumes playback automatically.
+
+## Appearance
+
+Use **Find an action** to choose light, dark, high contrast or system colors.
+Live terminals follow the interface. In a terminal pane, select **Settings**
+to choose custom backgrounds. Turn **Match app colors** back on to follow
+the interface again. **Advanced appearance** holds the optional CRT, BBS/DOS
+and Glass styles and their effects. Code is the default for new visitors.
 
 ## Who can type?
 

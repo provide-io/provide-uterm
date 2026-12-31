@@ -13,6 +13,7 @@ const KEYSTROKE_AUTO_HIDE_MS = 2_000;
 export class DeckMuxControlPanel {
   private readonly _container: HTMLElement;
   private _contextMenu: HTMLElement | null = null;
+  private _menuTrigger: HTMLElement | null = null;
   private _toastContainer: HTMLElement | null = null;
   private _countdownTimer: ReturnType<typeof setInterval> | null = null;
   private _toastDismissTimer: ReturnType<typeof setTimeout> | null = null;
@@ -68,6 +69,8 @@ export class DeckMuxControlPanel {
     menu.style.left = `${position.x}px`;
     menu.style.top = `${position.y}px`;
 
+    this._menuTrigger = trigger ?? null;
+    this._menuTrigger?.setAttribute("aria-expanded", "true");
     this._contextMenu = menu;
     this._container.appendChild(menu);
 
@@ -95,6 +98,8 @@ export class DeckMuxControlPanel {
       document.removeEventListener("click", this._menuCloseHandler, true);
       this._menuCloseHandler = null;
     }
+    this._menuTrigger?.setAttribute("aria-expanded", "false");
+    this._menuTrigger = null;
     this._contextMenu?.remove();
     this._contextMenu = null;
   }

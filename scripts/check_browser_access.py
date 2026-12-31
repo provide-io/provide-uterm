@@ -154,11 +154,13 @@ def main() -> None:
             page = new_page(browser, "Jules", errors)
             page.emulate_media(reduced_motion="reduce" if args.reduced_motion else "no-preference")
             page.set_viewport_size({"width": width, "height": height})
+            # Exercise the saved preference before first paint, as on a return visit.
+            page.add_init_script(f"localStorage.setItem('uterm.interface.theme', '{theme}')")
             for name, path in VIEWS.items():
                 label = f"{args.browser} {width}x{height} {theme} {name}"
                 try:
                     page.goto(base + path)
-                    page.evaluate("theme=>document.documentElement.dataset.utTheme=theme", theme)
+                    expect(page.locator("html")).to_have_attribute("data-ut-theme", theme)
                     page.evaluate(engine + ";void 0")
                     check_view(page, name, label, args.reduced_motion, errors)
                 except (AssertionError, PlaywrightError) as exc:

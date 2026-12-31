@@ -120,7 +120,9 @@ export const hijackStyles = css`
     outline: 2px solid var(--ut-info, #8acaff);
     outline-offset: 1px;
   }
-  .hijack-terminal { background: #091219; flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  .hijack-terminal { background: var(--ut-bg, #091219); flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  :host([data-session-header="app"]) .hijack-title { display: none; }
+  :host([data-session-header="app"]) .hijack-terminal { margin: 8px 10px; }
   .hijack-input-row, .mobile-keys {
     display: none;
     align-items: center;

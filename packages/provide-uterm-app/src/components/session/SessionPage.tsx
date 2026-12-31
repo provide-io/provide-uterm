@@ -29,7 +29,7 @@ function SessionStatusBar({ summary }: { summary: SessionSummary | null }) {
           <span>·</span>
           <span className="text-mono">{summary.connectorType.toUpperCase()}</span>
           <span>·</span>
-          <span>{summary.inputMode === "open" ? "Shared" : "One at a time"}</span>
+          <span>{summary.inputMode === "open" ? "Shared input" : "One person types at a time"}</span>
           {summary.recordingEnabled && <StatusBadge tone="warning">recording</StatusBadge>}
         </>
       )}

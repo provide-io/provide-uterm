@@ -10,9 +10,10 @@ import { SessionRow } from "./SessionRow";
 interface SessionListProps {
   bootstrap: AppBootstrap;
   filter: string;
+  onCleared?: () => void;
 }
 
-export function SessionList({ bootstrap, filter }: SessionListProps) {
+export function SessionList({ bootstrap, filter, onCleared }: SessionListProps) {
   const sessions = useDashboardStore((s) => s.sessions);
   const clear = useDashboardStore((s) => s.setFilter);
   const lowerFilter = filter.trim().toLowerCase();
@@ -37,8 +38,12 @@ export function SessionList({ bootstrap, filter }: SessionListProps) {
   if (sorted.length === 0) {
     return (
       <div className="empty-state">
-        <p role="status">No sessions found.</p>
-        {lowerFilter && <button type="button" onClick={() => clear("")}>Clear filter</button>}
+        <p role="status">{lowerFilter ? "No sessions match this filter." : "No sessions found."}</p>
+        {lowerFilter && <p>Search by name, session ID, connection type or tag.</p>}
+        {lowerFilter && <button type="button" onClick={() => {
+          clear("");
+          onCleared?.();
+        }}>Clear filter</button>}
       </div>
     );
   }
