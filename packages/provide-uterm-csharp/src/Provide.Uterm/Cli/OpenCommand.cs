@@ -20,7 +20,7 @@ public static class OpenCommand
     public const string DefaultOpenUrl = "http://127.0.0.1:8780";
 
     /// <summary>Test seam for launching the system browser.</summary>
-    internal static Action<string> OpenBrowser { get; set; } = DefaultOpenBrowser;
+    internal static Func<ProcessStartInfo, Process?> StartBrowser { get; set; } = Process.Start;
 
     /// <summary>POST <c>/auth/ticket</c> on a loopback server and return the full one-time URL.</summary>
     public static async Task<string> RequestLoginTicketAsync(
@@ -119,17 +119,17 @@ public static class OpenCommand
         o.WriteLine(loginUrl);
         if (!noBrowser)
         {
-            OpenBrowser(loginUrl);
+            OpenBrowser(loginUrl, StartBrowser);
         }
 
         return 0;
     }
 
-    private static void DefaultOpenBrowser(string url)
+    internal static void OpenBrowser(string url, Func<ProcessStartInfo, Process?> start)
     {
         try
         {
-            Process.Start(new ProcessStartInfo
+            using var process = start(new ProcessStartInfo
             {
                 FileName = url,
                 UseShellExecute = true,

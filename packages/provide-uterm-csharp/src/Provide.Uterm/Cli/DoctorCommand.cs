@@ -26,9 +26,10 @@ public static class DoctorCommand
     public const string StatusWarn = "WARN";
     public const string StatusFail = "FAIL";
 
-    public static DoctorCheck CheckRuntimeVersion()
+    public static DoctorCheck CheckRuntimeVersion() => CheckRuntimeVersion(Environment.Version);
+
+    internal static DoctorCheck CheckRuntimeVersion(Version ver)
     {
-        var ver = Environment.Version;
         if (ver.Major >= 10)
         {
             return new DoctorCheck("dotnet", StatusPass, $".NET {ver} (>= 10.0)");
@@ -39,7 +40,13 @@ public static class DoctorCommand
 
     public static DoctorCheck CheckPtySupport()
     {
-        if (NativeUnixPty.TryProbeOpenPty(out var detail))
+        var available = NativeUnixPty.TryProbeOpenPty(out var detail);
+        return PtyResult(available, detail);
+    }
+
+    internal static DoctorCheck PtyResult(bool available, string detail)
+    {
+        if (available)
         {
             return new DoctorCheck("pty", StatusPass, detail);
         }
@@ -91,20 +98,12 @@ public static class DoctorCommand
         {
             return new DoctorCheck("port", StatusWarn, $"{host}:{port} in use ({ex.Message})");
         }
-        finally
-        {
-            try
-            {
-                listener.Stop();
-            }
-            catch
-            {
-                // best-effort close
-            }
-        }
     }
 
-    public static DoctorCheck CheckDevTokenPermissions(string? explicitPath = null)
+    public static DoctorCheck CheckDevTokenPermissions(string? explicitPath = null) =>
+        CheckDevTokenPermissions(explicitPath, OsPlatform.HasUnixFileModes ? ReadUnixFileMode : null);
+
+    internal static DoctorCheck CheckDevTokenPermissions(string? explicitPath, Func<string, UnixFileMode>? readMode)
     {
         var path = DevIdp.ResolvedTokenPath(explicitPath);
         if (!File.Exists(path))
@@ -115,14 +114,14 @@ public static class DoctorCommand
                 $"{path} not present (created on `uterm server` start)");
         }
 
-        if (!OsPlatform.HasUnixFileModes)
+        if (readMode is null)
         {
             return new DoctorCheck("dev-token", StatusPass, $"{path} present");
         }
 
         try
         {
-            var mode = ReadUnixFileMode(path);
+            var mode = readMode(path);
             var numeric = (int)mode;
             if ((numeric & 0x3F) != 0) // 0o077 = 0x3F
             {

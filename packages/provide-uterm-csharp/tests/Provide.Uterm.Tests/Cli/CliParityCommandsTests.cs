@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -106,6 +107,56 @@ public class CliParityCommandsTests
         finally
         {
             dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Doctor_ReportsUnsupportedRuntimeAndUnavailablePty()
+    {
+        var runtime = DoctorCommand.CheckRuntimeVersion(new Version(9, 0));
+        Assert.Equal(DoctorCommand.StatusFail, runtime.Status);
+        Assert.Contains("requires >= 10.0", runtime.Detail, StringComparison.Ordinal);
+        var pty = DoctorCommand.PtyResult(false, "not supported");
+        Assert.Equal(DoctorCommand.StatusWarn, pty.Status);
+        Assert.Equal("PTY unavailable: not supported", pty.Detail);
+        Assert.Equal(DoctorCommand.StatusPass, DoctorCommand.PtyResult(true, "ok").Status);
+    }
+
+    [Theory]
+    [InlineData(UnixFileMode.UserRead, DoctorCommand.StatusPass, "0400")]
+    [InlineData(UnixFileMode.UserRead | UnixFileMode.GroupWrite, DoctorCommand.StatusWarn, "0420")]
+    public void Doctor_ChecksReportedModesEvenOnHostsWithoutUnixPermissions(UnixFileMode mode, string status, string octal)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var result = DoctorCommand.CheckDevTokenPermissions(path, _ => mode);
+            Assert.Equal(status, result.Status);
+            Assert.Contains(octal, result.Detail, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Doctor_TokenModeUnavailableOrFileDisappearsDuringCheck()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var unsupported = DoctorCommand.CheckDevTokenPermissions(path, null);
+            Assert.Equal(DoctorCommand.StatusPass, unsupported.Status);
+            Assert.Equal($"{path} present", unsupported.Detail);
+
+            var failed = DoctorCommand.CheckDevTokenPermissions(path, _ => throw new IOException("file disappeared"));
+            Assert.Equal(DoctorCommand.StatusWarn, failed.Status);
+            Assert.Equal($"cannot stat {path}: file disappeared", failed.Detail);
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 
@@ -267,6 +318,21 @@ public class CliParityCommandsTests
     }
 
     [Fact]
+    public void Open_UnavailableLauncherIsNonFatal()
+    {
+        ProcessStartInfo? request = null;
+        OpenCommand.OpenBrowser(OpenCommand.DefaultOpenUrl, info =>
+        {
+            request = info;
+            throw new System.ComponentModel.Win32Exception();
+        });
+        Assert.NotNull(request);
+        Assert.Equal(OpenCommand.DefaultOpenUrl, request.FileName);
+        Assert.True(request.UseShellExecute);
+        Assert.Empty(request.Arguments);
+    }
+
+    [Fact]
     public async Task Open_EndToEnd_MintsTicketAndExchangesForCookie()
     {
         var cfg = UtermServerConfig.Default();
@@ -278,8 +344,12 @@ public class CliParityCommandsTests
         Environment.SetEnvironmentVariable("UTERM_DEV_TOKEN_PATH", tempToken);
 
         var openedUrls = new List<string>();
-        var prevOpener = OpenCommand.OpenBrowser;
-        OpenCommand.OpenBrowser = url => openedUrls.Add(url);
+        var prevOpener = OpenCommand.StartBrowser;
+        OpenCommand.StartBrowser = info =>
+        {
+            openedUrls.Add(info.FileName);
+            return null;
+        };
 
         try
         {
@@ -340,7 +410,7 @@ public class CliParityCommandsTests
         }
         finally
         {
-            OpenCommand.OpenBrowser = prevOpener;
+            OpenCommand.StartBrowser = prevOpener;
             Environment.SetEnvironmentVariable("UTERM_DEV_TOKEN_PATH", prevEnv);
             if (File.Exists(tempToken)) File.Delete(tempToken);
         }
