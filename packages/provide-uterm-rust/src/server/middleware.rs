@@ -142,6 +142,9 @@ impl Site {
     /// The router's answer. A handler that panics answers a 500 and takes
     /// nothing else down.
     async fn dispatch(&self, mut request: Request) -> Response {
+        if let Some(response) = super::login_tickets::intercept_app_ticket(&self.state, &request) {
+            return response;
+        }
         if *request.method() == Method::HEAD && !request.uri().path().starts_with(&self.assets) {
             // axum serves HEAD wherever it serves GET; the reference does not.
             // No route has this method, so its paths answer 405.

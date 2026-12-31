@@ -31,8 +31,13 @@
 import type { CaptureStateStore } from "../capturestate/index.ts";
 import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
 import type { OutboundWay } from "../egress/index.ts";
-import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
-import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
+import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal, extractBearerToken } from "../serverauth/index.ts";
+import {
+  coerceServerConfig,
+  SERVER_CONFIG_DEFAULTS,
+  type SecurityPosture,
+  UI_DEFAULTS,
+} from "../serverconfig/index.ts";
 import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { requestScope } from "../telemetry/request.ts";
@@ -50,6 +55,14 @@ import { FEATURES } from "./features.ts";
 import type { GatewayLogins } from "./gateway-login.ts";
 import { gatewayLoginsOf } from "./gateways.ts";
 import { healthReport, livenessReport, readinessReport, serverFeatures } from "./health.ts";
+import {
+  DEFAULT_TOKEN_COOKIE,
+  exchangeLoginTicketResponse,
+  isAppTicketExchangePath,
+  isLoopbackRequest,
+  LoginTicketStore,
+  mountPrefix,
+} from "./login-tickets.ts";
 import { guardedAnswer, guardedSocket, visitAt } from "./open-doors.ts";
 import { OutputPolicyUnavailableError } from "./output-policy.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
@@ -65,6 +78,9 @@ import { OriginGate } from "./ws/origin-gate.ts";
 
 /** What a server app is built with. */
 export interface ServerAppOptions {
+  loginTickets?: LoginTicketStore | undefined;
+  appPath?: string | undefined;
+  tokenCookie?: string | undefined;
   registry: SessionRegistry;
   auth: RequestAuthSettings;
   /** The hub the lease routes arbitrate through. */
@@ -111,6 +127,7 @@ export interface ServerAppOptions {
 
 /** A built application. */
 export interface ServerApp {
+  readonly loginTickets?: LoginTicketStore | undefined;
   /**
    * Answer one request.
    *
@@ -184,6 +201,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const app: BuiltApp = { options, controlPlane, ready: true };
   const { revocations } = options.hub.authorization;
   const clock = options.now ?? (() => Date.now() / 1000);
+  const loginTickets = options.loginTickets ?? new LoginTicketStore({ clock });
+  const appPath = options.appPath ?? UI_DEFAULTS.appPath;
+  const tokenCookie = options.tokenCookie ?? DEFAULT_TOKEN_COOKIE;
   const parts: Omit<AppServices, "identity"> = {
     ...options,
     controlPlane,
@@ -210,7 +230,46 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       },
     }),
   );
-  const routes = [...probes, ...featureRoutes(services)];
+  function exchange(request: Request, url: URL, clientAddress?: string): Response {
+    return exchangeLoginTicketResponse(request, url.searchParams.get("ticket") ?? "", {
+      store: loginTickets,
+      clientAddress,
+      appPath,
+      tokenCookie,
+    });
+  }
+  // The exchange is authorized by the ticket itself. Minting requires the
+  // bearer alone, independent of any existing cookie on the request.
+  const tickets: FeatureRoute[] = [
+    {
+      method: "GET",
+      template: "/auth/ticket",
+      public: true,
+      handle: async (_, { request, url, clientAddress }) => exchange(request, url, clientAddress),
+    },
+    {
+      method: "POST",
+      template: "/auth/ticket",
+      public: true,
+      async handle(app, { request, clientAddress }) {
+        if (!isLoopbackRequest(request, clientAddress)) return refusal(403, "forbidden");
+        const token = extractBearerToken(request.headers);
+        if (token === undefined) return unauthenticated();
+        const principal = await app.identity.principal({
+          headers: new Headers({ authorization: `Bearer ${token}` }),
+          clientAddress,
+        });
+        if (principal.subject_id === ANONYMOUS_SUBJECT) return unauthenticated();
+        const ticket = loginTickets.issue(token);
+        const prefix = mountPrefix(appPath);
+        return Response.json(
+          { ticket, url: `${prefix}/?ticket=${ticket}`, expires_in: Math.trunc(loginTickets.ttlSeconds) },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      },
+    },
+  ];
+  const routes = [...probes, ...tickets, ...featureRoutes(services)];
   const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
   const requestLogger = options.logger ?? getLogger("provide.uterm.server.http");
@@ -243,6 +302,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   ): Promise<Response> {
     const path = url.pathname;
     const method = request.method.toUpperCase();
+
+    if (method === "GET" && isAppTicketExchangePath(path, appPath) && url.searchParams.has("ticket")) {
+      return exchange(request, url, clientAddress);
+    }
 
     // Nothing that is not in the table is answered, whatever the handlers
     // below would make of it, and nothing in it that is not public before
@@ -357,6 +420,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
 
   return {
+    loginTickets,
     routes: [...routes, ...SOCKET_ROUTES],
     handle,
     upgrade,

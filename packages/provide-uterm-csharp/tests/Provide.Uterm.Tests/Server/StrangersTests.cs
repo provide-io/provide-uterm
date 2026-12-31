@@ -36,6 +36,7 @@ public sealed partial class StrangersTests
     private static readonly string[] Open =
     [
         "GET /api/health: 200",
+        "GET /auth/ticket: 401", // A missing ticket is answered as invalid or expired.
         "GET /healthz: 200",
         "GET /readyz: 200",
         "GET /s/{sessionId}: 302",

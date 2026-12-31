@@ -16,6 +16,7 @@ use super::authorizers::FanOutAccess;
 use super::core::{BrowserRoles, ServerCore};
 use super::error::ApiError;
 use super::gateways::{self, GatewayLogins};
+use super::login_tickets::LoginTicketStore;
 use super::metrics::Metrics;
 use super::presence::PresenceBroadcaster;
 use super::registry::{RegistryResult, SessionRegistry, WebhookManager};
@@ -84,6 +85,8 @@ pub struct ServerState {
     pub tunnels: Arc<dyn tunnel::Store>,
     /// API keys; `None` when they are off.
     pub api_keys: Option<Arc<ApiKeyStore>>,
+    /// One-time loopback login tickets for browser authentication.
+    pub login_tickets: Arc<LoginTicketStore>,
     /// Graphical targets.
     pub graphical: Arc<dyn graphical::Registry>,
     /// Saved connection profiles. Its calls do file I/O: wrap them in
@@ -338,6 +341,7 @@ pub struct ServerBuilder {
     identity: Option<Arc<dyn IdentityProvider>>,
     tunnels: Option<Arc<dyn tunnel::Store>>,
     api_keys: Option<Arc<ApiKeyStore>>,
+    login_tickets: Option<Arc<LoginTicketStore>>,
     graphical: Option<Arc<dyn graphical::Registry>>,
     profiles: Option<Arc<FileProfileStore>>,
     webhooks: Option<Arc<dyn WebhookManager>>,
@@ -390,6 +394,7 @@ impl ServerBuilder {
             identity: None,
             tunnels: None,
             api_keys: None,
+            login_tickets: None,
             graphical: None,
             profiles: None,
             webhooks: None,
@@ -417,6 +422,8 @@ impl ServerBuilder {
         tunnels: Arc<dyn tunnel::Store>,
         /// Issued API keys; by default a fresh store if they are enabled.
         api_keys: Arc<ApiKeyStore>,
+        /// One-time loopback login ticket store; by default a fresh store on the server clock.
+        login_tickets: Arc<LoginTicketStore>,
         /// Graphical targets; by default none, in memory.
         graphical: Arc<dyn graphical::Registry>,
         /// Saved connection profiles.
@@ -537,6 +544,9 @@ impl ServerBuilder {
             registry: self.registry,
             tunnels,
             api_keys,
+            login_tickets: self
+                .login_tickets
+                .unwrap_or_else(|| Arc::new(LoginTicketStore::with_clock(Arc::clone(&clock)))),
             graphical: self
                 .graphical
                 .unwrap_or_else(|| Arc::new(graphical::InMemoryRegistry::new())),

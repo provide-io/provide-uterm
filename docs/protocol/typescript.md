@@ -71,6 +71,16 @@ A dash means the route is outside that registry.
 </details>
 
 <details>
+<summary>Loopback browser sign-in</summary>
+
+| Method and path | Shared operation |
+|---|---|
+| `POST /auth/ticket` | — |
+| `GET /auth/ticket` | — |
+
+</details>
+
+<details>
 <summary>Share links</summary>
 
 | Method and path | Shared operation |
