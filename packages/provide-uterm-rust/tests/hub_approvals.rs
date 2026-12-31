@@ -378,6 +378,56 @@ async fn an_approved_command_is_delivered_once() {
 }
 
 #[tokio::test]
+async fn approval_logs_reviewer_presence_without_the_name() {
+    // The telemetry sink is process-wide. Leave concurrent tests' logs alone.
+    const CHILD: &str = "UTERM_TEST_APPROVAL_LOG_CHILD";
+    const REVIEWER: &str = "example-reviewer";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("approval_logs_reviewer_presence_without_the_name")
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events");
+    provide_telemetry::set_log_output(std::fs::File::create(&path).unwrap());
+    provide_telemetry::configure_logging(provide_telemetry::LoggingConfig {
+        level: "INFO".to_owned(),
+        ..Default::default()
+    });
+    for reviewer in [None, Some(""), Some(REVIEWER)] {
+        let desk = desk_with(WordGate {
+            words: vec![("example", PolicyAction::Hold)],
+            ..WordGate::default()
+        })
+        .await;
+        let id = desk.hold("example\r").await;
+        let result = desk
+            .kit
+            .hub
+            .resolve_approval(&id, false, None, reviewer)
+            .await;
+        assert_eq!(result, Some(outcome(ApprovalStatus::Rejected, None)));
+    }
+    provide_telemetry::clear_log_output();
+    let logs = std::fs::read_to_string(path).unwrap();
+    assert!(!logs.contains(REVIEWER));
+    let decisions: Vec<_> = logs
+        .lines()
+        .filter(|line| line.contains("approval_resolved"))
+        .collect();
+    assert_eq!(decisions.len(), 3);
+    for (line, expected) in decisions.into_iter().zip([false, false, true]) {
+        assert!(line.contains(&format!("resolved_by_user={expected}")));
+    }
+}
+
+#[tokio::test]
 async fn a_rejected_command_is_announced() {
     let desk = desk().await;
     let id = desk.hold("sudo reboot\r").await;
