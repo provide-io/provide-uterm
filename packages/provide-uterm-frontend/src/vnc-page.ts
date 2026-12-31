@@ -81,7 +81,7 @@ function configureRfb(inst: RfbInstance, viewOnly: boolean): void {
   inst.clipViewport = false;
   inst.resizeSession = false;
   // Match .vnc-screen so any residual letterbox blends into the panel.
-  inst.background = "#091219";
+  inst.background = "#071310";
   // Prefer quality over compression thrash for readable terminal glyphs.
   try {
     (inst as { qualityLevel?: number }).qualityLevel = 9;

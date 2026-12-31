@@ -6,12 +6,13 @@
 import { useEffect, useMemo } from "react";
 import type { AppBootstrap } from "../../api/types";
 import { useInspectStore } from "../../stores/inspectStore";
+import { getQueryParam, replaceQueryParams } from "../../utils/urlState";
 import { AppHeader } from "../layout/AppHeader";
 import { PageTitle } from "../layout/PageTitle";
 import { PageShell } from "../layout/PageShell";
 import { InspectDetail } from "./InspectDetail";
 import { InspectList } from "./InspectList";
-import { InspectToolbar } from "./InspectToolbar";
+import { InspectToolbar, METHODS } from "./InspectToolbar";
 import { useInspectWs } from "./useInspectWs";
 
 interface InspectPageProps {
@@ -25,10 +26,22 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
   const {
     exchanges, selected, methodFilter, urlFilter,
     inspectEnabled, interceptEnabled,
-    select, resolveIntercept, setInspectEnabled, setInterceptEnabled, clear,
+    select, resolveIntercept, setMethodFilter, setUrlFilter, setInspectEnabled, setInterceptEnabled, clear,
   } = useInspectStore();
 
   const { sendJson } = useInspectWs(sessionId);
+
+  useEffect(() => {
+    const method = getQueryParam("method");
+    const q = getQueryParam("q");
+    if (method && METHODS.includes(method)) setMethodFilter(method);
+    if (q) setUrlFilter(q);
+    return useInspectStore.subscribe(({ methodFilter, urlFilter }, previous) => {
+      if (methodFilter !== previous.methodFilter || urlFilter !== previous.urlFilter) {
+        replaceQueryParams({ method: methodFilter, q: urlFilter });
+      }
+    });
+  }, [setMethodFilter, setUrlFilter]);
 
   useEffect(() => {
     return () => { clear(); };
@@ -68,7 +81,7 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
   function handleAction(id: string, action: string, headers?: Record<string, string>, bodyB64?: string) {
     const msg: Record<string, unknown> = { type: "http_action", id, action };
     if (headers) msg.headers = headers;
-    if (bodyB64) msg.body_b64 = bodyB64;
+    if (bodyB64 !== undefined) msg.body_b64 = bodyB64;
     sendJson(msg);
     resolveIntercept(id, action);
   }
@@ -91,7 +104,7 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
             <InspectList exchanges={filtered} selected={selected} onSelect={select} />
           </div>
           <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-            <InspectDetail exchange={selectedExchange} onAction={handleAction} />
+            <InspectDetail key={selected} exchange={selectedExchange} onAction={handleAction} />
           </div>
         </div>
       </main>

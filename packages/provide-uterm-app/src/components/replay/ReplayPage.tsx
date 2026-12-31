@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useEffect } from "react";
+import { getQueryParam, replaceQueryParams } from "../../utils/urlState";
+import { useEffect, useRef } from "react";
 import type { AppBootstrap } from "../../api/types";
 import { rememberPosition } from "../../stores/replayPosition";
 import { useReplayStore } from "../../stores/replayStore";
@@ -24,8 +25,30 @@ export function ReplayPage({ bootstrap }: ReplayPageProps) {
   const sessionId = bootstrap.session_id;
   if (!sessionId) throw new Error("replay bootstrap missing session_id");
 
-  const { entries, index, origin, loading, error, load, filter, setFilter } = useReplayStore();
+  const { entries, index, origin, loading, error, load, filter, limit, playing, setFilter } = useReplayStore();
   const entry = entries[index] ?? null;
+  const requested = useRef(getQueryParam("event"));
+
+  useEffect(() => {
+    // Only write a shareable index while paused, and in the default window.
+    // During playback the browser can rate-limit history writes.
+    if (filter || limit !== 200) {
+      requested.current = null;
+      replaceQueryParams({ event: null });
+      return;
+    }
+    if (loading || playing || !entries.length) return;
+    const raw = requested.current;
+    requested.current = null;
+    if (raw && /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw))) {
+      const target = Math.min(entries.length, Number(raw)) - 1;
+      if (target !== index) {
+        useReplayStore.getState().setIndex(target);
+        return;
+      }
+    }
+    replaceQueryParams({ event: String(index + 1) });
+  }, [index, entries.length, loading, filter, limit, playing]);
 
   useEffect(() => {
     void load(sessionId);

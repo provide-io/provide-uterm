@@ -29,7 +29,8 @@ import {
 import { type HijackHandlers, HijackState } from "./hijack-state.js";
 import { MOBILE_KEYS } from "./hijack-ui.js";
 import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
-import { SEND_KEYS_HELP, unescapeSendKeys } from "./send-keys.js";
+import { SendKeysField } from "./send-keys-field.js";
+import { unescapeSendKeys } from "./send-keys.js";
 import { installTerminalAccess } from "./terminal-access.js";
 import { safeLinkHandler } from "./terminal-links.js";
 import {
@@ -253,6 +254,7 @@ export class UtermSessionElement extends LitElement {
     // differs — but not on a plain reconnect (config unchanged), which must keep
     // the existing HijackState (resume token, reconnect counters, …).
     if (this._hijackState && this.config.workerId && this._hijackState.workerId !== this.config.workerId) {
+      this._input.clear();
       this._init();
     }
     if (this._hijackState && this._handlers) {
@@ -261,6 +263,7 @@ export class UtermSessionElement extends LitElement {
   }
 
   disconnect(): void {
+    this._input.clear();
     if (!this._hijackState) return;
     this._clearResumeFlash();
     this._follow.detach();
@@ -650,6 +653,7 @@ export class UtermSessionElement extends LitElement {
       this._clearResumeFlash();
       this._follow.detach();
     }
+    if (!view.canInput) this._input.clear();
     if (view.canInput && this.shadowRoot?.activeElement?.id === "hijack") this.terminal?.focus();
     if (!view.mine && this.shadowRoot?.activeElement?.id === "release") this.terminal?.focus();
     // The transient resume label must never defer changes to actual permissions.
@@ -782,6 +786,8 @@ export class UtermSessionElement extends LitElement {
     wsSend(state, { type: "analyze_req" });
   }
 
+  private readonly _input = new SendKeysField(() => this.inputField);
+
   private _sendInput() {
     const raw = this.inputField?.value;
     const state = this._hijackState;
@@ -790,18 +796,12 @@ export class UtermSessionElement extends LitElement {
     const data = unescapeSendKeys(raw);
     this._showActivityIndicator();
     this._turn.send(state, data);
+    this._input.record(raw);
     this.inputField.value = "";
     try {
       this._ensureTerm().focus();
     } catch {
       getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: focus() failed after input send (best-effort UX)");
-    }
-  }
-
-  private _onInputKeydown(e: KeyboardEvent) {
-    if (e.key === "Enter" && !e.isComposing) {
-      e.preventDefault();
-      this._sendInput();
     }
   }
 
@@ -846,6 +846,7 @@ export class UtermSessionElement extends LitElement {
           <button class="hbtn" id="returnlive" title="Return to live output (Esc in viewing controls)" @click=${() => this._follow.live(state.term)} aria-label="Return to live">↓ Live</button>
         </div>` : ""}
         </div>
+        ${mine && canInput ? html`<span class="hijack-lease-pill" id="leasepill">Exclusive control</span>` : ""}
         <div class="hijack-controls">
           <button class="hbtn primary" id="hijack" ?hidden=${!canTake}
             .disabled=${!online || !canTake || state.hijacked}
@@ -872,7 +873,7 @@ export class UtermSessionElement extends LitElement {
       </div>`
           : ""
       }
-      <div class="hijack-terminal" id="terminal"
+      <div class=${mine && canInput && chrome ? "hijack-terminal is-controlling" : "hijack-terminal"} id="terminal"
         @deckmux:follow_view=${(event: CustomEvent) => this._follow.follow(state.term, event.detail)}
         @deckmux:jump_to_view=${() => this._follow.detach()}
         @wheel=${() => this._follow.detach()} @touchmove=${() => this._follow.detach()}
@@ -888,21 +889,7 @@ export class UtermSessionElement extends LitElement {
               this._follow.detach();
               this._turn.send(state, text);
             })
-          : chrome && !this._demo ? html`
-      <div class="hijack-input-row ${canInput && field ? "visible" : ""} ${this._mobileKeysVisible ? "expanded" : ""}" id="inputrow">
-        <input class="hijack-input-field" id="inputfield" aria-label="Send keystrokes" autocapitalize="off" autocorrect="off"
-          placeholder="Send text · add &#92;r for Return" aria-describedby="sendhelp"
-          title=${`Escapes: ${SEND_KEYS_HELP}. Anything else is sent as typed.`}
-          autocomplete="off" spellcheck="false"
-          @keydown=${this._onInputKeydown}>
-        <button class="hbtn" type="button" popovertarget="sendhelp" aria-label="Special key reference">?</button>
-        <div id="sendhelp" class="send-help" popover>
-          Send types the text exactly as entered. Add <strong>&#92;r</strong> to press Return in the terminal.
-          <code>${SEND_KEYS_HELP}</code>
-          <button type="button" class="hbtn" popovertarget="sendhelp" popovertargetaction="hide">Done</button>
-        </div>
-        <button class="hijack-input-send" id="inputsend" @click=${this._sendInput}>Send</button>
-      </div>`
+          : chrome && !this._demo ? this._input.render(canInput && field, this._mobileKeysVisible, () => this._sendInput())
           : ""
       }
       ${

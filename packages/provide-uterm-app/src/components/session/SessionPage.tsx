@@ -61,7 +61,7 @@ export function SessionPage({ bootstrap }: SessionPageProps) {
       <main id="ut-main" tabIndex={-1} style={{ display: "flex", flex: 1, minHeight: 0, flexDirection: "column" }}>
         <PageTitle>Terminal · {summary?.displayName ?? sessionId}</PageTitle>
         {loading && <div role="status" className={styles.loading}>Loading session…</div>}
-        {error && <div role="alert" className={styles.error}>{error}</div>}
+        {error && <div role="alert" className={styles.error}>{error} <button type="button" disabled={loading} onClick={() => void load(sessionId)}>Retry</button></div>}
         {termError && <div role="alert" className={styles.error}>{termError}</div>}
 
         <div className={styles.terminal} data-testid="terminal-surface">

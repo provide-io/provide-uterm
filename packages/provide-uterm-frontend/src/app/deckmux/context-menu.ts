@@ -16,8 +16,8 @@ export class ContextMenu extends LitElement {
       max-height: calc(100dvh - 16px);
       font-family: var(--ut-ui, system-ui, sans-serif);
       overflow-wrap: anywhere;
-      background: var(--ut-panel, #101e27);
-      border: 1px solid var(--ut-line, #304653);
+      background: var(--ut-panel, #0c1c17);
+      border: 1px solid var(--ut-line, #27483c);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(1, 4, 9, 0.6);
       overflow: auto;
@@ -29,13 +29,13 @@ export class ContextMenu extends LitElement {
       align-items: center;
       gap: 8px;
       padding: 8px 12px;
-      border-bottom: 1px solid var(--ut-line, #304653);
+      border-bottom: 1px solid var(--ut-line, #27483c);
       font-size: 13px;
       font-weight: 600;
-      color: var(--ut-text, #eef6f4);
+      color: var(--ut-text, #eef5f0);
     }
     .dm-context-details {
-      color: var(--ut-muted, #adc2ca);
+      color: var(--ut-muted, #b7ccc0);
       font-size: 12px;
       padding: 8px 12px;
     }
@@ -55,7 +55,7 @@ export class ContextMenu extends LitElement {
       min-height: 44px;
       background: none;
       border: none;
-      color: var(--ut-text, #eef6f4);
+      color: var(--ut-text, #eef5f0);
       font-size: 13px;
       cursor: pointer;
       text-align: left;
@@ -67,8 +67,8 @@ export class ContextMenu extends LitElement {
       outline-offset: -3px;
     }
     .dm-context-menu-item:hover {
-      background: var(--ut-raised, #182b36);
-      color: var(--ut-text, #eef6f4);
+      background: var(--ut-raised, #132a22);
+      color: var(--ut-text, #eef5f0);
     }
     .dm-context-menu-item--danger {
       color: var(--ut-error, #ff9791);
@@ -93,7 +93,7 @@ export class ContextMenu extends LitElement {
     }
     .dm-context-menu-sublabel {
       font-size: 12px;
-      color: var(--ut-muted, #adc2ca);
+      color: var(--ut-muted, #b7ccc0);
       line-height: 1.4;
     }
     @media (prefers-reduced-motion: reduce) {

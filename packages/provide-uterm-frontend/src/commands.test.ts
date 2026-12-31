@@ -80,6 +80,29 @@ describe("Find an action", () => {
     expect(click).toHaveBeenCalledTimes(1);
   });
 
+  it("offers only the currently enabled analysis and mode actions", () => {
+    const session = document.createElement("uterm-session");
+    const analyze = document.createElement("button");
+    analyze.id = "analyze";
+    session.attachShadow({ mode: "open" }).append(analyze);
+    const mode = document.createElement("button");
+    mode.dataset.command = "Who can type? · One at a time";
+    document.body.append(session, mode);
+    analyze.onclick = vi.fn();
+    mode.onclick = vi.fn();
+    cleanup = mountCommands(document.body);
+    key(document, "k", true);
+    key(find("analyze"), "Enter");
+    expect(analyze.onclick).toHaveBeenCalledOnce();
+    key(document, "k", true);
+    mode.disabled = true;
+    find("who can type");
+    expect(document.getElementById("ut-options")?.textContent).toContain("No actions");
+    mode.disabled = false;
+    key(find("who can type"), "Enter");
+    expect(mode.onclick).toHaveBeenCalledOnce();
+  });
+
   it("ignores terminal shortcuts, handles empty hosts and tears down listeners", () => {
     mountCommands(null)();
     const area = document.createElement("textarea");

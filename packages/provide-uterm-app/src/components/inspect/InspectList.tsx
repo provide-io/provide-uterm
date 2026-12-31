@@ -37,11 +37,16 @@ export function InspectList({ exchanges, selected, onSelect }: InspectListProps)
   }, [exchanges.length]);
 
   if (exchanges.length === 0) {
-    return <div style={{ padding: 24, color: "var(--text-tertiary)" }}>No requests captured yet.</div>;
+    return (
+      <div style={{ padding: 24, color: "var(--text-tertiary)", display: "flex", flexDirection: "column", gap: 6 }}>
+        <span>No requests captured yet.</span>
+        <span style={{ fontSize: 12 }}>Enable Inspect above to capture HTTP traffic.</span>
+      </div>
+    );
   }
 
   return (
-    <div ref={listRef} style={{ overflowY: "auto", flex: 1 }}>
+    <div ref={listRef} style={{ overflowY: "auto", overscrollBehavior: "contain", flex: 1 }}>
       {exchanges.map((ex) => {
         const r = ex.request;
         const res = ex.response;

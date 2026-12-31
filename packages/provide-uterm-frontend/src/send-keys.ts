@@ -22,6 +22,12 @@
 /** What the box's placeholder and tooltip say about the escapes. */
 export const SEND_KEYS_HELP = "\\r Return, \\n, \\t, \\e or \\x1b Esc, \\xHH (00–7F), \\\\ a backslash";
 
+/** Quick-insert escape chips rendered beside the "Send keys" input. */
+export const QUICK_INSERT_CHIPS = ["\\r", "\\e", "\\x03", "\\t"] as const;
+
+/** Maximum number of sent commands kept in per-element input history. */
+export const MAX_INPUT_HISTORY = 50;
+
 const ESCAPE = /\\(x[0-7][0-9a-fA-F]|[rnte\\])/g;
 
 const NAMED: Readonly<Record<string, string>> = { r: "\r", n: "\n", t: "\t", e: "\x1b", "\\": "\\" };

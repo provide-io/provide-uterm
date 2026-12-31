@@ -4,13 +4,13 @@
  */
 
 :root {
-  --ut-bg: #091219;
-  --ut-panel: #101e27;
-  --ut-raised: #182b36;
-  --ut-line: #304653;
-  --ut-text: #eef6f4;
-  --ut-muted: #adc2ca;
-  --ut-accent: #86efc1;
+  --ut-bg: #071310;
+  --ut-panel: #0c1c17;
+  --ut-raised: #132a22;
+  --ut-line: #27483c;
+  --ut-text: #eef5f0;
+  --ut-muted: #b7ccc0;
+  --ut-accent: #92ffbf;
   --ut-on-accent: #082219;
   --ut-warn: #ffca78;
   --ut-error: #ff9791;
@@ -24,13 +24,13 @@
 :root[data-ut-theme="system"] { color-scheme: light dark; }
 :root[data-ut-theme="light"] { color-scheme: light; }
 :root:is([data-ut-theme="system"], [data-ut-theme="light"]) {
-  --ut-bg: light-dark(#f3f7f8, #091219);
-  --ut-panel: light-dark(#fff, #101e27);
-  --ut-raised: light-dark(#e5eff1, #182b36);
-  --ut-line: light-dark(#a5b9c0, #304653);
-  --ut-text: light-dark(#132731, #eef6f4);
-  --ut-muted: light-dark(#425e6b, #adc2ca);
-  --ut-accent: light-dark(#006647, #86efc1);
+  --ut-bg: light-dark(#f3f7f8, #071310);
+  --ut-panel: light-dark(#fff, #0c1c17);
+  --ut-raised: light-dark(#e5eff1, #132a22);
+  --ut-line: light-dark(#a5b9c0, #27483c);
+  --ut-text: light-dark(#132731, #eef5f0);
+  --ut-muted: light-dark(#425e6b, #b7ccc0);
+  --ut-accent: light-dark(#006647, #92ffbf);
   --ut-on-accent: light-dark(#fff, #082219);
   --ut-warn: light-dark(#854500, #ffca78);
   --ut-error: light-dark(#ac263b, #ff9791);

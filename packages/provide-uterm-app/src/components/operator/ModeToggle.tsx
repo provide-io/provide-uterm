@@ -63,6 +63,7 @@ function ToggleOption({
       type="button"
       disabled={disabled}
       onClick={onClick}
+      data-command={active ? undefined : `Who can type? · ${label}`}
       aria-pressed={active}
       className="mode-option"
     >

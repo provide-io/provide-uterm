@@ -74,11 +74,11 @@ export class ErrorBoundary extends Component<Props, State> {
               type="button"
               onClick={this.handleReload}
               style={{
-                background: "var(--primary)",
-                color: "white",
-                border: "none",
+                background: "var(--accent)",
+                color: "var(--bg-primary)",
+                border: "1px solid var(--border-info)",
                 padding: "10px 24px",
-                borderRadius: "20px",
+                borderRadius: "var(--radius-md)",
                 fontWeight: 600,
                 cursor: "pointer"
               }}

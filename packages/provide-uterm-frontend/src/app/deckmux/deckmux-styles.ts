@@ -41,12 +41,12 @@ const deckMuxStyles = css`
     align-items: center;
     gap: 10px;
     padding: 10px 14px;
-    background: var(--ut-panel, #101e27);
-    border: 1px solid var(--ut-line, #304653);
+    background: var(--ut-panel, #0c1c17);
+    border: 1px solid var(--ut-line, #27483c);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(1, 4, 9, 0.5);
     font-size: 13px;
-    color: var(--ut-text, #eef6f4);
+    color: var(--ut-text, #eef5f0);
     pointer-events: all;
     animation: dm-toast-in 0.2s ease;
     flex-wrap: wrap;
@@ -63,7 +63,7 @@ const deckMuxStyles = css`
   }
 
   .dm-toast--transfer {
-    border-color: var(--ut-accent, #86efc1);
+    border-color: var(--ut-accent, #92ffbf);
   }
 
   .dm-toast-dot {
@@ -113,31 +113,31 @@ const deckMuxStyles = css`
   }
 
   .dm-toast-btn--accept {
-    background: var(--ut-accent, #86efc1);
+    background: var(--ut-accent, #92ffbf);
     color: var(--ut-on-accent, #082219);
-    border-color: var(--ut-accent, #86efc1);
+    border-color: var(--ut-accent, #92ffbf);
   }
 
   .dm-toast-btn--accept:hover {
-    background: var(--ut-accent, #86efc1);
+    background: var(--ut-accent, #92ffbf);
     filter: brightness(1.08);
   }
 
   .dm-toast-btn--deny {
-    background: var(--ut-raised, #182b36);
-    color: var(--ut-text, #eef6f4);
-    border-color: var(--ut-line, #304653);
+    background: var(--ut-raised, #132a22);
+    color: var(--ut-text, #eef5f0);
+    border-color: var(--ut-line, #27483c);
   }
 
   .dm-toast-btn--deny:hover {
-    background: var(--ut-line, #304653);
-    color: var(--ut-text, #eef6f4);
+    background: var(--ut-line, #27483c);
+    color: var(--ut-text, #eef5f0);
   }
 
   .dm-countdown-bar {
     width: 100%;
     height: 3px;
-    background: var(--ut-line, #304653);
+    background: var(--ut-line, #27483c);
     border-radius: 2px;
     overflow: hidden;
     margin-top: 6px;
@@ -153,13 +153,13 @@ const deckMuxStyles = css`
   .dm-keystroke-queue {
     position: absolute;
     z-index: 50;
-    background: var(--ut-panel, #101e27);
-    border: 1px solid var(--ut-line, #304653);
+    background: var(--ut-panel, #0c1c17);
+    border: 1px solid var(--ut-line, #27483c);
     border-radius: 4px;
     padding: 3px 8px;
     font-size: 12px;
     font-family: var(--ut-mono, monospace);
-    color: var(--ut-text, #eef6f4);
+    color: var(--ut-text, #eef5f0);
     pointer-events: none;
     white-space: nowrap;
     box-shadow: 0 2px 8px rgba(1, 4, 9, 0.4);

@@ -41,7 +41,7 @@ export class EdgeIndicatorsElement extends LitElement {
       position: absolute;
       width: 4px;
       min-height: 2px;
-      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 60%, transparent);
+      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #b7ccc0)) 60%, transparent);
       border-radius: 1px;
       transition: opacity 0.2s ease;
     }
@@ -56,7 +56,7 @@ export class EdgeIndicatorsElement extends LitElement {
       position: absolute;
       left: 0;
       width: 100%;
-      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 80%, transparent);
+      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #b7ccc0)) 80%, transparent);
       border-radius: 1px;
       min-height: 2px;
     }
@@ -90,9 +90,9 @@ export class EdgeIndicatorsElement extends LitElement {
       transform: translateY(-50%);
       border-right: 2px solid var(--dm-user-color);
       font-size: 11px;
-      color: var(--ut-text, #eef6f4);
+      color: var(--ut-text, #eef5f0);
       white-space: nowrap;
-      background: var(--ut-panel, #101e27);
+      background: var(--ut-panel, #0c1c17);
       padding: 1px 4px;
       border-radius: 3px;
       pointer-events: none;

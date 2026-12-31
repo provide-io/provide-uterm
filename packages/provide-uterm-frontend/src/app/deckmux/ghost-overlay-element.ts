@@ -35,9 +35,9 @@ export class UtermGhostOverlayElement extends LitElement {
       position: absolute;
       top: 0;
       left: 0;
-      border: 1.5px solid color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 60%, transparent);
+      border: 1.5px solid color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #b7ccc0)) 60%, transparent);
       border-radius: 2px;
-      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 4%, transparent);
+      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #b7ccc0)) 4%, transparent);
       pointer-events: none;
       transition: opacity 0.15s ease;
       box-sizing: border-box;
