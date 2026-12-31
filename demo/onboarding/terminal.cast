@@ -1,0 +1,13 @@
+{"version":3,"term":{"cols":90,"rows":26},"timestamp":1798756480,"command":"bash demo/onboarding/walkthrough.sh","title":"uTerm | Install to first session","env":{"SHELL":"/bin/bash"}}
+[0.035, "o", "\u001b[1;36muTerm  /  first local session\u001b[0m\r\n\r\nBuild 0.7.0  ·  installed from local Python wheels\r\n  Creating an empty environment with uv venv\r\n"]
+[0.028, "o", "  Installing provide-uterm-server[cli] and its dependencies\r\n"]
+[0.268, "o", "  Installed server 0.7.0\r\n"]
+[1.066, "o", "\r\npython   /   isolated local session\r\n1   uterm doctor --json --port $PORT\r\n"]
+[1.456, "o", "  runtime PASS   pty PASS   server PASS\r\n  frontend PASS   port PASS   dev-token PASS\r\n2   uterm server --host 127.0.0.1 --port $PORT\r\n"]
+[0.775, "o", "  GET /readyz  200\r\n3   uterm open --no-browser --url $ORIGIN\r\n"]
+[0.524, "o", "  One-time login link received and kept private\r\n"]
+[0.004, "o", "  303 redirect followed     /app/ 200     signed in with cookie\r\n"]
+[0.002, "o", "  POST /api/sessions  200\r\n"]
+[0.002, "o", "  GET /api/sessions/first-session  200     connector shell\r\n"]
+[0.181, "o", "  PASS   server stopped and temporary home removed\r\n"]
+[3.300, "x", "0"]
