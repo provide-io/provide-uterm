@@ -108,8 +108,11 @@ def test_a_sign_in_that_never_ends_ends_nothing(client: TestClient, browsers: An
 
 
 def test_a_terminal_ends_with_the_sign_in_that_opened_it(client: TestClient, browsers: Any) -> None:
-    short = signed_in(for_s=2)
-    alice, bob, passer_by = browsers(short), browsers(signed_in("bob")), browsers(short, "open")
+    # Open the long-lived connection first. Leave time for both short-lived
+    # handshakes even when whole-second rounding costs nearly a second.
+    bob = browsers(signed_in("bob"))
+    short = signed_in(for_s=5)
+    alice, passer_by = browsers(short), browsers(short, "open")
     assert is_open(alice)
     assert end_of(alice) == end_of(passer_by) == OVER
     # Exactly when it opens nothing more: a browser that comes back at once is not let in and thrown out again.
