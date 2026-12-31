@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -27,34 +26,28 @@ import (
 // DefaultOpenURL is the default loopback server URL for `uterm open`.
 const DefaultOpenURL = "http://127.0.0.1:8780"
 
-// openBrowserFunc launches a URL in the user's browser; swappable in tests.
-var openBrowserFunc = openSystemBrowser
+// Tests replace only process startup so the actual launch arguments are checked.
+var startBrowser = (*exec.Cmd).Start
 
-func openSystemBrowser(rawURL string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
+func browserCommand(platform, rawURL string) []string {
+	switch platform {
 	case "darwin":
-		cmd = exec.Command("open", rawURL)
+		return []string{"open", rawURL}
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL)
+		return []string{"rundll32", "url.dll,FileProtocolHandler", rawURL}
 	default:
-		cmd = exec.Command("xdg-open", rawURL)
+		return []string{"xdg-open", rawURL}
 	}
-	return cmd.Start()
 }
 
 // requestLoginTicket POSTs /auth/ticket on a loopback server and returns the
 // full one-time login URL. Port of provide.uterm.cli.open_browser._request_login_ticket.
 func requestLoginTicket(baseURL, token string, client *http.Client) (string, error) {
-	parsed, err := url.Parse(baseURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !server.IsLoopbackPeer(parsed.Hostname()) ||
-		parsed.User != nil || strings.ContainsAny(baseURL, "?#\\") || strings.IndexFunc(baseURL, unicode.IsSpace) >= 0 {
-		return "", errors.New("uterm open only supports loopback server URLs")
-	}
 	root := strings.TrimRight(baseURL, "/")
 	req, err := http.NewRequest(http.MethodPost, root+"/auth/ticket", http.NoBody)
-	if err != nil {
-		return "", err
+	if err != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") || !server.IsLoopbackPeer(req.URL.Hostname()) ||
+		req.URL.User != nil || strings.ContainsAny(baseURL, "?#\\") || strings.IndexFunc(baseURL, unicode.IsSpace) >= 0 {
+		return "", errors.New("uterm open only supports loopback server URLs")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "uterm-open/1.0")
@@ -121,7 +114,8 @@ func newOpenCmd() *cobra.Command {
 				return err
 			}
 			if !noBrowser {
-				_ = openBrowserFunc(loginURL)
+				args := browserCommand(runtime.GOOS, loginURL)
+				_ = startBrowser(exec.Command(args[0], args[1:]...))
 			}
 			return nil
 		},

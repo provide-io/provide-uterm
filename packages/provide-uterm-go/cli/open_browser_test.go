@@ -8,10 +8,14 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,11 +38,11 @@ func TestOpenCommandNoBrowserAndBrowserHook(t *testing.T) {
 	defer srv.Close()
 
 	var opened []string
-	origOpen := openBrowserFunc
-	t.Cleanup(func() { openBrowserFunc = origOpen })
-	openBrowserFunc = func(u string) error {
-		opened = append(opened, u)
-		return nil
+	origStart := startBrowser
+	t.Cleanup(func() { startBrowser = origStart })
+	startBrowser = func(cmd *exec.Cmd) error {
+		opened = append(opened, cmd.Args[len(cmd.Args)-1])
+		return exec.ErrNotFound // The CLI should still print the URL.
 	}
 
 	// With --no-browser: prints URL, does NOT invoke browser hook.
@@ -56,6 +60,13 @@ func TestOpenCommandNoBrowserAndBrowserHook(t *testing.T) {
 	}
 	if len(opened) != 0 {
 		t.Fatalf("expected browser not to be opened with --no-browser, got %v", opened)
+	}
+
+	reader, writer := io.Pipe()
+	_ = reader.Close()
+	defer func() { _ = writer.Close() }()
+	if code := Execute([]string{"open", "--url", srv.URL, "--token", "tok-xyz"}, writer, &errw); code != 1 || len(opened) != 0 {
+		t.Fatalf("failed output should return 1 without launching the browser, got %d", code)
 	}
 
 	// Without --no-browser: invokes browser hook with the minted URL.
@@ -173,6 +184,58 @@ func TestOpenURLContract(t *testing.T) {
 		srv.Close()
 		if err == nil {
 			t.Error("expected invalid ticket path")
+		}
+	}
+}
+
+func TestOpenBrowserCommand(t *testing.T) {
+	const target = "http://127.0.0.1:8780/app/?ticket=fixture"
+	for platform, want := range map[string][]string{
+		"darwin":  {"open", target},
+		"windows": {"rundll32", "url.dll,FileProtocolHandler", target},
+		"linux":   {"xdg-open", target},
+	} {
+		if got := browserCommand(platform, target); !slices.Equal(got, want) {
+			t.Errorf("browser command for %s = %q, want %q", platform, got, want)
+		}
+	}
+}
+
+type offlineTicketTransport struct{}
+
+func (offlineTicketTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("fixture offline")
+}
+
+func TestOpenTicketTransportFailures(t *testing.T) {
+	client := &http.Client{Transport: offlineTicketTransport{}}
+	if got, err := requestLoginTicket(DefaultOpenURL, "fixture", client); got != "" || err == nil || !strings.Contains(err.Error(), "cannot reach server") {
+		t.Fatalf("unavailable server: got %q, %v", got, err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/auth/ticket" {
+			t.Error("client followed a ticket redirect")
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	if got, err := requestLoginTicket(srv.URL, "fixture", srv.Client()); got != "" || err == nil || !strings.Contains(err.Error(), "HTTP 307") {
+		t.Fatalf("redirect: got %q, %v", got, err)
+	}
+}
+
+func TestOpenInvalidTicketBody(t *testing.T) {
+	for _, body := range []string{"not json", strings.Repeat(" ", 4097) + `{"url":"/app/"}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, body)
+		}))
+		got, err := requestLoginTicket(srv.URL, "fixture", srv.Client())
+		srv.Close()
+		if got != "" || err == nil || !strings.Contains(err.Error(), "invalid") {
+			t.Fatalf("invalid body of length %d returned %q, %v", len(body), got, err)
 		}
 	}
 }

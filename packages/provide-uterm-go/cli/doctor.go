@@ -50,8 +50,8 @@ func checkGoRuntime() DoctorCheck {
 	}
 }
 
-func checkPTYSupport() DoctorCheck {
-	ptmx, tty, err := pty.Open()
+func checkPTYSupport(open func() (*os.File, *os.File, error)) DoctorCheck {
+	ptmx, tty, err := open()
 	if err != nil {
 		return DoctorCheck{
 			Name:   "pty",
@@ -133,7 +133,7 @@ func checkDevTokenPermissions(path string) DoctorCheck {
 func RunDoctorChecks(port int) []DoctorCheck {
 	return []DoctorCheck{
 		checkGoRuntime(),
-		checkPTYSupport(),
+		checkPTYSupport(pty.Open),
 		{Name: "server", Status: CheckPass, Detail: "provide-uterm-go " + Version + " (net/http server included)"},
 		checkFrontendAssets(os.Getenv("UTERM_FRONTEND_DIR")),
 		checkPortAvailable(serverconfig.ServerHostDefault, port),

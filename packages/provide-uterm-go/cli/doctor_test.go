@@ -177,3 +177,16 @@ func TestDoctorWriteError(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorUnavailablePTYAndInvalidPathWarn(t *testing.T) {
+	check := checkPTYSupport(func() (*os.File, *os.File, error) {
+		return nil, nil, os.ErrPermission
+	})
+	if check.Status != CheckWarn || !strings.Contains(check.Detail, "PTY unavailable") {
+		t.Fatalf("unavailable PTY: %+v", check)
+	}
+	check = checkDevTokenPermissions("invalid\x00path")
+	if check.Status != CheckWarn || !strings.Contains(check.Detail, "cannot stat") {
+		t.Fatalf("unreadable token path: %+v", check)
+	}
+}

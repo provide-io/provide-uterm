@@ -8,7 +8,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -53,13 +52,9 @@ func newMCPConfigCmd() *cobra.Command {
 			if _, ok := validMCPRoles[role]; !ok {
 				return fmt.Errorf("invalid --role %q: must be one of viewer, operator, admin", role)
 			}
-			payload := BuildMCPConfig(rawURL, role)
-			blob, err := json.MarshalIndent(payload, "", "  ")
-			if err != nil {
-				return err
-			}
-			_, err = io.WriteString(cmd.OutOrStdout(), string(blob)+"\n")
-			return err
+			encoder := json.NewEncoder(cmd.OutOrStdout())
+			encoder.SetIndent("", "  ")
+			return encoder.Encode(BuildMCPConfig(rawURL, role))
 		},
 	}
 	cmd.Flags().String("url", DefaultMCPURL,
