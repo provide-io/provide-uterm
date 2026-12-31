@@ -25,16 +25,16 @@ import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
 import { WATCH_USAGE } from "./watch-command.ts";
 
 const USAGES = [
-  PROXY_USAGE,
-  LISTEN_USAGE,
+  SERVER_USAGE,
   SHARE_USAGE,
   TUNNEL_COMMAND_USAGE,
   INSPECT_USAGE,
   WATCH_USAGE,
-  VERIFY_USAGE,
   usageOf(GATEWAY),
   usageOf(SSH_KEY),
-  SERVER_USAGE,
+  PROXY_USAGE,
+  LISTEN_USAGE,
+  VERIFY_USAGE,
   MANAGER.usage,
 ];
 

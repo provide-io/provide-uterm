@@ -5,120 +5,28 @@
       "arguments": []
     },
     {
-      "command": "proxy",
+      "command": "server",
       "arguments": [
         {
-          "name": "HOST",
+          "name": "--config",
           "short": null,
           "takes": "value",
-          "required": true,
+          "required": false,
           "default": null,
           "choices": null
         },
         {
-          "name": "PORT",
+          "name": "--host",
           "short": null,
           "takes": "value",
-          "required": true,
+          "required": false,
           "default": null,
           "choices": null
         },
         {
           "name": "--port",
-          "short": "-p",
-          "takes": "value",
-          "required": false,
-          "default": "8765",
-          "choices": null
-        },
-        {
-          "name": "--bind",
           "short": null,
           "takes": "value",
-          "required": false,
-          "default": "0.0.0.0",
-          "choices": null
-        },
-        {
-          "name": "--path",
-          "short": null,
-          "takes": "value",
-          "required": false,
-          "default": "/ws/terminal",
-          "choices": null
-        },
-        {
-          "name": "--transport",
-          "short": null,
-          "takes": "value",
-          "required": false,
-          "default": "telnet",
-          "choices": [
-            "telnet",
-            "ssh"
-          ]
-        }
-      ]
-    },
-    {
-      "command": "listen",
-      "arguments": [
-        {
-          "name": "WS_URL",
-          "short": null,
-          "takes": "value",
-          "required": true,
-          "default": null,
-          "choices": null
-        },
-        {
-          "name": "--port",
-          "short": "-p",
-          "takes": "value",
-          "required": false,
-          "default": "2112",
-          "choices": null
-        },
-        {
-          "name": "--bind",
-          "short": null,
-          "takes": "value",
-          "required": false,
-          "default": "0.0.0.0",
-          "choices": null
-        },
-        {
-          "name": "--color-mode",
-          "short": null,
-          "takes": "value",
-          "required": false,
-          "default": "passthrough",
-          "choices": [
-            "passthrough",
-            "256",
-            "16"
-          ]
-        },
-        {
-          "name": "--text-encoding",
-          "short": null,
-          "takes": "value",
-          "required": false,
-          "default": "latin-1",
-          "choices": null
-        },
-        {
-          "name": "--no-iac-negotiate",
-          "short": null,
-          "takes": "nothing",
-          "required": false,
-          "default": null,
-          "choices": null
-        },
-        {
-          "name": "--allow-unauthenticated-telnet",
-          "short": null,
-          "takes": "nothing",
           "required": false,
           "default": null,
           "choices": null
@@ -352,39 +260,6 @@
         },
         {
           "name": "--token-file",
-          "short": null,
-          "takes": "value",
-          "required": false,
-          "default": null,
-          "choices": null
-        }
-      ]
-    },
-    {
-      "command": "audit",
-      "arguments": []
-    },
-    {
-      "command": "audit verify",
-      "arguments": [
-        {
-          "name": "PATH",
-          "short": null,
-          "takes": "value",
-          "required": true,
-          "default": null,
-          "choices": null
-        },
-        {
-          "name": "--expected-seq",
-          "short": null,
-          "takes": "value",
-          "required": false,
-          "default": null,
-          "choices": null
-        },
-        {
-          "name": "--expected-hash",
           "short": null,
           "takes": "value",
           "required": false,
@@ -639,26 +514,151 @@
       ]
     },
     {
-      "command": "server",
+      "command": "proxy",
       "arguments": [
         {
-          "name": "--config",
+          "name": "HOST",
           "short": null,
           "takes": "value",
-          "required": false,
+          "required": true,
           "default": null,
           "choices": null
         },
         {
-          "name": "--host",
+          "name": "PORT",
           "short": null,
           "takes": "value",
-          "required": false,
+          "required": true,
           "default": null,
           "choices": null
         },
         {
           "name": "--port",
+          "short": "-p",
+          "takes": "value",
+          "required": false,
+          "default": "8765",
+          "choices": null
+        },
+        {
+          "name": "--bind",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "0.0.0.0",
+          "choices": null
+        },
+        {
+          "name": "--path",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "/ws/terminal",
+          "choices": null
+        },
+        {
+          "name": "--transport",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "telnet",
+          "choices": [
+            "telnet",
+            "ssh"
+          ]
+        }
+      ]
+    },
+    {
+      "command": "listen",
+      "arguments": [
+        {
+          "name": "WS_URL",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--port",
+          "short": "-p",
+          "takes": "value",
+          "required": false,
+          "default": "2112",
+          "choices": null
+        },
+        {
+          "name": "--bind",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "0.0.0.0",
+          "choices": null
+        },
+        {
+          "name": "--color-mode",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "passthrough",
+          "choices": [
+            "passthrough",
+            "256",
+            "16"
+          ]
+        },
+        {
+          "name": "--text-encoding",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "latin-1",
+          "choices": null
+        },
+        {
+          "name": "--no-iac-negotiate",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--allow-unauthenticated-telnet",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "audit",
+      "arguments": []
+    },
+    {
+      "command": "audit verify",
+      "arguments": [
+        {
+          "name": "PATH",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--expected-seq",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--expected-hash",
           "short": null,
           "takes": "value",
           "required": false,

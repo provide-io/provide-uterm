@@ -21,16 +21,16 @@ public static class Root
         [new("--version", "show the version and exit", Short: "-V", Kind: ArgumentKind.Switch)],
         Actions:
         [
-            ProxyCommand.Spec,
-            ListenCommand.Spec,
+            ServerCommand.Spec,
             ShareCommand.Spec,
             TunnelCommand.Spec,
             InspectCommand.Spec,
             WatchCommand.Spec,
-            AuditCommand.Spec,
             SshCommands.Gateway,
             SshCommands.SshKey,
-            ServerCommand.Spec,
+            ProxyCommand.Spec,
+            ListenCommand.Spec,
+            AuditCommand.Spec,
         ])
     {
         ActionName = "COMMAND",

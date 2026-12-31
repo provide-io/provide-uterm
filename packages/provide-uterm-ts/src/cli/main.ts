@@ -20,16 +20,16 @@ import { WATCH } from "./watch-command.ts";
 
 /** In the order of the reference. */
 export const COMMANDS: ReadonlyMap<string | undefined, Command | Group> = new Map<string, Command | Group>([
-  ["proxy", PROXY],
-  ["listen", LISTEN],
+  ["server", SERVER],
   ["share", SHARE],
   ["tunnel", TUNNEL],
   ["inspect", INSPECT],
   ["watch", WATCH],
-  ["audit", AUDIT],
   ["gateway", GATEWAY],
   ["ssh-key", SSH_KEY],
-  ["server", SERVER],
+  ["proxy", PROXY],
+  ["listen", LISTEN],
+  ["audit", AUDIT],
   ["manager", MANAGER],
 ]);
 
