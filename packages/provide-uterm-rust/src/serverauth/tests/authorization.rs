@@ -171,7 +171,11 @@ impl AuthorizationProvider for Generous {
     async fn is_owner(&self, _: &Principal, _: &SessionDefinition) -> bool {
         true
     }
-    async fn can_read_session(&self, _: &Principal, _: &SessionDefinition) -> bool {
+    async fn can_read_session(&self, caller: &Principal, _: &SessionDefinition) -> bool {
+        assert!(
+            caller.link.is_none(),
+            "the provider judges one identity at a time"
+        );
         true
     }
     async fn can_read_recording(&self, _: &Principal, _: &SessionDefinition) -> bool {
@@ -348,6 +352,34 @@ async fn public_visibility_does_not_change_tenant_membership() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn the_provider_receives_the_signed_in_identity_alone() {
+    let service = AuthorizationService::new(Arc::new(Generous { admins: false }));
+    let viewer = who("reader", Role::Viewer);
+    let caller = Principal::with_link(Some(viewer), link(Role::Viewer));
+    let target = session(None, Visibility::Public);
+    assert!(
+        service
+            .can_read_session_without_link(&caller, &target)
+            .await
+    );
+    assert!(caller.link.is_some());
+}
+
+#[tokio::test]
+async fn a_public_live_view_does_not_share_the_recording() {
+    let service = AuthorizationService::default();
+    let viewer = who("reader", Role::Viewer);
+    let mut target = session(None, Visibility::Public);
+    target.tenant_id = Some("blue".to_owned());
+
+    assert!(service.can_read_session(&viewer, &target).await);
+    assert!(!service.can_read_recording(&viewer, &target).await);
+    target.visibility = Visibility::Private;
+    assert!(!service.can_read_session(&viewer, &target).await);
+    assert!(!service.can_read_recording(&viewer, &target).await);
 }
 
 #[tokio::test]
