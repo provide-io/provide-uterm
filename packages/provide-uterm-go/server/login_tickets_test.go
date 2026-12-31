@@ -141,6 +141,10 @@ func TestIsLoopbackPeerAndRequest(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/ticket", http.NoBody)
+	req.RemoteAddr = ""
+	if IsLoopbackRequest(req) {
+		t.Fatal("missing peer must not count as loopback")
+	}
 	req.RemoteAddr = "127.0.0.1:54321"
 	if !IsLoopbackRequest(req) {
 		t.Fatal("expected 127.0.0.1:54321 without proxy headers to be loopback")
@@ -323,5 +327,35 @@ func TestLoginTicketHTTPFlow(t *testing.T) {
 	rec = doLoopback(ts, http.MethodGet, "/auth/ticket?ticket="+t3, "127.0.0.1:4444", nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expired GET /auth/ticket = %d, want 401", rec.Code)
+	}
+}
+
+func TestLoginTicketDefaultClockCookieAndMount(t *testing.T) {
+	for mount, target := range map[string]string{"panel/": "/panel/", "/": "/"} {
+		t.Run(mount, func(t *testing.T) {
+			store, err := NewLoginTicketStoreWithConfig(time.Minute, 1, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := &Server{cfg: &serverconfig.UtermServerConfig{}, loginTickets: store}
+			srv.cfg.UI.AppPath = mount
+			ticket, err := store.Issue("fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodGet, target+"?ticket="+ticket, http.NoBody)
+			req.RemoteAddr = "127.0.0.1:1234"
+			rec := httptest.NewRecorder()
+			srv.loopbackTicketMiddleware(http.NotFoundHandler()).ServeHTTP(rec, req)
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != target {
+				t.Fatalf("exchange returned %d, location %q", rec.Code, rec.Header().Get("Location"))
+			}
+			resp := rec.Result()
+			defer func() { _ = resp.Body.Close() }()
+			cookies := resp.Cookies()
+			if len(cookies) != 1 || cookies[0].Name != "uterm_token" || !cookies[0].HttpOnly || store.Len() != 0 {
+				t.Fatal("expected a single-use exchange with the default HTTP-only cookie")
+			}
+		})
 	}
 }

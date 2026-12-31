@@ -88,10 +88,7 @@ func (s *LoginTicketStore) purgeExpiredLocked(now time.Time) {
 	kept := s.order[:0]
 	for _, key := range s.order {
 		entry, ok := s.entries[key]
-		if !ok {
-			continue
-		}
-		if !entry.expiresAt.After(now) {
+		if !ok || !entry.expiresAt.After(now) {
 			delete(s.entries, key)
 			continue
 		}
@@ -116,10 +113,14 @@ func (s *LoginTicketStore) Issue(token string) (string, error) {
 	if clean == "" {
 		return "", errors.New("token must be non-empty")
 	}
+	return s.issueValidated(clean), nil
+}
+
+// issueValidated takes a trimmed, non-empty bearer. crypto/rand.Read fills the
+// entire buffer or terminates the process on the supported Go toolchain.
+func (s *LoginTicketStore) issueValidated(clean string) string {
 	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", err
-	}
+	_, _ = rand.Read(raw[:])
 	ticket := base64.RawURLEncoding.EncodeToString(raw[:])
 
 	now := s.now()
@@ -136,7 +137,7 @@ func (s *LoginTicketStore) Issue(token string) (string, error) {
 		expiresAt: now.Add(s.ttl),
 	}
 	s.order = append(s.order, ticket)
-	return ticket, nil
+	return ticket
 }
 
 // Consume atomically validates (using constant-time comparison across all live
@@ -187,13 +188,7 @@ func IsLoopbackPeer(host string) bool {
 	if err != nil {
 		return false
 	}
-	if addr.IsLoopback() {
-		return true
-	}
-	if addr.Is4In6() && addr.Unmap().IsLoopback() {
-		return true
-	}
-	return false
+	return addr.IsLoopback() // netip also recognizes IPv4-mapped loopback addresses.
 }
 
 // IsLoopbackRequest reports whether r arrived directly from a loopback peer
@@ -307,11 +302,7 @@ func (s *Server) handleMintLoginTicket(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	ticket, err := s.loginTickets.Issue(token)
-	if err != nil {
-		detailError(w, http.StatusInternalServerError, "failed to issue login ticket")
-		return
-	}
+	ticket := s.loginTickets.issueValidated(token)
 	prefix := s.appMountPrefix()
 	loginPath := "/?ticket=" + ticket
 	if prefix != "" {
