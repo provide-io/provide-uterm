@@ -27,11 +27,17 @@ pub struct DoctorArgs {
     /// Server port to check for availability
     #[arg(long, default_value_t = SERVER_PORT)]
     pub port: u16,
+    /// Print a machine-readable diagnostic report
+    #[arg(long)]
+    pub json: bool,
 }
 
 impl Default for DoctorArgs {
     fn default() -> Self {
-        Self { port: SERVER_PORT }
+        Self {
+            port: SERVER_PORT,
+            json: false,
+        }
     }
 }
 
@@ -273,8 +279,23 @@ pub fn format_doctor_report(checks: &[DoctorCheck]) -> String {
 /// Executes `uterm doctor` and returns `Ok(())` unless a required check failed.
 pub(super) fn run_doctor(args: &DoctorArgs, console: &Console) -> Result<(), CliError> {
     let checks = run_doctor_checks(args.port);
-    console.line(&format_doctor_report(&checks))?;
-    if checks.iter().any(|check| check.status == CheckStatus::Fail) {
+    let ok = checks.iter().all(|check| check.status != CheckStatus::Fail);
+    if args.json {
+        let rows: Vec<_> = checks
+            .iter()
+            .map(|check| {
+                serde_json::json!({
+                    "name": check.name,
+                    "status": check.status.as_str(),
+                    "message": check.detail,
+                })
+            })
+            .collect();
+        console.line(&serde_json::json!({"ok": ok, "checks": rows}).to_string())?;
+    } else {
+        console.line(&format_doctor_report(&checks))?;
+    }
+    if !ok {
         return Err(CliError::Reported);
     }
     Ok(())

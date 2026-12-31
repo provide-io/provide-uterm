@@ -7,6 +7,8 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -104,11 +106,74 @@ func TestDoctorExitNonZeroOnFail(t *testing.T) {
 	}
 }
 
+func TestDoctorJSONFailure(t *testing.T) {
+	orig := doctorChecksRunner
+	t.Cleanup(func() { doctorChecksRunner = orig })
+	doctorChecksRunner = func(int) []DoctorCheck { return []DoctorCheck{{Name: "runtime", Status: CheckFail, Detail: "broken"}} }
+	var out, errw bytes.Buffer
+	code := Execute([]string{"doctor", "--json"}, &out, &errw)
+	if code != 1 || errw.Len() != 0 || strings.TrimSpace(out.String()) != `{"ok":false,"checks":[{"name":"runtime","status":"FAIL","message":"broken"}]}` {
+		t.Fatalf("unexpected result: %d %q", code, out.String())
+	}
+}
+
 func TestDoctorPortRange(t *testing.T) {
 	for _, port := range []string{"-1", "65536"} {
 		var out, errw bytes.Buffer
 		if Execute([]string{"doctor", "--port", port}, &out, &errw) == 0 {
 			t.Errorf("accepted port %s", port)
+		}
+	}
+}
+
+func TestDoctorJSON(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("UTERM_FRONTEND_DIR", dir)
+	token := filepath.Join(dir, "token")
+	t.Setenv("UTERM_DEV_TOKEN_PATH", token)
+	if err := os.WriteFile(token, []byte("private-value"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errw bytes.Buffer
+	if code := Execute([]string{"doctor", "--json", "--port", "0"}, &out, &errw); code != 0 || errw.Len() != 0 || strings.Contains(out.String(), "private-value") {
+		t.Fatalf("unexpected diagnostics result: %d %s", code, errw.String())
+	}
+	var got struct {
+		OK     bool
+		Checks []map[string]string
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"runtime", "pty", "server", "frontend", "port", "dev-token"}
+	if !got.OK || len(got.Checks) != len(names) {
+		t.Fatal("incomplete doctor report")
+	}
+	for i, name := range names {
+		c := got.Checks[i]
+		if len(c) != 3 || c["name"] != name || c["message"] == "" || (c["status"] != "PASS" && c["status"] != "WARN") {
+			t.Errorf("invalid check for %s", name)
+		}
+	}
+	if got.Checks[3]["status"] != "WARN" {
+		t.Error("empty frontend directory must warn")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vite-manifest.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if RunDoctorChecks(0)[3].Status != CheckPass {
+		t.Fatal("frontend not detected")
+	}
+}
+
+func TestDoctorWriteError(t *testing.T) {
+	reader, writer := io.Pipe()
+	_ = reader.Close()
+	defer func() { _ = writer.Close() }()
+	for _, args := range [][]string{{"doctor", "--port", "0"}, {"doctor", "--port", "0", "--json"}} {
+		var errw bytes.Buffer
+		if code := Execute(args, writer, &errw); code != 1 || errw.Len() == 0 {
+			t.Errorf("failed output for %v returned %d", args, code)
 		}
 	}
 }

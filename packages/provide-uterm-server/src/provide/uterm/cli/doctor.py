@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
+import json
 import os
 import socket
 import stat
@@ -134,10 +135,16 @@ def format_doctor_report(checks: list[DoctorCheck]) -> str:
 def _cmd_doctor(args: argparse.Namespace) -> None:
     """Execute ``uterm doctor`` and exit 0 unless a required check failed."""
     checks = run_doctor_checks(port=int(args.port))
-    print(format_doctor_report(checks))
-    if any(c.status == "FAIL" for c in checks):
-        sys.exit(1)
-    sys.exit(0)
+    ok = all(check.status != "FAIL" for check in checks)
+    if args.json:
+        rows = [
+            {"name": "runtime" if c.name == "python" else c.name, "status": c.status, "message": c.detail}
+            for c in checks
+        ]
+        print(json.dumps({"ok": ok, "checks": rows}))
+    else:
+        print(format_doctor_report(checks))
+    sys.exit(0 if ok else 1)
 
 
 def _port(value: str) -> int:
@@ -160,4 +167,5 @@ def add_doctor_subcommand(sub: Any) -> None:
         default=TerminalDefaults.SERVER_PORT,
         help=f"server port to check for availability (default: {TerminalDefaults.SERVER_PORT})",
     )
+    doctor_p.add_argument("--json", action="store_true", help="print a machine-readable diagnostic report")
     doctor_p.set_defaults(func=_cmd_doctor)

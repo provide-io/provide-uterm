@@ -139,3 +139,25 @@ fn open_requires_a_plain_loopback_base() {
         assert!(provide_uterm::cli::validate_loopback_url(base.as_str().unwrap()).is_err());
     }
 }
+
+#[tokio::test]
+async fn doctor_json_reports_a_busy_port_without_failing() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let (code, out, err) = uterm(&["doctor", "--port", &port, "--json"]).await;
+    assert_eq!(code, 0, "{err}");
+    let report: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["ok"], true);
+    let checks = report["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 6);
+    for (check, name) in
+        checks
+            .iter()
+            .zip(["runtime", "pty", "server", "frontend", "port", "dev-token"])
+    {
+        assert_eq!(check["name"], name);
+        assert!(!check["message"].as_str().unwrap().is_empty());
+        assert!(matches!(check["status"].as_str(), Some("PASS" | "WARN")));
+    }
+    assert_eq!(checks[4]["status"], "WARN");
+}

@@ -677,6 +677,14 @@
           "required": false,
           "default": "8780",
           "choices": null
+        },
+        {
+          "name": "--json",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
         }
       ]
     },

@@ -6,11 +6,13 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -32,9 +34,9 @@ const (
 
 // DoctorCheck is the result of a single diagnostic check run by `uterm doctor`.
 type DoctorCheck struct {
-	Name   string
-	Status CheckStatus
-	Detail string
+	Name   string      `json:"name"`
+	Status CheckStatus `json:"status"`
+	Detail string      `json:"message"`
 }
 
 // doctorChecksRunner is swappable in tests to exercise the FAIL exit path.
@@ -64,6 +66,17 @@ func checkPTYSupport() DoctorCheck {
 		Status: CheckPass,
 		Detail: "POSIX PTY allocation works",
 	}
+}
+
+func checkFrontendAssets(dir string) DoctorCheck {
+	if dir != "" {
+		for _, path := range []string{"vite-manifest.json", filepath.Join(".vite", "manifest.json")} {
+			if info, err := os.Stat(filepath.Join(dir, path)); err == nil && info.Mode().IsRegular() {
+				return DoctorCheck{Name: "frontend", Status: CheckPass, Detail: "built frontend assets present"}
+			}
+		}
+	}
+	return DoctorCheck{Name: "frontend", Status: CheckWarn, Detail: "no Vite manifest in UTERM_FRONTEND_DIR (API-only mode still works)"}
 }
 
 func checkPortAvailable(host string, port int) DoctorCheck {
@@ -121,6 +134,8 @@ func RunDoctorChecks(port int) []DoctorCheck {
 	return []DoctorCheck{
 		checkGoRuntime(),
 		checkPTYSupport(),
+		{Name: "server", Status: CheckPass, Detail: "provide-uterm-go " + Version + " (net/http server included)"},
+		checkFrontendAssets(os.Getenv("UTERM_FRONTEND_DIR")),
 		checkPortAvailable(serverconfig.ServerHostDefault, port),
 		checkDevTokenPermissions(serverauth.ResolvedTokenPath("")),
 	}
@@ -148,23 +163,37 @@ func newDoctorCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Args:         cobra.NoArgs,
 		Use:          "doctor",
-		Short:        "check environment, PTY support, port availability, and token permissions",
+		Short:        "check runtime, PTY, server, frontend, port and token permissions",
 		Long:         "Run environment and installation diagnostics for provide-uterm.",
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			port, _ := cmd.Flags().GetUint16("port")
 			checks := doctorChecksRunner(int(port))
-			if _, err := io.WriteString(cmd.OutOrStdout(), FormatDoctorReport(checks)+"\n"); err != nil {
-				return err
-			}
+			ok := true
 			for _, c := range checks {
 				if c.Status == CheckFail {
-					return &silentError{}
+					ok = false
+					break
 				}
+			}
+			if machine, _ := cmd.Flags().GetBool("json"); machine {
+				report := struct {
+					OK     bool          `json:"ok"`
+					Checks []DoctorCheck `json:"checks"`
+				}{ok, checks}
+				if err := json.NewEncoder(cmd.OutOrStdout()).Encode(report); err != nil {
+					return err
+				}
+			} else if _, err := io.WriteString(cmd.OutOrStdout(), FormatDoctorReport(checks)+"\n"); err != nil {
+				return err
+			}
+			if !ok {
+				return &silentError{}
 			}
 			return nil
 		},
 	}
+	cmd.Flags().Bool("json", false, "write machine-readable diagnostics as JSON")
 	cmd.Flags().Uint16("port", serverconfig.ServerPortDefault,
 		fmt.Sprintf("server port to check for availability (default: %d)", serverconfig.ServerPortDefault))
 	return cmd

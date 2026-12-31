@@ -12,7 +12,7 @@
  * dependency is broken.
  */
 
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { SERVER_HOST, SERVER_PORT } from "../defaults/index.ts";
@@ -32,9 +32,10 @@ export interface DoctorCheck {
   readonly detail: string;
 }
 
-/** Parsed arguments for `uterm doctor [--port 8780]`. */
+/** Parsed arguments for `uterm doctor [--port PORT] [--json]`. */
 export interface DoctorArgs {
   port: number;
+  json: boolean;
 }
 
 /** Injectable probes for `runDoctorChecks`. */
@@ -83,16 +84,24 @@ export function checkServerPackage(): DoctorCheck {
 }
 
 /** Check whether built frontend assets are present on disk. */
-export function checkFrontendAssets(
-  manifestPath: string = join(import.meta.dirname, "..", "..", "..", "provide-uterm-app", "dist", "index.html"),
-): DoctorCheck {
-  if (existsSync(manifestPath)) {
-    return { name: "frontend", status: "PASS", detail: "built frontend assets present" };
+export function checkFrontendAssets(manifestPath?: string, dir = process.env.UTERM_FRONTEND_DIR): DoctorCheck {
+  const paths =
+    manifestPath !== undefined
+      ? [manifestPath]
+      : dir
+        ? [join(dir, "vite-manifest.json"), join(dir, ".vite", "manifest.json")]
+        : [];
+  try {
+    if (paths.some((path) => statSync(path, { throwIfNoEntry: false })?.isFile())) {
+      return { name: "frontend", status: "PASS", detail: "built frontend assets present" };
+    }
+  } catch {
+    return { name: "frontend", status: "WARN", detail: "cannot inspect frontend assets" };
   }
   return {
     name: "frontend",
     status: "WARN",
-    detail: `missing ${manifestPath} (UI disabled; API-only mode still works)`,
+    detail: "no Vite manifest in UTERM_FRONTEND_DIR (API-only mode still works)",
   };
 }
 
@@ -177,11 +186,16 @@ export function formatDoctorReport(checks: readonly DoctorCheck[]): string {
   return checks.map((c) => `[${c.status.padEnd(4)}] ${c.name.padEnd(nameWidth)}  ${c.detail}`).join("\n");
 }
 
-/** Parse CLI arguments for `uterm doctor [--port 8780]`. */
+/** Parse CLI arguments for `uterm doctor [--port PORT] [--json]`. */
 export function parseDoctorArgs(argv: readonly string[]): DoctorArgs {
   let port = SERVER_PORT;
+  let json = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] as string;
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
     let rawPort: string | undefined;
     if (arg === "--port") {
       rawPort = argv[i + 1];
@@ -200,7 +214,7 @@ export function parseDoctorArgs(argv: readonly string[]): DoctorArgs {
     }
     port = parsed;
   }
-  return { port };
+  return { port, json };
 }
 
 /** Execute `uterm doctor` and exit 0 unless a required check failed. */
@@ -218,9 +232,19 @@ export async function runDoctor(argv: readonly string[] = [], env?: DoctorEnviro
   }
   const checks = await runDoctorChecks({ port: args.port, env });
   const exitCode = checks.some((c) => c.status === "FAIL") ? 1 : 0;
+  const report = args.json
+    ? JSON.stringify({
+        ok: exitCode === 0,
+        checks: checks.map(({ name, status, detail }) => ({
+          name: name === "node" ? "runtime" : name,
+          status,
+          message: detail,
+        })),
+      })
+    : formatDoctorReport(checks);
   return {
     exitCode,
-    stdout: `${formatDoctorReport(checks)}\n`,
+    stdout: `${report}\n`,
     stderr: "",
     checks,
   };

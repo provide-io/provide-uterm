@@ -35,18 +35,18 @@ const USAGES = [
   PROXY_USAGE,
   LISTEN_USAGE,
   VERIFY_USAGE,
-  "usage: uterm-ts doctor [--port PORT]",
+  "usage: uterm-ts doctor [--port PORT] [--json]",
   "usage: uterm-ts mcp-config [--url URL] [--role viewer|operator|admin]",
   "usage: uterm-ts open [--url URL] [--token TOKEN] [--no-browser]",
   MANAGER.usage,
 ];
 
 describe("uterm-ts", () => {
-  const run = async (...argv: string[]) => {
+  const runWith = async (env: Record<string, string>, ...argv: string[]) => {
     const said: string[] = [];
     const printed: string[] = [];
     const code = await runUterm(argv, {
-      env: {},
+      env,
       say: (line) => said.push(line),
       print: (line) => printed.push(line),
       terminal: noTerminal,
@@ -54,6 +54,31 @@ describe("uterm-ts", () => {
     });
     return { code, said, printed };
   };
+
+  const run = (...argv: string[]) => runWith({}, ...argv);
+
+  it("keeps local command configuration and failures on separate streams", async () => {
+    const env = {
+      UTERM_DEV_TOKEN_PATH: `${import.meta.filename}/missing`,
+      UTERM_FRONTEND_DIR: import.meta.dirname,
+    };
+    const doctor = await runWith(env, "doctor", "--port=0", "--json");
+    expect(doctor.code).toBe(0);
+    expect(JSON.parse(doctor.printed[0] as string).checks[3]).toMatchObject({ name: "frontend", status: "WARN" });
+    const open = await runWith(env, "open", "--no-browser");
+    expect(open.code).toBe(1);
+    expect(open.printed).toEqual([]);
+    expect(open.said).toHaveLength(1);
+    expect(open.said[0]).toContain("no dev token");
+  });
+
+  it("prints one JSON report for doctor", async () => {
+    const result = await run("doctor", "--port", "0", "--json");
+    expect(result.code).toBe(0);
+    expect(result.said).toEqual([]);
+    expect(result.printed).toHaveLength(1);
+    expect(JSON.parse(result.printed[0] as string)).toMatchObject({ ok: true });
+  });
 
   it.each([
     ["doctor", "--port="],

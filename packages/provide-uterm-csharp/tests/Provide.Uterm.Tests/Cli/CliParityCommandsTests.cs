@@ -6,6 +6,9 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Platform;
 using Provide.Uterm.Server;
@@ -66,6 +69,47 @@ public class CliParityCommandsTests
     }
 
     [Fact]
+    public void Doctor_JsonReportsWarningsAndStableNames()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var code = Root.Execute(["doctor", "--port", port.ToString(), "--json"], output, error);
+        Assert.Equal(0, code);
+        Assert.Empty(error.ToString());
+        using var document = JsonDocument.Parse(output.ToString());
+        Assert.True(document.RootElement.GetProperty("ok").GetBoolean());
+        var checks = document.RootElement.GetProperty("checks");
+        Assert.Equal(new[] { "runtime", "pty", "server", "frontend", "port", "dev-token" },
+            checks.EnumerateArray().Select(check => check.GetProperty("name").GetString()));
+        Assert.Equal("WARN", checks[4].GetProperty("status").GetString());
+        foreach (var check in checks.EnumerateArray())
+            Assert.False(string.IsNullOrWhiteSpace(check.GetProperty("message").GetString()));
+    }
+
+    [Theory]
+    [InlineData("vite-manifest.json")]
+    [InlineData(".vite/manifest.json")]
+    public void Doctor_DetectsFrontendManifests(string file)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            Assert.Equal(DoctorCommand.StatusWarn, DoctorCommand.CheckFrontendAssets(dir.FullName).Status);
+            var manifest = Path.Combine(dir.FullName, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
+            File.WriteAllText(manifest, "{}");
+            Assert.Equal(DoctorCommand.StatusPass, DoctorCommand.CheckFrontendAssets(dir.FullName).Status);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Doctor_PortInUse_Warns()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -73,6 +117,8 @@ public class CliParityCommandsTests
         var occupiedPort = ((IPEndPoint)listener.LocalEndpoint).Port;
         try
         {
+            var loopback = DoctorCommand.CheckPortAvailable(occupiedPort, "localhost");
+            Assert.Equal(DoctorCommand.StatusWarn, loopback.Status);
             var check = DoctorCommand.CheckPortAvailable(occupiedPort);
             Assert.Equal(DoctorCommand.StatusWarn, check.Status);
             Assert.Contains("in use", check.Detail, StringComparison.OrdinalIgnoreCase);
@@ -94,7 +140,13 @@ public class CliParityCommandsTests
             Assert.Equal(DoctorCommand.StatusPass, missing.Status);
 
             File.WriteAllText(path, "dummy-token");
-            if (OsPlatform.HasUnixFileModes)
+            if (!OsPlatform.HasUnixFileModes)
+            {
+                var present = DoctorCommand.CheckDevTokenPermissions(path);
+                Assert.Equal(DoctorCommand.StatusPass, present.Status);
+                Assert.Equal($"{path} present", present.Detail);
+            }
+            else
             {
                 FileIo.FileIo.TrySetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 var strict = DoctorCommand.CheckDevTokenPermissions(path);
@@ -156,6 +208,8 @@ public class CliParityCommandsTests
     public void McpConfig_InvalidRole_ExitsTwo()
     {
         using var e = new StringWriter();
+        var invalid = Assert.Throws<ArgumentException>("role", () => McpConfigCommand.BuildMcpConfig(role: "superuser"));
+        Assert.Contains("viewer, operator, admin", invalid.Message, StringComparison.Ordinal);
         var code = Root.Execute(["mcp-config", "--role", "superuser"], TextWriter.Null, e);
         Assert.Equal(2, code);
         Assert.Contains("--role", e.ToString(), StringComparison.Ordinal);
@@ -192,6 +246,26 @@ public class CliParityCommandsTests
         }
     }
 
+    [Theory]
+    [InlineData("{}", "missing ticket url")]
+    [InlineData("not json", "cannot obtain a ticket")]
+    public async Task Open_ReportsUnusableResponsesWithoutPrintingAUrl(string response, string message)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        app.MapPost("/auth/ticket", () => response);
+        await app.StartAsync();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var code = Root.Execute(["open", "--url", app.Urls.Single(), "--token", "fixture", "--no-browser"], output, error);
+        Assert.Equal(1, code);
+        Assert.Empty(output.ToString());
+        Assert.Contains(message, error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture", error.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Open_EndToEnd_MintsTicketAndExchangesForCookie()
     {
@@ -216,6 +290,16 @@ public class CliParityCommandsTests
             {
                 await server.StartAsync();
                 var baseUrl = server.BaseAddress!;
+
+                using (var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }))
+                {
+                    var mint = $"{baseUrl.TrimEnd('/')}/auth/ticket";
+                    using var missing = await client.PostAsync(mint, null);
+                    Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
+                    client.DefaultRequestHeaders.Authorization = new("Basic", "fixture");
+                    using var wrongScheme = await client.PostAsync(mint, null);
+                    Assert.Equal(HttpStatusCode.Unauthorized, wrongScheme.StatusCode);
+                }
 
                 // 1. --no-browser with dev token file (no --token flag)
                 using (var o = new StringWriter())

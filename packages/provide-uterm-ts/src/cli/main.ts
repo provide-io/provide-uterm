@@ -8,7 +8,7 @@
 import { SERVER_PORT } from "../defaults/index.ts";
 import { AUDIT } from "./audit.ts";
 import { type Command, type Group, type Surroundings, UsageError, usageOf } from "./command.ts";
-import { runDoctor } from "./doctor.ts";
+import { checkFrontendAssets, runDoctor } from "./doctor.ts";
 import { GATEWAY } from "./gateway.ts";
 import { INSPECT } from "./inspect-command.ts";
 import { LISTEN } from "./listen.ts";
@@ -55,9 +55,13 @@ export const COMMANDS: ReadonlyMap<string | undefined, Command | Group> = new Ma
   [
     "doctor",
     localCommand(
-      "usage: uterm-ts doctor [--port PORT]",
-      { port: { type: "string", default: String(SERVER_PORT) } },
-      (args, env) => runDoctor(args, { tokenPath: resolveDevTokenPath(undefined, env) }),
+      "usage: uterm-ts doctor [--port PORT] [--json]",
+      { port: { type: "string", default: String(SERVER_PORT) }, json: { type: "boolean" } },
+      (args, env) =>
+        runDoctor(args, {
+          tokenPath: resolveDevTokenPath(undefined, env),
+          checkFrontend: () => checkFrontendAssets(undefined, env.UTERM_FRONTEND_DIR ?? ""),
+        }),
     ),
   ],
   [

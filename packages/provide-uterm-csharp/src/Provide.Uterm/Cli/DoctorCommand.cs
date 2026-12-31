@@ -5,6 +5,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 using Provide.Uterm.Defaults;
 using Provide.Uterm.Platform;
 using Provide.Uterm.Pty;
@@ -60,14 +61,14 @@ public static class DoctorCommand
                 "UTERM_FRONTEND_DIR not configured or missing (UI disabled; API-only mode still works)");
         }
 
-        var hasIndex = File.Exists(Path.Combine(dir, "index.html")) ||
-                       File.Exists(Path.Combine(dir, "terminal.html"));
-        if (!hasIndex)
+        var hasManifest = File.Exists(Path.Combine(dir, "vite-manifest.json")) ||
+                          File.Exists(Path.Combine(dir, ".vite", "manifest.json"));
+        if (!hasManifest)
         {
             return new DoctorCheck(
                 "frontend",
                 StatusWarn,
-                $"frontend directory {dir} missing index.html (UI disabled; API-only mode still works)");
+                $"frontend directory {dir} missing Vite manifest (UI disabled; API-only mode still works)");
         }
 
         return new DoctorCheck("frontend", StatusPass, "built frontend assets present");
@@ -170,13 +171,31 @@ public static class DoctorCommand
 
     internal static readonly Command Spec = new(
         "doctor", "Check the local environment", "Check frontend assets, port availability and token permissions.",
-        [new("--port", "port to check", "PORT", Kind: ArgumentKind.Whole, Default: TerminalDefaults.ServerPort.ToString(System.Globalization.CultureInfo.InvariantCulture), Least: 0, Most: 65535)],
+        [new("--port", "port to check", "PORT", Kind: ArgumentKind.Whole, Default: TerminalDefaults.ServerPort.ToString(System.Globalization.CultureInfo.InvariantCulture), Least: 0, Most: 65535),
+         new("--json", "write machine-readable diagnostics as JSON", Kind: ArgumentKind.Switch)],
         ExecuteAsync);
 
     private static Task<int> ExecuteAsync(Given given, TextWriter o, TextWriter e)
     {
         var checks = RunChecks(port: given.Port("--port"));
-        o.WriteLine(FormatReport(checks));
-        return Task.FromResult(checks.Any(c => c.Status == StatusFail) ? 1 : 0);
+        var ok = checks.All(check => check.Status != StatusFail);
+        if (given.Has("--json"))
+        {
+            o.WriteLine(JsonSerializer.Serialize(new
+            {
+                ok,
+                checks = checks.Select(check => new
+                {
+                    name = check.Name == "dotnet" ? "runtime" : check.Name,
+                    status = check.Status,
+                    message = check.Detail,
+                }),
+            }));
+        }
+        else
+        {
+            o.WriteLine(FormatReport(checks));
+        }
+        return Task.FromResult(ok ? 0 : 1);
     }
 }

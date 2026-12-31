@@ -161,3 +161,13 @@ class TestDoctorCli:
 @pytest.mark.parametrize("port", ["-1", "65536"])
 def test_doctor_port_range(port: str) -> None:
     assert _run(["doctor", "--port", port])[0] == 2
+
+
+def test_doctor_json() -> None:
+    import json
+
+    code, out = _run(["doctor", "--json", "--port", "0"])
+    report = json.loads(out)
+    assert code == 0 and report["ok"] is True
+    assert [row["name"] for row in report["checks"]] == ["runtime", "pty", "server", "frontend", "port", "dev-token"]
+    assert all(row["status"] in {"PASS", "WARN"} and row["message"] for row in report["checks"])
