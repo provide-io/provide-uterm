@@ -94,6 +94,7 @@ function Picker({ bootstrap, sessions, save }: WorkspacePickerProps & { save: (w
   const [chosen, setChosen] = useState("");
   const [problem, setProblem] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [showIds, setShowIds] = useState(false);
   const [open, setOpen] = useState(false);
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -143,7 +144,13 @@ function Picker({ bootstrap, sessions, save }: WorkspacePickerProps & { save: (w
         }}>
         <legend>Choose two to four live terminals</legend>
         <p id={`${id}-help`}>Pick them in pane order. Uncheck a terminal and select it again to move it to the end.</p>
-        <div className={styles.sources}>
+        {sessions.some((s) => s.displayName && s.displayName !== s.sessionId) && (
+          <button type="button" className={styles.identifiers} aria-expanded={showIds}
+            aria-controls={`${id}-sources`} onClick={() => setShowIds(!showIds)}>
+            {showIds ? "Hide" : "Show"} session IDs
+          </button>
+        )}
+        <div className={styles.sources} id={`${id}-sources`}>
           {sessions.map((s) => {
             const index = selected.indexOf(s.sessionId);
             const checked = index >= 0;
@@ -153,7 +160,11 @@ function Picker({ bootstrap, sessions, save }: WorkspacePickerProps & { save: (w
                   onChange={() => select(checked
                     ? selected.filter((value) => value !== s.sessionId)
                     : [...selected, s.sessionId])} />
-                <span>{s.displayName}<small>{s.connectorType} · {s.sessionId}</small></span>
+                <span>{s.displayName || s.sessionId}
+                  <small>{s.connectorType}
+                    {showIds && s.displayName && s.displayName !== s.sessionId && <> · <code>{s.sessionId}</code></>}
+                  </small>
+                </span>
                 {checked && <strong>T{index + 1}</strong>}
               </label>
             );

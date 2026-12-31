@@ -74,7 +74,7 @@ class TestReferenceServerPages:
     def test_user_page_is_shared_and_not_operator_console(self, page: Page, reference_server: str) -> None:
         page.goto(_user_url(reference_server), wait_until="domcontentloaded")
 
-        expect(page.get_by_text("uTerm Shell").first).to_be_visible(timeout=5000)
+        expect(page.get_by_text("ushell").first).to_be_visible(timeout=5000)
         expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
         expect(page.get_by_role("button", name="Take control")).to_have_count(0)
         editor = page.get_by_role("textbox", name="Demo command")
@@ -87,7 +87,7 @@ class TestReferenceServerPages:
     def test_session_menu_on_a_narrow_screen(self, page: Page, reference_server: str) -> None:
         page.set_viewport_size({"width": 320, "height": 740})
         page.goto(_user_url(reference_server), wait_until="domcontentloaded")
-        opener = page.get_by_role("button", name="Session options for uTerm Shell")
+        opener = page.get_by_role("button", name="Session options for ushell")
         opener.click()
         expect(page.get_by_role("link", name="Manage session")).to_be_visible()
         expect(page.get_by_role("link", name="Open in Panels")).to_be_in_viewport()
@@ -132,7 +132,7 @@ class TestReferenceServerPages:
 
         # Breadcrumb shows session name and "Replay"
         expect(page.get_by_text("Replay")).to_be_visible(timeout=5000)
-        expect(page.get_by_role("link", name="uTerm Shell")).to_be_visible(timeout=5000)
+        expect(page.get_by_role("link", name="ushell")).to_be_visible(timeout=5000)
 
         # Playback controls visible
         expect(page.get_by_role("button", name="First event")).to_be_visible(timeout=5000)

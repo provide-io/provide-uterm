@@ -144,7 +144,7 @@ func replay(s *provenServer, probes []probe) {
 }
 
 // aShell is the session of the reference's default configuration.
-var aShell = document{"session_id": "provide-shell", "display_name": "uTerm Shell", "connector_type": "shell",
+var aShell = document{"session_id": "provide-shell", "display_name": "ushell", "connector_type": "shell",
 	"auto_start": true, "tags": []any{"shell", "reference"}}
 
 // TestServerAnswersCorpora replays serverhttp, whom the server tells what, and

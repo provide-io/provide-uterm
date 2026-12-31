@@ -44,6 +44,7 @@ describe("connect workflow", () => {
     expect(screen.getByPlaceholderText("username")).toBeEnabled();
 
     fireEvent.change(transport, { target: { value: "shell" } });
+    expect(screen.getByRole("option", { name: "ushell" })).toHaveValue("shell");
     expect(host).toBeDisabled();
     expect(host).toHaveValue("Built-in demo");
   });
@@ -86,7 +87,7 @@ describe("connect workflow", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "shell" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(await screen.findByRole("button", { name: "Connecting…" })).toBeDisabled();
-    expect(quickConnect).toHaveBeenCalledWith({ connector_type: "shell", recording_enabled: true });
+    expect(quickConnect).toHaveBeenCalledWith({ connector_type: "shell", display_name: "ushell", recording_enabled: true });
   });
 
   it("deduplicates recent endpoints, caps storage, and renders the newest three", () => {

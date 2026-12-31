@@ -13,8 +13,8 @@ from provide.uterm.server.config import default_server_config
 def test_default_server_config_session_display_name() -> None:
     config = default_server_config()
     session = config.sessions[0]
-    assert session.display_name == "uTerm Shell", (
-        f"Default session display_name must be 'uTerm Shell', got {session.display_name!r}"
+    assert session.display_name == "ushell", (
+        f"Default session display_name must be 'ushell', got {session.display_name!r}"
     )
 
 

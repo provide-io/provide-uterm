@@ -7,11 +7,13 @@ interface FilterInputProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  ref?: React.Ref<HTMLInputElement>;
 }
 
-export function FilterInput({ value, onChange, placeholder = "Filter..." }: FilterInputProps) {
+export function FilterInput({ ref, value, onChange, placeholder = "Filter..." }: FilterInputProps) {
   return (
     <input
+      ref={ref}
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}

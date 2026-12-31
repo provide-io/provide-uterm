@@ -157,3 +157,23 @@
   display: block;
   margin-top: 4px;
 }
+
+.identifiers {
+  margin-top: 8px;
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+@media (max-width: 640px) {
+  .workspace :is(button, a, select, input[type="text"]) {
+    min-height: 44px;
+  }
+  .layout select, .save input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .source input {
+    height: 20px;
+    width: 20px;
+  }
+}

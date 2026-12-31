@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { quickConnect } from "../../api/sessions";
 import type { AppBootstrap } from "../../api/types";
 import { useDashboardStore } from "../../stores/dashboardStore";
@@ -26,6 +26,7 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
     void refresh();
   }, [refresh]);
 
+  const filterField = useRef<HTMLInputElement>(null);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState("");
 
@@ -33,11 +34,11 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
     setOpening(true);
     setOpenError("");
     try {
-      const result = await quickConnect({ connector_type: "shell", display_name: "uTerm Shell" });
+      const result = await quickConnect({ connector_type: "shell", display_name: "ushell" });
       window.location.assign(result.url);
     } catch (err) {
       setOpening(false);
-      setOpenError(err instanceof Error ? err.message : "Could not open the demo shell.");
+      setOpenError(err instanceof Error ? err.message : "Could not open ushell.");
     }
   }
 
@@ -74,12 +75,12 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
         {openError && <div role="alert" className={styles.error}>{openError}</div>}
         <WorkspacePicker bootstrap={bootstrap} sessions={sessions} />
         {!loading && !error && sessions.length === 0 && (
-          <section className={styles.welcome}>
-            <h2>Open your first session</h2>
-            <p>Try built-in commands in a private demo shell, or connect to a remote machine.</p>
+          <section className={styles.welcome} aria-labelledby="first-session">
+            <h2 id="first-session">Open your first session</h2>
+            <p>Explore built-in commands in ushell without connecting to a machine. Type <code>/help</code> to get started.</p>
             <div className={styles.choices}>
-              <button type="button" className="btn-primary" disabled={opening} onClick={() => void openDemo()}>
-                {opening ? "Opening…" : "Try uTerm Shell"}
+              <button type="button" className="btn-primary" data-testid="start-ushell" disabled={opening} onClick={() => void openDemo()}>
+                {opening ? "Opening…" : "Try ushell"}
               </button>
               <a className="action-link" href={`${bootstrap.app_path}/connect?transport=ssh`}>Connect with SSH</a>
             </div>
@@ -98,10 +99,10 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
             <div className={styles.listHeader}>
               <h2>Sessions</h2>
               <div className="flex-spacer" />
-              <FilterInput value={filter} onChange={setFilter} placeholder="Filter sessions..." />
+              <FilterInput ref={filterField} value={filter} onChange={setFilter} placeholder="Filter sessions..." />
             </div>
 
-            <SessionList bootstrap={bootstrap} filter={filter} />
+            <SessionList bootstrap={bootstrap} filter={filter} onCleared={() => filterField.current?.focus()} />
           </>
         )}
       </main>

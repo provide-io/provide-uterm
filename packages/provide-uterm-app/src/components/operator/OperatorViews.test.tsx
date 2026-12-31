@@ -56,9 +56,11 @@ describe("operator workflow", () => {
     const { rerender } = render(<ModeToggle mode="hijack" onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
     expect(onChange).toHaveBeenCalledWith("open");
+    expect(screen.getByRole("group", { name: "Who can type?" })).toHaveAccessibleDescription(/Take control to type/);
 
     rerender(<ModeToggle mode="open" disabled onChange={onChange} />);
     expect(screen.getByRole("button", { name: "One at a time" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("People with input access can type together.");
   });
 
   it("returns focus to the initiating control when Escape cancels", () => {

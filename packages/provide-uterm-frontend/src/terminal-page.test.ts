@@ -50,6 +50,17 @@ describe("terminal-page (module-level execution)", () => {
     expect(widget.config.wsUrl).toBe("/ws/raw/myworker/term");
   });
 
+  it("shows ushell while retaining the existing WebSocket path", async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    vi.stubGlobal("window", {
+      ...window,
+      location: { search: "?worker_id=provide-shell&role=browser", protocol: "http:", host: "localhost" },
+    });
+    await import("./terminal-page.js");
+    expect(document.title).toBe("uTerm · ushell");
+    expect(window.demoTerminal?.config.wsUrl).toBe("/ws/browser/provide-shell/term");
+  });
+
   it("uses 'demo' worker when worker_id is absent", async () => {
     const app = document.createElement("div");
     app.id = "app";

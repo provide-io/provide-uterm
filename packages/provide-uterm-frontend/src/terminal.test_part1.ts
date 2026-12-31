@@ -407,6 +407,12 @@ describe("ProvideTerminal settings", () => {
     expect(gear.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(done);
     press("Tab", true);
+    const advanced = container.querySelector<HTMLElement>("summary")!;
+    expect(document.activeElement).toBe(advanced);
+    press("Tab");
+    expect(document.activeElement).toBe(done);
+    advanced.click();
+    press("Tab", true);
     expect(document.activeElement).toBe(last);
     press("Tab");
     expect(document.activeElement).toBe(done);
@@ -416,6 +422,42 @@ describe("ProvideTerminal settings", () => {
     gear.click();
     done.click();
     expect(document.activeElement).toBe(gear);
+  });
+
+  it("follows the interface until a custom terminal color is chosen", async () => {
+    const { container, terminal } = await makeTerminal();
+    const input = container.querySelector<HTMLInputElement>('[id^="setTermBg-"]')!;
+    const follow = container.querySelector<HTMLInputElement>('[id^="followInterface-"]')!;
+    try {
+      document.documentElement.dataset.utTheme = "light";
+      await Promise.resolve();
+      expect(input.value).toBe("#f3f7f8");
+      input.value = "#224466";
+      input.dispatchEvent(new Event("input"));
+      expect(follow.checked).toBe(false);
+      document.documentElement.dataset.utTheme = "contrast";
+      await Promise.resolve();
+      expect(input.value).toBe("#224466");
+      follow.click();
+      expect(terminal.style.getPropertyValue("--bg-terminal")).toBe("#000000");
+      follow.click();
+      expect(input.value).toBe("#224466");
+    } finally {
+      delete document.documentElement.dataset.utTheme;
+    }
+  });
+
+  it("keeps explicit colors on embedded terminals and legacy saved colors", async () => {
+    document.documentElement.dataset.utTheme = "contrast";
+    try {
+      const { terminal } = await makeTerminal({ termBg: "#124458" });
+      expect(terminal.style.getPropertyValue("--bg-terminal")).toBe("#124458");
+      vi.mocked(localStorage.getItem).mockReturnValue(JSON.stringify({ termBg: "#2c1133" }));
+      const saved = await makeTerminal();
+      expect(saved.terminal.style.getPropertyValue("--bg-terminal")).toBe("#2c1133");
+    } finally {
+      delete document.documentElement.dataset.utTheme;
+    }
   });
 
   it("keeps session details out of appearance preferences", async () => {

@@ -64,11 +64,24 @@ describe("DashboardPage", () => {
     render(<DashboardPage bootstrap={BOOTSTRAP} />);
     expect(screen.queryByText("Errors")).toBeNull();
     expect(screen.getByText("Connect with SSH")).toHaveAttribute("href", "/app/connect?transport=ssh");
+    expect(screen.getByRole("region", { name: "Open your first session" })).toHaveTextContent("Type /help");
     expect(connect).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Try uTerm Shell"));
-    expect(connect).toHaveBeenCalledWith({ connector_type: "shell", display_name: "uTerm Shell" });
+    fireEvent.click(screen.getByText("Try ushell"));
+    expect(connect).toHaveBeenCalledWith({ connector_type: "shell", display_name: "ushell" });
     expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
-    expect(screen.getByText("Try uTerm Shell")).toBeEnabled();
+    expect(screen.getByText("Try ushell")).toBeEnabled();
+  });
+
+  it("returns focus to the filter after clearing a search with no matches", () => {
+    resetStore([makeSession()]);
+    useDashboardStore.setState({ filter: "unknown", setFilter: (filter) => useDashboardStore.setState({ filter }) });
+    render(<DashboardPage bootstrap={BOOTSTRAP} />);
+    const clear = screen.getByRole("button", { name: "Clear filter" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(screen.getByText("Dev Session")).toBeVisible();
   });
 
   it("calls refresh on mount", async () => {

@@ -31,7 +31,7 @@ export function AppHeader({ bootstrap, crumbs, right }: AppHeaderProps) {
     ...(page === "dashboard" ? [] : [{ label: "Switch sessions", terms: "home dashboard list", href: `${base}/` }]),
     ...(page === "connect" ? [] : [
       { label: "Connect to a machine", terms: "ssh remote server", href: `${base}/connect?transport=ssh` },
-      { label: "Create a demo shell", terms: "new terminal uterm connect", href: `${base}/connect?transport=shell` },
+      { label: "Try ushell", terms: "new terminal uterm demo shell connect", href: `${base}/connect?transport=shell` },
       { label: "Connect using Telnet", terms: "remote machine", href: `${base}/connect?transport=telnet` },
     ]),
     ...(keys ? [{ label: "Manage SSH keys", terms: "login access", href: `${base}/ssh-keys` }] : []),

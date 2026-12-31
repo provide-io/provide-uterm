@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { sessionLabel } from "./session-label.js";
 import { demoInput, editDemo, isDemo } from "./demo-input.js";
 import { getLogger } from "@provide-io/telemetry";
-import { terminalPalette } from "./terminal-themes.js";
+import { observeInterfaceTheme, terminalColors } from "./terminal-themes.js";
 import { sessionView } from "./hijack-view.js";
 import { SessionFollow } from "./session-element-follow.js";
 import { TurnInput } from "./turn-input.js";
@@ -188,6 +189,7 @@ export class UtermSessionElement extends LitElement {
     return this._events.connected;
   }
 
+  private stopTheme: (() => void) | undefined;
   private removeTerminalAccess: (() => void) | undefined;
 
   override connectedCallback() {
@@ -287,6 +289,8 @@ export class UtermSessionElement extends LitElement {
   }
 
   dispose(): void {
+    this.stopTheme?.();
+    this.stopTheme = undefined;
     this.removeTerminalAccess?.();
     this.removeTerminalAccess = undefined;
     if (!this._hijackState) return;
@@ -346,7 +350,7 @@ export class UtermSessionElement extends LitElement {
       cursorBlink: true,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
-      theme: { ...terminalPalette, background: "#091219", foreground: "#eef6f4", cursor: "#86efc1", selectionBackground: "#304653" },
+      theme: terminalColors(),
       allowTransparency: true,
       scrollback: 10000,
       scrollOnUserInput: true,
@@ -356,6 +360,7 @@ export class UtermSessionElement extends LitElement {
     });
     this._hijackState.term = term;
     term.open(termDiv);
+    this.stopTheme = observeInterfaceTheme(() => { term.options.theme = terminalColors(); });
     this.removeTerminalAccess = installTerminalAccess(termDiv, term);
     term.focus();
 
@@ -812,7 +817,7 @@ export class UtermSessionElement extends LitElement {
     const state = this._hijackState;
     if (!state) return html``;
     const worker = state.workerId;
-    const title = this._resolvedConfig.title ?? (worker === "provide-shell" ? "Shell" : worker);
+    const title = this._resolvedConfig.title ?? sessionLabel(worker);
 
     const { online, canTake, mine, canInput } = sessionView(state);
     const retry = state.reconnectTimer !== null;

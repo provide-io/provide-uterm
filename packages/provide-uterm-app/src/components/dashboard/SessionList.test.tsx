@@ -111,7 +111,8 @@ describe("SessionList", () => {
   it("shows empty state when filter matches nothing", () => {
     resetStore([makeSession({ sessionId: "s1", displayName: "Alpha" })]);
     render(<SessionList bootstrap={BOOTSTRAP} filter="zzz" />);
-    expect(screen.getByText("No sessions found.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("No sessions match this filter.");
+    expect(screen.getByRole("button", { name: "Clear filter" })).toBeVisible();
   });
 
   it("sorts errors first, then connected, then stopped", () => {

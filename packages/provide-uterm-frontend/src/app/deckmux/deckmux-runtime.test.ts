@@ -264,9 +264,11 @@ describe("DeckMux keyboard interaction", () => {
     frames.shift()?.(0);
     const button = menu.shadowRoot!.querySelector("button")!;
     expect(menu.shadowRoot!.activeElement).toBe(button);
+    expect(avatar.getAttribute("aria-expanded")).toBe("true");
     button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
     expect(menu.isConnected).toBe(false);
     expect(document.activeElement).toBe(avatar);
+    expect(avatar.getAttribute("aria-expanded")).toBe("false");
     panel.destroy();
   });
 });

@@ -150,8 +150,8 @@ ws.onerror=function(e){{console.error("WS error",e);}};
 }})();</script></body></html>"""
 
 
-def spinner_mock_page_html(worker_id: str, *, heartbeat_ms: int = 500) -> str:
-    """Mock-xterm reconnect/spinner test page (exposes window._widget / _termWrites)."""
+def reconnect_mock_page_html(worker_id: str, *, heartbeat_ms: int = 500) -> str:
+    """Mock-xterm reconnect test page (exposes window._widget / _termWrites)."""
     script_path = _resolve_script()
     mock_js = """
 <script>
@@ -186,10 +186,6 @@ window.FitAddon = { FitAddon: class MockFitAddon { fit() {} } };
         "  document.getElementById('app').appendChild(w);"
         "  w.connect();"
         "  window._widget = w;"
-        "  window.__hijackTestHooks = {"
-        "    startReconnectAnim: () => window.__testHooks_startReconnectAnim(w._hijackState),"
-        "    stopReconnectAnim: () => window.__testHooks_stopReconnectAnim(w._hijackState),"
-        "  };"
         "});"
         "</script>"
         "</body></html>"
@@ -299,7 +295,7 @@ def open_fixture_page(
     base_url: str,
     worker_id: str,
     *,
-    surface: Literal["widget", "deckmux", "spinner", "color"] = "widget",
+    surface: Literal["widget", "deckmux", "reconnect", "color"] = "widget",
     reload: bool = False,
     hosted: bool | None = None,
 ) -> None:
@@ -312,7 +308,7 @@ def open_fixture_page(
     path, render = {
         "widget": ("test-page", widget_test_page_html),
         "deckmux": ("deckmux-test", deckmux_test_page_html),
-        "spinner": ("test-page", spinner_mock_page_html),
+        "reconnect": ("test-page", reconnect_mock_page_html),
         "color": ("color-test", color_test_page_html),
     }[surface]
     if hosted is None:

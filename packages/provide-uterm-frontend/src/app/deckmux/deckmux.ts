@@ -432,6 +432,7 @@ export class DeckMux {
       actions.push({
         icon: "↗",
         label: "Jump to view",
+        sublabel: "Go to their scroll position once",
         onClick: () => {
           // Hosted browsers exchange a fraction of the scrollback, not a line number.
           const scrollLine = Math.min(1, Math.max(0, user.scrollLine));
@@ -443,7 +444,7 @@ export class DeckMux {
       actions.push({
         icon: "◎",
         label: "Follow view",
-        sublabel: "Scroll on your own to stop following",
+        sublabel: "Move with them until you scroll",
         onClick: () => this._follow(user),
       });
     }
@@ -454,7 +455,7 @@ export class DeckMux {
         actions.push({
           icon: me.isOwner ? "↩" : "↳",
           label: me.isOwner ? "Release turn" : waiting ? "Request turn" : "Take turn",
-          sublabel: waiting ? "Join the queue for an idle turn" : "Turns don’t change typing permissions",
+          sublabel: waiting ? "Wait for the current participant to go idle" : "Turns don’t change typing permissions",
           onClick: () => {
             if (eligible()) this._announce("deckmux:request_control", {});
           },

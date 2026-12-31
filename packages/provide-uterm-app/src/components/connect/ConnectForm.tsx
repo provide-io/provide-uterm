@@ -61,6 +61,7 @@ export function ConnectForm({ preset }: ConnectFormProps) {
     setSubmitting(true);
     try {
       const payload: QuickConnectPayload & { recording_enabled?: boolean } = { connector_type: connType };
+      if (connType === "shell") payload.display_name = "ushell";
       if (needsHost) {
         payload.host = host.trim();
         payload.port = portNumber;
@@ -92,7 +93,7 @@ export function ConnectForm({ preset }: ConnectFormProps) {
           <select value={connType} onChange={(e) => handleTypeChange(e.target.value)}>
             <option value="telnet">Telnet</option>
             <option value="ssh">SSH</option>
-            <option value="shell">uTerm Shell</option>
+            <option value="shell">ushell</option>
           </select>
         </label>
         <label>
@@ -112,7 +113,7 @@ export function ConnectForm({ preset }: ConnectFormProps) {
       <p className={styles.hint}>
         {connType === "ssh" ? "Connect from the uTerm server to a remote machine. Use your account on that machine." :
           connType === "telnet" ? "Telnet sends data in plain text. Only use it on a trusted network." :
-          "Try uTerm commands in a private demo session. This shell cannot run system commands."}
+          "Type /help in ushell to explore its built-in commands. System commands are unavailable."}
       </p>
 
       {connType === "ssh" && (

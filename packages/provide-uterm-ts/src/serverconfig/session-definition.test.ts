@@ -194,7 +194,7 @@ describe("the rest of an entry", () => {
   });
 
   it("keeps a display name of its own", () => {
-    expect(accept({ session_id: "shell", display_name: "uTerm Shell" }).display_name).toBe("uTerm Shell");
+    expect(accept({ session_id: "shell", display_name: "ushell" }).display_name).toBe("ushell");
   });
 
   it("falls back to the default connector when the type is empty", () => {

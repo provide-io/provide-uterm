@@ -1061,7 +1061,7 @@ jobs:
           packages/provide-uterm/tests/playwright/test_color_palette.py
           packages/provide-uterm/tests/playwright/test_multi_backend_parity.py
           packages/provide-uterm/tests/playwright/test_multi_backend_deckmux_resume.py
-          packages/provide-uterm/tests/playwright/test_reconnect_spinner.py
+          packages/provide-uterm/tests/playwright/test_reconnect.py
           packages/provide-uterm/tests/playwright/test_browser_control_channel.py
           -m "playwright and not slow"
           --no-cov -q --tb=line

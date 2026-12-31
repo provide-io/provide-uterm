@@ -50,6 +50,14 @@
   color: var(--text-secondary);
   line-height: 1.55;
 }
+.welcome code {
+  font: 600 0.94em var(--font-mono);
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  padding: 1px 5px;
+}
 .choices, .metricGrid, .metricGrid > div {
   display: flex;
   align-items: baseline;
@@ -84,7 +92,34 @@
 }
 
 @media (max-width: 640px) {
+  .content {
+    padding: 16px 12px max(24px, env(safe-area-inset-bottom));
+  }
+  .metricGrid {
+    gap: 6px 14px;
+    margin-bottom: 18px;
+  }
+  .choices > * {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .headerRow button {
+    min-height: 40px;
+  }
   .listHeader input {
+    font-size: 16px;
+    min-height: 44px;
     width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .choices {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .metricGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

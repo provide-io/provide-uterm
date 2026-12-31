@@ -24,10 +24,11 @@ import {
   applyColors,
   applyThemeClasses,
   asThemeName,
-  lightTerminalPalette,
+  interfaceBackground,
+  observeInterfaceTheme,
   THEME_DEFAULTS,
   type ThemeName,
-  terminalPalette,
+  terminalColors,
 } from "./terminal-themes.js";
 
 const ACK_THROTTLE_MS = 100;
@@ -121,6 +122,7 @@ export class TerminalElement extends LitElement {
     return this; // Render to light DOM to avoid shadow boundary issues with xterm
   }
 
+  private stopTheme: (() => void) | undefined;
   private removeTerminalAccess: (() => void) | undefined;
 
   override connectedCallback() {
@@ -141,6 +143,9 @@ export class TerminalElement extends LitElement {
   override firstUpdated() {
     this.bindSettingsEvents();
     this.createTerminal();
+    this.stopTheme = observeInterfaceTheme(() => {
+      if (this.settings.followInterface) this.refreshColors();
+    });
     document.fonts.ready.then(() => requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols)));
   }
 
@@ -230,8 +235,7 @@ export class TerminalElement extends LitElement {
     this.q<HTMLElement>("valRows").textContent = String(this.settings.rows);
     this.q<HTMLInputElement>("setFontSize").value = String(this.settings.fontSize);
     this.q<HTMLElement>("valFontSize").textContent = `${this.settings.fontSize}px`;
-    this.q<HTMLInputElement>("setPageBg").value = this.settings.pageBg;
-    this.q<HTMLInputElement>("setTermBg").value = this.settings.termBg;
+    this.q<HTMLInputElement>("followInterface").checked = !!this.settings.followInterface;
     this.q<HTMLInputElement>("fxScanlines").checked = this.settings.scanlines;
     this.q<HTMLInputElement>("fxVignette").checked = this.settings.vignette;
     this.q<HTMLInputElement>("fxGlow").checked = this.settings.glow;
@@ -239,12 +243,11 @@ export class TerminalElement extends LitElement {
 
   private applyRuntimeSettings(): void {
     applyThemeClasses(this, this.settings.theme, this.settings);
-    applyColors(this, this.settings.pageBg, this.settings.termBg);
+    this.refreshColors();
     this.applySettingsToUi();
     saveSettings(this.settings);
     if (this.term !== null) {
       this.term.options.fontSize = this.settings.fontSize;
-      this.term.options.theme = this.terminalColors();
     }
     requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols));
   }
@@ -268,7 +271,7 @@ export class TerminalElement extends LitElement {
         event.stopPropagation();
         togglePanel(false);
       } else if (event.key === "Tab") {
-        const last = this.q<HTMLInputElement>("fxGlow");
+        const last = this.q<HTMLDetailsElement>("appearance").open ? this.q<HTMLInputElement>("fxGlow") : this.q<HTMLElement>("advanced");
         if (event.target === (event.shiftKey ? done : last)) {
           event.preventDefault();
           (event.shiftKey ? last : done).focus();
@@ -331,14 +334,23 @@ export class TerminalElement extends LitElement {
       (value) => `${value}px`,
     );
 
+    const follow = this.q<HTMLInputElement>("followInterface");
+    follow.addEventListener("change", () => {
+      this.settings.followInterface = follow.checked;
+      this.applyRuntimeSettings();
+    });
     const pageBgInput = this.q<HTMLInputElement>("setPageBg");
     pageBgInput.addEventListener("input", () => {
+      if (this.settings.followInterface) this.settings.termBg = interfaceBackground();
+      this.settings.followInterface = false;
       this.settings.pageBg = pageBgInput.value;
       this.applyRuntimeSettings();
     });
 
     const termBgInput = this.q<HTMLInputElement>("setTermBg");
     termBgInput.addEventListener("input", () => {
+      if (this.settings.followInterface) this.settings.pageBg = interfaceBackground();
+      this.settings.followInterface = false;
       this.settings.termBg = termBgInput.value;
       this.applyRuntimeSettings();
     });
@@ -377,22 +389,14 @@ export class TerminalElement extends LitElement {
     this.updateGeometry();
   }
 
-  private terminalColors() {
-    const background = this.settings.termBg;
-    const rgb = Number.parseInt(background.slice(1), 16);
-    const channel = (shift: number) => {
-      const value = ((rgb >> shift) & 255) / 255;
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    };
-    const light = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0) > 0.18;
-    return {
-      ...(light ? lightTerminalPalette : terminalPalette),
-      background,
-      foreground: light ? "#000000" : "#ffffff",
-      cursor: light ? "#07543f" : "#86efc1",
-      cursorAccent: background,
-      selectionBackground: light ? "#07543f44" : "#86efc144",
-    };
+  private refreshColors(): void {
+    const automatic = this.settings.followInterface ? interfaceBackground() : undefined;
+    const page = automatic ?? this.settings.pageBg;
+    const term = automatic ?? this.settings.termBg;
+    applyColors(this, page, term);
+    this.q<HTMLInputElement>("setPageBg").value = page;
+    this.q<HTMLInputElement>("setTermBg").value = term;
+    if (this.term) this.term.options.theme = terminalColors(term);
   }
 
   private createTerminal(): void {
@@ -404,10 +408,10 @@ export class TerminalElement extends LitElement {
     }
 
     applyThemeClasses(this, this.settings.theme, this.settings);
-    applyColors(this, this.settings.pageBg, this.settings.termBg);
+    this.refreshColors();
 
     this.term = new window.Terminal({
-      theme: this.terminalColors(),
+      theme: terminalColors(this.settings.followInterface ? interfaceBackground() : this.settings.termBg),
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: this.settings.fontSize,
       fontWeight: "normal",
@@ -721,6 +725,8 @@ export class TerminalElement extends LitElement {
   }
 
   public dispose(): void {
+    this.stopTheme?.();
+    this.stopTheme = undefined;
     this.removeTerminalAccess?.();
     this.removeTerminalAccess = undefined;
     this.disconnect();

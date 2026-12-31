@@ -28,6 +28,7 @@ export interface TerminalConfig {
 }
 
 export interface TerminalSettings {
+  followInterface: boolean;
   theme: ThemeName;
   cols: number;
   rows: number;
@@ -42,6 +43,7 @@ export interface TerminalSettings {
 }
 
 export const DEFAULTS: TerminalSettings = {
+  followInterface: true,
   theme: "code",
   cols: 80,
   rows: 25,
@@ -61,7 +63,10 @@ export const DEFAULTS: TerminalSettings = {
  * the config-only baseline so a corrupt entry can never wedge startup.
  */
 export function loadSettings(config: TerminalConfig): TerminalSettings {
-  const base: TerminalSettings = { ...DEFAULTS, ...config, theme: asThemeName(config.theme) };
+  const base: TerminalSettings = {
+    ...DEFAULTS, ...config, theme: asThemeName(config.theme),
+    followInterface: config.pageBg === undefined && config.termBg === undefined,
+  };
   try {
     const raw = localStorage.getItem(base.storageKey);
     if (!raw) return base;
@@ -70,6 +75,9 @@ export function loadSettings(config: TerminalConfig): TerminalSettings {
       ...base,
       ...appearance({ ...base, ...parsed }),
       theme: asThemeName(parsed.theme ?? base.theme),
+      followInterface: parsed.followInterface ?? (base.followInterface &&
+        (parsed.termBg ?? DEFAULTS.termBg) === DEFAULTS.termBg &&
+        (parsed.pageBg ?? DEFAULTS.pageBg) === DEFAULTS.pageBg),
     };
   } catch {
     return base;
@@ -87,7 +95,7 @@ export function saveSettings(settings: TerminalSettings): void {
 // A new session owns its own connection and title, even with legacy preferences.
 function appearance(settings: TerminalSettings) {
   const { theme, cols, rows, fontSize, pageBg, termBg, scanlines, vignette, glow } = settings;
-  return { theme, cols, rows, fontSize, pageBg, termBg, scanlines, vignette, glow };
+  return { theme, cols, rows, fontSize, pageBg, termBg, scanlines, vignette, glow, followInterface: settings.followInterface };
 }
 
 import { html, type TemplateResult } from "lit";
@@ -105,9 +113,8 @@ export function buildSettingsPanelHtml(uid: number): TemplateResult {
   return html`
       <button type="button" class="gear-btn" id="gearBtn-${uid}" aria-controls="settingsPanel-${uid}" aria-expanded="false" title="Settings" aria-label="Open terminal settings">${GEAR_SVG}</button>
       <div class="settings-overlay" id="settingsOverlay-${uid}"></div>
-      <div class="settings-panel" id="settingsPanel-${uid}" role="dialog" aria-label="Terminal settings">
+      <div class="settings-panel" id="settingsPanel-${uid}" role="dialog" aria-modal="true" aria-label="Terminal settings" data-testid="terminal-settings">
         <div class="preferences-title">Terminal settings<button type="button" id="closeSettings-${uid}">Done</button></div>
-        <h3>Theme</h3>${buildThemeButtonsHtml()}
         <h3>Fit to window</h3>
         <div class="setting-row">
           <label for="setCols-${uid}">Columns</label>
@@ -126,6 +133,10 @@ export function buildSettingsPanelHtml(uid: number): TemplateResult {
         </div>
         <h3>Colors</h3>
         <div class="setting-row">
+          <label for="followInterface-${uid}">Match app colors</label>
+          <input type="checkbox" id="followInterface-${uid}" data-testid="match-app-colors">
+        </div>
+        <div class="setting-row">
           <label for="setPageBg-${uid}">Page background</label>
           <input type="color" id="setPageBg-${uid}" value="#091219">
         </div>
@@ -133,6 +144,9 @@ export function buildSettingsPanelHtml(uid: number): TemplateResult {
           <label for="setTermBg-${uid}">Terminal background</label>
           <input type="color" id="setTermBg-${uid}" value="#091219">
         </div>
+        <details class="advanced-appearance" id="appearance-${uid}">
+        <summary id="advanced-${uid}" data-testid="advanced-appearance">Advanced appearance</summary>
+        <h3>Terminal style</h3>${buildThemeButtonsHtml()}
         <h3>Effects</h3>
         <div class="setting-row">
           <label for="fxScanlines-${uid}">Scanlines</label>
@@ -146,5 +160,6 @@ export function buildSettingsPanelHtml(uid: number): TemplateResult {
           <label for="fxGlow-${uid}">Glow</label>
           <input type="checkbox" id="fxGlow-${uid}">
         </div>
+        </details>
       </div>`;
 }

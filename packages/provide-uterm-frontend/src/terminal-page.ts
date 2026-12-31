@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { sessionLabel } from "./session-label.js";
 import { mountCommands } from "./commands.js";
 import type { TerminalElement } from "./terminal-element.js";
 
@@ -33,7 +34,7 @@ function initTerminalPage(): void {
   const widget = document.createElement("uterm-terminal") as TerminalElement;
   widget.config = {
     wsUrl: resolveWsPath(),
-    title: sanitizeWorkerId(new URLSearchParams(window.location.search).get("worker_id")),
+    title: sessionLabel(sanitizeWorkerId(new URLSearchParams(window.location.search).get("worker_id"))),
   };
   document.title = `uTerm · ${widget.config.title}`;
   container.appendChild(widget);

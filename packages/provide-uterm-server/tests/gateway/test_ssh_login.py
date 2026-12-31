@@ -81,7 +81,7 @@ async def test_without_a_name_the_sessions_are_shown_that_one_may_open(tmp_path:
                     "   2  The lobby  (lobby)\r\nNumber, or q to leave: "
                 )
                 shell.stdin.write("2\r")
-                assert "[The lobby (lobby)]" in await _until(shell.stdout, PROMPT)
+                assert "\x1b[1;36mThe lobby\x1b[0m" in await _until(shell.stdout, PROMPT)
         async with at.connect(key, user="") as conn, conn.create_process() as shell:
             await _until(shell.stdout, "leave: ")
             shell.stdin.write("q\r")
@@ -173,7 +173,7 @@ async def test_a_lost_server_is_waited_for(tmp_path: Path, monkeypatch: pytest.M
             for socket in list(at.app.state.uterm_hub.registry._workers["lobby"].browsers):
                 await socket.close(code=1012)
             await _until(shell.stdout, ssh_visit.LOST)
-            assert "[The lobby (lobby)]" in await _until(shell.stdout, PROMPT)
+            assert "\x1b[1;36mThe lobby\x1b[0m" in await _until(shell.stdout, PROMPT)
 
 
 async def test_the_end_of_the_input_ends_the_visit(tmp_path: Path) -> None:

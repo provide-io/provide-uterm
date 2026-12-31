@@ -174,7 +174,7 @@ async def test_the_list_of_sessions(tmp_path: Path) -> None:
                 assert "   1  The alices  (alices)\r\n   2  The lobby  (lobby)\r\n" in shown
                 assert "bobs" not in shown
                 await ssh.type("2\r")
-                assert "[The lobby (lobby)]" in await ssh.until(PROMPT)
+                assert "\x1b[1;36mThe lobby\x1b[0m" in await ssh.until(PROMPT)
         async with gateway.ssh("-tt", "gateway", keys=[key]) as ssh:
             await ssh.until("leave: ")
             await ssh.type("q\r")

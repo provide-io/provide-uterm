@@ -17,6 +17,7 @@
  *   Panes round-robin through each pool, so one entry = shared, many = fan-out.
  */
 
+import { sessionLabel } from "./session-label.js";
 import { mountCommands } from "./commands.js";
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT } from "./connection-events.js";
 import { DesktopPointers } from "./desktop-pointers.js";
@@ -270,7 +271,7 @@ export class PanelsPage {
       preferences.dataset.testid = "pane-settings";
       preferences.setAttribute("aria-expanded", "false");
       preferences.textContent = "⚙";
-      preferences.title = `Terminal settings for ${src.workerId}`;
+      preferences.title = `Terminal settings for ${sessionLabel(src.workerId)}`;
       preferences.setAttribute("aria-label", preferences.title);
       preferences.onclick = () => w.querySelector<HTMLButtonElement>(".gear-btn")?.click();
       bar.insertBefore(preferences, bar.querySelector(".pane-btn"));
@@ -279,7 +280,7 @@ export class PanelsPage {
       const pointers = this.pointersFor(src.workerId);
       w.config = {
         wsUrl: `/ws/${src.role}/${src.workerId}/term`,
-        title: src.workerId,
+        title: sessionLabel(src.workerId),
         onPresenceMessage: (msg) => {
           pointers.receive(w, msg);
           location.receive(msg);
@@ -336,7 +337,8 @@ export class PanelsPage {
       const ordinal = this.sources.get(key) ?? this.sources.size + 1;
       this.sources.set(key, ordinal);
       const code = kind[0] + String(ordinal);
-      const name = target ? `${target} · ${src.workerId}` : src.workerId;
+      const labelName = sessionLabel(src.workerId);
+      const name = target ? `${target} · ${labelName}` : labelName;
       const chip = document.createElement("span");
       chip.className = "pane-code";
       chip.textContent = code;

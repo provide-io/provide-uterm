@@ -19,7 +19,7 @@ def _uid() -> str:
 
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
-    open_fixture_page(page, base_url, worker_id, surface="spinner")
+    open_fixture_page(page, base_url, worker_id, surface="reconnect")
 
 
 def _wait_connected(page: Page, timeout: int = 5000) -> None:
@@ -30,7 +30,7 @@ def _wait_connected(page: Page, timeout: int = 5000) -> None:
     )
 
 
-from .test_reconnect_spinner import _force_close_ws
+from .test_reconnect import _force_close_ws
 
 
 @pytest.mark.playwright
@@ -38,10 +38,10 @@ class TestClientRecovery:
     def test_hostile_client_disconnect_recovers(
         self,
         page: Page,
-        spinner_server: tuple[str, object],
+        reconnect_server: tuple[str, object],
     ) -> None:
         """Browser WS drops abruptly; UI displays reconnecting state and successfully recovers."""
-        base_url, _ = spinner_server
+        base_url, _ = reconnect_server
         wid = f"recover-{_uid()}"
         # We navigate and force init term
         _navigate(page, base_url, wid)
