@@ -121,7 +121,7 @@ public sealed partial class StrangersTests
                 .Select(method => (Key: $"{method} {Shape(route.RoutePattern.RawText!)}", Path: route.RoutePattern.RawText)))
             .ToDictionary(route => route.Key, route => route.Path);
         var compared = 0;
-        foreach (var row in Rows("routeaccess_golden.json", "server", 118))
+        foreach (var row in Rows("routeaccess_golden.json", "server", 120))
         {
             var (method, path) = (Text(row, "method")!, Text(row, "path")!);
             if (!here.TryGetValue($"{method} {Shape(path)}", out var mine)) continue;

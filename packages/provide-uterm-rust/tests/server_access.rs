@@ -78,6 +78,7 @@ const GUARDED: &[&str] = &[
     "GET /app/operator/{session_id}",
     "GET /app/replay/{session_id}",
     "GET /app/session/{session_id}",
+    "GET /auth/ticket",
     "GET /worker/{worker_id}/hijack/{hijack_id}/events",
     "GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
     "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
@@ -122,6 +123,7 @@ const GUARDED: &[&str] = &[
     "POST /api/sessions/{session_id}/webhooks",
     "POST /api/tunnels",
     "POST /api/tunnels/{tunnel_id}/tokens/rotate",
+    "POST /auth/ticket",
     "POST /worker/{worker_id}/disconnect_worker",
     "POST /worker/{worker_id}/gui/attach",
     "POST /worker/{worker_id}/hijack/acquire",
@@ -205,6 +207,14 @@ async fn walk(config: UtermServerConfig) -> (Vec<String>, Vec<String>) {
         for method in METHODS {
             let status = http_status(method, &path).await;
             let name = format!("{method} {route}");
+            // In-process requests have no TCP peer. Ticket routes require
+            // loopback before checking credentials. The live corpus below
+            // checks the separate 401 response over a local connection.
+            if route == "/auth/ticket" && matches!(method, "GET" | "POST") {
+                assert_eq!(status, 403, "{name} without a peer");
+                guarded.push(name);
+                continue;
+            }
             match status {
                 401 => guarded.push(name),
                 // It has no such method, or is for WebSockets only.
@@ -243,7 +253,7 @@ fn is_about_itself(route: &str) -> bool {
 async fn a_stranger_is_answered_as_by_the_reference() {
     let rows = golden("routeaccess")["server"].clone();
     let rows = rows.as_array().unwrap();
-    assert_eq!(rows.len(), 118);
+    assert_eq!(rows.len(), 120);
     let frontend = tempfile::tempdir().unwrap();
     let root = frontend.path().to_path_buf();
     let server = TestServer::start_with(config(), |builder| builder.frontend_dir(root)).await;
@@ -269,7 +279,7 @@ async fn a_stranger_is_answered_as_by_the_reference() {
         asked += 1;
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
-    assert_eq!(asked, 110);
+    assert_eq!(asked, 112);
     server.stop().await;
 }
 

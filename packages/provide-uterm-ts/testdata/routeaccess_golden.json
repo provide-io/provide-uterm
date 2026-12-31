@@ -634,6 +634,16 @@
     },
     {
       "method": "GET",
+      "path": "/auth/ticket",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/auth/ticket",
+      "status": 401
+    },
+    {
+      "method": "GET",
       "path": "/docs",
       "status": 200
     },
