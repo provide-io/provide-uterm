@@ -438,6 +438,36 @@ The fourth byte is the opacity, which is written right after the loop.\
 """
 
 [[equivalent]]
+file = "src/render/webp.ts"
+mutator = "BitwiseOperator"
+code = "const size = [across, across >> 8, across >> 16, down, down >> 8, down >> 16];"
+original = "across >> 16"
+replacement = "across << 16"
+reason = """\
+Only VP8 with a separate alpha plane calls extended. Its width is a 14-bit \
+field. The VP8X canvas or ANMF frame must agree with it and is at least one, \
+so a zero width is rejected before the reconstructed file can be returned. \
+Thus across (width minus one) is in 0..16382 for every returned file. The \
+right shift produces zero. The left shift has a zero low byte, which is all \
+Uint8Array.from retains for the third width byte.\
+"""
+
+[[equivalent]]
+file = "src/render/webp.ts"
+mutator = "BitwiseOperator"
+code = "const size = [across, across >> 8, across >> 16, down, down >> 8, down >> 16];"
+original = "down >> 16"
+replacement = "down << 16"
+reason = """\
+Only VP8 with a separate alpha plane calls extended. Its height is a 14-bit \
+field. The VP8X canvas or ANMF frame must agree with it and is at least one, \
+so a zero height is rejected before the reconstructed file can be returned. \
+Thus down (height minus one) is in 0..16382 for every returned file. The \
+right shift produces zero. The left shift has a zero low byte, which is all \
+Uint8Array.from retains for the third height byte.\
+"""
+
+[[equivalent]]
 file = "src/render/tiff.ts"
 mutator = "EqualityOperator"
 code = "if (code < LZW_CLEAR) {"
@@ -456,16 +486,6 @@ replacement = "i <= piece.length"
 reason = """\
 One byte more is written, where the next piece begins and writes its own. After \
 the last piece a typed array takes no write past its end.\
-"""
-
-[[equivalent]]
-file = "src/render/tiff.ts"
-mutator = "EqualityOperator"
-code = "for (let i = step; i < count; i += 1) {"
-original = "i < count"
-replacement = "i <= count"
-reason = """\
-There is no sample past the last, and a typed array takes no write past its end.\
 """
 
 [[equivalent]]

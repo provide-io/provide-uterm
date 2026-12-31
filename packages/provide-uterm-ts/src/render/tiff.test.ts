@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadGolden, must } from "../testing/golden.ts";
 import { imageToAnsiFrames } from "./index.ts";
+import * as packing from "./packing.ts";
 import { MAX_FRAMES } from "./picture.ts";
 import { readTiff, type TiffPage, tiffScreens } from "./tiff.ts";
 
@@ -133,6 +134,20 @@ describe("a TIFF", () => {
 
   it.each(Object.entries(NOT_READ))("of a kind that is not read is refused by name: %s", async (name, said) => {
     await expect(drawn(file(name))).rejects.toThrow(said);
+  });
+
+  it("restores 16-bit horizontal differences without sampling beyond the row", async () => {
+    const name = "strips of 4, packed by 5, 16 bits, <, differences";
+    const reads = vi.spyOn(packing, "sample");
+    try {
+      expect(await drawn(file(name))).toEqual(rows.find((row) => row.name === name)?.drawn);
+      expect(reads).toHaveBeenCalled();
+      for (const [row, index, depth] of reads.mock.calls) {
+        expect((index + 1) * depth).toBeLessThanOrEqual(row.byteLength * 8);
+      }
+    } finally {
+      reads.mockRestore();
+    }
   });
 });
 
