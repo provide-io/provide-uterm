@@ -4,8 +4,8 @@
 #
 """Every route and socket of the server, called by nobody in particular.
 
-Whoever adds a route adds it here if it is public. All others answer 401, which
-is found by walking the routes and not by remembering to write a test.
+The route walk expects 401 except for explicitly public routes and the two
+local ticket handlers, which refuse non-loopback callers with 403.
 """
 
 from __future__ import annotations
@@ -25,7 +25,9 @@ from provide.uterm.server import app as server_app
 from provide.uterm.server.config import config_from_mapping
 
 #: What a caller without credentials is answered, and why it may be.
-PUBLIC = {
+EXPECTED_EXCEPTIONS = {
+    ("GET", "/auth/ticket"): 403,
+    ("POST", "/auth/ticket"): 403,
     # The names and the shapes of the routes below, none of their data.
     ("GET", "/openapi.json"): 200,
     ("HEAD", "/openapi.json"): 200,
@@ -109,7 +111,7 @@ def test_only_what_is_listed_answers_a_stranger(
         client.headers.update(STRANGERS[stranger])
         answers = {route: _answer(client, *route) for route in _routes(app)}
 
-    assert {route: status for route, status in answers.items() if status != 401} == PUBLIC
+    assert {route: status for route, status in answers.items() if status != 401} == EXPECTED_EXCEPTIONS
 
 
 def test_the_walk_misses_no_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

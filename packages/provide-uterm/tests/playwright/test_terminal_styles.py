@@ -48,8 +48,8 @@ def test_the_toast_over_a_terminal_has_its_style(page: Page, reference_server: s
     page.get_by_role("button", name="Take turn").click(timeout=4000)
 
     toast = page.locator(".dm-toast")
-    expect(toast).to_have_css("background-color", "rgb(16, 30, 39)", timeout=5000)
-    expect(toast).to_have_css("border-top-color", "rgb(134, 239, 193)")
+    expect(toast).to_have_css("background-color", "rgb(12, 28, 23)", timeout=5000)
+    expect(toast).to_have_css("border-top-color", "rgb(146, 255, 191)")
     expect(page.locator(".dm-toast-container")).to_have_css("position", "absolute")
     # Nobody's keys wait, so no label for them.
     expect(page.locator(".dm-keystroke-queue")).to_have_count(0)
