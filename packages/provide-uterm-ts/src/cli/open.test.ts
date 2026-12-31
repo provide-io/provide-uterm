@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import type { ChildProcess, spawn } from "node:child_process";
+import type { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,11 +62,13 @@ describe("uterm open helpers", () => {
       args: ["http://127.0.0.1:8780/app/?ticket=abc"],
     });
 
-    const unref = vi.fn();
-    const fakeSpawn = vi.fn(() => ({ unref, once: vi.fn() }) as unknown as ChildProcess) as unknown as typeof spawn;
+    const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const fakeSpawn = vi.fn(() => child) as unknown as typeof spawn;
     openSystemBrowser("http://127.0.0.1:8780/app/?ticket=abc", fakeSpawn);
     expect(fakeSpawn).toHaveBeenCalledTimes(1);
-    expect(unref).toHaveBeenCalledTimes(1);
+    expect(child.unref).toHaveBeenCalledTimes(1);
+    expect(child.emit("error", new Error("browser unavailable"))).toBe(true);
+    expect(child.listenerCount("error")).toBe(0);
   });
 
   it("parses --url, --token, and --no-browser flags", () => {
@@ -137,6 +140,17 @@ describe("requestLoginTicket and runOpen", () => {
     await expect(requestLoginTicket("http://127.0.0.1:8780", "tok", missingUrlFetch)).rejects.toThrow(
       "server response missing ticket url",
     );
+  });
+
+  it.each([
+    [null, "server response missing ticket url"],
+    ["not json", "invalid ticket response"],
+    [new Uint8Array([0xff]), "invalid ticket response"],
+  ] as const)("does not launch a browser for an unusable ticket response %s", async (body, message) => {
+    const openBrowser = vi.fn();
+    const result = await runOpen(["--token", "fixture"], { fetch: async () => new Response(body), openBrowser });
+    expect(result).toEqual({ exitCode: 1, stdout: "", stderr: `error: ${message}\n` });
+    expect(openBrowser).not.toHaveBeenCalled();
   });
 
   it("reports missing token, bad args, validation, HTTP, and network errors cleanly", async () => {
