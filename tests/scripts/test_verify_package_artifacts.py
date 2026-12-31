@@ -97,7 +97,7 @@ def test_release_builds_the_server_ui_before_the_wheel() -> None:
 def test_release_checks_the_downloaded_build_before_publishing_or_signing() -> None:
     jobs = yaml.safe_load((_ROOT / ".github/workflows/release.yml").read_text())["jobs"]
     check = jobs["verify-wheels"]
-    assert check["needs"] == "build"
+    assert check["needs"] == ["build", "verify-ports"]
     assert jobs["testpypi-terminal"]["needs"] == "verify-wheels"
     assert jobs["dry-run"]["needs"] == "verify-wheels"
     for job_name in ("nuget-csharp", "go-module-tag", "crate-package"):
@@ -132,3 +132,13 @@ def test_wrong_version_cannot_pass_verification(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(artifacts, "_read_wheel_text", lambda *_: metadata)
     with pytest.raises(RuntimeError, match="1.0.1"):
         artifacts._assert_wheel_metadata(Path("core.whl"), PUBLISHED_PACKAGES[0])
+
+
+def test_every_release_build_includes_isolated_install_checks_before_publication() -> None:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    ports = jobs["verify-ports"]
+    assert ports["if"] == jobs["build"]["if"]
+    assert ports["strategy"]["matrix"]["port"] == ["rust", "go", "csharp", "typescript"]
+    assert ports["permissions"] == {"contents": "read"}
+    assert any(step.get("run") == 'bash ci/smoke_release_port.sh "${{ matrix.port }}"' for step in ports["steps"])
+    assert jobs["verify-wheels"]["needs"] == ["build", "verify-ports"]

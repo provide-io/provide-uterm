@@ -48,7 +48,7 @@ jobs:
   build:
     name: Build ${{ matrix.package }}
     # Guard the whole pipeline: on a `release` event, only proceed for version
-    # tags (v*). Every other job depends on build, so a non-version release (e.g. an
+    # tags (v*). Every publish job depends on build, so a non-version release (e.g. an
     # asset-hosting release like demo-assets) skips build and the entire publish
     # chain skips with it. push (v* tags) and workflow_dispatch are unaffected
     # (the first clause is true, and short-circuits the tag_name lookup).
@@ -99,9 +99,41 @@ jobs:
           name: dist-${{ matrix.package }}
           path: dist/*
 
+  # Check the other distributions in parallel with the Python builds. This
+  # preflight needs no publisher identity and applies to dry runs too.
+  verify-ports:
+    name: Clean install · ${{ matrix.port }}
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        port: [rust, go, csharp, typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        if: matrix.port == 'go'
+        with:
+          go-version-file: packages/provide-uterm-go/go.mod
+          cache-dependency-path: packages/provide-uterm-go/go.sum
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        if: matrix.port == 'csharp'
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        if: matrix.port == 'typescript'
+        with:
+          node-version-file: ".nvmrc"
+      - run: bash ci/smoke_release_port.sh "${{ matrix.port }}"
+
   verify-wheels:
     name: Check archives and start the installed Python server
-    needs: build
+    needs: [build, verify-ports]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
