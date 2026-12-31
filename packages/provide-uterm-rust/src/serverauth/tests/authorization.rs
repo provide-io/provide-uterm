@@ -320,6 +320,37 @@ async fn nobody_with_a_link_may_do_nothing_else() {
 }
 
 #[tokio::test]
+async fn public_visibility_does_not_change_tenant_membership() {
+    let service = AuthorizationService::default();
+    let mut target = session(None, Visibility::Private);
+    target.tenant_id = Some("blue".to_owned());
+    let mut profile = profile_of("p1", "owner");
+    profile.tenant_id.clone_from(&target.tenant_id);
+
+    for (tenant, role, member) in [
+        (Some("blue"), Role::Viewer, true),
+        (Some("green"), Role::Admin, false),
+        (None, Role::Viewer, false),
+        (None, Role::Admin, true),
+    ] {
+        let caller = Principal {
+            tenant_id: tenant.map(str::to_owned),
+            ..who("reader", role)
+        };
+        assert_eq!(service.profile_belongs(&caller, &profile).await, member);
+        for visibility in [Visibility::Private, Visibility::Public] {
+            target.visibility = visibility;
+            assert_eq!(service.belongs(&caller, &target).await, member);
+            assert_eq!(service.reaches(&caller, &target).await, member);
+            assert_eq!(
+                service.can_know_of(&caller, &target).await,
+                member || visibility == Visibility::Public
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn browser_roles() {
     let service = AuthorizationService::default();
     let public = session(Some("bob"), Visibility::Public);
