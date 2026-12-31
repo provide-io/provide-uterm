@@ -368,6 +368,17 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | `watch` | TUI for watching HTTP tunnel traffic |
 | `audit verify PATH` | [Verify an audit log](docs/worm-audit.md) |
 | `server` | [Start the hosted server](#quick-start) |
+| `doctor [--port PORT]` | Check the runtime, PTY, frontend, local port and development token permissions |
+| `open [--url URL] [--no-browser]` | Sign in to the local dashboard with a one-time ticket |
+| `mcp-config [--url URL] [--role ROLE]` | Print an MCP host configuration for `uterm-mcp` with the viewer role by default |
+
+With the server running locally, use `uterm open` in another terminal. It reads the
+local development token, requests a ticket from the loopback server and opens
+the dashboard in your browser. Use `--no-browser` to print the link for manual
+use. Treat that link as private. It expires after two minutes or one use.
+Each server keeps tickets in memory, so restarting it invalidates unused links.
+The browser exchanges the ticket for an HTTP-only cookie and follows a redirect
+to the dashboard without the ticket in the address bar.
 
 ---
 

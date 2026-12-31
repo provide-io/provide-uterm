@@ -1,0 +1,4 @@
+{
+  "invalid_bases": ["http://user@localhost", "http://localhost/?mode=test", "https://[::1]/#view", "http://localhost\\path"],
+  "invalid_paths": ["relative", "//localhost/app/", "/app/\\path", "/app/\nview"]
+}

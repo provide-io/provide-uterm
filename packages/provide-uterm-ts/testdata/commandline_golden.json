@@ -666,6 +666,73 @@
           "choices": null
         }
       ]
+    },
+    {
+      "command": "doctor",
+      "arguments": [
+        {
+          "name": "--port",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "8780",
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "mcp-config",
+      "arguments": [
+        {
+          "name": "--url",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "http://127.0.0.1:8780",
+          "choices": null
+        },
+        {
+          "name": "--role",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "viewer",
+          "choices": [
+            "viewer",
+            "operator",
+            "admin"
+          ]
+        }
+      ]
+    },
+    {
+      "command": "open",
+      "arguments": [
+        {
+          "name": "--url",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "http://127.0.0.1:8780",
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--no-browser",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
     }
   ],
   "differences": [

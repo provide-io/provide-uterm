@@ -35,6 +35,9 @@ const USAGES = [
   PROXY_USAGE,
   LISTEN_USAGE,
   VERIFY_USAGE,
+  "usage: uterm-ts doctor [--port PORT]",
+  "usage: uterm-ts mcp-config [--url URL] [--role viewer|operator|admin]",
+  "usage: uterm-ts open [--url URL] [--token TOKEN] [--no-browser]",
   MANAGER.usage,
 ];
 
@@ -51,6 +54,17 @@ describe("uterm-ts", () => {
     });
     return { code, said, printed };
   };
+
+  it.each([
+    ["doctor", "--port="],
+    ["doctor", "--port=1e3"],
+    ["mcp-config", "--role=unknown"],
+    ["open", "--token"],
+  ])("reports usage for %s %s", async (command, argument) => {
+    const result = await run(command, argument);
+    expect(result.code).toBe(2);
+    expect(result.said.at(-1)).toContain(`usage: uterm-ts ${command}`);
+  });
 
   it.each([[[]], [["serve"]]])("has no command %j", async (argv) => {
     expect(await run(...argv)).toEqual({ code: 2, said: USAGES, printed: [] });
@@ -107,7 +121,7 @@ describe("what the reference takes", () => {
     // Those that others are below are the groups, and the program itself.
     const names = all.filter((name) => name !== "" && !all.some((other) => other.startsWith(`${name} `)));
     const more = besides.filter(({ name }) => name === null).map(({ command }) => command);
-    expect([names.length, more.length]).toEqual([13, 1]);
+    expect([names.length, more.length]).toEqual([16, 1]);
     expect([...ours.keys()]).toEqual([...names, ...more]);
   });
 

@@ -31,6 +31,12 @@ var signDevToken = func(claims jwt.MapClaims, key []byte) (string, error) {
 
 var defaultDevTokenRelPath = filepath.Join(".cache", "uterm", "dev_token")
 
+// ResolvedTokenPath ports dev_idp._resolved_token_path: caller precedence →
+// UTERM_DEV_TOKEN_PATH env → ~/.cache/uterm/dev_token.
+func ResolvedTokenPath(explicit string) string {
+	return resolvedTokenPath(explicit)
+}
+
 // resolvedTokenPath ports dev_idp._resolved_token_path: caller precedence →
 // UTERM_DEV_TOKEN_PATH env → ~/.cache/uterm/dev_token.
 func resolvedTokenPath(explicit string) string {

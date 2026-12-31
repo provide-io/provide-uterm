@@ -31,6 +31,9 @@ public static class Root
             ProxyCommand.Spec,
             ListenCommand.Spec,
             AuditCommand.Spec,
+            DoctorCommand.Spec,
+            McpConfigCommand.Spec,
+            OpenCommand.Spec,
         ])
     {
         ActionName = "COMMAND",

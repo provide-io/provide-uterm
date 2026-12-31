@@ -334,6 +334,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
     add_audit_subcommand(sub)
 
+    # ---- doctor subcommand ----
+    from provide.uterm.cli.doctor import add_doctor_subcommand
+
+    add_doctor_subcommand(sub)
+
+    # ---- mcp-config subcommand ----
+    from provide.uterm.cli.mcp_config import add_mcp_config_subcommand
+
+    add_mcp_config_subcommand(sub)
+
+    # ---- open subcommand ----
+    from provide.uterm.cli.open_browser import add_open_subcommand
+
+    add_open_subcommand(sub)
+
     return parser
 
 

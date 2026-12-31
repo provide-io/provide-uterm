@@ -5,18 +5,40 @@
 
 /** Which command of `uterm-ts` was asked for. One line for each. */
 
+import { SERVER_PORT } from "../defaults/index.ts";
 import { AUDIT } from "./audit.ts";
 import { type Command, type Group, type Surroundings, UsageError, usageOf } from "./command.ts";
+import { runDoctor } from "./doctor.ts";
 import { GATEWAY } from "./gateway.ts";
 import { INSPECT } from "./inspect-command.ts";
 import { LISTEN } from "./listen.ts";
 import { MANAGER } from "./manager.ts";
+import { DEFAULT_MCP_ROLE, DEFAULT_MCP_URL, runMcpConfig } from "./mcp-config.ts";
+import { DEFAULT_OPEN_URL, type OpenCommandResult, readDevToken, resolveDevTokenPath, runOpen } from "./open.ts";
 import { PROXY } from "./proxy.ts";
 import { SERVER } from "./server.ts";
 import { SHARE } from "./share-command.ts";
 import { SSH_KEY } from "./ssh-key.ts";
 import { TUNNEL } from "./tunnel-command.ts";
 import { WATCH } from "./watch-command.ts";
+
+function localCommand(
+  usage: string,
+  options: Command["options"],
+  invoke: (args: readonly string[], env: Surroundings["env"]) => OpenCommandResult | Promise<OpenCommandResult>,
+): Command {
+  return {
+    usage,
+    options,
+    async run(args, surroundings) {
+      const { stdout, stderr, exitCode } = await invoke(args, surroundings.env);
+      if (exitCode === 2) throw new UsageError(stderr.trimEnd());
+      if (stdout) surroundings.print(stdout.trimEnd());
+      if (stderr) surroundings.say(stderr.trimEnd());
+      return exitCode;
+    },
+  };
+}
 
 /** In the order of the reference. */
 export const COMMANDS: ReadonlyMap<string | undefined, Command | Group> = new Map<string, Command | Group>([
@@ -30,6 +52,34 @@ export const COMMANDS: ReadonlyMap<string | undefined, Command | Group> = new Ma
   ["proxy", PROXY],
   ["listen", LISTEN],
   ["audit", AUDIT],
+  [
+    "doctor",
+    localCommand(
+      "usage: uterm-ts doctor [--port PORT]",
+      { port: { type: "string", default: String(SERVER_PORT) } },
+      (args, env) => runDoctor(args, { tokenPath: resolveDevTokenPath(undefined, env) }),
+    ),
+  ],
+  [
+    "mcp-config",
+    localCommand(
+      "usage: uterm-ts mcp-config [--url URL] [--role viewer|operator|admin]",
+      { url: { type: "string", default: DEFAULT_MCP_URL }, role: { type: "string", default: DEFAULT_MCP_ROLE } },
+      runMcpConfig,
+    ),
+  ],
+  [
+    "open",
+    localCommand(
+      "usage: uterm-ts open [--url URL] [--token TOKEN] [--no-browser]",
+      {
+        url: { type: "string", default: DEFAULT_OPEN_URL },
+        token: { type: "string" },
+        "no-browser": { type: "boolean" },
+      },
+      (args, env) => runOpen(args, { readDevToken: () => readDevToken(undefined, env) }),
+    ),
+  ],
   ["manager", MANAGER],
 ]);
 

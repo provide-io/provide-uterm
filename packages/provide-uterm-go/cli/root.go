@@ -56,6 +56,9 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newAuditCmd())
 	root.AddCommand(newGatewayCmd())
 	root.AddCommand(newSSHKeyCmd())
+	root.AddCommand(newDoctorCmd())
+	root.AddCommand(newMCPConfigCmd())
+	root.AddCommand(newOpenCmd())
 	root.AddCommand(newServerCmd())
 	return root
 }
