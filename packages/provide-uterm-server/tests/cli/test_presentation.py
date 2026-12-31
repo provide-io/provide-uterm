@@ -13,13 +13,27 @@ from unittest.mock import patch
 import pytest
 from textual.widgets import DataTable, Static
 
-from provide.uterm.cli import _build_parser, main
+from provide.uterm.cli import _build_parser, _HelpParser, main
 from provide.uterm.cli._watch_app import WatchApp
 
 
 class _Terminal(StringIO):
     def isatty(self) -> bool:
         return True
+
+
+@pytest.mark.parametrize("minor", [13, 14])
+def test_help_parser_only_disables_builtin_color_when_supported(minor: int) -> None:
+    with (
+        patch("provide.uterm.cli.sys") as cli_sys,
+        patch("argparse.ArgumentParser.__init__", return_value=None) as init,
+    ):
+        cli_sys.version_info = (3, minor)
+        _HelpParser(prog="uterm")
+    if minor == 14:
+        init.assert_called_once_with(prog="uterm", color=False)
+    else:
+        init.assert_called_once_with(prog="uterm")
 
 
 def test_cli_color_is_optional_and_preserves_plain_help(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,6 +99,11 @@ async def test_filter_and_selected_request_follow_live_responses() -> None:
             app._handle_frame({"type": "http_res", "id": "1", "status": 200, "duration_ms": 0})
             assert "0ms" in str(pane.render())
             assert "Connected  1 request " in str(bar.render())
+            app._connected = False
+            app._update_status()
+            assert "Disconnected" in str(bar.render())
+            assert "/[test]" in str(pane.render())
+            assert "0ms" in str(pane.render())
             await pilot.press("f", "f")
             assert "0/1 request " in str(bar.render())
             assert "POST" in str(bar.render())
