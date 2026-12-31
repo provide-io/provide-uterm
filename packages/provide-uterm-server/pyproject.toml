@@ -76,6 +76,9 @@ dev = [
 [project.scripts]
 uterm = "provide.uterm.cli:main"
 
+[tool.setuptools]
+include-package-data = true
+
 [tool.setuptools.dynamic]
 version = {file = "VERSION"}
 
@@ -90,8 +93,10 @@ where = ["src"]
 # vite-manifest.json is the package-data-safe copy of .vite/manifest.json
 # (setuptools recursive globs omit leading-dot dirs). Both patterns kept.
 "provide.uterm.server" = [
+    "frontend/*",
     "frontend/**",
     "frontend/**/*",
+    "frontend/assets/*",
     "frontend/vite-manifest.json",
     "frontend/.vite/*",
     "frontend/.vite/**/*",
