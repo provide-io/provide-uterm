@@ -125,3 +125,24 @@ def test_open_url_contract() -> None:
         with patch("urllib.request.OpenerDirector.open", return_value=_mock_urlopen_json({"url": path})):
             code, _, _ = _run(["open", "--token", "test", "--no-browser"])
             assert code == 1
+
+
+def test_open_declines_redirect_without_a_second_request() -> None:
+    response = MagicMock(code=302, msg="Found", info=lambda: {"location": "/other"})
+    with patch("urllib.request.HTTPHandler.http_open", return_value=response) as send:
+        code, out, err = _run(["open", "--token", "test", "--no-browser"])
+    send.assert_called_once()
+    assert code == 1 and not out and "HTTP 302" in err
+
+
+@pytest.mark.parametrize("length", [4096, 4097])
+def test_open_ticket_response_size_limit(length: int) -> None:
+    response = _mock_urlopen_json({"url": "/app/?ticket=demo"})
+    response.read.return_value = response.read.return_value.ljust(length)
+    with patch("urllib.request.OpenerDirector.open", return_value=response):
+        code, out, err = _run(["open", "--token", "test", "--no-browser"])
+    response.read.assert_called_once_with(4097)
+    if length == 4096:
+        assert code == 0 and out.strip().endswith("/app/?ticket=demo")
+    else:
+        assert code == 1 and not out and "too large" in err

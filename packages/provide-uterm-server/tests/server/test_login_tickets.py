@@ -275,3 +275,11 @@ def test_no_login_link_in_redirected_output(tmp_path: Path, monkeypatch: pytest.
     with contextlib.redirect_stdout(io.StringIO()) as output:
         _print_dev_login_url(app, cfg)
     assert not output.getvalue()
+
+
+def test_no_interactive_link_without_a_ticket_store() -> None:
+    from provide.uterm.server.cli import _print_dev_login_url
+
+    with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(output, "isatty", return_value=True):
+        _print_dev_login_url(object(), default_server_config())
+    assert not output.getvalue()
