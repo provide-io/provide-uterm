@@ -194,6 +194,23 @@ mod tests {
     use super::*;
     use crate::graphical::{InMemoryRegistry, Registry as _, Scope};
 
+    #[tokio::test(start_paused = true)]
+    async fn dropping_an_unready_console_ends_the_pending_handshake() {
+        let (_peer, stream) = tokio::io::duplex(64);
+        let (reader, writer) = tokio::io::split(stream);
+        let client = Arc::new(LitevirtAiClient::from_transport(reader, writer).unwrap());
+        let guard = Unready(Some(Arc::clone(&client)));
+        let running = client.run_handshake_and_loop();
+        tokio::pin!(running);
+        assert!(futures_util::poll!(&mut running).is_pending());
+
+        drop(guard);
+        let ended = tokio::time::timeout(Duration::from_secs(1), running)
+            .await
+            .expect("dropping the guard should close the console");
+        assert!(matches!(*ended, VncError::Closed));
+    }
+
     /// The addresses of the hosts it lists, and which were asked for.
     struct Recorded(Value, Mutex<Vec<String>>);
 
