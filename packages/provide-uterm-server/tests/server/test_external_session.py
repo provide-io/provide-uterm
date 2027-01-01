@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -76,7 +76,9 @@ async def test_external_recording_tracks_current_worker(tmp_path: Path) -> None:
         public_base_url="http://localhost",
         recording=RecordingConfig(directory=tmp_path, enabled_by_default=True),
     )
-    await registry.create_session({"session_id": "outside", "connector_type": "external"})
+    with patch.object(hub, "set_input_mode", wraps=hub.set_input_mode) as set_mode:
+        await registry.create_session({"session_id": "outside", "connector_type": "external"})
+    set_mode.assert_awaited_once_with("outside", "hijack")
     runtime = registry.get_runtime("outside")
     assert runtime is not None
     current = AsyncMock()
@@ -96,3 +98,19 @@ async def test_external_recording_tracks_current_worker(tmp_path: Path) -> None:
     assert "stale" not in str(entries) and "never-persist" not in str(entries)
     assert any(entry["data"].get("screen") == "current" for entry in entries)
     assert any(entry["data"].get("data") == "current" for entry in entries)
+
+
+@pytest.mark.asyncio
+async def test_registration_before_external_session_applies_mode_to_the_matching_worker() -> None:
+    hub = TermHub()
+    registry = SessionRegistry([], hub=hub, public_base_url="http://localhost", recording=RecordingConfig())
+    ws = AsyncMock()
+    await hub.register_worker("outside", ws)
+    await hub.set_worker_hello("outside", "open")
+    state = hub.registry.get("outside")
+    assert state is not None and state.input_mode == "open"
+    with patch.object(hub, "set_input_mode", wraps=hub.set_input_mode) as set_mode:
+        await registry.create_session({"session_id": "outside", "connector_type": "external"})
+    set_mode.assert_awaited_once_with("outside", "hijack")
+    assert state.input_mode == "hijack"
+    await hub.deregister_worker("outside", ws)

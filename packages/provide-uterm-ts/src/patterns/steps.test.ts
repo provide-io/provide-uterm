@@ -14,6 +14,8 @@ const COSTLY: readonly (readonly [pattern: string, isCostly: boolean])[] = [
   ["a+(?i:A+)X", true],
   ["(?i:a+)A+X", true],
   ["a+(A+)X", false],
+  // A case-sensitive capture stops the first run before the next uppercase run.
+  ["a+(A)A+X", false],
   ["(a+)A+X", false],
   ["[a-é]*[é-ü]", false],
   ["[à-ü]*:x", false],
