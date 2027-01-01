@@ -2451,6 +2451,7 @@ annotation = [
 cli = [
     { name = "fastapi" },
     { name = "httpx2" },
+    { name = "provide-uterm-annotation" },
     { name = "textual" },
     { name = "uvicorn" },
     { name = "websockets" },
@@ -2487,6 +2488,7 @@ gateway = [
 server = [
     { name = "cryptography" },
     { name = "fastapi" },
+    { name = "provide-uterm-annotation" },
     { name = "pyjwt" },
     { name = "uvicorn" },
     { name = "websockets" },
@@ -2524,7 +2526,9 @@ requires-dist = [
     { name = "provide-uterm", editable = "packages/provide-uterm" },
     { name = "provide-uterm-annotation", marker = "extra == 'all'", editable = "packages/provide-uterm-annotation" },
     { name = "provide-uterm-annotation", marker = "extra == 'annotation'", editable = "packages/provide-uterm-annotation" },
+    { name = "provide-uterm-annotation", marker = "extra == 'cli'", editable = "packages/provide-uterm-annotation" },
     { name = "provide-uterm-annotation", marker = "extra == 'dev'", editable = "packages/provide-uterm-annotation" },
+    { name = "provide-uterm-annotation", marker = "extra == 'server'", editable = "packages/provide-uterm-annotation" },
     { name = "provide-uterm-client", editable = "packages/provide-uterm-client" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic", marker = "extra == 'dev'", specifier = ">=2.0" },
@@ -2561,7 +2565,7 @@ provides-extras = ["server", "cli", "tunnel", "gateway", "annotation", "all", "d
 
 [[package]]
 name = "provide-uterm-workspace"
-version = "0.6.1"
+version = "0.7.0"
 source = { virtual = "." }
 dependencies = [
     { name = "provide-telemetry" },

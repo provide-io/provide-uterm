@@ -70,14 +70,14 @@ export function buildThemeButtonsHtml(): TemplateResult {
 
 // Only remap the 16 named ANSI slots. Explicit RGB sequences belong to the application.
 export const terminalPalette = {
-  black: "#091219", red: "#ff9791", green: "#86efc1", yellow: "#ffca78",
+  black: "#071310", red: "#ff9791", green: "#92ffbf", yellow: "#ffca78",
   blue: "#8acaff", magenta: "#d5adff", cyan: "#73dce8", white: "#d5e5eb",
   brightBlack: "#829ca8", brightRed: "#ffb7b1", brightGreen: "#acfada", brightYellow: "#ffe1a2",
   brightBlue: "#afdbff", brightMagenta: "#e5caff", brightCyan: "#a2f1f7", brightWhite: "#ffffff",
 };
 
 export const lightTerminalPalette = {
-  black: "#091219", red: "#a43136", green: "#106544", yellow: "#814b00",
+  black: "#071310", red: "#a43136", green: "#106544", yellow: "#814b00",
   blue: "#155692", magenta: "#713c9a", cyan: "#00616b", white: "#e6edf3",
   brightBlack: "#526670", brightRed: "#c13135", brightGreen: "#007249", brightYellow: "#935400",
   brightBlue: "#0066b4", brightMagenta: "#8c43b6", brightCyan: "#00737b", brightWhite: "#ffffff",
@@ -88,7 +88,7 @@ export function interfaceBackground(): string {
   const theme = document.documentElement.dataset.utTheme;
   if (theme === "contrast") return "#000000";
   const light = theme === "light" || (theme === "system" && window.matchMedia?.("(prefers-color-scheme: light)").matches);
-  return light ? "#f3f7f8" : "#091219";
+  return light ? "#f3f7f8" : "#071310";
 }
 
 export function terminalColors(background = interfaceBackground()) {
@@ -101,10 +101,10 @@ export function terminalColors(background = interfaceBackground()) {
   return {
     ...(light ? lightTerminalPalette : terminalPalette),
     background,
-    foreground: background === "#f3f7f8" ? "#132731" : background === "#091219" ? "#eef6f4" : light ? "#000000" : "#ffffff",
-    cursor: light ? "#006647" : "#86efc1",
+    foreground: background === "#f3f7f8" ? "#132731" : background === "#071310" ? "#eef5f0" : light ? "#000000" : "#ffffff",
+    cursor: light ? "#006647" : "#92ffbf",
     cursorAccent: background,
-    selectionBackground: light ? "#07543f44" : "#86efc144",
+    selectionBackground: light ? "#07543f44" : "#92ffbf44",
   };
 }
 

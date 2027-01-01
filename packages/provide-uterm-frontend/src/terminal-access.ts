@@ -20,8 +20,8 @@ export function installTerminalAccess(
   Object.assign(box.style, {
     position: "absolute", insetInlineEnd: "8px", bottom: "8px", zIndex: "30",
     maxWidth: "calc(100% - 16px)", boxSizing: "border-box", borderRadius: "6px",
-    color: "var(--ut-text, #eef6f4)", background: "var(--ut-panel, #101e27)",
-    border: "1px solid var(--ut-line, #304653)", padding: "4px 7px",
+    color: "var(--ut-text, #eef5f0)", background: "var(--ut-panel, #0c1c17)",
+    border: "1px solid var(--ut-line, #27483c)", padding: "4px 7px",
     font: "500 12px/1.6 var(--ut-ui, system-ui, sans-serif)", pointerEvents: "none",
   });
   const hint = doc.createElement("span");
@@ -36,7 +36,7 @@ export function installTerminalAccess(
     toggle.textContent = options.screenReaderMode ? "Screen reader on" : "Screen reader off";
   };
   Object.assign(toggle.style, {
-    background: "var(--ut-raised, #182b36)", color: "inherit", font: "inherit",
+    background: "var(--ut-raised, #132a22)", color: "inherit", font: "inherit",
     margin: "3px 8px 3px 0", border: "0", borderRadius: "3px", minHeight: "30px",
     outline: "2px solid var(--ut-info, #8acaff)", cursor: "pointer",
   });

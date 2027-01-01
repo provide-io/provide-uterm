@@ -90,7 +90,7 @@ export function ConnectForm({ preset }: ConnectFormProps) {
       <div className={styles.formGrid}>
         <label>
           <span className="form-label">Transport</span>
-          <select value={connType} onChange={(e) => handleTypeChange(e.target.value)}>
+          <select name="transport" value={connType} onChange={(e) => handleTypeChange(e.target.value)}>
             <option value="telnet">Telnet</option>
             <option value="ssh">SSH</option>
             <option value="shell">ushell</option>
@@ -98,13 +98,13 @@ export function ConnectForm({ preset }: ConnectFormProps) {
         </label>
         <label>
           <span className="form-label">Host</span>
-          <input ref={hostField} type="text" autoCapitalize="none" spellCheck={false} value={needsHost ? host : "Built-in demo"}
+          <input ref={hostField} type="text" name="host" autoComplete="off" autoCapitalize="none" spellCheck={false} value={needsHost ? host : "Built-in demo"}
             onChange={needsHost ? (e) => setHost(e.target.value) : undefined}
             placeholder="server.example.com" disabled={!needsHost} readOnly={!needsHost} />
         </label>
         <label>
           <span className="form-label">Port</span>
-          <input type="text" inputMode="numeric" value={port}
+          <input type="text" name="port" inputMode="numeric" autoComplete="off" spellCheck={false} value={port}
             onChange={(e) => { setPort(e.target.value); setPortEdited(true); }}
             placeholder={connType === "telnet" ? "23" : "22"} disabled={!needsHost} />
         </label>
@@ -120,11 +120,11 @@ export function ConnectForm({ preset }: ConnectFormProps) {
         <div className="ssh-grid">
           <label>
             <span className="form-label">Username</span>
-            <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="username" />
+            <input type="text" name="username" autoComplete="username" spellCheck={false} autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="username" />
           </label>
           <label>
             <span className="form-label">Password</span>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="password" />
+            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="password" />
           </label>
         </div>
       )}

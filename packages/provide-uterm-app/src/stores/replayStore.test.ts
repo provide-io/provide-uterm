@@ -243,11 +243,12 @@ describe("replayStore", () => {
       expect(state.playing).toBe(false);
     });
 
-    it("stops when already at last entry", () => {
+    it("rewinds to start and plays when already at last entry", () => {
       useReplayStore.setState({ entries: MOCK_ENTRIES, index: 3 });
       useReplayStore.getState().setPlaying(true);
-      // scheduleNext should immediately stop playing since we're at end
-      expect(useReplayStore.getState().playing).toBe(false);
+      expect(useReplayStore.getState().index).toBe(0);
+      expect(useReplayStore.getState().playing).toBe(true);
+      useReplayStore.getState().setPlaying(false);
     });
 
     it("setSpeed updates speed", () => {

@@ -85,4 +85,19 @@ public static class DevIdp
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         return Path.Combine(home, ".cache", "uterm", "dev_token");
     }
+
+    public static string? ReadDevToken(string? explicitPath = null)
+    {
+        var path = ResolvedTokenPath(explicitPath);
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var text = File.ReadAllText(path).Trim();
+            return text.Length > 0 ? text : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }

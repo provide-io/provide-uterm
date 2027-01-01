@@ -56,7 +56,7 @@ export function OperatorPage({ bootstrap }: OperatorPageProps) {
       <main id="ut-main" tabIndex={-1} style={{ display: "flex", flex: 1, minHeight: 0, flexDirection: "column" }}>
         <PageTitle>Manage terminal · {summary?.displayName ?? sessionId}</PageTitle>
         {loading && <div role="status" className={styles.loading}>Loading operator workspace…</div>}
-        {error && <div role="alert" className={styles.error}>{error}</div>}
+        {error && <div role="alert" className={styles.error}>{error} <button type="button" disabled={loading} onClick={() => void load(sessionId)}>Retry</button></div>}
         {termError && <div role="alert" className={styles.error}>{termError}</div>}
 
         <div className={styles.layout}>

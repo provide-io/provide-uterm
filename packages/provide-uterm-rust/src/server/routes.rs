@@ -21,6 +21,7 @@ use super::state::AppState;
 pub(super) fn all(state: &AppState) -> RouteGroup {
     RouteGroup::new(state)
         .merge(super::routes_health::routes(state)) // health, readiness, posture
+        .merge(super::login_tickets::routes(state)) // one-time loopback login tickets
         .merge(super::routes_sessions::routes(state)) // sessions, profiles
         .merge(super::routes_admin::routes(state)) // API keys, approvals, webhooks
         .merge(super::routes_pages::routes(state)) // UI pages, SSE, fan-out

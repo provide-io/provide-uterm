@@ -275,18 +275,22 @@ impl Judge for SessionJudge {
     }
 
     /// What has expired already is not counted: it was judged by.
-    fn good_for_s(&self, visit: &Visit) -> f64 {
+    fn good_for_s(&self, visit: &Visit, checked_at: f64) -> f64 {
         if visit.door == Door::Agent {
             return NEVER;
         }
-        let (who, now) = (visit.who(), self.clock.wall());
+        let who = visit.who();
         let ends = [
             self.link_expiry(&visit.session_id, &who),
             self.key_expiry(&who),
             Self::sign_in_expiry(&who),
         ];
-        let to_come = ends.into_iter().filter(|end| *end > now);
-        to_come.map(|end| end - now).fold(NEVER, f64::min)
+        // Only deadlines already past at the start were covered by this check.
+        let now = self.clock.wall();
+        ends.into_iter()
+            .filter(|end| *end > checked_at)
+            .map(|end| (end - now).max(0.0))
+            .fold(NEVER, f64::min)
     }
 
     async fn judge(&self, visit: &Visit) -> Result<Option<End>, NoAnswer> {

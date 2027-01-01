@@ -224,6 +224,22 @@ async fn sessions_are_judged_by_their_definition() {
 }
 
 #[tokio::test]
+async fn tenant_admin_can_manage_only_workers_in_their_tenant() {
+    let server = start(config()).await;
+    // Both sessions are visible. Only tenant membership differs.
+    server.add_session_of("blue", "local", None, "public");
+    server.add_session_of("green", "other", None, "public");
+    let admin = token("operator", "admin", json!({"tenant_id": "blue"}));
+    let manage = |id: &str| format!("/worker/{id}/probe_disconnect_worker");
+
+    let local = server.send("POST", &manage("local"), &admin, None).await;
+    check(&local, 200, &json!("local"));
+    let other = server.send("POST", &manage("other"), &admin, None).await;
+    check(&other, 403, &json!({"detail": "admin role required"}));
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn worker_routes_need_a_right_to_the_session() {
     let server = start(config()).await;
     server.add_session("w1", None, "public");

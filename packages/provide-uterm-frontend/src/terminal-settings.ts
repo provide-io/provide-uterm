@@ -48,8 +48,8 @@ export const DEFAULTS: TerminalSettings = {
   cols: 80,
   rows: 25,
   fontSize: 14,
-  pageBg: "#091219",
-  termBg: "#091219",
+  pageBg: "#071310",
+  termBg: "#071310",
   scanlines: false,
   vignette: false,
   glow: false,
@@ -138,11 +138,11 @@ export function buildSettingsPanelHtml(uid: number): TemplateResult {
         </div>
         <div class="setting-row">
           <label for="setPageBg-${uid}">Page background</label>
-          <input type="color" id="setPageBg-${uid}" value="#091219">
+          <input type="color" id="setPageBg-${uid}" value="#071310">
         </div>
         <div class="setting-row">
           <label for="setTermBg-${uid}">Terminal background</label>
-          <input type="color" id="setTermBg-${uid}" value="#091219">
+          <input type="color" id="setTermBg-${uid}" value="#071310">
         </div>
         <details class="advanced-appearance" id="appearance-${uid}">
         <summary id="advanced-${uid}" data-testid="advanced-appearance">Advanced appearance</summary>

@@ -7,7 +7,7 @@ import { SIGN_IN_ENDED_TEXT } from "provide-uterm-frontend/connection-events";
 import { useInspectStore } from "../../stores/inspectStore";
 import { StatusBadge } from "../common/StatusBadge";
 
-const METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
+export const METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 
 const STATUS = {
   connecting: { tone: "info", label: "Connecting…" },

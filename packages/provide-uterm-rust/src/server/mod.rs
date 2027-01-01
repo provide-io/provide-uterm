@@ -156,6 +156,7 @@ mod cors;
 mod definition;
 mod error;
 mod gateways;
+mod login_tickets;
 mod metrics;
 mod middleware;
 mod models;
@@ -195,6 +196,10 @@ pub use error::{
     SESSION_FAILED,
 };
 pub use gateways::{validate_gateways, GatewaySettingsError};
+pub use login_tickets::{
+    is_loopback_ip, is_loopback_peer, is_loopback_request, LoginTicketError, LoginTicketStore,
+    DEFAULT_MAX_TICKETS, DEFAULT_TICKET_TTL_S,
+};
 pub use metrics::{Metrics, INITIAL_METRICS};
 pub use middleware::RequestId;
 pub use models::{

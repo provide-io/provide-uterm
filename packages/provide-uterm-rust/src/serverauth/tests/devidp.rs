@@ -136,3 +136,43 @@ fn a_blank_worker_token_is_replaced() {
         assert!(kept || token.expose().len() == 43);
     }
 }
+
+#[test]
+fn telemetry_reports_the_path_source_without_the_filename() {
+    // Isolate the environment and global logging sink from the rest of the suite.
+    const CHILD: &str = "UTERM_TEST_PATH_SOURCE_DIR";
+    const NAME: &str = "example-local-file";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let dir = PathBuf::from(root);
+        assert_eq!(dev_token_path(None), Some(dir.join(NAME)));
+        provide_telemetry::set_log_output(std::fs::File::create(dir.join("events")).unwrap());
+        provide_telemetry::configure_logging(provide_telemetry::LoggingConfig {
+            level: "INFO".to_owned(),
+            ..Default::default()
+        });
+        let mut auth = AuthConfig {
+            mode: "dev_token".to_owned(),
+            ..AuthConfig::default()
+        };
+        setup_dev_idp(&mut auth, &DevIdpOptions::default()).unwrap();
+        provide_telemetry::clear_log_output();
+        return;
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("telemetry_reports_the_path_source_without_the_filename")
+        .env(CHILD, dir)
+        .env("HOME", dir)
+        .env("XDG_CACHE_HOME", dir)
+        .env("XDG_CONFIG_HOME", dir)
+        .env(DEV_TOKEN_PATH_ENV, dir.join(NAME))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(dir.join(NAME).is_file());
+    let logs = std::fs::read_to_string(dir.join("events")).unwrap();
+    assert!(logs.contains("dev_idp_token_issued source=UTERM_DEV_TOKEN_PATH"));
+    assert!(!logs.contains(NAME));
+}

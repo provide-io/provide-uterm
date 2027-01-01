@@ -53,6 +53,14 @@ export class DeckMuxControlPanel {
         event.stopPropagation();
         this.hideContextMenu();
         trigger?.focus();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const buttons = Array.from(menu.shadowRoot?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? []);
+        if (!buttons.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const current = buttons.findIndex((button) => button === menu.shadowRoot?.activeElement);
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        buttons[(current + delta + buttons.length) % buttons.length]?.focus();
       }
     });
     menu.addEventListener("focusout", (event) => {

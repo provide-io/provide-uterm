@@ -150,8 +150,11 @@ class Judge(Protocol):
     def cut_off(self, visit: Visit) -> bool:
         """Whether *visit* is a viewer's of the session whose tokens were revoked."""
 
-    def good_for_s(self, visit: Visit) -> float:
-        """In how many seconds a link, key or sign-in of *visit* expires; infinity if none does."""
+    def wall_time(self) -> float:
+        """Current time on the same clock as link, key and sign-in deadlines."""
+
+    def good_for_s(self, visit: Visit, since_s: float | None = None, /) -> float:
+        """Seconds until the next expiry, or zero if it elapsed since a successful check began."""
 
     async def judge(self, visit: Visit) -> End | None:
         """How *visit* ends, if it does.
@@ -258,6 +261,7 @@ class Visits:
         """Judge *visit*, and end it if that is the verdict; how long until the next time."""
         # Before anybody is asked: what changes meanwhile is asked about again.
         visit.changed.clear()
+        started_s = self._judge.wall_time()
         try:
             end = await self._judge.judge(visit)
         except Exception as exc:
@@ -275,4 +279,6 @@ class Visits:
         patience.answered()
         if end is not None and visit.finish(end):
             logger.info("withdrawal_ended session_id=%s door=%s code=%d", visit.session_id, visit.door, end.code)
-        return self._until_next(visit, RECHECK_EVERY_S)
+        # A successful decision can predate an expiry that happened while
+        # awaiting policy. Retry it immediately, preserving the error backoff above.
+        return min(RECHECK_EVERY_S, self._judge.good_for_s(visit, started_s))

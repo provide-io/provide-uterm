@@ -138,10 +138,16 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
   },
 
   setPlaying: (playing) => {
-    set({ playing });
     if (playing) {
+      const { entries, index } = get();
+      if (entries.length > 0 && index >= entries.length - 1) {
+        set({ index: 0, playing: true });
+      } else {
+        set({ playing: true });
+      }
       scheduleNext(get, set);
     } else {
+      set({ playing: false });
       stopPlayback();
     }
   },

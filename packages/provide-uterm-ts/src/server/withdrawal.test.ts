@@ -75,6 +75,7 @@ function guard() {
     letIn: vi.fn(() => true),
     lost: vi.fn((_visit: Visit) => false),
     cutOff: vi.fn((_visit: Visit) => false),
+    wallNow: () => now,
     goodForS: vi.fn(() => Number.POSITIVE_INFINITY),
     judge: verdict,
   } satisfies Judge;

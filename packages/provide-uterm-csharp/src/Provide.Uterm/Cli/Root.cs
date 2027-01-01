@@ -11,7 +11,7 @@ namespace Provide.Uterm.Cli;
 /// </summary>
 public static class Root
 {
-    public static string Version { get; set; } = "0.0.0-dev";
+    public static string Version => PackageVersion.Current;
 
     /// <summary>All there is, in the order of the reference.</summary>
     internal static readonly Command Tree = new(
@@ -31,6 +31,9 @@ public static class Root
             ProxyCommand.Spec,
             ListenCommand.Spec,
             AuditCommand.Spec,
+            DoctorCommand.Spec,
+            McpConfigCommand.Spec,
+            OpenCommand.Spec,
         ])
     {
         ActionName = "COMMAND",
@@ -46,7 +49,7 @@ public static class Root
         errWriter ??= Console.Error;
         if (args is ["-V" or "--version", ..])
         {
-            outWriter.WriteLine(Version);
+            outWriter.WriteLine($"uterm {Version} (C#)");
             return 0;
         }
 

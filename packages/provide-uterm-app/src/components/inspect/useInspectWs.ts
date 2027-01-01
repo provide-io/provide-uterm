@@ -19,10 +19,16 @@ export function useInspectWs(sessionId: string) {
   const wsRef = useRef<WebSocket | null>(null);
   const { addRequest, addResponse, syncInterceptState, setWsStatus } = useInspectStore();
 
-  const sendJson = useCallback((msg: Record<string, unknown>) => {
+  // A successful send queues the frame locally. The wire protocol does not
+  // acknowledge individual actions. Never replay one on a later connection.
+  const sendJson = useCallback((msg: Record<string, unknown>): boolean => {
     const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    try {
       ws.send(encodeControlFrame(msg));
+      return true;
+    } catch {
+      return false;
     }
   }, []);
 

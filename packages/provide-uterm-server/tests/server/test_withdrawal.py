@@ -81,7 +81,10 @@ class Judge:
         assert isinstance(visit, Visit)
         return self.is_cut_off
 
-    def good_for_s(self, visit: Visit) -> float:
+    def wall_time(self) -> float:
+        return 0.0
+
+    def good_for_s(self, visit: Visit, _since_s: float | None = None) -> float:
         assert isinstance(visit, Visit)
         return self.good_for
 

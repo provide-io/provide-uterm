@@ -79,6 +79,7 @@ class TestFrontendV8Coverage:
         page.wait_for_function("Boolean(window.demoTerminal)")
         page.evaluate("window.demoTerminal.handleTerminalInput('cov\\r')")
         page.get_by_role("button", name="Settings").click()
+        page.get_by_test_id("advanced-appearance").click()
         page.get_by_role("button", name="Glass").click()
         page.locator("[id^='setFontSize-']").fill("15")
         page.locator("[id^='setFontSize-']").dispatch_event("input")

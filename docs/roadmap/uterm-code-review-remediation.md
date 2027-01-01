@@ -1,4 +1,6 @@
-# uterm Code Review Remediation Tracker
+# July 2026 code review and remediation
+
+These results belong to the revisions listed in the verification ledger. See [current proposals](README.md) and [current runtime support](../protocol-matrix.md).
 
 This tracker records the actionable findings from the 2026-07-31 comprehensive
 architecture and implementation review. Status is evidence-based:
@@ -289,7 +291,7 @@ Architecture and implementation report:
 | 2026-07-31 | Live fan-out strict admission | Python/Go/C# servers × Python/Go/C#/TypeScript clients | 12 of 12 cells passed; TypeScript server explicitly unadvertised |
 | 2026-07-31 | Historical fan-out coverage manifest (superseded) | `uv run python scripts/validate_fanout_security_coverage.py`; focused validator tests | Historical checkpoint only: the declaration/regex approach passed 7 tests, then independent review rejected it; it was replaced by the executable semantic fixture and runner |
 | 2026-07-31 | Fan-out independent review (superseded) | Security, controller-invariant, fast-output, store-concurrency, timeout, and semantic-conformance review | rejected; FANOUT-001 through FANOUT-005 reopened pending corrected implementation and re-review; corrected and re-reviewed in the Fan-out final independent acceptance (`ebc6b50f`) below |
-| 2026-07-31 | Live capability intersection | `uv run pytest -q tests/conformance/live/test_matrix.py` | 18 passed; required client/server capabilities enforced; TypeScript fan-out server explicit unsupported/unserved |
+| 2026-07-31 | Live capability intersection | `uv run pytest -q tests/conformance/live/test_matrix.py` | 18 passed; required client/server capabilities enforced; the July run excluded TypeScript fan-out. [The five hosted servers now serve it](../protocol/sessions.md#multi-session-fan-out). |
 | 2026-07-31 | Combined fan-out conformance checkpoint | `uv run pytest -q tests/conformance/live/test_matrix.py tests/conformance/test_fanout_security_coverage.py` | 22 passed, 1 failed in sibling-owned semantic runner; Go inherited invalid `go.work` and C# adapter had not yet produced observations |
 | 2026-07-31 | Fan-out documentation truth (superseded) | ARD and security/protocol matrices reviewed against served implementations | all five operations global-admin-only; served, unserved, and explicitly unsupported policy surfaces distinguished; FANOUT-001 through FANOUT-005 remained in review at this checkpoint and are closed by the Fan-out final independent acceptance (`ebc6b50f`) below |
 | 2026-07-31 | Go lifecycle fence (superseded) | `python3 scripts/run_session_lifecycle_security_scenarios.py --backend go`; `GOWORK=off go test ./... -count=1`; `GOWORK=off go test -race ./hub ./server -count=1`; `GOWORK=off go vet ./...` | tests passed at `f71d34e2`, but independent concurrency review rejected the checkpoint; eight lifecycle, delivery-truthfulness, and approval ABA findings remained open pending a fix-forward commit and re-review; closed and accepted at `5ef24f82` below |

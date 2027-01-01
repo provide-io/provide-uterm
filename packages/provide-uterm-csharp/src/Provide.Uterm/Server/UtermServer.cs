@@ -24,7 +24,7 @@ public sealed class ServerDeps
     public required UtermServerConfig Config { get; init; }
     public required ISessionRegistry Registry { get; init; }
     public IGraphicalTargetRegistry GraphicalTargets { get; init; } = new InMemoryGraphicalTargetRegistry();
-    public string Version { get; init; } = "0.0.0-dev";
+    public string Version { get; init; } = PackageVersion.Current;
     public IClock? Clock { get; init; }
     /// <summary>Backs /api/sessions/{id}/recording routes. Defaults to <see cref="NullStore"/>.</summary>
     public IRecordingStore? Recording { get; init; }
@@ -46,6 +46,8 @@ public sealed class ServerDeps
     public ApiKeyStore? ApiKeys { get; init; }
     /// <summary>Optional path to built frontend assets (SPA hosting).</summary>
     public string? FrontendDir { get; init; }
+    /// <summary>Optional one-time loopback login ticket store (defaults to a fresh 120s/256-entry store).</summary>
+    public LoginTicketStore? LoginTickets { get; init; }
     /// <summary>
     /// Approval-sweep cadence. Null keeps Go's 30s; zero or less disables the
     /// sweep. Internal because it exists to make the sweep observable in a test
@@ -87,6 +89,7 @@ public sealed partial class UtermServer : IAsyncDisposable
     private Task? _runTask;
 
     private readonly ResumeTokenStore _resumeTokens;
+    private readonly LoginTicketStore _loginTickets;
     private readonly object _resumeGate = new();
 
     // When each session of the configuration was made, which this server did as it began.
@@ -104,6 +107,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         _clock = deps.Clock ?? new RealClock();
         _recording = deps.Recording ?? new NullStore();
         _startTime = _clock.Wall();
+        _loginTickets = deps.LoginTickets ?? new LoginTicketStore(clock: _clock);
         _resumeTokens = new ResumeTokenStore(_clock, kept: deps.ControlPlane.Capabilities().Durable ? deps.ControlPlane : null);
         var configured = deps.Config.Sessions.Select(session => session.SessionId).ToHashSet(StringComparer.Ordinal);
         _configuredAt = deps.Registry.ListWithDefinitions().Select(item => item.Status!).Where(status => configured.Contains(status.SessionId))
@@ -204,6 +208,8 @@ public sealed partial class UtermServer : IAsyncDisposable
     /// <summary>Test introspection for the definition of a session, which no route answers with.</summary>
     internal ISessionRegistry RegistryForTests => _deps.Registry;
     internal ApiKeyStore ApiKeysForTests => EnsureApiKeys();
+    /// <summary>The login ticket store this server was built with.</summary>
+    internal LoginTicketStore LoginTicketStore => _loginTickets;
 
     /// <summary>The metric sink this server was built with, for the same reason.</summary>
 
@@ -290,6 +296,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         MapFanoutRoutes(app);
         // Host REST residual: profiles, keys, approvals, metrics, posture, sessions extras
         MapHostRestRoutes(app);
+        // One-time loopback login ticket routes (/auth/ticket)
+        MapLoginTicketRoutes(app);
         // SPA / static UI (Python frontend-dir parity)
         MapStaticUi(app);
 

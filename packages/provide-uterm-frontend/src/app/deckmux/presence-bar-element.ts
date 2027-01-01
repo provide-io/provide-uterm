@@ -25,7 +25,7 @@ export class PresenceBar extends LitElement {
       display: block;
       container-type: inline-size;
       font: 12px/1.3 var(--ut-ui, system-ui, sans-serif);
-      color: var(--ut-text, #eef6f4);
+      color: var(--ut-text, #eef5f0);
     }
     .dm-presence-bar, .dm-avatar-row, .dm-avatar-wrap, .dm-toggles,
     .dm-toggle-btn, .dm-count-badge {
@@ -36,8 +36,8 @@ export class PresenceBar extends LitElement {
     .dm-presence-bar {
       padding: 3px 10px;
       min-height: 40px;
-      border-bottom: 1px solid var(--ut-line, #304653);
-      background: var(--ut-panel, #101e27);
+      border-bottom: 1px solid var(--ut-line, #27483c);
+      background: var(--ut-panel, #0c1c17);
     }
     .dm-avatar-row {
       min-width: 0;
@@ -59,7 +59,7 @@ export class PresenceBar extends LitElement {
       cursor: pointer;
     }
     [hidden] { display: none; }
-    button:hover { background: var(--ut-raised, #182b36); }
+    button:hover { background: var(--ut-raised, #132a22); }
     button:focus-visible {
       outline: 2px solid var(--ut-info, #8acaff);
       outline-offset: 0;
@@ -78,17 +78,17 @@ export class PresenceBar extends LitElement {
       font-weight: 650;
       font-size: 11px;
       border: 2px solid var(--dm-user-color);
-      background: color-mix(in srgb, var(--dm-user-color) 22%, var(--ut-bg, #091219));
-      color: var(--ut-text, #eef6f4);
+      background: color-mix(in srgb, var(--dm-user-color) 22%, var(--ut-bg, #071310));
+      color: var(--ut-text, #eef5f0);
       position: relative;
       box-sizing: border-box;
     }
     .dm-local {
-      color: var(--ut-accent, #86efc1);
+      color: var(--ut-accent, #92ffbf);
       font-weight: 600;
     }
     .dm-avatar--idle .dm-avatar { border-style: dashed; }
-    .dm-avatar-wrap--owner { background: var(--ut-raised, #182b36); }
+    .dm-avatar-wrap--owner { background: var(--ut-raised, #132a22); }
     .dm-avatar-wrap--requesting { box-shadow: inset 0 -2px var(--ut-warn, #ffca78); }
     .dm-avatar-wrap--typing .dm-typing-dot {
       position: absolute;
@@ -97,11 +97,11 @@ export class PresenceBar extends LitElement {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      border: 2px solid var(--ut-panel, #101e27);
-      background: var(--ut-accent, #86efc1);
+      border: 2px solid var(--ut-panel, #0c1c17);
+      background: var(--ut-accent, #92ffbf);
     }
     .dm-avatar-wrap--owner .dm-avatar-name { font-weight: 650; }
-    .dm-avatar-wrap[aria-expanded="true"] { background: var(--ut-raised, #182b36); }
+    .dm-avatar-wrap[aria-expanded="true"] { background: var(--ut-raised, #132a22); }
     .dm-avatar-details.empty { display: none; }
     .dm-spoken-name {
       position: absolute;
@@ -124,15 +124,15 @@ export class PresenceBar extends LitElement {
     }
     .dm-avatar-dims {
       font: 11px/1.3 var(--ut-mono, monospace);
-      color: var(--ut-muted, #adc2ca);
+      color: var(--ut-muted, #b7ccc0);
     }
     .dm-count-badge {
       max-width: 30%;
-      color: var(--ut-muted, #adc2ca);
+      color: var(--ut-muted, #b7ccc0);
       font-weight: 550;
       flex-shrink: 0;
     }
-    .dm-count-badge.active { color: var(--ut-accent, #86efc1); }
+    .dm-count-badge.active { color: var(--ut-accent, #92ffbf); }
     .dm-toggles {
       margin-left: auto;
       gap: 2px;
@@ -142,10 +142,10 @@ export class PresenceBar extends LitElement {
       justify-content: center;
       min-height: 36px;
       padding: 0 9px;
-      color: var(--ut-muted, #adc2ca);
+      color: var(--ut-muted, #b7ccc0);
     }
     .dm-toggle-btn--active {
-      color: var(--ut-accent, #86efc1);
+      color: var(--ut-accent, #92ffbf);
       background: color-mix(in srgb, currentColor 10%, transparent);
       box-shadow: inset 0 -2px currentColor;
     }

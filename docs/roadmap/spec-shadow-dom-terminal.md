@@ -1,15 +1,12 @@
-# Specification: Web Components / Shadow DOM for Terminal Isolation
+# Terminal style isolation
 
-> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+**Proposal** · [Roadmap](README.md)
 
-## Overview
-Currently, the `xterm.js` widget relies on global CSS rules. This poses a risk when the terminal is embedded in external web applications, as host styles can leak into the terminal (breaking layout) and terminal styles can leak into the host.
-Wrapping the terminal inside a Shadow DOM provides hard CSS encapsulation.
+The [session element](../../packages/provide-uterm-frontend/src/session-element.ts)
+uses a shadow root. The [terminal element](../../packages/provide-uterm-frontend/src/terminal-element.ts)
+uses light DOM for xterm compatibility. Both are web components today.
 
-## Requirements
-- Refactor the React `TerminalHost` component to render inside a Shadow Root.
-- Inject `xterm.css` and custom uterm theme CSS explicitly inside the Shadow DOM.
-- Expose a `provide-terminal` Custom Element (Web Component) wrapper for zero-React integration.
-
-## Scope
-- Frontend presentation layer only. Does not impact the data bridge or websocket protocol.
+The remaining design question is whether the terminal should load xterm and
+theme styles inside its own shadow root. Compare embedding in styled host pages
+and check keyboard focus, selection, clipboard controls and resizing before
+changing that boundary.

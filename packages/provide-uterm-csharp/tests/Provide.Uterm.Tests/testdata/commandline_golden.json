@@ -2,7 +2,16 @@
   "commands": [
     {
       "command": "",
-      "arguments": []
+      "arguments": [
+        {
+          "name": "--version",
+          "short": "-V",
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
     },
     {
       "command": "server",
@@ -666,6 +675,81 @@
           "choices": null
         }
       ]
+    },
+    {
+      "command": "doctor",
+      "arguments": [
+        {
+          "name": "--port",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "8780",
+          "choices": null
+        },
+        {
+          "name": "--json",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "mcp-config",
+      "arguments": [
+        {
+          "name": "--url",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "http://127.0.0.1:8780",
+          "choices": null
+        },
+        {
+          "name": "--role",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "viewer",
+          "choices": [
+            "viewer",
+            "operator",
+            "admin"
+          ]
+        }
+      ]
+    },
+    {
+      "command": "open",
+      "arguments": [
+        {
+          "name": "--url",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "http://127.0.0.1:8780",
+          "choices": null
+        },
+        {
+          "name": "--token",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--no-browser",
+          "short": null,
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
     }
   ],
   "differences": [
@@ -690,16 +774,6 @@
       "command": "server",
       "name": "--frontend-dir",
       "why": "the reference has the built frontend in its package; a port is told where it is"
-    },
-    {
-      "ports": [
-        "csharp",
-        "go",
-        "rust"
-      ],
-      "command": "",
-      "name": "--version",
-      "why": "a single program has no package manager to ask for its version"
     },
     {
       "ports": [

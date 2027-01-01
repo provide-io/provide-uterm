@@ -51,6 +51,21 @@ connect can remember a host and port on this device when you opt in. A
 server recording remembers your place in this tab when the same event is
 still available. It never resumes playback automatically.
 
+### Sending keys and finding actions
+
+Use **Keys** to open the text field. Return, Esc, Ctrl+C and Tab insert
+escape sequences at the cursor. Review the text before pressing Send.
+↑ and ↓ recall up to 50 entries of at most 4096 characters each, in memory
+for the current connection. Disconnecting or losing input access clears
+that history. A leading space skips history and is sent to the terminal.
+For sensitive input, type directly into the terminal.
+
+The action menu lists enabled commands including **Analyze screen** and
+the available **Who can type?** option. The dashboard and request inspector
+keep filters in the address bar. Avoid secrets in filters. Replay links
+with `?event=3` open the third event in the default window of up to 200
+events. The position updates when you pause playback.
+
 ## Appearance
 
 Use **Find an action** to choose light, dark, high contrast or system colors.
@@ -238,6 +253,23 @@ element.addEventListener(UTERM_CLOSE_EVENT, (e) => {
 and both events are declared on `HTMLElementEventMap`, so `addEventListener`
 types `e.detail` without a cast. `<uterm-session>` also dispatches
 `uterm:geometry` (`detail: {cols, rows}`) when the session's size changes.
+
+### Theming `<uterm-session>`
+
+Set CSS custom properties on the element or a parent. These defaults match
+the dark Woven Terminal interface. Set them only on your embed if the rest
+of your page should follow light, dark and high contrast preferences.
+
+```css
+uterm-session {
+  --ut-bg: #071310;
+  --ut-panel: #0c1c17;
+  --ut-accent: #92ffbf;
+  --ut-line: #27483c;
+  --ut-ui: system-ui, sans-serif;
+  --ut-mono: ui-monospace, monospace;
+}
+```
 
 ## Using the package with Vite
 

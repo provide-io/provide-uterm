@@ -30,7 +30,7 @@ export function TimelineCanvas() {
     canvas.style.height = `${CANVAS_HEIGHT}px`;
 
     const theme = getComputedStyle(canvas);
-    const success = theme.getPropertyValue("--ut-accent").trim() || "#86efc1";
+    const success = theme.getPropertyValue("--ut-accent").trim() || "#92ffbf";
     const warning = theme.getPropertyValue("--ut-warn").trim() || "#ffca78";
     const colors: Record<string, string> = {
       read: success,
@@ -40,7 +40,7 @@ export function TimelineCanvas() {
       log_start: warning,
       log_stop: warning,
     };
-    ctx.fillStyle = theme.getPropertyValue("--ut-panel").trim() || "#101e27";
+    ctx.fillStyle = theme.getPropertyValue("--ut-panel").trim() || "#0c1c17";
     ctx.fillRect(0, 0, rect.width, CANVAS_HEIGHT);
 
     if (entries.length === 0) return;
@@ -74,12 +74,12 @@ export function TimelineCanvas() {
     // Draw seek indicator
     const seekX = startX + (index / Math.max(1, entries.length - 1)) * (barCount - 1) * totalBarWidth;
     ctx.globalAlpha = 0.8;
-    ctx.fillStyle = theme.getPropertyValue("--ut-text").trim() || "#eef6f4";
+    ctx.fillStyle = theme.getPropertyValue("--ut-text").trim() || "#eef5f0";
     ctx.fillRect(seekX, 0, 2, CANVAS_HEIGHT - 15);
     ctx.globalAlpha = 1;
 
     // Time labels
-    ctx.fillStyle = theme.getPropertyValue("--ut-muted").trim() || "#adc2ca";
+    ctx.fillStyle = theme.getPropertyValue("--ut-muted").trim() || "#b7ccc0";
     ctx.font = "11px monospace";
     ctx.fillText(formatElapsed(entries[0]?.ts ?? null, origin), 4, CANVAS_HEIGHT - 4);
     if (entries.length > 1) {

@@ -67,9 +67,23 @@ RUN npm run build:frontend
 FROM ${NODE_IMAGE} AS wrangler-build
 WORKDIR /opt/wrangler
 COPY package.json /tmp/repo-package.json
-RUN printf '{"name":"wrangler-host","private":true}\n' > package.json \
-    && WRANGLER_VERSION="$(node -p 'require("/tmp/repo-package.json").devDependencies.wrangler')" \
-    && npm install --no-audit --no-fund "wrangler@${WRANGLER_VERSION}"
+COPY package-lock.json ./
+# This standalone install does not inherit workspace overrides. Keep Miniflare
+# on the same patched ws as local builds and check the package it resolves.
+RUN <<'WRANGLER_INSTALL'
+set -eu
+node <<'JS'
+const {devDependencies: {wrangler}, overrides: {miniflare}} = require("/tmp/repo-package.json");
+const manifest = {name: "wrangler-host", private: true, dependencies: {wrangler}, overrides: {miniflare}};
+require("node:fs").writeFileSync("package.json", JSON.stringify(manifest));
+JS
+npm ci --no-audit --no-fund
+node <<'JS'
+const load = require("node:module").createRequire(require.resolve("miniflare"));
+const expected = require("./package.json").overrides.miniflare.ws;
+require("node:assert/strict").equal(load("ws/package.json").version, expected);
+JS
+WRANGLER_INSTALL
 
 # Build the flat Pyodide import tree using the same helper as deployment.
 FROM debian:trixie-slim AS vendor-build

@@ -1021,6 +1021,8 @@ jobs:
       - name: Prebuild the ${{ matrix.backend }} server
         if: matrix.backend != 'python' && matrix.backend != 'typescript'
         run: make -C packages/provide-uterm-${{ matrix.backend }} build-server
+      - name: Check local onboarding (${{ matrix.backend }})
+        run: uv run --frozen python scripts/check_onboarding.py --backend ${{ matrix.backend }}
       - name: Panels shared terminal and replay (${{ matrix.backend }})
         run: uv run --frozen python scripts/check_panels_servers.py ${{ matrix.backend }}
       # The live desktop adds an X11/Chromium image build to every backend.

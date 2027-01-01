@@ -22,9 +22,21 @@ from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes import ws_gui_vnc
 from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.policy import SessionPolicyResolver
-from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, SIGNED_OUT, UNANSWERED, End, NoAnswerError, Visit
+from provide.uterm.server.withdrawal import (
+    CHANGED,
+    LINK_ENDED,
+    SIGNED_OUT,
+    UNANSWERED,
+    End,
+    NoAnswerError,
+    Patience,
+    Visit,
+    Visits,
+)
 from provide.uterm.server.withdrawal_judge import AGENT, AGENT_TOKEN, CONSOLE, READER, TERMINAL, SessionJudge
 from provide.uterm.tunnel.token_hash import hash_token
+
+from .test_withdrawn_corpus import CORPUS
 
 NOW = 1000.0
 LEASE = "lease"
@@ -595,3 +607,35 @@ async def test_nothing_else_is_an_agents_right() -> None:
 
 async def test_whoever_runs_every_tunnel_is_not_judged_by_the_token_of_one() -> None:
     assert not World().judge.let_in(agent(own=False))
+
+
+@pytest.mark.parametrize("case", CORPUS["expiry_during_check"])
+async def test_link_expiry_while_judging(case: dict[str, float]) -> None:
+    world = World()
+    visit = await world.visit(TERMINAL, ALICE, WATCHES)
+    world.tokens["s1"]["expires_at"] = case["expires_s"]
+    world.now = case["started_s"]
+    visits = Visits(world.judge)
+    patience = Patience()
+
+    async def allow(*_args: Any, **_kwargs: Any) -> None:
+        world.now = case["finished_s"]
+
+    with mock.patch.object(world.judge, "_ask", side_effect=allow):
+        assert await visits._look(visit, patience) == case["wait_s"]
+        assert visit.end is None
+        if case["wait_s"] == 0:
+            assert await visits._look(visit, patience) == 60
+
+
+async def test_expiry_while_judging_does_not_override_retry_backoff() -> None:
+    world = World()
+    visit = await world.visit(TERMINAL, ALICE, WATCHES)
+    world.tokens["s1"]["expires_at"] = NOW + 1
+
+    async def unavailable(*_args: Any, **_kwargs: Any) -> None:
+        world.now = NOW + 2
+        raise NoAnswerError
+
+    with mock.patch.object(world.judge, "_ask", side_effect=unavailable):
+        assert await Visits(world.judge)._look(visit, Patience()) == 1

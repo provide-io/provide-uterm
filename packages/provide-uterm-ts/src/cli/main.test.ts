@@ -6,6 +6,7 @@
 /** The command line, by its commands. */
 
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { noTerminal } from "../testing/command.ts";
 import { loadGolden } from "../testing/golden.ts";
@@ -25,6 +26,7 @@ import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
 import { WATCH_USAGE } from "./watch-command.ts";
 
 const USAGES = [
+  "usage: uterm-ts -V | --version",
   SERVER_USAGE,
   SHARE_USAGE,
   TUNNEL_COMMAND_USAGE,
@@ -35,15 +37,18 @@ const USAGES = [
   PROXY_USAGE,
   LISTEN_USAGE,
   VERIFY_USAGE,
+  "usage: uterm-ts doctor [--port PORT] [--json]",
+  "usage: uterm-ts mcp-config [--url URL] [--role viewer|operator|admin]",
+  "usage: uterm-ts open [--url URL] [--token TOKEN] [--no-browser]",
   MANAGER.usage,
 ];
 
 describe("uterm-ts", () => {
-  const run = async (...argv: string[]) => {
+  const runWith = async (env: Record<string, string>, ...argv: string[]) => {
     const said: string[] = [];
     const printed: string[] = [];
     const code = await runUterm(argv, {
-      env: {},
+      env,
       say: (line) => said.push(line),
       print: (line) => printed.push(line),
       terminal: noTerminal,
@@ -51,6 +56,47 @@ describe("uterm-ts", () => {
     });
     return { code, said, printed };
   };
+
+  const run = (...argv: string[]) => runWith({}, ...argv);
+
+  it.each(["--version", "-V"])("reports the installed TypeScript version with %s", async (flag) => {
+    const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+    expect(await run(flag)).toEqual({ code: 0, said: [], printed: [`uterm ${manifest.version} (TypeScript)`] });
+  });
+
+  it("keeps local command configuration and failures on separate streams", async () => {
+    const env = {
+      UTERM_DEV_TOKEN_PATH: `${import.meta.filename}/missing`,
+      UTERM_FRONTEND_DIR: import.meta.dirname,
+    };
+    const doctor = await runWith(env, "doctor", "--port=0", "--json");
+    expect(doctor.code).toBe(0);
+    expect(JSON.parse(doctor.printed[0] as string).checks[3]).toMatchObject({ name: "frontend", status: "WARN" });
+    const open = await runWith(env, "open", "--no-browser");
+    expect(open.code).toBe(1);
+    expect(open.printed).toEqual([]);
+    expect(open.said).toHaveLength(1);
+    expect(open.said[0]).toContain("no dev token");
+  });
+
+  it("prints one JSON report for doctor", async () => {
+    const result = await run("doctor", "--port", "0", "--json");
+    expect(result.code).toBe(0);
+    expect(result.said).toEqual([]);
+    expect(result.printed).toHaveLength(1);
+    expect(JSON.parse(result.printed[0] as string)).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["doctor", "--port="],
+    ["doctor", "--port=1e3"],
+    ["mcp-config", "--role=unknown"],
+    ["open", "--token"],
+  ])("reports usage for %s %s", async (command, argument) => {
+    const result = await run(command, argument);
+    expect(result.code).toBe(2);
+    expect(result.said.at(-1)).toContain(`usage: uterm-ts ${command}`);
+  });
 
   it.each([[[]], [["serve"]]])("has no command %j", async (argv) => {
     expect(await run(...argv)).toEqual({ code: 2, said: USAGES, printed: [] });
@@ -95,6 +141,12 @@ interface CommandLineGolden {
 describe("what the reference takes", () => {
   const golden = loadGolden<CommandLineGolden>("commandline_golden.json");
   const besides = golden.differences.filter(({ ports }) => ports.includes("ts"));
+
+  it("shares both root version flags with the reference", () => {
+    expect(golden.commands.find(({ command }) => command === "")?.arguments).toEqual([
+      { name: "--version", short: "-V", takes: "nothing", required: false, default: null, choices: null },
+    ]);
+  });
   const ours = new Map<string, Command>();
   for (const [name, one] of COMMANDS) {
     for (const [action, command] of "actions" in one ? one.actions : [["", one] as const]) {
@@ -107,7 +159,7 @@ describe("what the reference takes", () => {
     // Those that others are below are the groups, and the program itself.
     const names = all.filter((name) => name !== "" && !all.some((other) => other.startsWith(`${name} `)));
     const more = besides.filter(({ name }) => name === null).map(({ command }) => command);
-    expect([names.length, more.length]).toEqual([13, 1]);
+    expect([names.length, more.length]).toEqual([16, 1]);
     expect([...ours.keys()]).toEqual([...names, ...more]);
   });
 

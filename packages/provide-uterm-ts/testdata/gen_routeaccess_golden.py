@@ -5,10 +5,11 @@
 #
 """Generate the differential golden corpus for what a caller without credentials gets.
 
-Every route and every socket of the server and of the manager, called with
-nothing to say who calls. ``status`` is the HTTP status, for a socket (method
-``WS``) that of the refused handshake, or, where the handshake is not refused,
-the code the socket is closed with.
+Every server HTTP route is called from loopback without credentials, as in
+the native consumer tests. The Python suite separately checks non-local
+requests. Manager routes and sockets are also called without credentials.
+For HTTP, ``status`` is the response status. For WebSockets, it records the
+refused handshake status or the close code after a successful handshake.
 
 A port walks its own routes against this. One that is here answers as it says
 here, and a public one is a row with any other status than 401 (4403 for the
@@ -90,7 +91,7 @@ def _server_rows(at: Path) -> list[dict[str, Any]]:
     config = {"auth": auth, "sessions": [session], "recording": {"directory": str(at)}}
     with mock.patch.object(server_app, "_validate_frontend_assets"):
         app = server_app.create_server_app(config_from_mapping(config))
-    with TestClient(app, follow_redirects=False) as client:
+    with TestClient(app, follow_redirects=False, client=("127.0.0.1", 0)) as client:
         return _rows(app, client)
 
 

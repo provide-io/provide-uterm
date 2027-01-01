@@ -23,7 +23,7 @@ to click through a graphical app or check what an automation did on screen.
 
 Hosted servers and SDKs are available in Rust, Python, Go, C# and TypeScript.
 
-[Compare servers and SDKs](docs/protocol-matrix.md) · [Documentation by task](docs/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
+[Compare servers and SDKs](docs/protocol-matrix.md) · [Documentation by task](docs/README.md) · [Roadmap](docs/roadmap/README.md) · [Recorded demos](demo/README.md) · [Deployment](#deployment)
 
 ## How a session works
 
@@ -80,6 +80,15 @@ The [dashboard](http://127.0.0.1:27780/app/) requires authentication. A fresh
 browser can return `401` even when the health check succeeds. The default
 loopback server uses `dev_token` and writes a local credential to
 `~/.cache/uterm/dev_token`. Keep it private. Press **Ctrl+C** to stop the server.
+
+Leave the server running. In a second terminal in the same checkout, sign in
+and open the dashboard with a one-time link.
+
+```bash
+uv run --frozen uterm open --url http://127.0.0.1:27780
+```
+
+Add `--no-browser` to print the link instead. Keep the link private.
 
 Once signed in, open **ushell** and try `/nick Ada` followed by
 `/say hello`. Press Enter after each command. Choose the session name to
@@ -368,6 +377,32 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | `watch` | TUI for watching HTTP tunnel traffic |
 | `audit verify PATH` | [Verify an audit log](docs/worm-audit.md) |
 | `server` | [Start the hosted server](#quick-start) |
+| `doctor [--port PORT] [--json]` | Check the runtime, PTY, frontend, local port and development token permissions |
+| `open [--url URL] [--no-browser]` | Sign in to the local dashboard with a one-time ticket |
+| `mcp-config [--url URL] [--role ROLE]` | Print an MCP host configuration for `uterm-mcp` with the viewer role by default |
+
+Run `uterm --version` or `uterm -V` to identify the local CLI, for example
+`uterm 0.7.0 (Rust)`. The npm command is `uterm-ts --version`. This identifies
+the executable you ran. A remote server can use another language or version.
+Use `doctor --json` for runtime and server package details.
+
+With the server running locally, use `uterm open` in another terminal. It reads the
+local development token, requests a ticket from the loopback server and opens
+the dashboard in your browser. Use `--no-browser` to print the link for manual
+use. Treat that link as private. It expires after two minutes or one use.
+Each server keeps tickets in memory, so restarting it invalidates unused links.
+The browser exchanges the ticket for an HTTP-only cookie and follows a redirect
+to the dashboard without the ticket in the address bar.
+
+For automation, `uterm doctor --json` writes one JSON object to standard output.
+Each entry in `checks` has a stable `name`, a `status` and a human-readable
+`message`. The six names in order are `runtime`, `pty`, `server`, `frontend`,
+`port` and `dev-token`. Use the names and statuses for decisions. Messages vary
+by platform and may contain local paths. A `WARN` leaves `ok` true. Any
+`FAIL` sets `ok` to false and the command exits with status 1.
+
+See the [recorded local setup walkthrough](demo/onboarding/README.md) for
+installation, sign-in and creating a session.
 
 ---
 
@@ -375,16 +410,29 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 
 ### Embed a terminal in FastAPI
 
+After building the frontend in [Quick start](#quick-start), save this local
+echo example as `example.py`. It accepts unauthenticated connections, so keep
+it on loopback and use sample text only.
+
 ```python
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from provide.uterm.fastapi_utils import mount_terminal_ui
 
 app = FastAPI()
-mount_terminal_ui(app)  # serves at /terminal
+mount_terminal_ui(app)
+
+
+@app.websocket("/ws/raw/demo/term")
+async def echo(ws: WebSocket):
+    await ws.accept()
+    async for text in ws.iter_text():
+        await ws.send_text(text)
 ```
 
-This mounts the browser assets. Your application still needs a WebSocket
-endpoint that connects the browser to a terminal session.
+Run `uv run --frozen uvicorn example:app --host 127.0.0.1 --port 0`.
+Append `/terminal/terminal.html` to the address Uvicorn prints. Type a few
+characters to see them echoed over the page’s default WebSocket connection.
+Press **Ctrl+C** in the server terminal to stop the example.
 
 <details>
 <summary>Customize the React application or use web components</summary>
@@ -459,8 +507,8 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 | Extra | Installs | Required for |
 |-------|----------|-------------|
-| `[server]` | fastapi, uvicorn, pyjwt, websockets | Reference server |
-| `[cli]` | fastapi, uvicorn, websockets, textual, httpx2 | CLI tools |
+| `[server]` | fastapi, uvicorn, pyjwt, websockets, cryptography, provide-uterm-annotation | Reference server |
+| `[cli]` | fastapi, uvicorn, websockets, textual, httpx2, provide-uterm-annotation | CLI tools |
 | `[tunnel]` | httpx2, uvicorn, websockets, fastapi | Tunnel sharing |
 | `[gateway]` | asyncssh, websockets | Telnet/SSH gateways |
 | `[annotation]` | provide-uterm-annotation | Pattern detection and annotations |

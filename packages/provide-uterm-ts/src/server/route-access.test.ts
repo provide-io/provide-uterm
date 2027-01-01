@@ -70,6 +70,7 @@ const GUARDED = [
   "GET /app/operator/{session_id}",
   "GET /app/replay/{session_id}",
   "GET /app/session/{session_id}",
+  "GET /auth/ticket",
   "GET /worker/{worker_id}/hijack/{hijack_id}/events",
   "GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
   "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
@@ -98,6 +99,7 @@ const GUARDED = [
   "POST /api/sessions/{session_id}/webhooks",
   "POST /api/tunnels",
   "POST /api/tunnels/{tunnel_id}/tokens/rotate",
+  "POST /auth/ticket",
   "POST /worker/{worker_id}/disconnect_worker",
   "POST /worker/{worker_id}/gui/attach",
   "POST /worker/{worker_id}/hijack/acquire",
@@ -157,7 +159,7 @@ async function walk(headers: Record<string, string>, id = "s"): Promise<Map<numb
   for (const template of new Set(plain.map((route) => route.template))) {
     for (const method of HTTP_METHODS) {
       const path = template.replace(/\{\*?\w+\}/g, id);
-      const { status } = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers }));
+      const { status } = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers }), "127.0.0.1");
       see(status, `${method} ${template}`);
     }
   }

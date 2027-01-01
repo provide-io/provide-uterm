@@ -4,16 +4,50 @@ All notable changes to provide-uterm are documented in this file.
 
 ## [Unreleased]
 
-## [0.6.1] — 2026-12-29
+## [0.7.0] — 2026-12-31
+
+Release candidate prepared on this date. Publication is pending.
+
+### Added
+
+- Run `uterm doctor` for local setup checks. Use `--json` for automation in
+  Python, Rust, Go, C# and TypeScript. Follow the [recorded walkthrough](demo/onboarding/README.md)
+  and check the [live interoperability results](https://uterm.io/features/ports/#test-interoperability)
+  for the tested revision.
+- Use `uterm open` to sign in to a running local dashboard. A one-time link
+  expires after two minutes. Use `--no-browser` to open it manually.
+- Generate an MCP host configuration with `uterm mcp-config`. It defaults
+  to the viewer role.
+- Save and restore Panels layouts, follow another participant's scroll
+  position and review desktop and terminal snapshots together.
+- Use the command menu and keyboard controls to navigate sessions, manage
+  workspaces and reconnect to a terminal.
+
+### Changed
+
+- All five CLIs print the local package version and language with
+  `--version` or `-V`, for example `uterm 0.7.0 (Rust)`. Use
+  `uterm-ts --version` for the npm command.
+- Dashboard filters and replay position can be shared in links. Input
+  history clears when control is lost or the session disconnects.
+- Browser controls distinguish viewing from operating a session. The
+  built-in shell is displayed as `ushell`. Existing identifiers stay the same.
+- Upgrade the Python packages together. The server depends on the matching
+  0.7.0 core, client and annotation packages.
 
 ### Fixed
 
+- Inspect keeps a paused request and unsent edits visible if a disconnected
+  socket prevents sending an action. Retry manually after reconnecting.
+- C# reports its package version in diagnostics and server defaults.
 - The standalone manager honors `--log-level` in Rust, Python, TypeScript,
   Go and C#. Embedded managers preserve the host's logging configuration.
 - The Windows C# SSH gateway now handles rejected peer keys consistently
   when the platform wraps a cryptographic error.
 - Python avoids redundant JSON encoding for ordinary integer scroll positions
   and ranges. Invalid updates still leave the stored presence unchanged.
+- The Python server and CLI extras install the annotation package required
+  at startup.
 - Editable Python installs refresh package metadata when the version changes.
 
 ## [0.6.0] — 2026-12-27

@@ -54,7 +54,7 @@ impl Judge for Told {
         visit.who().link_token.is_some()
     }
 
-    fn good_for_s(&self, _: &Visit) -> f64 {
+    fn good_for_s(&self, _: &Visit, _: f64) -> f64 {
         *lock(&self.0.good_for_s)
     }
 

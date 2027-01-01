@@ -265,11 +265,14 @@ async fn stopped_sessions_are_kept_for_a_while() {
     assert!(fixture.registry.definition("s").await.is_some());
 }
 
-#[tokio::test]
-async fn old_rows_are_reaped() {
+#[tokio::test(start_paused = true)]
+async fn the_periodic_sweep_reaps_only_old_rows() {
     let engine = Arc::new(MemoryEngine::new(controlplane::Config::default()));
     let shared = Arc::<MemoryEngine>::clone(&engine);
-    let keep_a_minute = |config: &mut UtermServerConfig| config.control_plane.reap_retention_s = 60;
+    let keep_a_minute = |config: &mut UtermServerConfig| {
+        config.control_plane.reap_retention_s = 60;
+        config.control_plane.reap_interval_s = 10;
+    };
     let fixture = fixture(keep_a_minute, |_| {}, |b| b.control_plane(shared));
     let mut change = engine.begin().unwrap();
     let mut row = ResumeTokenRecord {
@@ -287,13 +290,32 @@ async fn old_rows_are_reaped() {
     row.expires_at += 2.0;
     change.token_store().create_resume_token(&row).unwrap();
     change.commit().unwrap();
-    sweeps::reap(fixture.state.clone()).await;
-    let mut read = engine.begin().unwrap();
-    let left = ["old", "recent"].map(|token| {
-        let found = read.token_store().get_resume_token(token).unwrap();
-        found.is_some()
-    });
-    assert_eq!(left, [false, true]);
+
+    let remaining = || {
+        let mut read = engine.begin().unwrap();
+        ["old", "recent"].map(|key| read.token_store().get_resume_token(key).unwrap().is_some())
+    };
+    let (_, loops) = sweeps::add(crate::server::RouteGroup::new(&fixture.state)).finish();
+    let (stop, signal) = tokio::sync::watch::channel(false);
+    let mut tasks = tokio::task::JoinSet::new();
+    for run in loops {
+        tasks.spawn(run(fixture.state.clone(), signal.clone()));
+    }
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    assert_eq!(remaining(), [true, true]);
+    // The sweep hands the database operation to the blocking pool.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while remaining()[0] {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the first scheduled sweep should remove the old row");
+    assert_eq!(remaining(), [false, true]);
+    stop.send_replace(true);
+    while let Some(result) = tasks.join_next().await {
+        result.unwrap();
+    }
 }
 
 #[cfg(unix)]
@@ -329,6 +351,21 @@ async fn ended_capture_sessions_are_kept_for_their_days() {
 }
 
 #[test]
+fn recordings_expire_at_the_retention_cutoff() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("recording.jsonl");
+    fs::write(&path, b"{}\n").unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let cutoff = modified + Duration::from_secs(60);
+    let before = cutoff - Duration::from_nanos(1);
+
+    sweeps::delete_recordings(dir.path(), 60.0, before, &HashSet::new());
+    assert!(path.try_exists().unwrap());
+    sweeps::delete_recordings(dir.path(), 60.0, cutoff, &HashSet::new());
+    assert!(!path.try_exists().unwrap());
+}
+
+#[test]
 fn old_recordings_are_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let files = ["old.jsonl", "new.jsonl", "old.txt"].map(|name| dir.path().join(name));
@@ -345,6 +382,33 @@ fn old_recordings_are_deleted() {
     let left = files.map(|path| path.exists());
     assert_eq!((left, folder.exists()), ([false, true, true], true));
     sweeps::delete_recordings(&dir.path().join("absent"), 0.0, now, &HashSet::new());
+}
+
+#[tokio::test]
+async fn only_enabled_local_retention_removes_recording_files() {
+    use crate::serverconfig::RecordingStoreType::{Local, Memory, Null};
+
+    for (store, retention_s, keep) in [
+        (Local, 0, true),
+        (Memory, 60, true),
+        (Null, 60, true),
+        (Local, 60, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stopped.jsonl");
+        fs::File::create(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(120))
+            .unwrap();
+        let recording = |config: &mut UtermServerConfig| {
+            config.recording.store_type = store;
+            config.recording.retention_s = retention_s;
+            config.recording.directory = dir.path().to_owned();
+        };
+        let fixture = fixture(recording, |_| {}, |builder| builder);
+        sweeps::recordings(fixture.state.clone()).await;
+        assert_eq!(path.try_exists().unwrap(), keep, "{store:?} {retention_s}");
+    }
 }
 
 /// The reference's corpus of what retention takes, and what it leaves because

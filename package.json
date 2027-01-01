@@ -40,6 +40,9 @@
   "overrides": {
     "typed-rest-client": {
       "qs": "^6.16.1"
+    },
+    "miniflare": {
+      "ws": "8.23.4"
     }
   },
   "allowScripts": {

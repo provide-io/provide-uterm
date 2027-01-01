@@ -525,6 +525,10 @@ fn api_key_store() {
         .create_for_tenant(" acme ", "mine", scopes(&[]), None)
         .unwrap();
     assert_eq!(mine.tenant_id, "acme");
+    assert_eq!(store.tenant_of(&mine.key_id).as_deref(), Some("acme"));
+    assert_eq!(store.find(&mine.key_id).as_ref(), Some(&mine));
+    assert_eq!(store.tenant_of("missing"), None);
+    assert_eq!(store.find("missing"), None);
     for bad in ["", " ", "-acme", "a b"] {
         let error = store
             .create_for_tenant(bad, "x", scopes(&[]), None)
@@ -540,6 +544,9 @@ fn api_key_store() {
     assert!(!store.revoke_for_tenant(&mine.key_id, "globex"));
     assert_eq!(store.list_keys_for_tenant("acme").len(), 1);
     assert!(store.revoke_for_tenant(&mine.key_id, "acme"));
+    // Revocation removes the active listing but retains the ownership record.
+    assert_eq!(store.tenant_of(&mine.key_id).as_deref(), Some("acme"));
+    assert!(store.find(&mine.key_id).unwrap().revoked);
     assert_eq!(store.list_keys_for_tenant("acme").len(), 0);
     assert_eq!(store.validate(raw.expose()), None);
     assert_eq!(

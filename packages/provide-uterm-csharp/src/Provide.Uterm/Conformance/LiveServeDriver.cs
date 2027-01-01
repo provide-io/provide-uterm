@@ -17,7 +17,7 @@ public sealed class LiveServeOptions
     public string Auth { get; init; } = LiveScenario.DefaultServerAuth;
 
     /// <summary>Server version string reported by /api/health.</summary>
-    public string Version { get; init; } = "0.0.0-dev";
+    public string Version { get; init; } = PackageVersion.Current;
 }
 
 /// <summary>

@@ -49,14 +49,14 @@ export class CursorOverlayElement extends LitElement {
     .dm-pin-bar {
       width: 2px;
       height: 100%;
-      background: var(--dm-user-color, var(--ut-muted, #adc2ca));
+      background: var(--dm-user-color, var(--ut-muted, #b7ccc0));
       border-radius: 1px;
       flex-shrink: 0;
     }
     .dm-pin-label {
       font-size: 11px;
-      color: var(--ut-text, #eef6f4);
-      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 18%, var(--ut-panel, #101e27));
+      color: var(--ut-text, #eef5f0);
+      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #b7ccc0)) 18%, var(--ut-panel, #0c1c17));
       font-family: var(--ut-ui, system-ui, sans-serif);
       max-width: 16ch;
       overflow: hidden;
@@ -73,8 +73,8 @@ export class CursorOverlayElement extends LitElement {
       position: absolute;
       left: 0;
       width: 100%;
-      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 20%, transparent);
-      border-left: 2px solid color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #adc2ca)) 60%, transparent);
+      background: color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #b7ccc0)) 20%, transparent);
+      border-left: 2px solid color-mix(in srgb, var(--dm-user-color, var(--ut-muted, #b7ccc0)) 60%, transparent);
       pointer-events: none;
     }
   `;

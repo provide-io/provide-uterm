@@ -80,7 +80,7 @@ def test_the_jobs_run_on_a_version_release_and_nothing_else(name: str) -> None:
 
 def test_no_other_job_waits_for_crates_io() -> None:
     waiting = {name: _needs(job) for name, job in _jobs().items()}
-    assert waiting["verify-wheels"] == ["build"]
+    assert waiting["verify-wheels"] == ["build", "verify-ports"]
     assert waiting["crate-package"] == ["verify-wheels"]
     assert waiting["crates-io"] == ["crate-package"]
     others = {name for name, needs in waiting.items() if {"crate-package", "crates-io"} & set(needs)}

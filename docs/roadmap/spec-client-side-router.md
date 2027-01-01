@@ -1,14 +1,12 @@
-# Specification: Client-Side Router for Admin Console
+# Browser navigation
 
-> **Design proposal.** The starting assumptions and suggested changes below are historical. Check the [runtime comparison](../protocol-matrix.md) and [roadmap](README.md) before relying on them.
+**Proposal** · [Roadmap](README.md)
 
-## Overview
-The frontend administration application currently uses basic state-based view switching. Moving to a dedicated client-side router (e.g., React Router or TanStack Router) will allow deep-linking, support for browser history (back/forward buttons), and shareable URLs for specific sessions or configurations.
+The [React application](../../packages/provide-uterm-app/src/App.tsx) selects a
+page from the server bootstrap. It already supports links to specific views.
+[URL state](../../packages/provide-uterm-app/src/utils/urlState.ts) lets a view
+update its query parameters without replacing the page.
 
-## Requirements
-- Introduce a lightweight client-side routing library.
-- Refactor existing views (Session List, Terminal View, Settings) to discrete route paths (e.g., `/sessions`, `/sessions/:id`).
-- Ensure deep links correctly trigger authentication guards before rendering views.
-
-## Scope
-- Refactoring `packages/provide-uterm-app` entry points and view state management.
+Consider a client router if switching views needs to preserve more state.
+Compare direct navigation, reload and Back/Forward behavior, including access
+checks before rendering a session. Preserve extension-provided pages.

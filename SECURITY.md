@@ -50,7 +50,8 @@ follow this policy.
 
 | Version line | Supported |
 |---|:---:|
-| `0.6.x` (current) | ✅ |
+| `0.7.x` | From the 0.7.0 release |
+| `0.6.x` | Until the 0.7.0 release |
 | `< 0.6` | ❌ |
 
 The 0.x line follows semantic-minor support: only the current minor receives

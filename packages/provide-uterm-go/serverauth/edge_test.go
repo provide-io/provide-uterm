@@ -82,7 +82,7 @@ func TestResolvedTokenPathAndReadEmpty(t *testing.T) {
 	// env override
 	dir := t.TempDir()
 	t.Setenv("UTERM_DEV_TOKEN_PATH", filepath.Join(dir, "env-tok"))
-	if resolvedTokenPath("") != filepath.Join(dir, "env-tok") {
+	if ResolvedTokenPath("") != filepath.Join(dir, "env-tok") {
 		t.Errorf("env token path not honoured")
 	}
 	if resolvedTokenPath("/explicit") != "/explicit" {

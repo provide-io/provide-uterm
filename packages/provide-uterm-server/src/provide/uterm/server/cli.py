@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 
 from provide.telemetry import get_logger
 from provide.uterm.defaults import TerminalDefaults
@@ -70,6 +71,7 @@ def _cmd_server(args: argparse.Namespace) -> None:
         logger.warning(TEST_MODE_WARNING)
 
     app = create_server_app(config)
+    _print_dev_login_url(app, config)
     uvicorn.run(
         app,
         host=config.server.host,
@@ -77,6 +79,36 @@ def _cmd_server(args: argparse.Namespace) -> None:
         log_level="info",
         timeout_graceful_shutdown=TerminalDefaults.SHUTDOWN_LIMIT_S,
     )
+
+
+def _print_dev_login_url(app: object, config: object) -> None:
+    """Print a one-time loopback browser login URL when dev_token mode is active."""
+    from provide.uterm.server.app.auth import _is_loopback_host
+    from provide.uterm.server.config_schema import mount_prefix
+    from provide.uterm.server.dev_idp import read_dev_token
+    from provide.uterm.server.login_tickets import LoginTicketStore
+
+    if not sys.stdout.isatty():
+        return
+    auth = getattr(config, "auth", None)
+    server = getattr(config, "server", None)
+    ui = getattr(config, "ui", None)
+    state = getattr(app, "state", None)
+    store = getattr(state, "uterm_login_tickets", None)
+    if (
+        getattr(auth, "_declared_auth_mode", None) != "dev_token"
+        or not isinstance(store, LoginTicketStore)
+        or server is None
+        or not _is_loopback_host(str(server.host))
+    ):
+        return
+    token = read_dev_token()
+    if not token:
+        return
+    ticket = store.issue(token)
+    prefix = mount_prefix(str(getattr(ui, "app_path", "/app")))
+    login_path = f"{prefix}/?ticket={ticket}" if prefix else f"/?ticket={ticket}"
+    print(f"uterm server  browser login (one-time, {int(store.ttl_s)}s): {server.listens_at('http')}{login_path}")
 
 
 def add_server_subcommand(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

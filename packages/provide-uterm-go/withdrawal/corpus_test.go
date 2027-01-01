@@ -68,6 +68,12 @@ type corpusEnd struct {
 }
 
 type withdrawnCorpus struct {
+	ExpiryDuringCheck []struct {
+		Started  float64 `json:"started_s"`
+		Finished float64 `json:"finished_s"`
+		Expires  float64 `json:"expires_s"`
+		Wait     float64 `json:"wait_s"`
+	} `json:"expiry_during_check"`
 	EveryS   float64 `json:"every_s"`
 	Patience []struct {
 		Name  string
@@ -482,11 +488,31 @@ func TestAgentsCorpus(t *testing.T) {
 		if got := said(end); err != nil || (got != nil) != (row.As != nil) || got != nil && got.As != *row.As {
 			t.Errorf("%s: %+v %v", row.Change, got, err)
 		}
-		if !math.IsInf(w.judge.goodForS(agent, agent.Held()), 1) {
+		if !math.IsInf(w.judge.goodForS(agent, agent.Held(), w.judge.Clock()), 1) {
 			t.Errorf("%s: an agent's token ends", row.Change)
 		}
 	}
 	if judged != 8 {
 		t.Errorf("%d agents", judged)
+	}
+}
+
+func TestExpiryDuringCheckCorpus(t *testing.T) {
+	rows := readCorpus(t).ExpiryDuringCheck
+	if len(rows) != 6 {
+		t.Fatalf("got %d expiry cases, want 6", len(rows))
+	}
+	for _, row := range rows {
+		h := newHouse()
+		h.Judge.Clock = func() float64 { return row.Finished }
+		p := bob()
+		p.SignedInUntil = &row.Expires
+		visit := h.Open("s1", Reader)
+		visit.LetIn(Held{Principal: p})
+		got := min(RecheckEvery.Seconds(), h.Judge.goodForS(visit, visit.Held(), row.Started))
+		visit.Close()
+		if got != row.Wait {
+			t.Errorf("check %+v: got %gs", row, got)
+		}
 	}
 }

@@ -4,6 +4,7 @@
 //
 
 import { useEffect, useRef, useState } from "react";
+import { getQueryParam, replaceQueryParams } from "../../utils/urlState";
 import { quickConnect } from "../../api/sessions";
 import type { AppBootstrap } from "../../api/types";
 import { useDashboardStore } from "../../stores/dashboardStore";
@@ -25,6 +26,14 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const q = getQueryParam("q");
+    if (q !== null) setFilter(q);
+    return useDashboardStore.subscribe(({ filter }, previous) => {
+      if (filter !== previous.filter) replaceQueryParams({ q: filter });
+    });
+  }, [setFilter]);
 
   const filterField = useRef<HTMLInputElement>(null);
   const [opening, setOpening] = useState(false);
@@ -71,7 +80,7 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
           </button>
         </div>
 
-        {error && <div role="alert" className={styles.error}>{error}</div>}
+        {error && <div role="alert" className={styles.error}>{error} <button type="button" disabled={loading} onClick={() => void refresh()}>Retry</button></div>}
         {openError && <div role="alert" className={styles.error}>{openError}</div>}
         <WorkspacePicker bootstrap={bootstrap} sessions={sessions} />
         {!loading && !error && sessions.length === 0 && (

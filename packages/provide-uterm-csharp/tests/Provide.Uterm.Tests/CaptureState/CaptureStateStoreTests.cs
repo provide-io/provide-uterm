@@ -54,6 +54,60 @@ public sealed class CaptureStateStoreTests : IDisposable
     private static List<string> Ids(CaptureStateStore store) => [.. store.List().Select(record => record.SessionId)];
 
     [Fact]
+    public async Task Without_retention_neither_history_nor_a_late_update_survives_logout()
+    {
+        const string id = "pam-ada-capture-1-10";
+        var store = Store(days: 0, lines: 20);
+        store.Load();
+        var login = Login(id, "ada");
+        Assert.True(CaptureStateStore.Tracks(login));
+        var current = store.Track(login, "first");
+        Assert.Same(current, store.Track(Login(id), "second"));
+        Assert.Equal(0, store.ScrollbackLines);
+        store.KeepScreen(id, "live", 80, 24, ["old"]);
+        Assert.Equal("live", current.Screen);
+        Assert.Empty(current.Scrollback);
+        Assert.Equal(Noon, current.SavedAt);
+        await store.SaveAsync(id);
+
+        await store.EndAsync(id);
+        store.KeepScreen(id, "late", 80, 24, []);
+        await store.EndAsync(id);
+        Assert.Null(store.Current(id));
+        Assert.Empty(store.List());
+        Assert.Empty(store.LoadLive());
+        Assert.Null(await store.ReadAsync(id));
+        Assert.Null(await store.UpdateAsync(id, _ => Assert.Fail("no previous session to change")));
+        Assert.False(Directory.Exists(Kept));
+        Assert.Empty(_log);
+    }
+
+    [Fact]
+    public void The_summary_of_an_adopted_login_omits_the_terminal_and_connector_details()
+    {
+        const string id = "pam-ada-capture-1-10";
+        var store = Store(lines: 2);
+        var login = Login(id, "ada", "team");
+        var record = new CaptureRecord { Definition = login, RecordingInstance = "first" };
+        store.Adopt(record);
+        store.KeepScreen(id, "live", 90, 30, ["discard", "older", "newer"]);
+        var entry = record.With(login, withScreen: false);
+        Assert.Null(entry.Screen);
+        Assert.Empty(entry.Scrollback);
+        var summary = entry.Summary();
+        Assert.Equal(["cols", "display_name", "ended_at", "id", "owner", "rows", "tenant_id"],
+            summary.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(id, summary["id"]);
+        Assert.Equal("ada", summary["owner"]);
+        Assert.Equal("team", summary["tenant_id"]);
+        Assert.Equal(90L, summary["cols"]);
+        Assert.Equal(30L, summary["rows"]);
+        Assert.Same(record, store.Current(id));
+        Assert.Equal("live", record.Screen);
+        Assert.Equal(["older", "newer"], record.Scrollback);
+    }
+
+    [Fact]
     public async Task A_session_that_ended_is_there_after_a_restart_and_for_the_user_alone()
     {
         if (OperatingSystem.IsWindows()) return;

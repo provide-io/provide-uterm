@@ -172,6 +172,42 @@ internal static class NativeUnixPty
         RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
         RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
+    internal static bool TryProbeOpenPty(out string detail)
+    {
+        if (!IsSupported)
+        {
+            detail = "POSIX PTY unsupported on this platform";
+            return false;
+        }
+
+        try
+        {
+            var size = SizeOf(80, 24);
+            if (openpty(out var master, out var slave, IntPtr.Zero, IntPtr.Zero, ref size) != 0)
+            {
+                var errno = Marshal.GetLastPInvokeError();
+                detail = $"openpty failed (errno={errno})";
+                return false;
+            }
+
+            try
+            {
+                detail = "POSIX PTY allocation works";
+                return true;
+            }
+            finally
+            {
+                _ = close(master);
+                _ = close(slave);
+            }
+        }
+        catch (Exception ex)
+        {
+            detail = ex.Message;
+            return false;
+        }
+    }
+
     private static Winsize SizeOf(int cols, int rows) => new()
     {
         ws_row = (ushort)Math.Clamp(rows, 1, 9999), ws_col = (ushort)Math.Clamp(cols, 1, 9999),

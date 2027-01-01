@@ -18,6 +18,7 @@ import type { BootstrappedServer } from "../server/bootstrap.ts";
 import { type ServedApp, serveApp } from "../server/node-http.ts";
 import { JWT_AUTH } from "./jwt-auth.ts";
 import { ask, bearer, madeEarlier, NOW, serve } from "./served.ts";
+import { requestShell } from "./ssh-shell.ts";
 
 const LOOPBACK = "127.0.0.1";
 export const ALICE = bearer("alice", ["operator"]);
@@ -170,7 +171,7 @@ export class Shell {
 
   static open(client: ssh2.Client, terminal: ssh2.PseudoTtyOptions | false = {}, env = {}): Promise<Shell> {
     return new Promise((resolve, reject) => {
-      client.shell(terminal, { env }, (error, channel) => (error ? reject(error) : resolve(new Shell(channel))));
+      requestShell(client, terminal, env, (error, channel) => (error ? reject(error) : resolve(new Shell(channel))));
     });
   }
 

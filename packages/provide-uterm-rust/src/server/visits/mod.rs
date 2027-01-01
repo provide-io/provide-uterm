@@ -339,7 +339,7 @@ trait Judge: Send + Sync {
 
     /// In how many seconds a link, key or sign-in of `visit` expires; infinity
     /// if none does.
-    fn good_for_s(&self, visit: &Visit) -> f64;
+    fn good_for_s(&self, visit: &Visit, checked_at: f64) -> f64;
 
     /// How `visit` ends, if it does.
     async fn judge(&self, visit: &Visit) -> Result<Option<End>, NoAnswer>;
@@ -480,7 +480,7 @@ impl Visits {
     // -- judging -----------------------------------------------------------
 
     fn until_next(&self, visit: &Visit, pause: Duration) -> Duration {
-        sooner(pause, self.judge.good_for_s(visit))
+        sooner(pause, self.judge.good_for_s(visit, self.clock.wall()))
     }
 
     /// Has `visit` watched from now on, if it was let in.
@@ -530,6 +530,7 @@ impl Visits {
         // Before anybody is asked: what changes meanwhile is asked about again.
         visit.changed.send_replace(false);
         let unjudged = Unjudged(Some(visit));
+        let checked_at = self.clock.wall();
         let verdict = self.judge.judge(visit).await;
         unjudged.done();
         let Ok(end) = verdict else {
@@ -547,7 +548,7 @@ impl Visits {
                 log_info(&format!("withdrawal_ended code={code}"));
             }
         }
-        self.until_next(visit, RECHECK_EVERY)
+        sooner(RECHECK_EVERY, self.judge.good_for_s(visit, checked_at))
     }
 }
 

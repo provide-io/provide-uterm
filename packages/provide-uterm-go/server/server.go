@@ -131,6 +131,10 @@ type Deps struct {
 	// It is primarily an integration seam for proving setup rollback; failure
 	// closes the socket and releases the just-consumed quota slot.
 	BrowserSetupHook func() error
+	// LoginTickets backs the one-time loopback login ticket endpoints
+	// (/auth/ticket and /app/?ticket=...). nil → a fresh default store is
+	// created in New.
+	LoginTickets *LoginTicketStore
 }
 
 // OnStartedTimeout bounds how long [Server.Serve] waits for Deps.OnStarted
@@ -208,6 +212,8 @@ type Server struct {
 	// configuredAt is when each session of the configuration was made, which is with
 	// this server.
 	configuredAt map[string]time.Time
+	// loginTickets is the bounded, single-use loopback login ticket store.
+	loginTickets *LoginTicketStore
 }
 
 // fanoutAuthorizer adapts the server's current registry and authorization
@@ -271,6 +277,9 @@ func New(deps Deps) (*Server, error) {
 	if deps.GraphicalTargets == nil {
 		deps.GraphicalTargets = graphical.NewInMemoryRegistry()
 	}
+	if deps.LoginTickets == nil {
+		deps.LoginTickets = NewLoginTicketStore()
+	}
 
 	posture := postureOf(deps.Config)
 	deps.Logger.Info("security_posture", "environment", posture.Environment, "bind", posture.BindHost,
@@ -288,6 +297,7 @@ func New(deps Deps) (*Server, error) {
 
 		sharePatterns: shareSessionPatterns(&deps.Config.UI),
 		configuredAt:  make(map[string]time.Time, len(deps.Config.Sessions)),
+		loginTickets:  deps.LoginTickets,
 	}
 	for _, session := range deps.Config.Sessions {
 		s.configuredAt[session.SessionID] = session.CreatedAt
@@ -352,14 +362,18 @@ func (s *Server) buildHandler() http.Handler {
 	s.registerBridgeRESTRoutes(mux)
 	s.registerFanoutRoutes(mux)
 	s.registerWSRoutes(mux)
+	s.registerLoginTicketRoutes(mux.ServeMux)
 	s.registerPageRoutes(mux)
 	s.registerGatewayRoutes(mux)
-	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(wholeFingerprints(webserver.Routes(mux.ServeMux))))))
+	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(s.loopbackTicketMiddleware(wholeFingerprints(webserver.Routes(mux.ServeMux)))))))
 }
 
 // Handler returns the fully-wrapped HTTP handler for in-process testing via
 // httptest.
 func (s *Server) Handler() http.Handler { return s.handler }
+
+// LoginTickets returns the server's loopback login ticket store.
+func (s *Server) LoginTickets() *LoginTicketStore { return s.loginTickets }
 
 // Metrics returns the server's counter map.
 func (s *Server) Metrics() *Metrics { return s.metrics }

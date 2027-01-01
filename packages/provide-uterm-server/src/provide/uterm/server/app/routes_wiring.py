@@ -17,6 +17,7 @@ from starlette.staticfiles import StaticFiles
 from provide.uterm.server.app.open_doors import OpenDoors, somebody_came
 from provide.uterm.server.config_schema import mount_prefix
 from provide.uterm.server.graphical_routes import create_graphical_router
+from provide.uterm.server.login_tickets import install_login_ticket_support
 from provide.uterm.server.routes.api import create_api_router
 from provide.uterm.server.routes.approvals import create_approvals_router
 from provide.uterm.server.routes.health import create_health_router
@@ -75,6 +76,7 @@ def install_routers(
         prefix=mount_prefix(config.ui.app_path),
         dependencies=[Depends(require_authenticated)],
     )
+    install_login_ticket_support(app, config=config)
 
     @app.get("/s/{session_id}")
     async def short_share_url(request: FastAPIRequest, session_id: str) -> object:

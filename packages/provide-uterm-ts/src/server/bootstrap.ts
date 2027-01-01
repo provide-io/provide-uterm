@@ -75,7 +75,7 @@ import { governanceWebhook } from "./webhook-question.ts";
  * Held against `package.json` by a test rather than read from it, so nothing
  * in the request path has to reach a filesystem a Worker does not have.
  */
-export const SERVER_VERSION = "0.6.1";
+export const SERVER_VERSION = "0.7.0";
 
 /** A configuration that will not start a server. */
 export class ServerBootstrapError extends Error {}
@@ -433,6 +433,8 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const { environment, bind_host, auth_mode, dev_opt_outs, secure } = posture;
   logger.info({ environment, bind_host, auth_mode, dev_opt_outs, secure }, "security_posture");
   const app = createServerApp({
+    appPath: String(section(config, "ui").app_path),
+    tokenCookie: String(section(config, "auth").token_cookie),
     registry,
     auth,
     hub,

@@ -7,23 +7,23 @@ import { css } from "lit";
 
 export const hijackStyles = css`
 
-  .ut-demo { display: flex; gap: 6px; padding: 6px; margin: 0; background: var(--ut-panel, #101e27); }
+  .ut-demo { display: flex; gap: 6px; padding: 6px; margin: 0; background: var(--ut-panel, #0c1c17); }
   .ut-demo input, .ut-demo button {
-    min-height: 36px; padding: 6px 10px; color: var(--ut-text, #eef6f4); background: var(--ut-bg, #091219);
-    border: 1px solid var(--ut-line, #304653); border-radius: 6px; font: 14px var(--ut-mono, monospace);
+    min-height: 36px; padding: 6px 10px; color: var(--ut-text, #eef5f0); background: var(--ut-bg, #071310);
+    border: 1px solid var(--ut-line, #27483c); border-radius: 6px; font: 14px var(--ut-mono, monospace);
   }
   .ut-demo input { flex: 1; min-width: 0; }
-  .ut-demo input::placeholder { color: var(--ut-muted, #adc2ca); opacity: 1; }
-  .ut-demo button { cursor: pointer; background: var(--ut-accent, #86efc1); color: var(--ut-on-accent, #082219); }
+  .ut-demo input::placeholder { color: var(--ut-muted, #b7ccc0); opacity: 1; }
+  .ut-demo button { cursor: pointer; background: var(--ut-accent, #92ffbf); color: var(--ut-on-accent, #082219); }
   .ut-demo :focus-visible { outline: 2px solid var(--ut-info, #8acaff); outline-offset: 1px; }
   :host {
-    --bg: var(--ut-bg, #091219);
-    --panel: var(--ut-panel, #101e27);
-    --raised: var(--ut-raised, #182b36);
-    --line: var(--ut-line, #304653);
-    --text: var(--ut-text, #eef6f4);
-    --muted: var(--ut-muted, #adc2ca);
-    --accent: var(--ut-accent, #86efc1);
+    --bg: var(--ut-bg, #071310);
+    --panel: var(--ut-panel, #0c1c17);
+    --raised: var(--ut-raised, #132a22);
+    --line: var(--ut-line, #27483c);
+    --text: var(--ut-text, #eef5f0);
+    --muted: var(--ut-muted, #b7ccc0);
+    --accent: var(--ut-accent, #92ffbf);
     --error: var(--ut-error, #ff9791);
     --mono: var(--ut-mono, ui-monospace, monospace);
     width: 100%;
@@ -120,9 +120,20 @@ export const hijackStyles = css`
     outline: 2px solid var(--ut-info, #8acaff);
     outline-offset: 1px;
   }
-  .hijack-terminal { background: var(--ut-bg, #091219); flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  .hijack-terminal { background: var(--ut-bg, #071310); flex: 1; min-height: 0; overflow: hidden; position: relative; }
   :host([data-session-header="app"]) .hijack-title { display: none; }
   :host([data-session-header="app"]) .hijack-terminal { margin: 8px 10px; }
+  .hijack-terminal.is-controlling { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .hijack-lease-pill {
+    font: 600 12px var(--mono);
+    border-radius: 1em;
+    padding: 2px 8px;
+    color: var(--accent);
+    border: 1px solid currentColor;
+  }
+  .hijack-input-row { flex-wrap: wrap; }
+  .hijack-input-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .hijack-input-chips .hijack-chip { font: 12px var(--mono); }
   .hijack-input-row, .mobile-keys {
     display: none;
     align-items: center;
@@ -135,7 +146,7 @@ export const hijackStyles = css`
   .hijack-input-row.visible.expanded, .mobile-keys.visible { display: flex; }
   @media (pointer: coarse) { .hijack-input-row.visible { display: flex; } }
   .hijack-input-field {
-    flex: 1;
+    flex: 1 0 min(100%, 140px);
     min-width: 0;
     text-overflow: ellipsis;
     background: var(--bg);

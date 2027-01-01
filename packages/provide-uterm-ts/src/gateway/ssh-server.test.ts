@@ -11,6 +11,7 @@ import { join } from "node:path";
 import ssh2, { Client } from "ssh2";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { SERVER_HOST, SSH_PORT } from "../defaults/index.ts";
+import { requestShell } from "../testing/ssh-shell.ts";
 import {
   DEFAULT_MAX_CONNECTIONS_PER_IP,
   generateHostKey,
@@ -118,7 +119,7 @@ function shellOf(
   env = {},
 ): Promise<{ stream: ssh2.ClientChannel; closed: Promise<unknown> }> {
   return new Promise((resolve, reject) => {
-    client.shell(terminal, { env }, (error, stream) => {
+    requestShell(client, terminal, env, (error, stream) => {
       if (error) {
         reject(error);
       } else {

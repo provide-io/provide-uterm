@@ -21,9 +21,20 @@ use provide_uterm::serverauth::DevIdpOptions;
 use provide_uterm::serverconfig::{IdentityProvider, Secret, UtermServerConfig};
 use serde_json::Value;
 
-const COMMANDS: [&str; 10] = [
-    "proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "server", "gateway",
+const COMMANDS: [&str; 13] = [
+    "proxy",
+    "listen",
+    "share",
+    "tunnel",
+    "inspect",
+    "watch",
+    "audit",
+    "server",
+    "gateway",
     "ssh-key",
+    "doctor",
+    "mcp-config",
+    "open",
 ];
 
 fn long_options(name: &str) -> Vec<String> {
@@ -53,7 +64,7 @@ fn the_tree_is_sound_and_has_the_reference_commands_and_options() {
     let reference: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("inventory"))
         .expect("command JSON");
     let commands = reference["commands"].as_array().expect("commands");
-    assert_eq!(commands.len(), 17);
+    assert_eq!(commands.len(), 20);
     for row in commands {
         let name = row["command"].as_str().expect("command");
         if name.is_empty() {
@@ -86,11 +97,11 @@ async fn help_goes_to_the_output_and_does_not_show_a_token() {
         let (_, given, _) = uterm(&[name, "--token", "s3cret", "--help"]).await;
         assert!(!given.contains("s3cret"));
     }
-    let (code, out, _) = uterm(&["--version"]).await;
-    assert_eq!(
-        (code, out),
-        (0, format!("uterm {}\n", env!("CARGO_PKG_VERSION")))
-    );
+    for flag in ["--version", "-V"] {
+        let (code, out, err) = uterm(&[flag]).await;
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert_eq!(out, format!("uterm {} (Rust)\n", env!("CARGO_PKG_VERSION")));
+    }
 }
 
 #[tokio::test]

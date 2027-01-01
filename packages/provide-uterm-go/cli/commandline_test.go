@@ -85,7 +85,7 @@ func TestCommandsTakeWhatTheReferenceTakes(t *testing.T) {
 	if err := json.Unmarshal(raw, &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Commands) != 17 {
+	if len(list.Commands) != 20 {
 		t.Fatalf("the list has %d commands", len(list.Commands))
 	}
 	root := NewRootCmd()

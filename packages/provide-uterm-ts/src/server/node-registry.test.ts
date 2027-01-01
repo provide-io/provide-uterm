@@ -5,6 +5,7 @@
 
 /** What a registry of servers is told. */
 
+import { setTimeout as wait } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearEgressCache } from "../egress/index.ts";
 import { type Arrived, OutboundWire } from "../testing/outbound-wire.ts";
@@ -40,7 +41,11 @@ function announcing(settings: Record<string, unknown> = {}, outbound: object = O
   const document = { governance, auth: { worker_bearer_token: WORKER_TOKEN }, server: { node_id: "edge-7" } };
   return { ...serve([], document, { outbound, logger: log.logger }), log };
 }
-const told = (count: number) => vi.waitUntil(() => wire.arrived.length >= count, { interval: 1 });
+// Wait for real I/O without moving the fake heartbeat clock as vi.waitUntil does.
+async function told(count: number): Promise<void> {
+  const signal = AbortSignal.timeout(3000);
+  while (wire.arrived.length < count) await wait(1, undefined, { signal });
+}
 
 describe("the registry", () => {
   it("is told at once and every so often how much this server has to do", async () => {

@@ -55,6 +55,7 @@ public sealed partial class UtermServer
         var app = builder.Build();
         app.UseMiddleware<TelemetryMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>(_deps.Config.Security);
+        UseLoginTicketMiddleware(app);
         app.UseWebSockets();
         app.UseMiddleware<RequestBodyLimit>();
         app.UseMiddleware<WebOriginsMiddleware>(

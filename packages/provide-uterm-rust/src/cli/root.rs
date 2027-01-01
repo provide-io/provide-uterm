@@ -10,16 +10,20 @@ use clap::{CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 
 use super::audit::AuditArgs;
+use super::doctor::DoctorArgs;
 use super::gateway::GatewayArgs;
 use super::inspect::InspectArgs;
 use super::listen::ListenArgs;
+use super::mcp_config::McpConfigArgs;
+use super::open_browser::OpenArgs;
 use super::proxy::ProxyArgs;
 use super::server::ServerArgs;
 use super::ssh_key::SshKeyArgs;
 use super::tunnel::TunnelArgs;
 use super::watch::WatchArgs;
 use super::{
-    audit, gateway, inspect, listen, proxy, server, ssh_key, tunnel, watch, CliError, Console,
+    audit, doctor, gateway, inspect, listen, mcp_config, open_browser, proxy, server, ssh_key,
+    tunnel, watch, CliError, Console,
 };
 
 /// The command ended as it should.
@@ -35,7 +39,7 @@ const EXIT_INTERRUPTED: i32 = 130;
 #[derive(Parser)]
 #[command(
     name = "uterm",
-    version,
+    version = concat!(env!("CARGO_PKG_VERSION"), " (Rust)"),
     infer_long_args = true,
     disable_help_subcommand = true
 )]
@@ -90,6 +94,19 @@ enum Command {
     ///
     /// Register, list and remove the public keys that open your sessions.
     SshKey(SshKeyArgs),
+    /// check environment, frontend assets, port availability, and token permissions
+    ///
+    /// Run environment and installation diagnostics for provide-uterm.
+    Doctor(DoctorArgs),
+    /// print copy-pasteable mcpServers JSON for Claude Desktop / Cursor / Antigravity
+    ///
+    /// Print an mcpServers JSON snippet configured for uterm-mcp.
+    #[command(name = "mcp-config")]
+    McpConfig(McpConfigArgs),
+    /// open the local /app/ UI in your browser using a one-time loopback ticket
+    ///
+    /// Mint a one-time loopback login ticket and open /app/ in the default browser.
+    Open(OpenArgs),
 }
 
 /// The command tree, for whoever generates completions or documentation.
@@ -115,6 +132,9 @@ async fn dispatch(
         Command::Server(args) => server::run_server(args, console, shutdown).await,
         Command::Gateway(args) => gateway::run_gateway(args, console, shutdown).await,
         Command::SshKey(args) => ssh_key::run_ssh_key(args, console, shutdown).await,
+        Command::Doctor(args) => doctor::run_doctor(&args, console),
+        Command::McpConfig(args) => mcp_config::run_mcp_config(&args, console),
+        Command::Open(args) => open_browser::run_open(args, console).await,
     }
 }
 

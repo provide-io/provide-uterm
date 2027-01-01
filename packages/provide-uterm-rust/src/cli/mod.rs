@@ -14,10 +14,13 @@
 mod audit;
 mod auth;
 mod console;
+mod doctor;
 mod gateway;
 mod hosted;
 mod inspect;
 mod listen;
+mod mcp_config;
+mod open_browser;
 mod proxy;
 mod recording_writer;
 mod root;
@@ -40,7 +43,13 @@ mod watchview;
 
 pub use auth::{build_authenticator, AuthBuildError};
 pub use console::Console;
+pub use doctor::{
+    check_dev_token_permissions_at, format_doctor_report, run_doctor_checks, CheckStatus,
+    DoctorArgs, DoctorCheck,
+};
 pub use hosted::{wait_ready, HostedOptions, HostedServer};
+pub use mcp_config::{build_mcp_config, McpConfigArgs, McpRole, DEFAULT_MCP_ROLE, DEFAULT_MCP_URL};
+pub use open_browser::{request_login_ticket, validate_loopback_url, OpenArgs, DEFAULT_OPEN_URL};
 pub(crate) use root::run_process;
 pub use root::{command, execute, run};
 pub use server::ServerArgs;

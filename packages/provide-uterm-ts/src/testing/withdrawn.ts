@@ -99,6 +99,7 @@ interface Step {
 
 export const WITHDRAWN = loadGolden<{
   every_s: number;
+  expiry_during_check: { started_s: number; finished_s: number; expires_s: number; wait_s: number }[];
   patience: { name: string; steps: ({ at: number; again_in_s: number | null } | { answered: true })[] }[];
   ends: Record<EndName, { code: number; reason: string; event?: Record<string, unknown> }>;
   people: Record<string, Person>;

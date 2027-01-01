@@ -64,6 +64,26 @@ describe("inspect operational views", () => {
     );
   });
 
+  it("round-trips UTF-8, preserves header focus and cancels edits", () => {
+    const onAction = vi.fn();
+    const request = { ...exchange.request, body_b64: "Y2Fmw6k=" };
+    render(<InspectDetail exchange={{ ...exchange, request }} onAction={onAction} />);
+    const modify = screen.getByRole("button", { name: "Modify & Forward" });
+    fireEvent.click(modify);
+    const name = screen.getByLabelText("Header 1 name");
+    name.focus();
+    fireEvent.change(name, { target: { value: "another" } });
+    expect(name).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Request body")).toBeNull();
+    fireEvent.click(modify);
+    const body = screen.getByLabelText("Request body");
+    expect(body).toHaveValue("café");
+    fireEvent.change(body, { target: { value: "☃" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send Modified" }));
+    expect(onAction).toHaveBeenCalledWith("req-1", "modify", request.headers, "4piD");
+  });
+
   it("renders response metadata and binary/truncated bodies", () => {
     const completed: HttpExchangeEntry = {
       ...exchange,

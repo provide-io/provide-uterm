@@ -17,7 +17,7 @@ import { terminalStanding } from "./session-access.ts";
 import type { SessionDefinition } from "./session-status.ts";
 import { holding, linkHolder } from "./share-link.ts";
 import { NoAnswerError, type WebhookEndpoint } from "./webhook-question.ts";
-import { type End, Visit, type Visitor } from "./withdrawal.ts";
+import { type End, Visit, type Visitor, Visits } from "./withdrawal.ts";
 import { SessionJudge } from "./withdrawal-judge.ts";
 
 const { opened, judged, engine, ends, people, sessions, changes } = WITHDRAWN;
@@ -41,7 +41,7 @@ const NOW = 1_800_000_000;
 const TOKENS = { watch: "a token to watch", drive: "a token to drive" };
 
 /** One session, its links and an API key, as somebody finds them who comes. */
-function world(name: string, provider: AuthorizationProvider = LOCAL_AUTHORIZATION) {
+function world(name: string, provider: AuthorizationProvider = LOCAL_AUTHORIZATION, now = () => NOW) {
   const shared = { session_id: "s1", connector_type: "shell", ...must(sessions[name], name) };
   let session = shared as unknown as SessionDefinition | undefined;
   let links: { tokens: Record<string, string>; expiresAt: number } | undefined = {
@@ -59,7 +59,7 @@ function world(name: string, provider: AuthorizationProvider = LOCAL_AUTHORIZATI
     keyGoodUntil: (keyId) => apiKeys.goodUntil(keyId),
     isAgents: () => false,
     allowAdhocObservers: false,
-    now: () => NOW,
+    now,
   });
 
   /** One of the people, with the link they have. */
@@ -268,6 +268,48 @@ it("a question that nobody answers does not matter to somebody who may without i
 });
 
 describe("how long something is good", () => {
+  async function expectNextWait(judge: SessionJudge, there: Visit, seconds: number) {
+    const visits = new Visits(judge, recording().logger);
+    const rest = vi.spyOn(there, "rest");
+    visits.open(there);
+    there.change();
+    try {
+      await visits.settle(there);
+      expect(rest).toHaveBeenCalledWith(seconds);
+    } finally {
+      visits.close(there);
+    }
+  }
+
+  it.each(WITHDRAWN.expiry_during_check)(
+    "waits $wait_s seconds after a check spanning $started_s to $finished_s with expiry at $expires_s",
+    async ({ started_s, finished_s, expires_s, wait_s }) => {
+      let wall = started_s;
+      const { judge, visit } = world("of the operators", LOCAL_AUTHORIZATION, () => wall);
+      const there = await visit({ door: "reader", who: "bob", link: null });
+      there.visitor.principal.signed_in_until = expires_s;
+      vi.spyOn(judge, "judge").mockImplementationOnce(async () => {
+        wall = finished_s;
+        return undefined;
+      });
+      await expectNextWait(judge, there, wait_s);
+    },
+  );
+
+  it.each([false, true])("handles expiry while waiting for a decision (failed: %s)", async (failed) => {
+    let wall = NOW;
+    const { judge, visit } = world("of the operators", LOCAL_AUTHORIZATION, () => wall);
+    const there = await visit({ door: "reader", who: "bob", link: null });
+    const decide = judge.judge.bind(judge);
+    vi.spyOn(judge, "judge").mockImplementationOnce(async (current) => {
+      const answer = await decide(current);
+      wall += 60;
+      if (failed) throw new NoAnswerError("away");
+      return answer;
+    });
+    await expectNextWait(judge, there, failed ? 1 : 0);
+  });
+
   it("is until the first thing ends that it rests on, and what has ended is not waited for", async () => {
     const { judge, visit, change } = world("of the operators");
     const driving = { door: "lease", who: "an API key", link: "drive" } as const;

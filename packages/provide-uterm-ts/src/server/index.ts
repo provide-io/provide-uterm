@@ -24,6 +24,7 @@ export * from "./event-log.ts";
 export * from "./health.ts";
 export * from "./hijack-routes.ts";
 export * from "./input-policy.ts";
+export * from "./login-tickets.ts";
 export type { PolicyDecision, PolicyWebhookOptions } from "./policy-webhook.ts";
 export * from "./rest-input.ts";
 export * from "./route-binding.ts";

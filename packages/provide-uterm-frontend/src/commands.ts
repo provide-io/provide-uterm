@@ -19,6 +19,7 @@ function restoreTheme() {
 const actions = [
   ["#hijack", "Take control", "type exclusive"],
   ["#release", "Give back control", "release hand off"],
+  ["#analyze", "Analyze screen", "analysis terminal"],
   ["#resync", "Refresh terminal", "resync redraw"],
   ["#reconnect", "Reconnect now", "retry"],
   ["#returnlive", "Return to live", "scroll bottom"],

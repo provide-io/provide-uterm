@@ -111,20 +111,19 @@ func (j *Judge) cutOff(visit *Visit, held *Held) bool {
 	return visit.Door != Agent && j.Authz.ShareViewerRevoked(held.Principal, visit.SessionID)
 }
 
-// goodForS is in how many seconds a link, a key or a sign-in of visit expires. What has
-// expired already is not counted: it was judged by.
-func (j *Judge) goodForS(visit *Visit, held *Held) float64 {
-	left := math.Inf(1)
+// goodForS counts only deadlines that were still ahead when the check began.
+// One that passed during the check needs another verdict immediately.
+func (j *Judge) goodForS(visit *Visit, held *Held, started float64) float64 {
+	first := math.Inf(1)
 	if visit.Door == Agent {
-		return left
+		return first
 	}
-	now := j.Clock()
 	for _, end := range []float64{j.linkExpiry(visit, held), j.keyExpiry(held), signInExpiry(held)} {
-		if end > now {
-			left = min(left, end-now)
+		if end > started {
+			first = min(first, end)
 		}
 	}
-	return left
+	return max(0, first-j.Clock())
 }
 
 // left is who somebody is by what is left of what they came with, nil for nobody.

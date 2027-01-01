@@ -1,23 +1,9 @@
-# uterm Risk-Ranked Action Plan (Living)
+# August 2026 risk review
 
-- Date: 2026-08-16
-- Branch: `hardening/risk-ranked-action-plan`
-- Merged to `main`: **no** — see below
-- Owner of this document: Architecture + release owners
-
-**Where this work actually lives.** This document and every `[x]` in it are on
-`hardening/risk-ranked-action-plan`, which has no open PR and is not merged.
-`main` does not carry this file. Read against `main`, the matrix below describes
-a hardening cycle that `main` has not received, so treat every completed row as
-"done on the branch" until the merge lands. The branch fast-forwards from `main`
-cleanly (`main` is an ancestor of it), and its evidence is local command output:
-no full CI run has ever executed against the branch.
-
-Purpose
-
-- Provide a stable, actionable plan for reducing production risk across all implementations.
-- Keep scope explicit for each language/backend.
-- Keep this document current by updating status, owners, and completion criteria as work is done.
+This record preserves the hardening work reviewed on 16 August 2026.
+A checked item records evidence from that review. See the [roadmap](README.md)
+for open proposals and the [runtime comparison](../protocol-matrix.md) for
+current support.
 
 ## Plan status legend
 
@@ -30,20 +16,19 @@ Purpose
 - `[~]` in progress
 - `[x]` completed
 
-## TS scope decision (committed)
+## TypeScript server scope
 
-- **Decision (2026-08-15): keep TypeScript as partial backend only.**
-- **Reasoning:** TypeScript has strong protocol, client, and partial server libraries, but is not yet a parity replacement for Python/Go/C# in lifecycle + WS + full route coverage.
-- **Enforcement:** TypeScript is listed as `N`/unserved for unsupported protocol cells, and CI/live matrix jobs continue to run the served set as Python/Go/C# only.
-- **Superseded (2026-12-26):** the scope is closed. The TypeScript server serves what the reference serves, is a leg of the live matrix and of the browser suites, and is `served`; `docs/parity-labels.md` names what Node cannot do.
-- **Impact:** We will not advertise TypeScript as a full served backend until this scope is closed.
-- **Vocabulary:** `docs/parity-labels.md` now defines `served` / `unserved` / `unsupported` / `partial` / `N/A` once, and every parity table links to it. The PR template's protocol checklist restates the rule that a TS cell may not be marked `served` without a mounted server surface.
+The December 26 decision superseded the August scope restriction.
+Node participates as both server and client in the five-runtime live matrix.
+The [Node route inventory](../protocol/typescript.md#node-route-inventory)
+lists its mounted routes. The [Worker comparison](../cloudflare-divergence-matrix.md)
+covers a different deployment target.
 
 ## Risk-ranked action matrix
 
 | Rank | Area | Status | Description | Evidence captured | Command(s) |
 | --- | --- | --- | --- | --- | --- |
-| P0 | TS backend parity scope and contract | `[x]` | Enforce TypeScript as partial (no full backend parity claim): complete route/transport module coverage remains explicit and unserved. | Decision restated in `docs/parity-labels.md` with the served set named (Python, Go, C#, Cloudflare); root and TS READMEs corrected from "not yet a full backend" to "not a served backend"; the two shared contracts pin `typescript` to `unserved` and their validators refuse any other status. | `uv run python scripts/run_session_lifecycle_security_scenarios.py --validate-only`<br>`uv run python scripts/run_fanout_security_scenarios.py --validate-only` |
+| P0 | TypeScript server scope | `[x]` | Match the support labels to the mounted routes. | [Node route tests](../../packages/provide-uterm-ts/src/server/route-access.test.ts) and [live matrix](../../conformance/live/) | `python scripts/check_docs_accuracy.py` |
 | P1 | Lifecycle/fanout race hardening | `[x]` | Expand lifecycle and fanout stress tests where ownership, resume, pause, and delivery races are most failure-prone. | Two new race categories in `spec/session_lifecycle_security_scenarios.json` (10 → 12 scenarios), executed natively by Python, Go, C#, and Cloudflare. Found a real defect: see LIFECYCLE FINDING below. | `uv run python scripts/run_session_lifecycle_security_scenarios.py` |
 | P1 | Protocol drift guardrails | `[x]` | Prevent behavior drift by enforcing protocol/spec + fixture + docs checks on any change touching wire contracts. | `scripts/check_protocol_drift.py` in the static gate; the two contract validations wired in beside it; `.github/pull_request_template.md` carries the protocol checklist; `tests/scripts/test_check_protocol_drift.py` proves the gate is not vacuous. | `bash ci/quality_checks.sh`<br>`uv run python scripts/check_protocol_drift.py --changed-against origin/main` |
 | P1 | Cloudflare behavior parity boundaries | `[x]` | Codify and continuously test Cloudflare-specific intentional divergences from FastAPI/Go/C# behavior. | `docs/cloudflare-divergence-matrix.md`: 11 rows, each with intent, `file:line` evidence, and a pinning test. 23 new offline tests in `tests/test_edge_divergence_matrix.py`. Found a stale doc claim: see DOC FINDING below. | `uv run --frozen --package provide-uterm-cloudflare --extra dev pytest -q packages/provide-uterm-cloudflare/tests` |
@@ -110,7 +95,7 @@ results output exposes no per-mutant content, so that fix cannot be ported
 as-is, and the Python allowlist stays exposed to it. Diagnosis and mechanism are
 recorded next to the entries; a durable fix is still open.
 
-## Backlog of "ready next" tasks
+## Completed review tasks
 
 - [x] TS-DECIDE-001: Publish parity decision and enforce via CI matrix/docs.
 - [x] P1-LIFECYCLE-001: Add race matrix cases for owner handoff and stale approval expiry.
@@ -120,7 +105,7 @@ recorded next to the entries; a durable fix is still open.
 - [x] P2-BENCH-001: Create repeatable benchmark scripts/containers for cross-language comparison.
 - [x] P3-DOCS-001: Consolidate parity labels in `README` and server docs.
 
-### Opened by this pass
+### Findings addressed during the review
 
 Items are listed once, `[x]` or `[ ]`, in the order they were found. Several
 were opened and closed inside the same pass, which is why the section mixes
@@ -225,36 +210,6 @@ by it or by the full test gate rather than by review.
 
 Closed in this pass, kept here only as pointers to where the answer landed:
 
-- [x] **DOC-TUNNEL-001 (P2)** — both documents were true about different
-  things. Cloudflare *does* mount `/tunnel/{worker_id}`; what it lacks is the
-  mux. `docs/security-language-parity.md`'s flat denial was the wrong half, and
-  row 11 of `docs/cloudflare-divergence-matrix.md` overstated it in the other
-  direction. The `unserved` label on the fragmentation row stands.
-- [x] **DOC-COUNT-001 (P3)** — 28 is the real count and the README already
-  enforced it; two independent off-by-ones elsewhere, one of them a doc
-  miscounting its own sub-list rather than a TS-only extra tool.
-- [x] **DOC-FANOUT-001 (P3)** — neither `unserved` nor `N/A`: the REST routes
-  are mounted and the browser socket has no `fanout_send` case at all, so the
-  honest label is the words `N — not implemented (REST only)`.
-
-## Execution roles and cadence
-
-- **Week cadence:** execute one risk column per sprint block.
-- **Review cadence:**
-  - Weekly: one risk item status update.
-  - Monthly: hard-priority reclassification if risk behavior changed.
-- **Completion criteria:**
-  - Every P0/P1 item includes commands + evidence + tests in PRs.
-  - No new "served parity" claim without implementation + harness updates.
-
-## Maintenance checklist for this plan (run on each major merge)
-
-- Update owner, status, and ETA on changed items.
-- Add evidence links to each completed check (`command output`, `PR`, `artifact`).
-- Move stale tasks to archive or mark deferred with rationale.
-- Confirm no task drift between:
-  - `docs/roadmap/uterm-code-review-remediation.md`
-  - `docs/protocol-matrix.md`
-  - `docs/parity-labels.md`
-  - `docs/cloudflare-divergence-matrix.md`
-  - `docs/ARCHITECTURE.md`
+- [x] **DOC-TUNNEL-001 (P2)**. The two Workers differ on [fragmented tunnel traffic](../cloudflare-divergence-matrix.md).
+- [x] **DOC-COUNT-001 (P3)**. The review reconciled the MCP tool counts.
+- [x] **DOC-FANOUT-001 (P3)**. The original REST-only description is obsolete. All five hosted servers support [REST and browser fan-out](../protocol/sessions.md#multi-session-fan-out).

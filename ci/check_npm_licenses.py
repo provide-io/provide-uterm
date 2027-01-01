@@ -26,7 +26,7 @@ READ_BY_HAND = {
     ("node_modules/argparse", "2.0.1"): "PSF-2.0",
     ("node_modules/buildcheck", "0.0.7"): "MIT",
     ("node_modules/cpu-features", "0.0.10"): "MIT",
-    ("node_modules/ssh2", "1.17.0"): "MIT",
+    ("node_modules/ssh2", "2.0.0"): "MIT",
 }
 
 

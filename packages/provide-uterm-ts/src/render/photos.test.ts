@@ -233,6 +233,18 @@ describe("the parts of a WebP", () => {
     expect(readWebp(webp(["VP8L", LOSSLESS.with(3, 0x9d).with(4, 0x01)]), 1).width).toBe(414);
   });
 
+  it("preserves both dimension bytes when a VP8 frame has a separate alpha plane", () => {
+    // VP8 stores 259 × 514. VP8X stores width and height minus one in little-endian order.
+    const data = webp(
+      ["VP8X", [0x10, 0, 0, 0, 2, 1, 0, 1, 2, 0]],
+      ["ALPH", [0, 1]], // codespell:ignore alph
+      ["VP8 ", [...LOSSY.slice(0, 6), 3, 1, 2, 2]],
+    );
+    const picture = readWebp(data, 1).pictures[0];
+    expect(picture).toMatchObject({ width: 259, height: 514, hasOpacity: true });
+    expect(picture?.file).toEqual(data);
+  });
+
   it("are given to the decoder with an opacity of their own, but only where it counts", () => {
     const opacity: [string, number[]] = ["ALPH", [0, 1]]; // codespell:ignore alph
     const screen: [string, number[]] = ["VP8X", SCREEN];

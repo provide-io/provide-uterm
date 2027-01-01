@@ -66,3 +66,15 @@ func TestParseConfigSkipsEmptyHeaderKey(t *testing.T) {
 		t.Fatalf("empty header key should be skipped: %#v", cfg.Headers)
 	}
 }
+
+func TestRunHelpSucceeds(t *testing.T) {
+	for _, flag := range []string{"-h", "--help"} {
+		var out bytes.Buffer
+		if err := run([]string{flag}, &out); err != nil {
+			t.Errorf("%s returned %v", flag, err)
+		}
+		if !bytes.Contains(out.Bytes(), []byte("Usage of uterm-mcp")) {
+			t.Errorf("no usage for %s", flag)
+		}
+	}
+}

@@ -75,11 +75,14 @@ func (vs *Visits) Settle(visit *Visit) {
 		return
 	}
 	changed := visit.takeChange()
-	switch {
-	case changed || !visit.watched && (vs.Judge.lost(visit, held) || vs.Judge.cutOff(visit, held)):
-		vs.look(visit)
-	case !visit.watched:
-		visit.next = vs.next(visit, RecheckEvery)
+	if visit.watched && !changed {
+		return
+	}
+	started := vs.Judge.Clock()
+	if changed || vs.Judge.lost(visit, held) || vs.Judge.cutOff(visit, held) {
+		vs.look(visit, started)
+	} else {
+		visit.next = vs.next(visit, RecheckEvery, started)
 	}
 	if !visit.watched && visit.End() == nil {
 		visit.watched = true
@@ -129,8 +132,12 @@ func (vs *Visits) ViewersRevoked(sessionID string) int {
 
 // next is when visit is judged again: after pause, or once a link, a key or a sign-in of
 // it expires.
-func (vs *Visits) next(visit *Visit, pause time.Duration) time.Time {
-	if goodFor := vs.Judge.goodForS(visit, visit.Held()); goodFor < pause.Seconds() {
+func (vs *Visits) next(visit *Visit, pause time.Duration, started float64) time.Time {
+	goodFor := vs.Judge.goodForS(visit, visit.Held(), started)
+	if goodFor == 0 {
+		return time.Now()
+	}
+	if goodFor < pause.Seconds() {
 		// Rounded up: it has to have expired by then.
 		pause = time.Duration(goodFor*float64(time.Second)) + time.Nanosecond
 	}
@@ -143,7 +150,7 @@ func (vs *Visits) watch(visit *Visit) {
 	for {
 		visit.settling.Lock()
 		if changed := visit.takeChange(); changed || !time.Now().Before(visit.next) {
-			vs.look(visit)
+			vs.look(visit, vs.Judge.Clock())
 		}
 		pause := time.NewTimer(time.Until(visit.next))
 		visit.settling.Unlock()
@@ -174,10 +181,12 @@ func isClosed(over <-chan struct{}) bool {
 }
 
 // look judges visit, and ends it if that is the verdict. The caller holds its settling.
-func (vs *Visits) look(visit *Visit) {
+func (vs *Visits) look(visit *Visit, started float64) {
 	pause := RecheckEvery
 	end, err := vs.Judge.Judge(visit)
 	if err != nil {
+		// A deadline already passed at the start of a retry must not cancel backoff.
+		started = vs.Judge.Clock()
 		again, ok := visit.patience.Pause(time.Now())
 		diagnostics.Protect(vs.Logger).Warn("withdrawal_no_answer", "session_id", visit.SessionID, "door", visit.Door,
 			"error", err.Error(), "again_in_s", again.Seconds())
@@ -192,5 +201,5 @@ func (vs *Visits) look(visit *Visit) {
 			diagnostics.Protect(vs.Logger).Info("withdrawal_ended", "session_id", visit.SessionID, "door", visit.Door, "code", end.Code)
 		}
 	}
-	visit.next = vs.next(visit, pause)
+	visit.next = vs.next(visit, pause, started)
 }

@@ -14,8 +14,10 @@ describe("demo editor", () => {
     expect(isDemo({prompt_id:"shell_prompt"}, "Demo: Built-in commands only.")).toBe(true);
   });
 
-  it("submits once, handling backspace, pasted newlines and cancellation locally", () => {
+  it("submits once, handling backspace, pasted newlines and cancellation locally", ({ onTestFinished }) => {
     const host = document.createElement("div");
+    document.body.appendChild(host);
+    onTestFinished(() => host.remove());
     const send = vi.fn();
     editDemo(host, "discard");
     render(demoInput(send), host);

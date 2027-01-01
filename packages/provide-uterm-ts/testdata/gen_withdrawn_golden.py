@@ -736,6 +736,14 @@ def main() -> None:
     corpus = {
         "generator": "packages/provide-uterm-ts/testdata/gen_withdrawn_golden.py",
         "every_s": withdrawal.RECHECK_EVERY_S,
+        "expiry_during_check": [
+            {"started_s": 100, "finished_s": 102, "expires_s": 101, "wait_s": 0},
+            {"started_s": 100, "finished_s": 102, "expires_s": 102, "wait_s": 0},
+            {"started_s": 100, "finished_s": 102, "expires_s": 103, "wait_s": 1},
+            {"started_s": 100, "finished_s": 102, "expires_s": 100, "wait_s": 60},
+            {"started_s": 100, "finished_s": 102, "expires_s": 99, "wait_s": 60},
+            {"started_s": 100, "finished_s": 102, "expires_s": 200, "wait_s": 60},
+        ],
         "patience": patience(),
         "ends": ends(),
         "people": PEOPLE,

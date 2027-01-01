@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // Check the deadline itself before any watcher starts. A schedule that never
@@ -28,7 +30,7 @@ func TestNextCheckAtExpiry(t *testing.T) {
 			p.SignedInUntil = new(wall() + tc.expiresIn)
 			visit := h.Open("s1", Reader)
 			visit.LetIn(Held{Principal: p})
-			got := time.Until(h.next(visit, time.Minute))
+			got := time.Until(h.next(visit, time.Minute, wall()))
 			visit.Close()
 			if got != tc.next {
 				t.Fatalf("sign-in ends in %gs: next check in %s, want %s", tc.expiresIn, got, tc.next)
@@ -45,7 +47,7 @@ func TestAnExpiredSignInDoesNotShortenTheNextPause(t *testing.T) {
 		visit := h.Open("s1", Reader)
 		defer visit.Close()
 		visit.LetIn(Held{Principal: p})
-		if got := time.Until(h.next(visit, time.Minute)); got != time.Minute {
+		if got := time.Until(h.next(visit, time.Minute, wall())); got != time.Minute {
 			t.Fatalf("a deadline already reached caused rechecking in %s", got)
 		}
 	})
@@ -59,4 +61,49 @@ func TestClosingAVisitLeavesItsSibling(t *testing.T) {
 	if left := h.Of("s1"); len(left) != 1 || left[0] != second {
 		t.Fatal("wrong visits remain after close")
 	}
+}
+
+// The verdict was valid when the check began. A slow answer must not grant
+// another full minute to a sign-in that expired while we waited.
+func TestSignInExpiresDuringCheck(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		want time.Duration
+	}{
+		{"answered", 0},
+		{"unanswered", FirstRetry},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHouse()
+				if test.want != 0 {
+					h.Judge.Authz = silent()
+				}
+				h.Judge.Definition = func(string) (*serverconfig.SessionDefinition, bool) {
+					time.Sleep(2 * time.Second)
+					return &h.session, true
+				}
+				p := bob()
+				p.SignedInUntil = new(wall() + 1)
+				visit := h.Open("s1", Reader)
+				defer visit.Close()
+				visit.LetIn(Held{Principal: p, Among: true})
+				visit.Change()
+				h.Settle(visit)
+				ends(t, visit, test.want, test.want, SignedOut)
+			})
+		})
+	}
+}
+
+func TestSettlingAnUnchangedVisitKeepsItsDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHouse()
+		visit := h.comes(bob())
+		defer visit.Close()
+		time.Sleep(time.Second)
+		h.Settle(visit)
+		h.session.Visibility = "private"
+		ends(t, visit, RecheckEvery-time.Second, RecheckEvery-time.Second, AccessChanged)
+	})
 }

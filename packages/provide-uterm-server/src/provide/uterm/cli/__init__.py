@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.metadata
 import os
 import re
 import sys
@@ -172,8 +173,9 @@ class _HelpParser(argparse.ArgumentParser):
 
 
 def _root_parser() -> argparse.ArgumentParser:
-    return _HelpParser(
+    parser = _HelpParser(
         prog="uterm",
+        allow_abbrev=False,
         description="uTerm  •  Host, share and inspect terminal sessions.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -188,6 +190,12 @@ def _root_parser() -> argparse.ArgumentParser:
             "  uterm watch --help"
         ),
     )
+    try:
+        version = importlib.metadata.version("provide-uterm-server")
+    except importlib.metadata.PackageNotFoundError:
+        version = "unknown"
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {version} (Python)")
+    return parser
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -334,6 +342,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
     add_audit_subcommand(sub)
 
+    # ---- doctor subcommand ----
+    from provide.uterm.cli.doctor import add_doctor_subcommand
+
+    add_doctor_subcommand(sub)
+
+    # ---- mcp-config subcommand ----
+    from provide.uterm.cli.mcp_config import add_mcp_config_subcommand
+
+    add_mcp_config_subcommand(sub)
+
+    # ---- open subcommand ----
+    from provide.uterm.cli.open_browser import add_open_subcommand
+
+    add_open_subcommand(sub)
+
     return parser
 
 
@@ -344,6 +367,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     """CLI entry point — called by the ``uterm`` script."""
-    parser = _build_parser()
+    if argv is None:
+        argv = sys.argv[1:]
+    # A version query needs neither the connectors nor the dashboard.
+    parser = _root_parser() if argv and argv[0] in {"-V", "--version"} else _build_parser()
     args = parser.parse_args(argv)
     args.func(args)

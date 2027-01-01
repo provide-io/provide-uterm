@@ -160,6 +160,7 @@ class TestTerminalProxyPage:
         )
         page.evaluate("window.__termRef = window.demoTerminal.term")
 
+        page.get_by_test_id("advanced-appearance").click()
         page.get_by_role("button", name="BBS/DOS").click()
         page.get_by_role("button", name="Glass").click()
         page.locator("[id^='setFontSize-']").fill("16")

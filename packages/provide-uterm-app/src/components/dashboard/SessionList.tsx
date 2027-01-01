@@ -39,6 +39,7 @@ export function SessionList({ bootstrap, filter, onCleared }: SessionListProps) 
     return (
       <div className="empty-state">
         <p role="status">{lowerFilter ? "No sessions match this filter." : "No sessions found."}</p>
+        {!lowerFilter && <a href={`${bootstrap.app_path}/connect`}>Quick connect</a>}
         {lowerFilter && <p>Search by name, session ID, connection type or tag.</p>}
         {lowerFilter && <button type="button" onClick={() => {
           clear("");

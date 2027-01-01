@@ -41,7 +41,7 @@ def test_a_package_that_states_no_licence_is_refused(tmp_path: Path) -> None:
     assert _refused(tmp_path, {"node_modules/a": {"version": "1.0.0"}}) == ["node_modules/a 1.0.0: states no licence"]
 
 
-@pytest.mark.parametrize(("version", "count"), [("1.17.0", 0), ("1.18.0", 1)])
+@pytest.mark.parametrize(("version", "count"), [("2.0.0", 0), ("2.0.1", 1)])
 def test_a_licence_read_by_hand_counts_for_the_version_that_was_read(tmp_path: Path, version: str, count: int) -> None:
     assert len(_refused(tmp_path, {"node_modules/ssh2": {"version": version}})) == count
 

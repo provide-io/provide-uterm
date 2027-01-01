@@ -5,6 +5,9 @@
 
 /** The `uterm` command line. */
 
+export * from "./doctor.ts";
 export * from "./inspect.ts";
+export * from "./mcp-config.ts";
+export * from "./open.ts";
 export * from "./share.ts";
 export * from "./watch.ts";

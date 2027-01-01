@@ -31,7 +31,10 @@ class Judge:
 
     cut_off = lost
 
-    def good_for_s(self, _visit: Visit) -> float:
+    def wall_time(self) -> float:
+        return 0.0
+
+    def good_for_s(self, _visit: Visit, _since_s: float | None = None) -> float:
         return math.inf
 
     async def judge(self, _visit: Visit) -> End | None:

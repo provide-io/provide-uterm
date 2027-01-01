@@ -72,13 +72,15 @@ internal sealed class SessionJudge(
         && visit.Grounds.Principal is { } principal
         && authz.ShareViewerRevoked(principal, visit.SessionId);
 
-    /// <summary>What has expired already is not counted: it was judged by.</summary>
-    public double GoodForSeconds(Visit visit)
+    /// <summary>Only deadlines already past at the start were covered by this check.</summary>
+    public double GoodForSeconds(Visit visit, double? checkedAt = null)
     {
         if (visit.Door == Door.Agent) return double.PositiveInfinity;
-        var (now, grounds) = (clock.Wall(), visit.Grounds);
-        return new[] { LinkEnd(visit.SessionId, grounds), KeyEnd(grounds), SignInEnd(grounds) }
-            .Where(end => end > now).Select(end => end - now).DefaultIfEmpty(double.PositiveInfinity).Min();
+        var started = checkedAt ?? clock.Wall();
+        var grounds = visit.Grounds;
+        var ends = new[] { LinkEnd(visit.SessionId, grounds), KeyEnd(grounds), SignInEnd(grounds) };
+        var next = ends.Where(end => end > started).DefaultIfEmpty(double.PositiveInfinity).Min();
+        return Math.Max(0, next - clock.Wall());
     }
 
     public async Task<End?> JudgeAsync(Visit visit)
