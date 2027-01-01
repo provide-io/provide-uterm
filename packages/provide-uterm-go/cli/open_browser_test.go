@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func TestOpenCommandNoBrowserAndBrowserHook(t *testing.T) {
@@ -160,16 +162,13 @@ func TestOpenCommandErrors(t *testing.T) {
 }
 
 func TestOpenURLContract(t *testing.T) {
-	data, err := os.ReadFile("../../provide-uterm-ts/testdata/open_golden.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var cases struct {
 		Bases []string `json:"invalid_bases"`
 		Paths []string `json:"invalid_paths"`
 	}
-	if err = json.Unmarshal(data, &cases); err != nil {
-		t.Fatal(err)
+	sharedcorpus.Read(t, "open", &cases)
+	if len(cases.Bases) == 0 || len(cases.Paths) == 0 {
+		t.Fatal("expected invalid bases and paths in the open corpus")
 	}
 	for _, base := range cases.Bases {
 		if _, err := requestLoginTicket(base, "test", nil); err == nil || !strings.Contains(err.Error(), "loopback") {
