@@ -191,7 +191,7 @@ internal static partial class CommandLine
             }
 
             var missing = _words.Where(one => one.Kind != ArgumentKind.Rest)
-                .Concat(command.Arguments.Where(one => one.IsRequired && !_values.ContainsKey(one.Name))).Select(one => one.Written).ToList();
+                .Concat(command.Arguments.Where(one => one.IsRequired && (one.Kind == ArgumentKind.Rest ? _rest.Count == 0 : !_values.ContainsKey(one.Name)))).Select(one => one.Written).ToList();
             if (missing.Count > 0) throw new UsageException($"the following arguments are required: {string.Join(", ", missing)}");
             return _unknown.Count > 0
                 ? throw new UsageException($"unrecognized arguments: {string.Join(' ', _unknown)}")
@@ -265,7 +265,7 @@ internal static partial class CommandLine
             parts.Add(one.IsRequired ? written : $"[{written}]");
         }
 
-        parts.AddRange(command.Arguments.Where(one => !one.IsOption).Select(one => one.Kind == ArgumentKind.Rest ? $"[{one.Name} ...]" : one.Name));
+        parts.AddRange(command.Arguments.Where(one => !one.IsOption).Select(one => one.Kind != ArgumentKind.Rest ? one.Name : one.IsRequired ? $"{one.Name} ..." : $"[{one.Name} ...]"));
         if (command.Actions is not null) parts.Add($"{command.ActionName} ...");
         return string.Join(' ', parts);
     }

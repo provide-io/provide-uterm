@@ -21,6 +21,8 @@ mod inspect;
 mod listen;
 mod mcp_config;
 mod open_browser;
+#[cfg(unix)]
+mod persistent;
 mod proxy;
 mod recording_writer;
 mod root;

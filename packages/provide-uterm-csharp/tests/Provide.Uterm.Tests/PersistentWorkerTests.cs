@@ -1,0 +1,228 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+using System.Net.WebSockets;
+using System.Text;
+using Provide.Uterm.Cli;
+using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Platform;
+using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.Worker;
+
+namespace Provide.Uterm.Tests;
+
+public sealed class PersistentWorkerTests
+{
+    [Fact]
+    public async Task Requires_arguments_before_starting()
+    {
+        foreach (string[] args in new string[][]
+        {
+            ["worker", "--socket", "p", "--id", "one"],
+            ["worker", "--socket", "p", "--id", "one", "--token-file", "file", "--", "app"],
+            ["worker", "--socket", "p", "--id", "one", "--token", "invalid", "--", "app"],
+            ["attach"],
+            ["attach", "--id", "one", "--socket", "p"],
+        })
+            Assert.Equal(2, await Root.ExecuteAsync(args, TextWriter.Null, TextWriter.Null));
+    }
+
+    [Fact]
+    public async Task Rejects_unsafe_paths_or_arguments_and_preserves_existing_files()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = MakeDirectory();
+        try
+        {
+            var path = Path.Combine(home, "s");
+            Assert.Throws<ArgumentException>(() => new PersistentWorker("../", path, ["sh"]));
+            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, []));
+            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"], "https://example.test/?q"));
+            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"], "https://example.test/", "bad token"));
+            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", "not-a-path", ["sh"]));
+            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path + new string('x', 101), ["sh"]));
+            File.SetUnixFileMode(home, (UnixFileMode)0x1ed);
+            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"]));
+            File.SetUnixFileMode(home, (UnixFileMode)0x1c0);
+            await File.WriteAllTextAsync(path, "other");
+            await Assert.ThrowsAsync<ArgumentException>(() => PersistentWorker.AttachAsync(path));
+            var worker = new PersistentWorker("one", path, ["sh"]);
+            await Assert.ThrowsAsync<IOException>(() => worker.RunAsync());
+            Assert.Equal("other", await File.ReadAllTextAsync(path));
+        }
+        finally { Directory.Delete(home, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Cancellation_reaps_the_program_and_preserves_a_replaced_path()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = MakeDirectory();
+        var path = Path.Combine(home, "s");
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var worker = new PersistentWorker("one", path, ["/bin/sh", "-c", "read waiting"]);
+        var running = worker.RunAsync(end.Token);
+        try
+        {
+            if (running.IsCompleted) await running;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => worker.RunAsync());
+            File.Delete(path);
+            await File.WriteAllTextAsync(path, "mine");
+            await end.CancelAsync();
+            await running.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("mine", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            await end.CancelAsync();
+            await running;
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Local_terminal_repaints_after_detach_and_closes_with_program()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = MakeDirectory();
+        var path = Path.Combine(home, "s");
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var worker = new PersistentWorker("term-1", path, ["/bin/sh", "-c",
+            "printf 'ready\\n'; read a; printf 'saved=%s\\n' \"$a\"; read b"]);
+        var running = worker.RunAsync(end.Token);
+        try
+        {
+            if (running.IsCompleted) await running;
+            Assert.Equal(0x180, UnixFiles.Look(path).Found.Permissions);
+            await using (var first = await PersistentWorker.AttachAsync(path, end.Token))
+            {
+                Assert.StartsWith("\x1b[2J", await Until(first, "ready", end.Token));
+                await using var second = await PersistentWorker.AttachAsync(path, end.Token);
+                Assert.Equal(0, await second.ReadAsync(new byte[1], end.Token));
+                await first.WriteAsync("value\n"u8.ToArray(), end.Token);
+                await Until(first, "saved=value", end.Token);
+            }
+
+            while (true)
+            {
+                await using var next = await PersistentWorker.AttachAsync(path, end.Token);
+                var repaint = await Until(next, "saved=value", end.Token);
+                if (repaint.Length == 0) continue;
+                Assert.StartsWith("\x1b[2J", repaint);
+                Assert.Contains("\r\n", repaint);
+                await next.WriteAsync("done\n"u8.ToArray(), end.Token);
+                break;
+            }
+            await running.WaitAsync(end.Token);
+            Assert.Equal(UnixFiles.NotFound, UnixFiles.Look(path).Error);
+        }
+        finally
+        {
+            await end.CancelAsync();
+            await running;
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Hub_sees_the_current_screen_and_its_request_id_after_resize()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = end.Token;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var hub = await LoopbackWsServer.StartAsync(async (socket, context) =>
+        {
+            try
+            {
+                Assert.Equal("Bearer demo", context.Request.Headers.Authorization.ToString());
+                var decoder = new ControlFrameDecoder();
+                var bytes = new byte[65536];
+
+                async Task<Dictionary<string, object?>> NextAsync(string type)
+                {
+                    while (true)
+                    {
+                        var received = await socket.ReceiveAsync(bytes.AsMemory(), ct);
+                        Assert.Equal(WebSocketMessageType.Text, received.MessageType);
+                        foreach (var control in decoder.FeedBytes(bytes.AsSpan(0, received.Count)).OfType<ControlChunk>())
+                        {
+                            if (control.Control.GetValueOrDefault("type") as string == type) return control.Control;
+                        }
+                    }
+                }
+
+                async Task SendAsync(Dictionary<string, object?> message)
+                {
+                    var payload = Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(message));
+                    await socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, ct);
+                }
+
+                Assert.Equal("hijack", (await NextAsync("worker_hello"))["input_mode"]);
+                Assert.Equal(80L, (await NextAsync("snapshot"))["cols"]);
+                await SendAsync(new() { ["type"] = "resize", ["cols"] = 96, ["rows"] = 32 });
+                await SendAsync(new() { ["type"] = "resize", ["cols"] = 9999, ["rows"] = 32 });
+                await socket.SendAsync("check\n"u8.ToArray().AsMemory(), WebSocketMessageType.Text, true, ct);
+                while (true)
+                {
+                    await SendAsync(new() { ["type"] = "snapshot_req", ["req_id"] = "r1" });
+                    var snapshot = await NextAsync("snapshot");
+                    Assert.Equal("r1", snapshot["req_id"]);
+                    Assert.Equal(96L, snapshot["cols"]);
+                    Assert.Equal(32L, snapshot["rows"]);
+                    if (snapshot["screen"] is string screen && screen.Contains("size=32 96", StringComparison.Ordinal)) break;
+                    await Task.Delay(25, ct);
+                }
+                done.TrySetResult();
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", ct);
+            }
+            catch (Exception ex) { done.TrySetException(ex); }
+        }, "/ws/worker/test/term");
+        var home = MakeDirectory();
+        var path = Path.Combine(home, "s");
+        var worker = new PersistentWorker("test", path, ["/bin/sh", "-c", "read a; printf 'size='; stty size; read b"],
+            $"http://127.0.0.1:{hub.Port}", "demo");
+        var running = worker.RunAsync(ct);
+        try
+        {
+            if (running.IsCompleted) await running;
+            await done.Task.WaitAsync(ct);
+            await using var local = await PersistentWorker.AttachAsync(path, ct);
+            await Until(local, "size=32 96", ct);
+            await local.WriteAsync("done\n"u8.ToArray(), ct);
+            await running.WaitAsync(ct);
+        }
+        finally
+        {
+            await end.CancelAsync();
+            await running;
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    private static string MakeDirectory()
+    {
+        var root = Environment.GetEnvironmentVariable("TMPDIR") ?? Path.GetTempPath();
+        var path = Path.Combine(root, Path.GetRandomFileName());
+        Assert.Equal(0, UnixFiles.MakeDirectory(path));
+        return path;
+    }
+
+    private static async Task<string> Until(Stream stream, string text, CancellationToken ct)
+    {
+        var bytes = new byte[65536];
+        var held = 0;
+        while (held < bytes.Length)
+        {
+            var count = await stream.ReadAsync(bytes.AsMemory(held), ct);
+            if (count == 0 && held == 0) return "";
+            Assert.True(count > 0);
+            held += count;
+            var result = Encoding.UTF8.GetString(bytes, 0, held);
+            if (result.Contains(text, StringComparison.Ordinal)) return result;
+        }
+        throw new IOException("expected worker output missing");
+    }
+}

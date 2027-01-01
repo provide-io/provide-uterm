@@ -42,6 +42,19 @@ login routes, the VNC relay or multi-session fan-out.
 | Manage access | Roles, API keys, identity and authorization webhooks, GUI control and VNC relay | [Security controls](security-language-parity.md) |
 | Run a fleet | Agent manager, saved state, health probes and provide-telemetry request context | [Operations](protocol/operations.md) |
 
+## Embedded workers and viewers (unreleased)
+
+| Capability | Rust | Python | Go | C# | TypeScript |
+|---|---|---|---|---|---|
+| [Persistent PTY and local attachment](persistent-worker.md) | Unix | Unix | Unix | Unix | Node on Unix |
+| [One-key overlay](local-overlay.md) | SDK | SDK | SDK | SDK | SDK |
+| [Output policy](output-policy.md) | Hosted | Hosted | Hosted | Hosted | Node |
+
+The [browser elements](../packages/provide-uterm-frontend/EMBED.md) are one
+shared frontend for all five servers. The [worker pairing test](../tests/interop/worker.py)
+uses a loopback hub fixture. It checks native worker and attachment binaries
+independently of the hosted server matrix.
+
 ## Differences that affect deployment
 
 **Rust** supports Ed25519, ES256, ES384 and the RS, PS and HS families.

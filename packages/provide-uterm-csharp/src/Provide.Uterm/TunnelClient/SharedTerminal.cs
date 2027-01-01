@@ -60,6 +60,8 @@ internal sealed class SpawnedTerminal : ISharedTerminal
 
     public void HangUp() => _program.HangUp();
 
+    internal void Resize(int cols, int rows) => _program.Resize(cols, rows);
+
     public ValueTask DisposeAsync() => new(_program.EndAsync());
 }
 

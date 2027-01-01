@@ -142,3 +142,6 @@ fn socket_test_dir() -> std::io::Result<tempfile::TempDir> {
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
 }
+
+#[cfg(all(unix, not(mutation_slice)))]
+pub mod persistent_worker;

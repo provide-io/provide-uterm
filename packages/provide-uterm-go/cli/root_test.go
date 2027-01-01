@@ -22,7 +22,7 @@ func TestExecuteHelp(t *testing.T) {
 	}
 	s := out.String()
 	// The subcommands must appear in Python declaration order.
-	order := []string{"proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "gateway", "ssh-key", "doctor", "mcp-config", "open", "server"}
+	order := []string{"proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "gateway", "ssh-key", "doctor", "mcp-config", "open", "server", "worker", "attach"}
 	last := -1
 	for _, name := range order {
 		idx := strings.Index(s, "\n  "+name+" ")

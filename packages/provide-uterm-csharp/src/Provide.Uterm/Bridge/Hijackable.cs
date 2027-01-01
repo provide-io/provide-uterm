@@ -190,11 +190,27 @@ public sealed class TermBridge : IWorkerLink, IAsyncDisposable
     public async Task ConnectAsync(Uri hubUri, CancellationToken cancellationToken = default)
     {
         await DisconnectAsync(cancellationToken).ConfigureAwait(false);
-        var link = new WebSocketTransport { MaxMessageBytes = MaxMessageBytes };
-        var options = new ConnectOptions { Ws = new WsOptions { Url = hubUri.AbsoluteUri } };
-        await link.ConnectAsync("", 0, options, cancellationToken).ConfigureAwait(false);
+        var link = await OpenAsync(hubUri.AbsoluteUri, null, MaxMessageBytes, cancellationToken).ConfigureAwait(false);
         _link = link;
         _reading = ReadRepliesAsync(link);
+    }
+
+    // A persistent worker consumes the control channel itself instead of discarding replies.
+    internal static async Task<WebSocketTransport> OpenAsync(string url, string? token, int limit, CancellationToken ct)
+    {
+        var link = new WebSocketTransport { MaxMessageBytes = limit };
+        var options = new ConnectOptions { Ws = new WsOptions { Url = url } };
+        if (token is not null) options.Ws.Headers["Authorization"] = "Bearer " + token;
+        try
+        {
+            await link.ConnectAsync("", 0, options, ct).ConfigureAwait(false);
+            return link;
+        }
+        catch
+        {
+            await link.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     // ClientWebSocket processes pings, pongs and a peer's close only during a read.

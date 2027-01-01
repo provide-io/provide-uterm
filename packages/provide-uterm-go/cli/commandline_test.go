@@ -40,7 +40,11 @@ func commandsByPath(cmd *cobra.Command, path string, into map[string]*cobra.Comm
 func takenBy(cmd *cobra.Command) []takenArgument {
 	var taken []takenArgument
 	for _, word := range strings.Fields(cmd.Use)[1:] {
-		if word == "...]" {
+		if word == "...]" || word == "[flags]" || word == "--" {
+			continue
+		}
+		if name, requiredRest := strings.CutSuffix(word, "..."); requiredRest {
+			taken = append(taken, takenArgument{Name: name, Takes: "rest", Required: true})
 			continue
 		}
 		if name, isRest := strings.CutPrefix(word, "["); isRest {
@@ -85,7 +89,7 @@ func TestCommandsTakeWhatTheReferenceTakes(t *testing.T) {
 	if err := json.Unmarshal(raw, &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Commands) != 20 {
+	if len(list.Commands) != 22 {
 		t.Fatalf("the list has %d commands", len(list.Commands))
 	}
 	root := NewRootCmd()

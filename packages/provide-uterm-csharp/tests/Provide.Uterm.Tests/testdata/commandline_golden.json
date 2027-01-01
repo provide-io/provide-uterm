@@ -750,6 +750,64 @@
           "choices": null
         }
       ]
+    },
+    {
+      "command": "worker",
+      "arguments": [
+        {
+          "name": "--id",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--socket",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--server",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--token-file",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "CMD",
+          "short": null,
+          "takes": "rest",
+          "required": true,
+          "default": null,
+          "choices": null
+        }
+      ]
+    },
+    {
+      "command": "attach",
+      "arguments": [
+        {
+          "name": "--socket",
+          "short": null,
+          "takes": "value",
+          "required": true,
+          "default": null,
+          "choices": null
+        }
+      ]
     }
   ],
   "differences": [

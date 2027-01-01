@@ -107,6 +107,12 @@ enum Command {
     ///
     /// Mint a one-time loopback login ticket and open /app/ in the default browser.
     Open(OpenArgs),
+    /// run a persistent terminal worker
+    #[cfg(unix)]
+    Worker(super::persistent::WorkerArgs),
+    /// attach to a local terminal worker
+    #[cfg(unix)]
+    Attach(super::persistent::AttachArgs),
 }
 
 /// The command tree, for whoever generates completions or documentation.
@@ -134,6 +140,10 @@ async fn dispatch(
         Command::SshKey(args) => ssh_key::run_ssh_key(args, console, shutdown).await,
         Command::Doctor(args) => doctor::run_doctor(&args, console),
         Command::McpConfig(args) => mcp_config::run_mcp_config(&args, console),
+        #[cfg(unix)]
+        Command::Worker(args) => super::persistent::worker(args, shutdown.clone()).await,
+        #[cfg(unix)]
+        Command::Attach(args) => super::persistent::local(args, shutdown.clone()).await,
         Command::Open(args) => open_browser::run_open(args, console).await,
     }
 }

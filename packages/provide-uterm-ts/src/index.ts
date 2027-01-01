@@ -74,3 +74,4 @@ export * as tunnel from "./tunnel/index.ts";
 export * as tunnelclient from "./tunnelclient/index.ts";
 export * as vnc from "./vnc/index.ts";
 export * as vt from "./vt/index.ts";
+export * as worker from "./worker/index.ts";
