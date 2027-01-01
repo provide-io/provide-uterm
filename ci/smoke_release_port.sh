@@ -76,10 +76,23 @@ GO
         copy_source packages/provide-uterm-csharp
         port="$work/packages/provide-uterm-csharp"
         dotnet pack "$port/src/Provide.Uterm" -c Release -o "$work/feed"
-        # Use only this nupkg for Provide.Uterm, with the dependencies restored
-        # during packing. A fresh global packages folder prevents a cache hit on
-        # an older package of the same version.
-        deps="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
+        # The SDK can satisfy references from shared frameworks while packing.
+        # A clean consumer may need additional transitive packages from NuGet.
+        # Exact mappings take priority over the wildcard, so the candidate
+        # itself can only come from the local feed.
+        cat >"$work/NuGet.Config" <<'XML'
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="candidate" value="./feed" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="candidate"><package pattern="Provide.Uterm" /></packageSource>
+    <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
+</configuration>
+XML
         for project in Uterm Uterm.Manager; do
             mkdir "$project"
             cp -f "$port/cmd/$project/Program.cs" "$project/Program.cs"
@@ -95,7 +108,7 @@ GO
   </ItemGroup>
 </Project>
 XML
-            dotnet restore "$project" --packages "$work/installed" --source "$work/feed" --source "$deps"
+            dotnet restore "$project" --packages "$work/installed" --configfile "$work/NuGet.Config"
             dotnet build "$project" -c Release --no-restore
         done
         cmp "feed/Provide.Uterm.$version.nupkg" "installed/provide.uterm/$version/provide.uterm.$version.nupkg"
