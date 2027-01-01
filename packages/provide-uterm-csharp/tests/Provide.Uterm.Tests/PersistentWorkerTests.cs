@@ -83,6 +83,24 @@ public sealed class PersistentWorkerTests
     }
 
     [Fact]
+    public void Options_and_resize_frames_are_validated_before_opening_the_socket()
+    {
+        const string path = "/unused";
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("../", path, ["sh"]));
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, []));
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"], "https://example.test/?q"));
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"], "https://example.test/", "bad token"));
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"], cwd: "relative"));
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"],
+            env: new Dictionary<string, string> { ["a=b"] = "invalid" }));
+        Assert.Throws<ArgumentException>(() => PersistentWorker.ResizeFrame(0, 24));
+        Assert.Throws<ArgumentException>(() => PersistentWorker.ResizeFrame(80, 257));
+        Assert.Equal(new byte[] { 0x1d, 0x52, 2, 0, 1, 0 }, PersistentWorker.ResizeFrame(512, 256));
+        if (OperatingSystem.IsWindows())
+            Assert.Throws<PlatformNotSupportedException>(() => new PersistentWorker("a", path, ["sh"]));
+    }
+
+    [Fact]
     public async Task Rejects_unsafe_paths_or_arguments_and_preserves_existing_files()
     {
         if (OperatingSystem.IsWindows()) return;
@@ -90,10 +108,6 @@ public sealed class PersistentWorkerTests
         try
         {
             var path = Path.Combine(home, "s");
-            Assert.Throws<ArgumentException>(() => new PersistentWorker("../", path, ["sh"]));
-            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, []));
-            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"], "https://example.test/?q"));
-            Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path, ["sh"], "https://example.test/", "bad token"));
             Assert.Throws<ArgumentException>(() => new PersistentWorker("a", "not-a-path", ["sh"]));
             Assert.Throws<ArgumentException>(() => new PersistentWorker("a", path + new string('x', 101), ["sh"]));
             File.SetUnixFileMode(home, (UnixFileMode)0x1ed);
@@ -102,6 +116,9 @@ public sealed class PersistentWorkerTests
             await File.WriteAllTextAsync(path, "other");
             await Assert.ThrowsAsync<ArgumentException>(() => PersistentWorker.AttachAsync(path));
             var worker = new PersistentWorker("one", path, ["sh"]);
+            await worker.ShutdownAsync();
+            await Assert.ThrowsAsync<ArgumentException>(() => worker.SendAsync(new byte[65537]));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => worker.PromptAsync("Key?", TimeSpan.Zero));
             await Assert.ThrowsAsync<IOException>(() => worker.RunAsync());
             Assert.Equal("other", await File.ReadAllTextAsync(path));
         }

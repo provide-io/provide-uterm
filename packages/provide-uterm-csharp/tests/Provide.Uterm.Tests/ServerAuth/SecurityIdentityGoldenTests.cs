@@ -350,6 +350,31 @@ public sealed class SecurityIdentityGoldenTests
     }
 
     [Fact]
+    public async Task A_full_output_cache_protects_inflight_requests_then_reuses_a_completed_slot()
+    {
+        using var handler = new DelayedRules();
+        using var http = new HttpClient(handler);
+        using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+        var gate = new WebhookOutputPolicyGate(webhook) { Milliseconds = () => 0 };
+        var pending = Enumerable.Range(0, 256)
+            .Select(i => gate.GetRedactionRulesAsync(new PolicyContext { WorkerId = $"worker-{i}" }))
+            .ToArray();
+        var next = new PolicyContext { WorkerId = "next" };
+        try
+        {
+            Assert.NotEmpty(await gate.GetRedactionRulesAsync(next));
+            Assert.Equal(256, handler.Requests);
+        }
+        finally
+        {
+            handler.Ready.SetResult();
+            await Task.WhenAll(pending);
+        }
+        Assert.Empty(await gate.GetRedactionRulesAsync(next));
+        Assert.Equal(257, handler.Requests);
+    }
+
+    [Fact]
     public async Task Output_policy_corpus()
     {
         var directory = Path.GetDirectoryName(ServerConfigNestedKeyTests.LocateGolden())!;
@@ -358,7 +383,12 @@ public sealed class SecurityIdentityGoldenTests
         var cfg = UtermServerConfig.Default();
         cfg.Governance.OutputPolicy = "default";
         var gate = ServerFactory.CreateFromConfig(cfg).Server.HubForTests.OutputPolicyGate;
-        Assert.IsType<DefaultRulesOutputPolicyGate>(gate);
+        var defaults = Assert.IsType<DefaultRulesOutputPolicyGate>(gate);
+        var local = await defaults.GetRedactionRulesAsync(new PolicyContext { WorkerId = "w" });
+        Assert.Equal(corpus.GetProperty("default").GetString(),
+            new StreamRedactor(local).Redact(corpus.GetProperty("sample").GetString()!));
+        cfg.Governance.OutputPolicy = "unknown";
+        Assert.Throws<ArgumentException>(() => ServerFactory.CreateFromConfig(cfg));
         cfg.Governance.OutputPolicy = "webhook";
         cfg.Governance.OutputPolicyWebhookUrl = "https://policy.example/output";
         Assert.IsType<WebhookOutputPolicyGate>(ServerFactory.CreateFromConfig(cfg).Server.HubForTests.OutputPolicyGate);
