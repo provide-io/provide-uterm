@@ -82,6 +82,8 @@ pub mod livedriver;
 pub mod manager;
 #[cfg(not(mutation_slice))]
 pub mod mcp;
+#[cfg(not(mutation_slice))]
+pub mod overlay;
 pub mod patterns;
 pub mod people;
 pub mod policy;
