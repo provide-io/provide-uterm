@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist/types",
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "stripInternal": true
+  },
+  "include": [
+    "src/public.ts",
+    "src/app/deckmux/deckmux.ts",
+    "src/xterm.ts"
+  ]
+}

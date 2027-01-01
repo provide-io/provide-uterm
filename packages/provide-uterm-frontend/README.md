@@ -7,6 +7,16 @@ xterm.js and noVNC. This private workspace exports source modules. The
 [React application](../provide-uterm-app/) hosts the widgets. For the Node
 runtime see [provide-uterm-ts](../provide-uterm-ts/README.md).
 
+## Embed or package the elements
+
+See [Embed a uTerm terminal](EMBED.md) for module imports, per-element xterm
+injection, fixed grids, local zoom and panning. Run
+`npm run build:package --workspace=packages/provide-uterm-frontend` at the
+repository root to generate the publishable ESM package in
+`packages/provide-uterm-frontend/dist`. Run `npm pack ./dist` from this
+workspace to make an exact-version archive without publishing. The package
+contains declarations and styles, and leaves xterm.js as a peer dependency.
+
 ## Views
 
 These are default Python server paths. Follow the [source quick start](../../README.md#quick-start)
@@ -194,7 +204,7 @@ terminal plus hijack chrome) and `<uterm-terminal>` (`TerminalElement`,
 terminal only). Register them with `registerUtermElements()`, set `config`, and
 call `connect()` / `disconnect()`.
 
-The page loads xterm.js itself: its script, its fit add-on and a `<link>` to its
+For script-tag usage, the page loads xterm.js, its fit add-on and a `<link>` to its
 `xterm.css`, all of one version. `<uterm-terminal>` is drawn in the page and uses
 that stylesheet as it is. `<uterm-session>` has a shadow root, where it brings a
 copy of the page's link, with its `integrity` and `crossorigin`; so the link must

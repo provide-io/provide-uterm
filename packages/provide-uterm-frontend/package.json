@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/public.ts",
+    "./terminal.css": "./static/terminal.css",
+    "./xterm": "./src/xterm.ts",
     "./connection-events": "./src/connection-events.ts",
     "./deckmux": "./src/app/deckmux/deckmux.ts",
     "./session-element": "./src/session-element.ts",
@@ -12,6 +14,7 @@
   },
   "scripts": {
     "build": "vite build",
+    "build:package": "node build-package.mjs && tsc -p tsconfig.package.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

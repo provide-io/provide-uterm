@@ -6,7 +6,6 @@
 import { sessionLabel } from "./session-label.js";
 import { demoInput, editDemo, isDemo } from "./demo-input.js";
 import { getLogger } from "@provide-io/telemetry";
-import { observeInterfaceTheme, terminalColors } from "./terminal-themes.js";
 import { sessionView } from "./hijack-view.js";
 import { SessionFollow } from "./session-element-follow.js";
 import { TurnInput } from "./turn-input.js";
@@ -21,7 +20,6 @@ import {
 import { ConnectionEvents } from "./connection-events.js";
 import {
   ControlChannelDecoder,
-  type FitAddonInstance,
   type HijackConfig,
   type ResolvedConfig,
   type XTerminal,
@@ -31,8 +29,6 @@ import { MOBILE_KEYS } from "./hijack-ui.js";
 import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
 import { SendKeysField } from "./send-keys-field.js";
 import { unescapeSendKeys } from "./send-keys.js";
-import { installTerminalAccess } from "./terminal-access.js";
-import { safeLinkHandler } from "./terminal-links.js";
 import {
   clearHeartbeat,
   connectWs,
@@ -43,84 +39,9 @@ import {
   wsSend,
 } from "./hijack-websocket.js";
 
-/** The page's link to the stylesheet of xterm.js, beside the script the terminal comes from. */
-const XTERM_STYLESHEET = 'link[rel~="stylesheet"][href*="/xterm.css"]';
-
-type ValidatedHelloFrame = {
-  type: "hello";
-  can_hijack?: boolean | null;
-  capabilities?: Record<string, unknown> | null;
-  hijack_control?: string | null;
-  hijack_step_supported?: boolean | null;
-  hijacked?: boolean | null;
-  hijacked_by_me?: boolean | null;
-  input_mode?: string | null;
-  resume_token?: string | null;
-  /** True when the browser successfully reclaimed a prior session via resume token. */
-  resumed?: boolean | null;
-  role?: string | null;
-  worker_online?: boolean | null;
-};
-
-type ValidatedHijackStateFrame = {
-  type: "hijack_state";
-  hijacked: boolean;
-  input_mode?: string | null;
-  owner?: string | null;
-};
-
-type ValidatedApprovalPendingFrame = {
-  type: "approval_pending";
-  command: string;
-  expires_at: number;
-  request_id: string;
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function optionalBoolean(value: Record<string, unknown>, key: string): boolean {
-  return value[key] === undefined || value[key] === null || typeof value[key] === "boolean";
-}
-
-function optionalString(value: Record<string, unknown>, key: string): boolean {
-  return value[key] === undefined || value[key] === null || typeof value[key] === "string";
-}
-
-function validateHelloFrame(value: unknown): ValidatedHelloFrame | null {
-  if (!isRecord(value) || value.type !== "hello") return null;
-  for (const key of [
-    "can_hijack",
-    "hijacked",
-    "hijacked_by_me",
-    "worker_online",
-    "hijack_step_supported",
-    "resumed",
-  ]) {
-    if (!optionalBoolean(value, key)) return null;
-  }
-  for (const key of ["input_mode", "role", "hijack_control", "resume_token"]) {
-    if (!optionalString(value, key)) return null;
-  }
-  if (value.capabilities !== undefined && value.capabilities !== null && !isRecord(value.capabilities)) return null;
-  return value as ValidatedHelloFrame;
-}
-
-function validateHijackStateFrame(value: unknown): ValidatedHijackStateFrame | null {
-  if (!isRecord(value) || value.type !== "hijack_state") return null;
-  if (typeof value.hijacked !== "boolean") return null;
-  if (!optionalString(value, "owner") || !optionalString(value, "input_mode")) return null;
-  return value as ValidatedHijackStateFrame;
-}
-
-function validateApprovalPendingFrame(value: unknown): ValidatedApprovalPendingFrame | null {
-  if (!isRecord(value) || value.type !== "approval_pending") return null;
-  if (typeof value.request_id !== "string") return null;
-  if (typeof value.command !== "string") return null;
-  if (typeof value.expires_at !== "number" || !Number.isFinite(value.expires_at)) return null;
-  return value as ValidatedApprovalPendingFrame;
-}
+import { validateApprovalPendingFrame, validateHelloFrame, validateHijackStateFrame } from "./session-validation.js";
+import { SessionTerminal, installSessionCss } from "./session-terminal.js";
+import type { XtermRuntime } from "./xterm-runtime.js";
 
 export class UtermSessionElement extends LitElement {
   @property({ type: Object }) config: Partial<HijackConfig> = {};
@@ -154,8 +75,9 @@ export class UtermSessionElement extends LitElement {
   private _hijackState!: HijackState;
   private _handlers!: HijackHandlers;
 
-  private _fitAddon: FitAddonInstance | null = null;
-  private _ro: ResizeObserver | null = null;
+  xterm?: XtermRuntime;
+  private readonly renderer = new SessionTerminal((cols, rows) => this._resolvedConfig.onResize?.(cols, rows));
+  readonly sizing = this.renderer.viewport;
   private _activityFlashTimer: ReturnType<typeof setTimeout> | null = null;
   /** Clears the brief "Resumed" status after a successful resume-token reclaim. */
   private _resumeFlashTimer: number | null = null;
@@ -165,33 +87,20 @@ export class UtermSessionElement extends LitElement {
 
   static override styles = [hijackStyles];
 
-  /**
-   * The page's stylesheet of xterm.js ends at this shadow root, and without it
-   * xterm shows the box it types into and the letters it measures. The copy of
-   * the page's link brings the same file: its version, its hash, its origin.
-   */
   protected override createRenderRoot(): HTMLElement | DocumentFragment {
     const root = super.createRenderRoot();
-    const link = this.ownerDocument.querySelector<HTMLLinkElement>(XTERM_STYLESHEET);
-    if (link) root.append(link.cloneNode());
+    installSessionCss(root, this.xterm);
     return root;
   }
 
-  // Provide public API mirroring original ProvideHijack
   get terminal(): XTerminal | null {
     return this._hijackState?.term ?? null;
   }
 
-  /**
-   * Whether the element's socket is open right now. Changes are announced by
-   * the `uterm:connection` event; closes, with their code, by `uterm:close`.
-   */
+  /** The live connection state, also announced by uterm:connection and uterm:close. */
   get connected(): boolean {
     return this._events.connected;
   }
-
-  private stopTheme: (() => void) | undefined;
-  private removeTerminalAccess: (() => void) | undefined;
 
   override connectedCallback() {
     super.connectedCallback();
@@ -270,10 +179,6 @@ export class UtermSessionElement extends LitElement {
     // Overrides any close handler mid-dispatch or backoff timer still pending.
     this._hijackState.epoch++;
     clearHeartbeat(this._hijackState);
-    if (this._ro) {
-      this._ro.disconnect();
-      this._ro = null;
-    }
     if (this._hijackState.reconnectTimer) {
       clearTimeout(this._hijackState.reconnectTimer);
       this._hijackState.reconnectTimer = null;
@@ -292,14 +197,10 @@ export class UtermSessionElement extends LitElement {
   }
 
   dispose(): void {
-    this.stopTheme?.();
-    this.stopTheme = undefined;
-    this.removeTerminalAccess?.();
-    this.removeTerminalAccess = undefined;
+    this.renderer.dispose();
     if (!this._hijackState) return;
     this.disconnect();
     this._pendingApproval = null;
-    document.fonts?.removeEventListener("loadingdone", this._refitForFonts);
     if (this._activityFlashTimer) {
       clearTimeout(this._activityFlashTimer);
       this._activityFlashTimer = null;
@@ -308,7 +209,6 @@ export class UtermSessionElement extends LitElement {
       this._hijackState.term.dispose();
       this._hijackState.term = null;
     }
-    this._fitAddon = null;
     this.remove();
   }
 
@@ -316,56 +216,10 @@ export class UtermSessionElement extends LitElement {
     wsSend(this._hijackState, msg);
   }
 
-  private readonly _fit = (): void => {
-    try {
-      this._fitAddon?.fit();
-      const term = this._hijackState.term;
-      if (term && term.cols > 0 && term.rows > 0) this._resolvedConfig.onResize?.(term.cols, term.rows);
-    } catch {
-      getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: fit() failed (best-effort resize)");
-    }
-  };
-
-  /**
-   * A webfont arrived. xterm measured its cells with the fallback font and does
-   * so again only when a font option changes, so change one and put it back;
-   * otherwise the taller cells push the last rows out of the box.
-   */
-  private readonly _refitForFonts = (): void => {
-    const options = this._hijackState.term?.options;
-    if (!options) return;
-    const family = options.fontFamily;
-    options.fontFamily = "monospace";
-    options.fontFamily = family;
-    this._fit();
-  };
-
   private _ensureTerm(): XTerminal {
     if (this._hijackState.term) return this._hijackState.term;
-    // biome-ignore lint/suspicious/noExplicitAny: window global access
-    const terminalCtor = (window as any).Terminal as (new (opts: Record<string, unknown>) => XTerminal) | undefined;
-    if (!terminalCtor) throw new Error("xterm.js not loaded");
-
-    const termDiv = this.terminalElement;
-    if (!termDiv) throw new Error("terminal container not found");
-    const term = new terminalCtor({
-      convertEol: false,
-      cursorBlink: true,
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-      fontSize: 13,
-      theme: terminalColors(),
-      allowTransparency: true,
-      scrollback: 10000,
-      scrollOnUserInput: true,
-      // Without this xterm follows any URI an OSC 8 sequence names, `javascript:`
-      // included, so the far end of the terminal chooses what the page runs.
-      linkHandler: safeLinkHandler(),
-    });
+    const term = this.renderer.open(this.terminalElement, this.xterm);
     this._hijackState.term = term;
-    term.open(termDiv);
-    this.stopTheme = observeInterfaceTheme(() => { term.options.theme = terminalColors(); });
-    this.removeTerminalAccess = installTerminalAccess(termDiv, term);
-    term.focus();
 
     if (term.onScroll) {
       term.onScroll((viewportY: number) => {
@@ -378,29 +232,6 @@ export class UtermSessionElement extends LitElement {
           new CustomEvent("uterm:scroll", { bubbles: false, detail: { viewportY, rows, totalLines } }),
         );
       });
-    }
-
-    // biome-ignore lint/suspicious/noExplicitAny: window global access
-    const fitAddonGlobal = ((window as any).FitAddon ?? (globalThis as any).FitAddon) as
-      | { FitAddon: new () => FitAddonInstance }
-      | undefined;
-    if (fitAddonGlobal) {
-      this._fitAddon = new fitAddonGlobal.FitAddon();
-      term.loadAddon(this._fitAddon);
-      requestAnimationFrame(this._fit);
-      this._ro = new ResizeObserver(this._fit);
-      this._ro.observe(termDiv);
-      document.fonts?.addEventListener("loadingdone", this._refitForFonts);
-    }
-
-    // biome-ignore lint/suspicious/noExplicitAny: window global access
-    const webLinksAddonGlobal = (window as any).WebLinksAddon ?? (globalThis as any).WebLinksAddon;
-    if (webLinksAddonGlobal) {
-      try {
-        term.loadAddon(new webLinksAddonGlobal.WebLinksAddon());
-      } catch {
-        getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: WebLinksAddon failed to load (optional addon, skipping)");
-      }
     }
 
     // Forward keyboard input to WS when hijacked or in open mode.

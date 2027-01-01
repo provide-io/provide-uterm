@@ -45,6 +45,33 @@ def main() -> None:
             for tag in ("uterm-terminal", "uterm-session"):
                 if not page.evaluate("tag => Boolean(customElements.get(tag))", tag):
                     raise RuntimeError(f"Missing custom element {tag}")
+            terminal = page.locator("uterm-terminal")
+            expect(terminal.locator(".xterm-screen")).to_be_visible()
+            page.wait_for_function(
+                """() => document.querySelector('uterm-terminal').viewportText().includes('MODULE TERMINAL')"""
+            )
+            expect(terminal.locator("[data-connection-info]").first).to_have_text("120\u00d730")
+            if page.evaluate("() => !!window.Terminal || !!window.FitAddon"):
+                raise RuntimeError("Unexpected xterm globals")
+            if not page.evaluate(
+                """() => Array.from(document.querySelector('uterm-session').shadowRoot.querySelectorAll('style'))
+                    .some(style => style.textContent.includes('.xterm-screen'))"""
+            ):
+                raise RuntimeError("Missing shadow-root xterm CSS")
+            width = terminal.locator(".xterm-screen").evaluate("node => node.offsetWidth")
+            terminal.evaluate("node => { node.sizing.zoom = 1.5; node.sizing.panBy(48, 50); }")
+            page.wait_for_function(
+                """before => {
+                    const host = document.querySelector('uterm-terminal');
+                    const view = host.querySelector('.terminal-div');
+                    return view.scrollLeft > 0 && view.scrollTop > 0 &&
+                        host.querySelector('.xterm-screen').offsetWidth > before;
+                }""",
+                arg=width,
+            )
+            expect(terminal.locator("[data-connection-info]").first).to_have_text("120\u00d730")
+            terminal.evaluate("node => node.sizing.fitContainer()")
+            expect(terminal.locator("[data-connection-info]").first).not_to_have_text("120\u00d730")
             theme = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim()")
             if theme != "#010203" or errors:
                 raise RuntimeError(f"Unexpected theme {theme!r} or page errors {errors}")

@@ -31,6 +31,9 @@ import {
   terminalColors,
 } from "./terminal-themes.js";
 
+import { TerminalViewport } from "./terminal-viewport.js";
+import type { XtermRuntime } from "./xterm-runtime.js";
+
 const ACK_THROTTLE_MS = 100;
 
 interface XtermLine {
@@ -50,10 +53,11 @@ export interface XtermTerminal {
   readonly cols?: number;
   readonly rows?: number;
   options: {
-    fontSize: number;
-    theme?: Record<string, unknown>;
+    fontSize?: number;
+    theme?: object;
   };
   buffer: XtermBuffer;
+  resize(cols: number, rows: number): void;
   write(data: string): void;
   open(element: HTMLElement): void;
   focus(): void;
@@ -94,6 +98,9 @@ let instanceCount = 0;
 export class TerminalElement extends LitElement {
   @property({ type: Object }) config: TerminalConfig = {};
   @property({ type: Boolean }) connected = false;
+
+  xterm?: XtermRuntime;
+  readonly sizing = new TerminalViewport(() => this.fitWithMinCols(this.settings.cols));
 
   @state() private demo = false;
   private uid = ++instanceCount;
@@ -377,11 +384,15 @@ export class TerminalElement extends LitElement {
 
   private fitWithMinCols(minCols: number): void {
     if (this.fitAddon === null || this.term === null) return;
+    if (this.sizing.apply(this.q<HTMLElement>("terminalDiv"), this.term, this.settings.fontSize)) {
+      this.updateGeometry();
+      return;
+    }
     const proposed = this.fitAddon.proposeDimensions();
     if (!proposed || proposed.cols <= 0) return;
     // A split can shrink the type. Restore it as space returns on zoom or close.
     const scale = Math.min(proposed.cols / minCols, (proposed.rows ?? Infinity) / this.settings.rows);
-    const fitted = Math.floor(this.term.options.fontSize * scale);
+    const fitted = Math.floor((this.term.options.fontSize ?? this.settings.fontSize) * scale);
     const tiled = this.closest(".pane:not(.spotlight)") && !window.matchMedia?.("(max-width: 600px)").matches;
     const size = Math.max(tiled ? 6 : 11, Math.min(this.settings.fontSize, fitted));
     if (size !== this.term.options.fontSize) this.term.options.fontSize = size;
@@ -400,17 +411,19 @@ export class TerminalElement extends LitElement {
   }
 
   private createTerminal(): void {
-    if (window.Terminal === undefined) {
+    const Terminal = this.xterm?.Terminal ?? window.Terminal;
+    const FitAddon = this.xterm?.FitAddon ?? window.FitAddon?.FitAddon;
+    if (Terminal === undefined) {
       throw new Error("xterm.js (Terminal) not loaded — include @xterm/xterm before terminal.js");
     }
-    if (window.FitAddon === undefined) {
+    if (FitAddon === undefined) {
       throw new Error("xterm addon-fit (FitAddon) not loaded — include @xterm/addon-fit before terminal.js");
     }
 
     applyThemeClasses(this, this.settings.theme, this.settings);
     this.refreshColors();
 
-    this.term = new window.Terminal({
+    this.term = new Terminal({
       theme: terminalColors(this.settings.followInterface ? interfaceBackground() : this.settings.termBg),
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: this.settings.fontSize,
@@ -426,8 +439,9 @@ export class TerminalElement extends LitElement {
     const terminalDiv = this.q<HTMLElement>("terminalDiv");
     this.term.open(terminalDiv);
     this.removeTerminalAccess = installTerminalAccess(terminalDiv, this.term);
-    this.fitAddon = new window.FitAddon.FitAddon();
+    this.fitAddon = new FitAddon();
     this.term.loadAddon(this.fitAddon);
+    this.sizing.apply(terminalDiv, this.term, this.settings.fontSize);
     requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols));
 
     this.resizeObserver?.disconnect();
@@ -732,6 +746,7 @@ export class TerminalElement extends LitElement {
     this.disconnect();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.sizing.detach();
     this.term?.dispose();
     this.term = null;
     this.fitAddon = null;
