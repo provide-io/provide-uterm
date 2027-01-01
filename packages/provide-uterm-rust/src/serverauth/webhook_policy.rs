@@ -331,7 +331,7 @@ mod tests {
             let gate = output_gate_from_config(&config, &clock).ok_or("missing gate")?;
             let rules = gate.get_redaction_rules(&PolicyContext::default()).await?;
             assert_eq!(rules, default_rules());
-            assert!(!rules.is_empty());
+            assert_ne!(rules, Vec::<RedactionRule>::new());
         }
         Ok(())
     }

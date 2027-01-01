@@ -310,3 +310,17 @@ func TestExternalSession(t *testing.T) {
 		t.Fatal("still connected")
 	}
 }
+
+func TestExternalSessionRestrictsAlreadyConnectedWorker(t *testing.T) {
+	r, h := hubLinkedRegistry(t)
+	const id = "outside"
+	attached := hub.NewWorkerTermState()
+	attached.WorkerWS, attached.InputMode = stubWorkerWS{}, "open"
+	h.Registry.Put(id, attached)
+	if _, err := r.CreateSession(t.Context(), map[string]any{"session_id": id, "connector_type": "external"}); err != nil {
+		t.Fatal(err)
+	}
+	if attached.InputMode != "hijack" {
+		t.Fatalf("existing worker mode = %q, want hijack", attached.InputMode)
+	}
+}
