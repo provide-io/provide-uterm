@@ -81,6 +81,15 @@ browser can return `401` even when the health check succeeds. The default
 loopback server uses `dev_token` and writes a local credential to
 `~/.cache/uterm/dev_token`. Keep it private. Press **Ctrl+C** to stop the server.
 
+Leave the server running. In a second terminal in the same checkout, sign in
+and open the dashboard with a one-time link.
+
+```bash
+uv run --frozen uterm open --url http://127.0.0.1:27780
+```
+
+Add `--no-browser` to print the link instead. Keep the link private.
+
 Once signed in, open **ushell** and try `/nick Ada` followed by
 `/say hello`. Press Enter after each command. Choose the session name to
 switch sessions or open it in **Panels**. Use the magnifying glass to find
@@ -372,6 +381,11 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | `open [--url URL] [--no-browser]` | Sign in to the local dashboard with a one-time ticket |
 | `mcp-config [--url URL] [--role ROLE]` | Print an MCP host configuration for `uterm-mcp` with the viewer role by default |
 
+Run `uterm --version` or `uterm -V` to identify the local CLI, for example
+`uterm 0.7.0 (Rust)`. The npm command is `uterm-ts --version`. This identifies
+the executable you ran. A remote server can use another language or version.
+Use `doctor --json` for runtime and server package details.
+
 With the server running locally, use `uterm open` in another terminal. It reads the
 local development token, requests a ticket from the loopback server and opens
 the dashboard in your browser. Use `--no-browser` to print the link for manual
@@ -396,16 +410,29 @@ installation, sign-in and creating a session.
 
 ### Embed a terminal in FastAPI
 
+After building the frontend in [Quick start](#quick-start), save this local
+echo example as `example.py`. It accepts unauthenticated connections, so keep
+it on loopback and use sample text only.
+
 ```python
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from provide.uterm.fastapi_utils import mount_terminal_ui
 
 app = FastAPI()
-mount_terminal_ui(app)  # serves at /terminal
+mount_terminal_ui(app)
+
+
+@app.websocket("/ws/raw/demo/term")
+async def echo(ws: WebSocket):
+    await ws.accept()
+    async for text in ws.iter_text():
+        await ws.send_text(text)
 ```
 
-This mounts the browser assets. Your application still needs a WebSocket
-endpoint that connects the browser to a terminal session.
+Run `uv run --frozen uvicorn example:app --host 127.0.0.1 --port 0`.
+Append `/terminal/terminal.html` to the address Uvicorn prints. Type a few
+characters to see them echoed over the page’s default WebSocket connection.
+Press **Ctrl+C** in the server terminal to stop the example.
 
 <details>
 <summary>Customize the React application or use web components</summary>

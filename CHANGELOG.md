@@ -25,6 +25,9 @@ Release candidate prepared on this date. Publication is pending.
 
 ### Changed
 
+- All five CLIs print the local package version and language with
+  `--version` or `-V`, for example `uterm 0.7.0 (Rust)`. Use
+  `uterm-ts --version` for the npm command.
 - Dashboard filters and replay position can be shared in links. Input
   history clears when control is lost or the session disconnects.
 - Browser controls distinguish viewing from operating a session. The
@@ -34,6 +37,9 @@ Release candidate prepared on this date. Publication is pending.
 
 ### Fixed
 
+- Inspect keeps a paused request and unsent edits visible if a disconnected
+  socket prevents sending an action. Retry manually after reconnecting.
+- C# reports its package version in diagnostics and server defaults.
 - The standalone manager honors `--log-level` in Rust, Python, TypeScript,
   Go and C#. Embedded managers preserve the host's logging configuration.
 - The Windows C# SSH gateway now handles rejected peer keys consistently
