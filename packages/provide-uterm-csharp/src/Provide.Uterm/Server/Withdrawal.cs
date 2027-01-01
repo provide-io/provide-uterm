@@ -202,7 +202,7 @@ internal interface IJudge
     bool CutOff(Visit visit);
 
     /// <summary>In how many seconds a link, key or sign-in of it expires; infinity if none does.</summary>
-    double GoodForSeconds(Visit visit);
+    double GoodForSeconds(Visit visit, double? checkedAt = null);
 
     /// <summary>
     /// How it ends, if it does. Throws <see cref="NoAnswerException"/>, or whatever else kept
@@ -339,6 +339,7 @@ internal sealed class Visits(IJudge judge, IClock clock, Action<string, string> 
     {
         // Before anybody is asked: what changes meanwhile is asked about again.
         visit.ForgetChange();
+        var checkedAt = clock.Wall();
         End? end;
         try
         {
@@ -358,6 +359,6 @@ internal sealed class Visits(IJudge judge, IClock clock, Action<string, string> 
             log("info", $"withdrawal_ended session_id={visit.SessionId} door={visit.Door} code={end.Code}");
         }
 
-        return UntilNext(visit, RecheckSeconds);
+        return Math.Min(RecheckSeconds, judge.GoodForSeconds(visit, checkedAt));
     }
 }

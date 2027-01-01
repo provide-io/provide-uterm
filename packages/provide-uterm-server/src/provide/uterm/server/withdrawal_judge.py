@@ -107,7 +107,7 @@ class SessionJudge:
         self._definition = definition
         self._tunnel_tokens = tunnel_tokens
         self._api_keys = api_keys
-        self._clock = clock
+        self.wall_time = clock
         self._room = asyncio.Semaphore(_AT_ONCE)
 
     # -- what is known here ------------------------------------------------
@@ -120,19 +120,20 @@ class SessionJudge:
         if visit.door == AGENT:
             return not _is_the(visit.state[AGENT_TOKEN], "worker", self._tunnel_tokens.get(visit.session_id, {}))
         left = self._left(visit)
-        return left.link_gone or left.key_gone or self._sign_in_expiry(visit) <= self._clock()
+        return left.link_gone or left.key_gone or self._sign_in_expiry(visit) <= self.wall_time()
 
     def cut_off(self, visit: Visit) -> bool:
         principal = None if visit.door == AGENT else self._principal(visit)
         return principal is not None and self._authz.share_viewer_revoked(principal, visit.session_id)
 
-    def good_for_s(self, visit: Visit) -> float:
-        """What has expired already is not counted: it was judged by."""
+    def good_for_s(self, visit: Visit, since_s: float | None = None) -> float:
+        """Only deadlines past at the start of the check have already been considered."""
         if visit.door == AGENT:
             return math.inf
-        now = self._clock()
+        now = self.wall_time()
         ends = (math.inf, self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit))
-        return min(end - now for end in ends if end > now)
+        checked_through = now if since_s is None else since_s
+        return max(0.0, min(end for end in ends if end > checked_through) - now)
 
     @staticmethod
     def _principal(visit: Visit) -> Principal | None:
@@ -166,7 +167,7 @@ class SessionJudge:
         return math.inf if key.expires_at is None else key.expires_at
 
     def _left(self, visit: Visit) -> _Left:
-        principal, now = self._principal(visit), self._clock()
+        principal, now = self._principal(visit), self.wall_time()
         if principal is None:
             return _Left(None)
         link_gone, key_gone = self._link_expiry(visit) <= now, self._key_expiry(visit) <= now
@@ -187,7 +188,7 @@ class SessionJudge:
         left = self._left(visit)
         if self.cut_off(visit):
             return LINK_ENDED
-        if self._sign_in_expiry(visit) <= self._clock():
+        if self._sign_in_expiry(visit) <= self.wall_time():
             return SIGNED_OUT
         ended = LINK_ENDED if left.link_gone else CHANGED
         if left.principal is None:

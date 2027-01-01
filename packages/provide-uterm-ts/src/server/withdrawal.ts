@@ -202,8 +202,10 @@ export interface Judge {
   lost(visit: Visit): boolean;
   /** Whether `visit` is a viewer's of the session whose tokens were revoked. */
   cutOff(visit: Visit): boolean;
-  /** In how many seconds something of `visit` expires; infinity if nothing does. */
-  goodForS(visit: Visit): number;
+  /** Wall seconds on the same clock as the expiry times. */
+  wallNow(): number;
+  /** Seconds until the first expiry after the check began; zero if it happened during the check. */
+  goodForS(visit: Visit, startedS?: number): number;
   /**
    * How `visit` ends, if it does.
    *
@@ -330,8 +332,8 @@ export class Visits {
     return this.of(sessionId).filter((visit) => this.#judge.cutOff(visit) && visit.finish(LINK_ENDED)).length;
   }
 
-  #untilNext(visit: Visit, pauseS: number): number {
-    return Math.min(pauseS, this.#judge.goodForS(visit));
+  #untilNext(visit: Visit, pauseS: number, startedS?: number): number {
+    return Math.min(pauseS, this.#judge.goodForS(visit, startedS));
   }
 
   async #watch(visit: Visit, patience: Patience, firstWaitS: number): Promise<void> {
@@ -354,6 +356,7 @@ export class Visits {
     const about = { session_id: visit.sessionId, door: visit.door };
     // Before anybody is asked: what changes meanwhile is asked about again.
     visit.isChanged = false;
+    const startedS = this.#judge.wallNow();
     let end: End | undefined;
     try {
       end = await this.#judge.judge(visit);
@@ -372,6 +375,6 @@ export class Visits {
     if (end !== undefined && visit.finish(end)) {
       this.#logger.info({ ...about, code: end.code }, "withdrawal_ended");
     }
-    return this.#untilNext(visit, RECHECK_EVERY_S);
+    return this.#untilNext(visit, RECHECK_EVERY_S, startedS);
   }
 }

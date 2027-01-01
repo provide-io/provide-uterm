@@ -187,9 +187,30 @@ public sealed class OpenDoorsTests
 
         public bool CutOff(Visit visit) => false;
 
-        public double GoodForSeconds(Visit visit) => 0.02;
+        public double GoodForSeconds(Visit visit, double? checkedAt = null) => 0.02;
 
         public Task<End?> JudgeAsync(Visit visit) => Task.FromResult(Verdict());
+    }
+
+    [Fact]
+    public void A_deadline_crossed_during_a_check_requires_an_immediate_recheck()
+    {
+        foreach (var row in SecurityCorpus.Golden(WithdrawnGoldenTests.Corpus, "expiry_during_check").EnumerateArray())
+        {
+            var started = row.GetProperty("started_s").GetDouble();
+            var clock = new ManualClock(started);
+            var judge = new SessionJudge(new AuthorizationService(), _ => null, (_, _) => default, new(), new(), clock);
+            var visit = new Visit("s", Door.Reader)
+            {
+                Grounds = new()
+                {
+                    Principal = new() { SubjectId = "alice", SignedInUntil = row.GetProperty("expires_s").GetDouble() },
+                },
+            };
+            clock.SetWall(row.GetProperty("finished_s").GetDouble());
+            var wait = Math.Min(Visits.RecheckSeconds, judge.GoodForSeconds(visit, started));
+            Assert.Equal(row.GetProperty("wait_s").GetDouble(), wait);
+        }
     }
 
     [Fact]

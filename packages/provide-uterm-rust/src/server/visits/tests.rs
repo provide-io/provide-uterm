@@ -502,7 +502,7 @@ async fn agents_golden() {
         });
         assert_eq!(judge.let_in(&agent), is_own);
         assert!(!judge.cut_off(&agent));
-        assert!(judge.good_for_s(&agent).is_infinite());
+        assert!(judge.good_for_s(&agent, NOW).is_infinite());
         // Revoked, there is no record of them; whoever came with the token for
         // every worker would be let in still.
         let kept = &row["tokens"];
@@ -559,6 +559,23 @@ async fn forgotten_golden() {
         sweep_once(&state);
         let ended = ends.is_some_and(|ends| ends < 0.0);
         assert_eq!(state.tunnels.get_token("s1").is_none(), ended, "{row}");
+    }
+}
+
+#[test]
+fn expiry_during_check_golden() {
+    let corpus = corpus();
+    let world = World::new(&corpus, "public", &Value::Null);
+    for row in rows(&corpus, "expiry_during_check", 6) {
+        let started = row["started_s"].as_f64().unwrap();
+        world.clock.set_wall(started);
+        let mut principal = Principal::new("alice", []);
+        principal.signed_in_until = row["expires_s"].as_f64();
+        let visit = Visit::new(0, "s1", Door::Reader, Who::default(), None);
+        visit.note(|who| who.principal = Some(Arc::new(principal)));
+        world.clock.set_wall(row["finished_s"].as_f64().unwrap());
+        let wait = sooner(RECHECK_EVERY, world.judge.good_for_s(&visit, started));
+        assert_eq!(wait.as_secs(), row["wait_s"].as_u64().unwrap(), "{row}");
     }
 }
 

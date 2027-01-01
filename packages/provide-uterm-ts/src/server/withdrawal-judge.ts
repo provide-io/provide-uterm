@@ -99,13 +99,18 @@ export class SessionJudge implements Judge {
     return this.#sources.authorization.revocations.revoked(visitor.principal, sessionId);
   }
 
-  /** What has expired already is not counted: it was judged by. An agent stays when its token runs out. */
-  goodForS(visit: Visit): number {
+  wallNow(): number {
+    return this.#sources.now();
+  }
+
+  /** The decision already covers expiries at or before its start. Later ones still need a check. */
+  goodForS(visit: Visit, startedS?: number): number {
     const now = this.#sources.now();
+    const checkedThrough = startedS ?? now;
     const ends = [this.#linkGoodUntil(visit), this.#keyGoodUntil(visit), signInGoodUntil(visit)].filter(
-      (end) => end > now,
+      (end) => end > checkedThrough,
     );
-    return Math.min(...ends) - now;
+    return Math.max(0, Math.min(...ends) - now);
   }
 
   #linkGoodUntil({ visitor, sessionId }: Visit): number {

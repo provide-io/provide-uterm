@@ -1,6 +1,14 @@
 {
  "generator": "packages/provide-uterm-ts/testdata/gen_withdrawn_golden.py",
  "every_s": 60.0,
+ "expiry_during_check": [
+  {"started_s": 100, "finished_s": 102, "expires_s": 101, "wait_s": 0},
+  {"started_s": 100, "finished_s": 102, "expires_s": 102, "wait_s": 0},
+  {"started_s": 100, "finished_s": 102, "expires_s": 103, "wait_s": 1},
+  {"started_s": 100, "finished_s": 102, "expires_s": 100, "wait_s": 60},
+  {"started_s": 100, "finished_s": 102, "expires_s": 99, "wait_s": 60},
+  {"started_s": 100, "finished_s": 102, "expires_s": 200, "wait_s": 60}
+ ],
  "patience": [
   {"name": "silence", "steps": [{"at": 0, "again_in_s": 1.0}, {"at": 1, "again_in_s": 2.0}, {"at": 3, "again_in_s": 4.0}, {"at": 7, "again_in_s": 8.0}, {"at": 15, "again_in_s": 16.0}, {"at": 31, "again_in_s": 32.0}, {"at": 63, "again_in_s": 60.0}, {"at": 123, "again_in_s": 60.0}, {"at": 183, "again_in_s": 60.0}, {"at": 243, "again_in_s": 57.0}, {"at": 300, "again_in_s": null}]},
   {"name": "an answer lets it begin anew", "steps": [{"at": 0, "again_in_s": 1.0}, {"at": 1, "again_in_s": 2.0}, {"at": 3, "again_in_s": 4.0}, {"answered": true}, {"at": 7, "again_in_s": 1.0}, {"at": 8, "again_in_s": 2.0}]},

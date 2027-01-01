@@ -17,7 +17,9 @@ from provide.uterm.server.withdrawal import Visits
 
 
 async def test_a_change_is_looked_at_before_the_next_is_waited_for() -> None:
-    judge = mock.Mock(good_for_s=lambda _visit: math.inf, lost=lambda _visit: False, cut_off=lambda _visit: False)
+    judge = mock.Mock(
+        good_for_s=lambda _visit, _since_s=None: math.inf, lost=lambda _visit: False, cut_off=lambda _visit: False
+    )
     judge.judge = mock.AsyncMock(return_value=None)
     visits = Visits(judge)
     visit = visits.open("s1", "terminal", {})
