@@ -15,13 +15,17 @@ The handler must:
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from provide.uterm.bridge.contracts import MAX_PROTOCOL_VERSION
 from provide.uterm.client import connect_test_ws
+from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.worker_link import TermBridge
 
 
 def _make_app() -> tuple[FastAPI, TermHub]:
@@ -148,3 +152,25 @@ class TestBrowserHelloAdvertisesRange:
                 assert proto["selected"] == 1
                 assert proto["server_min"] == 1
                 assert proto["server_max"] == MAX_PROTOCOL_VERSION
+
+
+@pytest.mark.parametrize("announce", [True, False])
+async def test_exclusive_bridge_announces_before_streaming(monkeypatch: pytest.MonkeyPatch, announce: bool) -> None:
+    bridge = TermBridge(Mock(), "worker", "http://localhost", announce_hijack=announce)
+    ws = AsyncMock()
+
+    async def send(socket: AsyncMock) -> None:
+        assert socket.send.await_count == int(announce)
+
+    monkeypatch.setattr(bridge, "_send_loop", send)
+    monkeypatch.setattr(bridge, "_recv_loop", AsyncMock())
+    await bridge._handle_connection(ws)
+    if not announce:
+        ws.send.assert_not_awaited()
+        return
+    ws.send.assert_awaited_once()
+    (frame,) = ControlFrameDecoder().feed(ws.send.await_args.args[0])
+    assert isinstance(frame, ControlChunk)
+    assert frame.control["type"] == "worker_hello"
+    assert frame.control["input_mode"] == "hijack"
+    assert frame.control["protocol"]["preferred"] >= 1

@@ -53,3 +53,20 @@ test("output decisions coalesce, isolate roles, expire and cap completed answers
     vi.useRealTimers();
   }
 });
+
+test("retains all in-flight output decisions and falls back locally at capacity", async () => {
+  const ask = vi.spyOn(PolicyWebhook.prototype, "ask").mockResolvedValue({ rules: [] });
+  try {
+    const decide = configuredOutputPolicy({
+      governance: { output_policy: "webhook", output_policy_webhook_url: "https://policy.example/output" },
+      security: {},
+    });
+    if (!decide) throw new Error("missing gate");
+    const pending = Array.from({ length: 256 }, (_, i) => decide({ workerId: String(i), role: "viewer" }));
+    expect((await decide({ workerId: "overflow", role: "viewer" })).length).toBeGreaterThan(0);
+    expect(ask).toHaveBeenCalledTimes(256);
+    await Promise.all(pending);
+  } finally {
+    ask.mockRestore();
+  }
+});
