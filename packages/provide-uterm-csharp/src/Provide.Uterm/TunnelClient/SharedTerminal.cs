@@ -61,6 +61,8 @@ internal sealed class SpawnedTerminal : ISharedTerminal
 
     public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct) => _program.WriteAsync(data, ct).AsTask();
 
+    internal int? ExitCode => _program.ExitCode;
+
     public void HangUp() => _program.HangUp();
 
     internal void Resize(int cols, int rows) => _program.Resize(cols, rows);

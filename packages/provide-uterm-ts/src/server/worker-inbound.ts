@@ -129,7 +129,11 @@ function cursorOf(message: Record<string, unknown>): Record<string, number> | nu
  * gets a usable number rather than poisoning every client that draws the
  * screen, and why anything not named here goes no further.
  */
-export function workerSnapshotFrame(message: Record<string, unknown>, now: number): Record<string, unknown> {
+export function workerSnapshotFrame(
+  message: Record<string, unknown>,
+  now: number,
+  includeRepaint = true,
+): Record<string, unknown> {
   const { prompt_detected: prompt = null, raw_tail: rawTail = null } = message;
   if (prompt !== null && !isRecord(prompt)) {
     throw new InvalidWorkerFrameError("prompt_detected: not an object");
@@ -153,14 +157,17 @@ export function workerSnapshotFrame(message: Record<string, unknown>, now: numbe
     bytesRead: optionalInt(message.bytes_read),
     ts: safeFloat(message.ts, now),
   });
+  if (includeRepaint && typeof message.ansi_repaint === "string")
+    Object.assign(frame, { ansi_repaint: message.ansi_repaint });
   return sendable(frame as unknown as Record<string, unknown>);
 }
 
 /** Output of the terminal: to every browser, and into the events. */
-export async function acceptWorkerOutput({ hub, workerId, now }: WorkerSource, data: string): Promise<void> {
+export async function acceptWorkerOutput({ hub, workerId, now, socket }: WorkerSource, data: string): Promise<void> {
   hub.store.touchActivity(workerId);
   await hub.router.broadcast(workerId, makeTermFrame(data, { ts: now }) as unknown as Record<string, unknown>);
   await hub.appendEvent(workerId, "term", { data });
+  await hub.externalRecording?.output(workerId, socket, { type: "term", data });
 }
 
 function mismatch({ min, max }: ProtocolRange): ProtocolMismatch {
@@ -209,7 +216,8 @@ export async function acceptWorkerFrame(
     case "worker_hello":
       return acceptHello(source, message);
     case "snapshot": {
-      const screen = workerSnapshotFrame(message, now);
+      const screen = workerSnapshotFrame(message, now, hub.outputRules === undefined);
+      await hub.externalRecording?.output(workerId, socket, screen);
       if (isForThoseWhoWait(message.req_id)) {
         await hub.showThoseWhoWait(workerId, screen, socket);
       } else {

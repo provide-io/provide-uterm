@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from provide.uterm._worker_socket import owner_path, recover, remove_same
 from provide.uterm.emulator import TerminalEmulator
+from provide.uterm.overlay import LocalOverlay
 from provide.uterm.server.bridge.worker_link import TermBridge
 
 if TYPE_CHECKING:
@@ -70,6 +71,81 @@ def _filtered(fn: Callable[[str], str], text: str) -> bytes:
     return b""
 
 
+class LocalAttachment:
+    """Translate split local socket frames into display bytes and prompt replies."""
+
+    def __init__(self) -> None:
+        self._pending = b""
+        self._overlay: LocalOverlay | None = None
+        self._id = 0
+        self._replied = False
+
+    def display(self, data: bytes) -> bytes:
+        """Decode terminal output and draw any prompt without exposing protocol frames."""
+        data = self._pending + data
+        self._pending = b""
+        output = bytearray()
+        i = 0
+        while (at := data.find(b"\x1d", i)) >= 0:
+            output.extend(data[i:at])
+            i = at
+            if len(data) - i < 2:
+                break
+            op = data[i + 1]
+            if op == 0x1D:
+                output.append(op)
+                i += 2
+                continue
+            if op not in (0x45, 0x50):
+                raise ValueError("invalid local frame")
+            if len(data) - i < 6:
+                break
+            number = struct.unpack_from("!I", data, i + 2)[0]
+            if op == 0x45:
+                if self._overlay is None or number != self._id:
+                    raise ValueError("invalid local prompt end")
+                self.close()
+                i += 6
+                continue
+            if len(data) - i < 10:
+                break
+            cols, length = struct.unpack_from("!HH", data, i + 6)
+            if self._overlay is not None or not 2 <= cols <= 512 or not 1 <= length <= 2048:
+                raise ValueError("invalid local prompt")
+            if len(data) - i < 10 + length:
+                break
+            self._overlay = LocalOverlay(data[i + 10 : i + 10 + length].decode(), cols)
+            self._id = number
+            self._replied = False
+            output.extend(self._overlay.draw().encode())
+            i += 10 + length
+        else:
+            output.extend(data[i:])
+            return bytes(output)
+        self._pending = data[i:]
+        return bytes(output)
+
+    def reply(self, keys: bytes) -> bytes | None:
+        """Return None for regular input, otherwise consume the whole read and return any reply."""
+        if self._overlay is None:
+            return None
+        if self._replied:
+            return b""
+        event = self._overlay.feed(keys)
+        if event.kind == "pending":
+            return b""
+        self._replied = True
+        key = (event.key or "").encode()
+        return b"\x1dK" + struct.pack("!IB", self._id, len(key)) + key
+
+    def close(self) -> None:
+        """Discard overlay state on prompt end or disconnect."""
+        if self._overlay:
+            self._overlay.restore("")
+            self._overlay = None
+        self._pending = b""
+
+
 class _RemoteSession:
     """Expose only the filtered emulator to the hub's snapshot responder."""
 
@@ -96,6 +172,7 @@ class PersistentWorker:
         cwd: str | Path | None = None,
         env: Mapping[str, str] | None = None,
         remote_filter: Callable[[str], str] | None = None,
+        on_attachment: Callable[[bool], None] | None = None,
     ) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", worker_id):
             raise ValueError("invalid worker id")
@@ -131,6 +208,10 @@ class PersistentWorker:
         self._stop = asyncio.Event()
         self._done = asyncio.Event()
         self._remote_filter = remote_filter
+        self._on_attachment = on_attachment
+        self._prompt: tuple[int, LocalOverlay, asyncio.Future[str | None]] | None = None
+        self._prompt_id = 0
+        self.exit_code: int | None = None
         self._command = command.copy()
         self._pty: SpawnedPty | None = None
         self._started = False
@@ -161,6 +242,69 @@ class PersistentWorker:
     def snapshot(self) -> dict[str, Any]:
         """Return the local screen independently of any attached client."""
         return self.emulator.get_snapshot()
+
+    @staticmethod
+    def _paint(screen: TerminalEmulator) -> str:
+        return (
+            "\x1b[2J\x1b[0m\x1b[?6l\x1b[r\x1b[4l\x1b[?7h\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l"
+            "\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[H" + screen.ansi_screen().replace("\n", "\r\n")
+        )
+
+    def remote_repaint(self) -> str:
+        """A full ANSI redraw from the remote, possibly filtered, screen."""
+        return self._paint(self.session.emulator)
+
+    def _repaint(self) -> bytes:
+        return self._paint(self.emulator).encode().replace(b"\x1d", b"\x1d\x1d")
+
+    def _notify(self, attached: bool) -> None:
+        if self._on_attachment:
+            try:
+                self._on_attachment(attached)
+            except Exception as exc:
+                asyncio.get_running_loop().call_exception_handler(
+                    {"message": "worker attachment callback failed", "exception": exc}
+                )
+
+    async def prompt(self, label: str, timeout: float = 10.0) -> str | None:
+        """Ask only the local viewer. Timeout, cancellation by the viewer or detach yields None."""
+        if not 0 < timeout <= 86400:
+            raise ValueError("invalid prompt timeout")
+        cols = self.emulator.cols
+        overlay = LocalOverlay(label, cols)
+        if not self.attached or self._active is None:
+            return None
+        if self._prompt is not None:
+            raise RuntimeError("a local prompt is already pending")
+        self._prompt_id = (self._prompt_id + 1) & 0xFFFFFFFF
+        result: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+        pending = self._prompt_id, overlay, result
+        self._prompt = pending
+        try:
+            data = label.encode()
+            self._active.write(b"\x1dP" + struct.pack("!IHH", self._prompt_id, cols, len(data)) + data)
+            return await asyncio.wait_for(result, timeout)
+        except TimeoutError:
+            return None
+        finally:
+            if self._prompt is pending:
+                self._finish_prompt(None)
+
+    def _finish_prompt(self, key: str | None) -> None:
+        if self._prompt is None:
+            return
+        number, overlay, result = self._prompt
+        self._prompt = None
+        overlay.cancel()
+        if not result.done():
+            result.set_result(key)
+        if self._active and not self._active.is_closing():
+            self._active.write(b"\x1dE" + struct.pack("!I", number) + self._repaint())
+
+    def _reply(self, number: int, data: bytes) -> None:
+        if self._prompt is not None and self._prompt[0] == number:
+            key = self._prompt[1].feed(data).key
+            self._finish_prompt(key if key and key.encode() == data else None)
 
     async def shutdown(self) -> None:
         """Stop the PTY and wait for the worker's socket cleanup."""
@@ -208,22 +352,33 @@ class PersistentWorker:
             return
         self._active = writer
         try:
-            repaint = self.emulator.ansi_screen().replace("\n", "\r\n")
-            writer.write(("\x1b[2J\x1b[H" + repaint).encode())
+            writer.write(self._repaint())
+            self._notify(True)
             await writer.drain()
             pending = b""
             while data := await reader.read(4096):
                 pending += data
                 start = 0
                 while (i := pending.find(b"\x1d", start)) >= 0:
-                    if i > start:
+                    if i > start and self._prompt is None:
                         await self._write(pending[start:i])
                     start = i
                     if len(pending) - i < 2:
                         break
                     if pending[i + 1] == 0x1D:
-                        await self._write(b"\x1d")
+                        if self._prompt is None:
+                            await self._write(b"\x1d")
                         start += 2
+                    elif pending[i + 1] == 0x4B:
+                        if len(pending) - i < 7:
+                            break
+                        number, length = struct.unpack_from("!IB", pending, i + 2)
+                        if length > 4:
+                            return
+                        if len(pending) - i < 7 + length:
+                            break
+                        self._reply(number, pending[i + 7 : i + 7 + length])
+                        start += 7 + length
                     elif pending[i + 1] == 0x52:
                         if len(pending) - i < 6:
                             break
@@ -232,7 +387,7 @@ class PersistentWorker:
                     else:
                         return
                 else:
-                    if start < len(pending):
+                    if start < len(pending) and self._prompt is None:
                         await self._write(pending[start:])
                     start = len(pending)
                 pending = pending[start:]
@@ -241,6 +396,8 @@ class PersistentWorker:
         finally:
             self._active = None
             writer.close()
+            self._finish_prompt(None)
+            self._notify(False)
 
     async def _output(self, pty: SpawnedPty) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -262,11 +419,11 @@ class PersistentWorker:
                     if self._watch:
                         self._watch(self.session.emulator.get_snapshot(), raw)
             local = self._active
-            if local and not local.is_closing():
+            if local and not local.is_closing() and self._prompt is None:
                 if local.transport.get_write_buffer_size() >= 524288:
                     local.transport.abort()
                 else:
-                    local.write(data)
+                    local.write(data.replace(b"\x1d", b"\x1d\x1d"))
 
     async def run(self) -> None:
         """Serve one PTY until EOF or cancellation. Recover only a marked worker socket left after a crash."""
@@ -319,6 +476,7 @@ class PersistentWorker:
                     self._active.close()
                 if self._pty:
                     self._pty.close()
+                    self.exit_code = self._pty.exit_code
                     self._pty = None
                 remove_same(self._path, original)
                 remove_same(marker, original)

@@ -36,6 +36,9 @@ func redactFrameFields(msg map[string]any, r *StreamRedactor) map[string]any {
 		return out
 	case "snapshot":
 		out := copyMap(msg)
+		// An ANSI repaint can express a second copy of the screen using
+		// cursor motion. Only the plain screen belongs in redacted frames.
+		delete(out, "ansi_repaint")
 		out["screen"] = r.Redact(str(msg["screen"]))
 		if rawTail, ok := msg["raw_tail"].(string); ok {
 			out["raw_tail"] = r.Redact(rawTail)

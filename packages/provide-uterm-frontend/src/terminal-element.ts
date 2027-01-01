@@ -8,7 +8,7 @@ import { property, state } from "lit/decorators.js";
 import { ConnectionEvents, closeInfo } from "./connection-events.js";
 import { demoInput, editDemo, isDemo } from "./demo-input.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
-import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
+import { paintSnapshot } from "./snapshot-paint.js";
 import { whenClosed } from "./socket-refusal.js";
 import { installTerminalAccess } from "./terminal-access.js";
 import { safeLinkHandler } from "./terminal-links.js";
@@ -278,7 +278,9 @@ export class TerminalElement extends LitElement {
         event.stopPropagation();
         togglePanel(false);
       } else if (event.key === "Tab") {
-        const last = this.q<HTMLDetailsElement>("appearance").open ? this.q<HTMLInputElement>("fxGlow") : this.q<HTMLElement>("advanced");
+        const last = this.q<HTMLDetailsElement>("appearance").open
+          ? this.q<HTMLInputElement>("fxGlow")
+          : this.q<HTMLElement>("advanced");
         if (event.target === (event.shiftKey ? done : last)) {
           event.preventDefault();
           (event.shiftKey ? last : done).focus();
@@ -612,10 +614,7 @@ export class TerminalElement extends LitElement {
           this.demo = isDemo(msg.prompt_detected, screen);
           // Soft reset + home, then paint screen (same as session-element),
           // then put the cursor where the live stream resumes from.
-          this.writeData(SNAPSHOT_PREAMBLE);
-          this.writeData(snapshotRows(screen));
-          const restore = snapshotCursorRestore(screen, msg.cursor);
-          if (restore) this.writeData(restore);
+          paintSnapshot((text) => this.writeData(text), screen, msg.cursor, msg.ansi_repaint);
         } else if (["presence_sync", "presence_update", "presence_leave", "control_transfer"].includes(mtype)) {
           this.config.onPresenceMessage?.(msg);
         }

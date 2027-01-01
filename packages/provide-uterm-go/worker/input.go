@@ -16,9 +16,9 @@ import (
 
 const record byte = 0x1d
 
-// At most one partial resize record survives between socket reads.
+// At most one partial control record survives between socket reads.
 type localInput struct {
-	record [6]byte
+	record [11]byte
 	used   int
 }
 
@@ -27,7 +27,7 @@ func (l *localInput) feed(ctx context.Context, t *terminal, p []byte) error {
 		if l.used == 0 {
 			data, _, found := bytes.Cut(p, []byte{record})
 			if len(data) > 0 {
-				if err := t.Send(ctx, string(data)); err != nil {
+				if err := t.localData(ctx, data); err != nil {
 					return err
 				}
 			}
@@ -46,20 +46,37 @@ func (l *localInput) feed(ctx context.Context, t *terminal, p []byte) error {
 			switch l.record[1] {
 			case record:
 				l.used = 0
-				if err := t.Send(ctx, string(record)); err != nil {
+				if err := t.localData(ctx, []byte{record}); err != nil {
 					return err
 				}
-			case 'R':
-			// Wait for both dimensions, even across short reads.
+			case 'R', 'K':
+			// Wait for the entire record, even across short reads.
 			default:
 				return errors.New("worker: invalid local control record")
 			}
-		case len(l.record):
+		case 6:
+			if l.record[1] != 'R' {
+				continue
+			}
 			l.used = 0
 			cols := int(binary.BigEndian.Uint16(l.record[2:4]))
 			rows := int(binary.BigEndian.Uint16(l.record[4:]))
 			if err := t.SetSize(ctx, cols, rows); err != nil {
 				return err
+			}
+		default:
+			if l.used < 7 {
+				continue
+			}
+			n := int(l.record[6])
+			if n > 4 {
+				return errors.New("worker: invalid prompt key length")
+			}
+			if l.used == 7+n {
+				l.used = 0
+				if err := t.answer(binary.BigEndian.Uint32(l.record[2:6]), l.record[7:7+n]); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -84,6 +101,9 @@ func (a *attachment) Resize(cols, rows int) error {
 func (a *attachment) Write(p []byte) (int, error) {
 	a.write.Lock()
 	defer a.write.Unlock()
+	if a.prompt != nil {
+		return a.reply(p)
+	}
 	sent := 0
 	for len(p) > 0 {
 		prefix, _, found := bytes.Cut(p, []byte{record})

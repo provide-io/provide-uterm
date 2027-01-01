@@ -112,6 +112,7 @@ struct Process {
 
 /// A child process running in a new PTY.
 pub struct SpawnedPty {
+    exit: Mutex<Option<u32>>,
     process: Mutex<Option<Process>>,
     writer: SharedWriter,
     program: String,
@@ -152,6 +153,9 @@ fn let_go_after(child: Option<u32>, far_end: &FarEnd) {
 }
 
 impl SpawnedPty {
+    pub(crate) fn exit_code(&self) -> Option<u32> {
+        *lock(&self.exit)
+    }
     /// Runs `command` in the current directory; an empty command runs
     /// `$SHELL`, or `/bin/sh`.
     ///
@@ -215,6 +219,7 @@ impl SpawnedPty {
             .name("uterm-pty".to_owned())
             .spawn(move || let_go_after(pid, &far_end))?;
         Ok(Self {
+            exit: Mutex::new(None),
             process: Mutex::new(Some(Process {
                 master: pair.master,
                 child,
@@ -293,16 +298,19 @@ impl PtySource for SpawnedPty {
         let Some(mut process) = lock(&self.process).take() else {
             return Ok(());
         };
-        if !matches!(process.child.try_wait(), Ok(Some(_))) {
+        let mut status = process.child.try_wait()?;
+        if status.is_none() {
             // A child that exited meanwhile cannot be signalled; the loop reaps it.
             let _ = process.child.kill();
-            while process.child.try_wait()?.is_none() {
+            while status.is_none() {
                 if let Some(far_end) = process.far_end.upgrade() {
                     far_end.discard_unread();
                 }
                 std::thread::sleep(KILLED_POLL);
+                status = process.child.try_wait()?;
             }
         }
+        *lock(&self.exit) = status.map(|s| s.exit_code());
         // Only now, with the child gone, may the writer type its end-of-file.
         // A write still blocked on a grandchild keeps the handle instead.
         match self.writer.try_lock() {

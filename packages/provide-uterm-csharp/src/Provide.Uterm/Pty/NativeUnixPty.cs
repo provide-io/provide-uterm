@@ -457,10 +457,24 @@ internal sealed class UnixChild(int pid)
         }
     }
 
+    internal int? ExitCode { get; private set; }
+
     /// <summary>Whether it has ended, and nothing is left of it.</summary>
     internal bool IsWaitedFor()
     {
-        lock (_lock) return _waitedFor = _waitedFor || waitpid(pid, out _, Wnohang) != 0;
+        lock (_lock)
+        {
+            if (_waitedFor) return true;
+            var result = waitpid(pid, out var status, Wnohang);
+            if (result == 0 || (result < 0 && Marshal.GetLastPInvokeError() == 4)) return false;
+            if (result == pid)
+            {
+                var signal = status & 0x7f;
+                ExitCode = signal == 0 ? (status >> 8) & 0xff : 128 + signal;
+            }
+            _waitedFor = true;
+            return true;
+        }
     }
 
     [DllImport("libc", SetLastError = true)]
@@ -620,6 +634,8 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
 
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    internal int? ExitCode => child.ExitCode;
 
     /// <summary>Tell the program that its terminal goes away. What it still says can be read.</summary>
     internal void HangUp()

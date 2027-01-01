@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from provide.uterm.persistent_worker import PersistentWorker, attach, resize_frame
+from provide.uterm.persistent_worker import LocalAttachment, PersistentWorker, attach, resize_frame
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Unix PTY")
 
@@ -201,3 +201,63 @@ def test_host_arguments() -> None:
             PersistentWorker("one", path, ["cat"], cols=513)
         with pytest.raises(ValueError):
             resize_frame(80, 0)
+
+
+def test_prompt_split_reply() -> None:
+    view = LocalAttachment()
+    frame = b"\x1dP\x00\x00\x00\x05\x00\x50\x00\x02Y?"
+    assert not view.display(frame[:3])
+    assert b"Y?" in view.display(frame[3:])
+    assert view.reply(b"\xce") == b""
+    assert view.reply(b"\xbbextra") == b"\x1dK\x00\x00\x00\x05\x02\xce\xbb"
+    assert view.reply(b"still waiting") == b""
+    assert view.display(b"\x1dE\x00\x00\x00\x05\x1d\x1d") == b"\x1d"
+    assert view.reply(b"again") is None
+    with pytest.raises(ValueError):
+        view.display(b"\x1d?")
+
+
+@pytest.mark.asyncio
+async def test_prompt_attach_lifecycle() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "w"
+        events: list[bool] = []
+        worker = PersistentWorker(
+            "test",
+            path,
+            ["/bin/sh", "-c", r"printf '\033[?1049h\033[?1006h\033[?25l\033[31mHELLO'; read a; exit 17"],
+            on_attachment=events.append,
+            remote_filter=lambda text: text.replace("HELLO", "WORLD"),
+        )
+        task = asyncio.create_task(worker.run())
+        try:
+            async with asyncio.timeout(10):
+                while "HELLO" not in worker.snapshot()["screen"]:
+                    await asyncio.sleep(0.01)
+                assert "HELLO" not in worker.remote_repaint()
+                assert "WORLD" in worker.remote_repaint()
+                assert await worker.prompt("Choose?") is None
+                reader, writer = await attach(path)
+                paint = await reader.readuntil(b"\x1b[?25l")
+                assert b"\x1b[?1049h" in paint and b"\x1b[?1006h" in paint
+                assert events == [True]
+                assert await worker.prompt("Timeout?", timeout=0.01) is None
+                await reader.readuntil(b"\x1b[?25l")
+                ask = asyncio.create_task(worker.prompt("Answer?"))
+                await reader.readuntil(b"\x1dP")
+                number = await reader.readexactly(4)
+                writer.write(b"\x1dK\x00\x00\x00\x01\x01N")
+                writer.write(b"\x1dK" + number + b"\x01Y")
+                assert await ask == "Y"
+                await reader.readuntil(b"\x1b[?25l")
+                lost = asyncio.create_task(worker.prompt("Disconnect?"))
+                await reader.readuntil(b"\x1dP")
+                writer.close()
+                assert await lost is None
+                assert events == [True, False]
+                await worker.send("done\n")
+                await task
+                assert worker.exit_code == 17
+        finally:
+            await worker.shutdown()
+            await task

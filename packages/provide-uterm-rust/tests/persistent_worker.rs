@@ -247,3 +247,56 @@ fn host_rejects_invalid_process_options_before_spawn() {
         assert!(options.validate().is_err());
     }
 }
+
+#[test]
+fn fragmented_overlay_owns_the_entire_read() {
+    let mut client = provide_uterm::persistent_worker::Attachment::default();
+    let mut display = Vec::new();
+    for byte in b"a\x1d\x1d\x1dP\0\0\0\x07\0P\0\x07Choose?" {
+        display.extend(client.display(&[*byte]).expect("fragment"));
+    }
+    assert!(display.starts_with(b"a\x1d"));
+    assert!(display.windows(7).any(|w| w == b"Choose?"));
+    assert_eq!(client.response(&[0xc3]), Some(vec![]));
+    assert_eq!(
+        client.response(&[0xa9, b'x']),
+        Some(b"\x1dK\0\0\0\x07\x02\xc3\xa9".to_vec())
+    );
+    assert_eq!(client.response(b"a"), Some(vec![]));
+    assert_eq!(client.display(b"\x1dE\0\0\0\x07new").expect("end"), b"new");
+    assert_eq!(client.response(b"a"), None);
+}
+
+#[tokio::test]
+async fn local_prompt_isolates_keys_and_releases_after_disconnect() {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let (_dir, options) = fixture();
+        let path = options.socket.clone();
+        let host = options.start().await.expect("worker");
+        let mut client = attach(&path).await.expect("viewer");
+        until(&mut client, "before").await;
+        let answer = host.prompt("Pick?", Duration::from_secs(5));
+        let viewer = async {
+            until(&mut client, "Pick?").await;
+            client
+                .write_all(b"ignore\n\x1dK\0\0\0\x01\x01y")
+                .await
+                .expect("reply");
+        };
+        let (key, ()) = tokio::join!(answer, viewer);
+        assert_eq!(key.expect("key"), Some('y'));
+        host.send_bytes(b"real\n").await.expect("host");
+        until(&mut client, "after:real").await;
+        let answer = host.prompt("Again?", Duration::from_secs(5));
+        let viewer = async move {
+            until(&mut client, "Again?").await;
+            drop(client);
+        };
+        let (key, ()) = tokio::join!(answer, viewer);
+        assert_eq!(key.expect("cancelled"), None);
+        host.shutdown();
+        host.wait().await.expect("wait");
+    })
+    .await
+    .expect("timeout");
+}

@@ -250,10 +250,36 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", action="append", nargs=2, metavar=("NAME", "COMMAND"), required=True)
     parser.add_argument("--matrix", action="store_true")
+    parser.add_argument("--host", action="append", nargs=2, default=[], metavar=("NAME", "DRIVER"))
+    parser.add_argument("--host-only", action="store_true")
     args = parser.parse_args()
     ports = {label: shlex.split(command) for label, command in args.cli}
     if len(ports) != len(args.cli) or not all(ports.values()):
         parser.error("use distinct port names and nonempty commands")
+    hosts = {label: shlex.split(command) for label, command in args.host}
+    if args.host_only and not hosts:
+        parser.error("--host-only requires host drivers")
+    if hosts:
+        from host_case import offline
+
+        if hosts.keys() != ports.keys() or len(hosts) != len(args.host) or not all(hosts.values()):
+            parser.error("invalid host driver")
+        for name, driver in hosts.items():
+            for other, command in args.cli:
+                if args.matrix or other == name:
+                    print(f"Testing {name} host / {other} viewer", flush=True)
+                    with tempfile.TemporaryDirectory(prefix="hc-") as directory:
+                        async with asyncio.timeout(30):
+                            await offline(driver, shlex.split(command), Path(directory))
+                    print(f"PASS {name} host / {other} viewer", flush=True)
+        if args.host_only:
+            return
+    if hosts:
+        from external import run
+
+        for server in ports:
+            with tempfile.TemporaryDirectory(prefix="eh-") as directory:
+                await run(server, ports, Path(directory))
     for name, worker in ports.items():
         with tempfile.TemporaryDirectory(prefix="wc-") as directory:
             await token_contract(worker, Path(directory))

@@ -155,6 +155,9 @@ async fn serve(
         () = housekeeping(state, &worker_id, &peer) => Some(Ending::new(1000, "")),
     };
     finish(reader, ending, registered.leave()).await;
+    if !hub.has_worker_socket(&worker_id) {
+        state.registry.external_output(&worker_id, None);
+    }
 }
 
 struct Connection<'a> {
@@ -223,7 +226,11 @@ impl Connection<'_> {
         let hub = &self.state.hub;
         hub.touch_activity(self.worker_id);
         let frame = make_term_frame(data.as_str(), Some(hub.clock().wall()));
-        broadcast(hub, self.worker_id, &message(&frame)).await;
+        let output = message(&frame);
+        self.state
+            .registry
+            .external_output(self.worker_id, Some(&output));
+        broadcast(hub, self.worker_id, &output).await;
         // The event is what fan-out collects a session's answer from.
         let event = Event::from_iter([("data".to_owned(), Value::from(data))]);
         hub.append_event(self.worker_id, "term", event);
@@ -256,7 +263,13 @@ impl Connection<'_> {
     async fn pass_on(&self, frame: WorkerFrame) {
         let (hub, worker_id) = (&self.state.hub, self.worker_id);
         match frame {
-            WorkerFrame::Snapshot(snapshot, request) => {
+            WorkerFrame::Snapshot(mut snapshot, request) => {
+                if hub.config().output_policy_gate.is_some() {
+                    snapshot.remove("ansi_repaint");
+                }
+                self.state
+                    .registry
+                    .external_output(worker_id, Some(&snapshot));
                 let sent =
                     hub.receive_snapshot(worker_id, self.conn, &snapshot, request.as_deref());
                 if sent.await.is_err() {

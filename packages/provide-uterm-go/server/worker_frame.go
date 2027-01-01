@@ -65,7 +65,7 @@ func buildSnapshot(msg map[string]any, now float64) (map[string]any, error) {
 		return nil, errors.New("raw_tail: not a text")
 	}
 	atEnd, said := msg["cursor_at_end"]
-	return map[string]any{
+	frame := map[string]any{
 		"type":               "snapshot",
 		"screen":             frameString(msg, "screen"),
 		"cursor":             cursor,
@@ -79,7 +79,11 @@ func buildSnapshot(msg map[string]any, now float64) (map[string]any, error) {
 		"chunks_read":        ingestCounter(msg["chunks_read"]),
 		"bytes_read":         ingestCounter(msg["bytes_read"]),
 		"ts":                 safeFloat(msg["ts"], now),
-	}, nil
+	}
+	if repaint, ok := msg["ansi_repaint"].(string); ok && repaint != "" {
+		frame["ansi_repaint"] = repaint
+	}
+	return frame, nil
 }
 
 // buildCursor returns the cursor's coordinates as integers; null stays null.

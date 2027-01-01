@@ -32,7 +32,8 @@ import (
 // sessionEntry is one managed session: its immutable definition plus the mutable
 // runtime state (lifecycle, input mode, live connector, last error).
 type sessionEntry struct {
-	def serverconfig.SessionDefinition
+	external externalStreams
+	def      serverconfig.SessionDefinition
 	// lifecycle is the wire runtime state; the names are declared once in
 	// server.SessionLifecycleStates, so this cannot drift into a vocabulary of
 	// its own.
@@ -541,6 +542,9 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 	r.mu.Unlock()
 	if hub != nil {
 		hub.Registry.EndSession(id)
+	}
+	if e != nil {
+		e.external.retire()
 	}
 	stopRemoved(ctx, id, old)
 	if capture != nil {

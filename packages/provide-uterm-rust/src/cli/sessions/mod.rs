@@ -377,7 +377,6 @@ impl Inner {
             } else {
                 crate::server::SessionLifecycle::Stopped
             };
-            status.recording_available = false;
         }
         status
     }
@@ -727,6 +726,19 @@ impl SessionRegistry for HostedSessions {
         self.inner.watch_events(session_id, params).await
     }
 
+    fn external_output(
+        &self,
+        id: &str,
+        frame: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) {
+        if let Ok(entry) = self.inner.find(id) {
+            if entry.definition().connector_type == "external" {
+                if let Some(recorder) = &entry.recorder {
+                    recorder.external(frame);
+                }
+            }
+        }
+    }
     async fn flush_recording(&self, session_id: &str) -> RegistryResult<()> {
         let recorder = self.inner.find(session_id)?.recorder.clone();
         let Some(recorder) = recorder else {

@@ -180,6 +180,89 @@ public sealed class PersistentWorkerTests
     }
 
     [Fact]
+    public void Local_protocol_handles_split_frames_and_never_reuses_the_answer()
+    {
+        using var client = new LocalAttachment();
+        byte[] begin = [0x1d, (byte)'P', 0, 0, 0, 3, 0, 80, 0, 2, (byte)'Y', (byte)'?'];
+        Assert.Empty(client.Display(begin.AsSpan(0, 9)));
+        Assert.Contains("Y?", Encoding.UTF8.GetString(client.Display(begin.AsSpan(9))));
+        Assert.True(client.TryReply("yes"u8, out var answer));
+        Assert.Equal(new byte[] { 0x1d, (byte)'K', 0, 0, 0, 3, 1, (byte)'y' }, answer);
+        Assert.True(client.TryReply("n"u8, out var ignored));
+        Assert.Empty(ignored);
+        Assert.Empty(client.Display([0x1d, (byte)'E', 0]));
+        Assert.Equal(new byte[] { 0x1d }, client.Display([0, 0, 3, 0x1d, 0x1d]));
+        Assert.False(client.TryReply("normal"u8, out _));
+        Assert.Throws<IOException>(() => client.Display([0x1d, (byte)'?']));
+    }
+
+    [Fact]
+    public async Task A_prompt_is_local_and_ends_with_the_current_repaint()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = MakeDirectory();
+        var path = Path.Combine(home, "s");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var ct = timeout.Token;
+        var worker = new PersistentWorker("app", path, ["/bin/sh", "-c",
+            "printf '\\033[?1049h\\033[?1006h\\033[?25l\\033[31mHELLO'; read a; printf 'got:%s' \"$a\"; read b; exit 17"]);
+        var attached = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        worker.AttachmentChanged += attached.Enqueue;
+        var running = worker.RunAsync(ct);
+        try
+        {
+            await worker.Ready.WaitAsync(ct);
+            Assert.Null(await worker.PromptAsync("Choose?", TimeSpan.FromSeconds(1), ct));
+            while (!worker.Snapshot().Screen.Contains("HELLO", StringComparison.Ordinal)) await Task.Delay(10, ct);
+            await using var local = await PersistentWorker.AttachAsync(path, ct);
+            using var client = new LocalAttachment();
+            async Task<string> Read(string until)
+            {
+                var seen = new StringBuilder();
+                var buffer = new byte[256];
+                while (!seen.ToString().Contains(until, StringComparison.Ordinal))
+                {
+                    var count = await local.ReadAsync(buffer, ct);
+                    Assert.NotEqual(0, count);
+                    seen.Append(Encoding.UTF8.GetString(client.Display(buffer.AsSpan(0, count))));
+                }
+                return seen.ToString();
+            }
+            var paint = await Read("\x1b[?25l");
+            Assert.Contains("\x1b[?1049h", paint);
+            Assert.Contains("\x1b[?1006h", paint);
+            Assert.Contains("HELLO", paint);
+            var ask = worker.PromptAsync("Choose?", TimeSpan.FromSeconds(5), ct);
+            await Read("Choose?");
+            Assert.DoesNotContain("Choose?", worker.Snapshot().Screen);
+            await worker.SendAsync("H\n", ct);
+            while (!worker.Snapshot().Screen.Contains("got:H", StringComparison.Ordinal)) await Task.Delay(10, ct);
+            Assert.True(client.TryReply("ynever-sent"u8, out var reply));
+            await local.WriteAsync(reply.AsMemory(0, 3), ct);
+            await local.WriteAsync(reply.AsMemory(3), ct);
+            Assert.Equal("y", await ask);
+            await Read("got:H");
+            Assert.DoesNotContain("never-sent", worker.Snapshot().Screen);
+            var second = worker.PromptAsync("Again?", TimeSpan.FromSeconds(5), ct);
+            await Read("Again?");
+            await local.WriteAsync(reply, ct);
+            Assert.True(client.TryReply("\n"u8, out var cancel));
+            await local.WriteAsync(cancel, ct);
+            Assert.Null(await second);
+            await Read("got:H");
+            await worker.SendAsync("Q\n", ct);
+            await running.WaitAsync(ct);
+            Assert.Equal(17, worker.ExitCode);
+            Assert.Equal(new[] { true, false }, attached.ToArray());
+        }
+        finally
+        {
+            await worker.ShutdownAsync();
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Hub_sees_the_current_screen_and_its_request_id_after_resize()
     {
         if (OperatingSystem.IsWindows()) return;
@@ -228,6 +311,9 @@ public sealed class PersistentWorkerTests
                     Assert.InRange(Assert.IsType<long>(cursor["y"]), 0L, 31L);
                     Assert.Equal(96L, snapshot["cols"]);
                     Assert.Equal(32L, snapshot["rows"]);
+                    var ansi = Assert.IsType<string>(snapshot["ansi_repaint"]);
+                    Assert.DoesNotContain("size=32 96", ansi);
+                    Assert.Contains("\r\n", ansi);
                     if (snapshot["screen"] is string screen && screen.Contains("masked=32 96", StringComparison.Ordinal)) break;
                     await Task.Delay(25, ct);
                 }

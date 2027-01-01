@@ -83,3 +83,43 @@ it("locks the mode when an external definition is added for a connected worker",
     await worker.leave();
   }
 });
+
+it.each([true, false])("records external stream and snapshots only when enabled (%s)", async (enabled) => {
+  const { runtimes, hub } = serve([{ ...session, recording_enabled: enabled }], {
+    recording: { store_type: "memory", redact_sensitive: true },
+  });
+  const worker = await joinWorker(hub, session.session_id);
+  try {
+    await worker.type("visible");
+    await worker.say({ type: "snapshot", screen: "password=example", ansi_repaint: "repaint-only" });
+    expect(hub.registry.get(session.session_id)?.lastSnapshot?.ansi_repaint).toBe("repaint-only");
+  } finally {
+    await worker.leave();
+  }
+  const entries = await runtimes.recordingStore.getEntries(session.session_id);
+  if (enabled) {
+    expect(entries.map((e) => e.event)).toEqual(["log_start", "term", "read", "annotation", "log_stop"]);
+    expect(JSON.stringify(entries)).toContain("visible");
+    expect(JSON.stringify(entries)).not.toContain("repaint-only");
+    expect(JSON.stringify(entries)).not.toContain("password=example");
+  } else expect(entries).toEqual([]);
+  await runtimes.stopAll();
+});
+
+it("omits ANSI repaint when output rules apply and does not record unregistered workers", async () => {
+  const { hub, runtimes } = serve(
+    [],
+    { recording: { store_type: "memory", enabled_by_default: true } },
+    { outputPolicy: async () => [] },
+  );
+  const worker = await joinWorker(hub, "anonymous");
+  try {
+    await worker.say({ type: "snapshot", screen: "visible", ansi_repaint: "raw" });
+    expect(hub.registry.get("anonymous")?.lastSnapshot).toMatchObject({ screen: "visible" });
+    expect(hub.registry.get("anonymous")?.lastSnapshot).not.toHaveProperty("ansi_repaint");
+  } finally {
+    await worker.leave();
+  }
+  expect(await runtimes.recordingStore.getEntries("anonymous")).toEqual([]);
+  await runtimes.stopAll();
+});

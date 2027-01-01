@@ -19,6 +19,7 @@ import (
 // Host is the owning application's handle. It never occupies the interactive
 // attachment slot. The final snapshot remains available after Wait.
 type Host struct {
+	code     int
 	terminal *terminal
 	ctx      context.Context
 	cancel   context.CancelCauseFunc
@@ -100,4 +101,15 @@ func (h *Host) Resize(cols, rows int) error {
 		return os.ErrClosed
 	}
 	return h.terminal.SetSize(h.ctx, cols, rows)
+}
+
+// ExitCode reports the child's exit status after Wait. A signalled child
+// is reported as 128 plus its signal number on Unix.
+func (h *Host) ExitCode() (int, bool) {
+	select {
+	case <-h.done:
+		return h.code, true
+	default:
+		return 0, false
+	}
 }

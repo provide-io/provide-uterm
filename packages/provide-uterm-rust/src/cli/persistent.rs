@@ -126,62 +126,75 @@ pub(super) async fn local(
         let mut seen = false;
         let mut writing = false;
         let mut last = None;
-        while !stop.is_cancelled() {
-            if seen {
-                let size = requested.or_else(|| {
-                    rustix::termios::tcgetwinsize(&input)
-                        .ok()
-                        .map(|w| (w.ws_col, w.ws_row))
-                        .filter(|&(c, r)| c > 0 && r > 0)
-                });
-                if let Some((cols, rows)) = size.filter(|_| size != last) {
-                    stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
-                    writing = true;
-                    stream.write_all(&crate::persistent_worker::resize_frame(
-                        cols.min(512),
-                        rows.min(256),
-                    )?)?;
-                    last = size;
-                }
-            }
-            let mut fds = [
-                PollFd::new(&stream, PollFlags::IN),
-                PollFd::new(&input, PollFlags::IN),
-            ];
-            // A refused connection has no repaint. Do not consume stdin until accepted.
-            let count = if seen { 2 } else { 1 };
-            rustix::io::retry_on_intr(|| poll(&mut fds[..count], Some(&tick)))
-                .map_err(io::Error::from)?;
-            let [socket, keyboard] = fds.map(|fd| !fd.revents().is_empty());
-            if socket {
-                let n = stream.read(&mut buf)?;
-                if n == 0 {
-                    if !seen {
-                        return Err(CliError::Failed("worker is busy or unavailable".into()));
+        let mut viewer = crate::persistent_worker::Attachment::default();
+        let result = (|| {
+            while !stop.is_cancelled() {
+                if seen {
+                    let size = requested.or_else(|| {
+                        rustix::termios::tcgetwinsize(&input)
+                            .ok()
+                            .map(|w| (w.ws_col, w.ws_row))
+                            .filter(|&(c, r)| c > 0 && r > 0)
+                    });
+                    if let Some((cols, rows)) = size.filter(|_| size != last) {
+                        stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
+                        writing = true;
+                        stream.write_all(&crate::persistent_worker::resize_frame(
+                            cols.min(512),
+                            rows.min(256),
+                        )?)?;
+                        last = size;
                     }
-                    return Ok(true);
                 }
-                seen = true;
-                output.write_all(&buf[..n])?;
-                output.flush()?;
+                let mut fds = [
+                    PollFd::new(&stream, PollFlags::IN),
+                    PollFd::new(&input, PollFlags::IN),
+                ];
+                // A refused connection has no repaint. Do not consume stdin until accepted.
+                let count = if seen { 2 } else { 1 };
+                rustix::io::retry_on_intr(|| poll(&mut fds[..count], Some(&tick)))
+                    .map_err(io::Error::from)?;
+                let [socket, keyboard] = fds.map(|fd| !fd.revents().is_empty());
+                if socket {
+                    let n = stream.read(&mut buf)?;
+                    if n == 0 {
+                        if !seen {
+                            return Err(CliError::Failed("worker is busy or unavailable".into()));
+                        }
+                        return Ok(true);
+                    }
+                    seen = true;
+                    output.write_all(&viewer.display(&buf[..n])?)?;
+                    output.flush()?;
+                }
+                if keyboard {
+                    let n = input.read(&mut buf)?;
+                    let bytes = &buf[..n];
+                    if n > 0 {
+                        if let Some(reply) = viewer.response(bytes) {
+                            stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
+                            stream.write_all(&reply)?;
+                            continue;
+                        }
+                    }
+                    let end = bytes.iter().position(|&b| b == 0x1d).unwrap_or(n);
+                    // Darwin can reject socket options after the peer closes.
+                    // Drain a final repaint before attempting any write setup.
+                    if end > 0 && !writing {
+                        stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
+                        writing = true;
+                    }
+                    stream.write_all(&bytes[..end])?;
+                    if n == 0 || end < n {
+                        break;
+                    }
+                }
             }
-            if keyboard {
-                let n = input.read(&mut buf)?;
-                let bytes = &buf[..n];
-                let end = bytes.iter().position(|&b| b == 0x1d).unwrap_or(n);
-                // Darwin can reject socket options after the peer closes.
-                // Drain a final repaint before attempting any write setup.
-                if end > 0 && !writing {
-                    stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
-                    writing = true;
-                }
-                stream.write_all(&bytes[..end])?;
-                if n == 0 || end < n {
-                    break;
-                }
-            }
-        }
-        Ok(false)
+            Ok(false)
+        })();
+        output.write_all(viewer.restore().as_bytes())?;
+        output.flush()?;
+        result
     })
     .await
     .map_err(|e| CliError::Failed(e.to_string()))??;

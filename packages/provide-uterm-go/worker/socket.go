@@ -78,7 +78,9 @@ func listen(path string) (*net.UnixListener, func(), error) {
 }
 
 // Attach dials a private local worker and returns its full-duplex byte stream.
-// The first bytes repaint the terminal. Close the connection to detach.
+// Read emits terminal bytes, including the initial repaint and any local
+// prompt. Write consumes the entire input read during a prompt, returning a
+// single key to its owner. Keep reading until EOF. Close to detach.
 // The context bounds the handshake only. Simultaneous attachments are rejected.
 func Attach(ctx context.Context, path string) (Attachment, error) {
 	if err := checkPath(path); err != nil {
@@ -120,6 +122,7 @@ type attachment struct {
 	read  sync.Mutex
 	write sync.Mutex
 	first bool
+	promptClient
 }
 
 func (a *attachment) Read(p []byte) (int, error) {
@@ -133,5 +136,5 @@ func (a *attachment) Read(p []byte) (int, error) {
 		a.first = false
 		return 1, nil
 	}
-	return a.Conn.Read(p)
+	return a.readOutput(p)
 }

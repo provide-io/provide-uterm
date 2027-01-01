@@ -53,3 +53,59 @@ export function snapshotCursorRestore(screen: string, cursor: unknown): string {
   }
   return `\x1b[${row + 1};${column + 1}H`;
 }
+
+/** Workers can send an independent visual repaint. Only drawing, cursor,
+ * scrolling and the terminal modes needed by full-screen applications are
+ * valid. Refuse the whole update on a control string, query or partial CSI. */
+function safeRepaint(value: unknown): value is string {
+  if (typeof value !== "string" || !value || value.length > 1_048_576) return false;
+  const csi = /\[(\??)([0-9;]{0,96})([ABCDFGHJKfmhlr])/y;
+  for (let i = 0; i < value.length; ) {
+    const code = value.charCodeAt(i++);
+    if (code === 27) {
+      csi.lastIndex = i;
+      const match = csi.exec(value);
+      if (!match) return false;
+      const [, priv, params, action] = match;
+      if (action === "h" || action === "l") {
+        const allowed = priv ? DEC_MODES : ANSI_MODES;
+        if (!params?.split(";").every((n) => allowed.has(n))) return false;
+      } else if (priv) return false;
+      i = csi.lastIndex;
+    } else if ((code < 32 && code !== 10 && code !== 13) || (code >= 127 && code <= 159)) return false;
+  }
+  return true;
+}
+
+const DEC_MODES = new Set([
+  "1",
+  "6",
+  "7",
+  "9",
+  "25",
+  "47",
+  "1000",
+  "1002",
+  "1003",
+  "1004",
+  "1005",
+  "1006",
+  "1015",
+  "1016",
+  "1047",
+  "1049",
+  "2004",
+]);
+const ANSI_MODES = new Set(["4", "20"]);
+
+/** Repaints already carry CRLF and the cursor. Never apply the plain cursor twice. */
+export function paintSnapshot(write: (text: string) => void, screen: string, cursor: unknown, repaint: unknown): void {
+  write(SNAPSHOT_PREAMBLE);
+  if (safeRepaint(repaint)) {
+    write(repaint);
+    return;
+  }
+  write(snapshotRows(screen));
+  const restore = snapshotCursorRestore(screen, cursor);
+  if (restore) write(restore);
+}

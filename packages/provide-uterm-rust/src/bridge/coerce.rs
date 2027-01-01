@@ -74,5 +74,11 @@ pub(super) fn snapshot_frame(state: &Map<String, Value>, ts: f64) -> Map<String,
     entries
         .map(|(key, value)| (key.to_owned(), value))
         .into_iter()
+        .chain(
+            state
+                .get("ansi_repaint")
+                .filter(|v| v.is_string())
+                .map(|v| ("ansi_repaint".to_owned(), v.clone())),
+        )
         .collect()
 }

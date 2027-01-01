@@ -5,4 +5,4 @@
 
 export { attachWorker, validateSocketPath } from "./local.ts";
 export * from "./persistent.ts";
-export { encodeLocalInput, encodeLocalResize, validateSize } from "./wire.ts";
+export { encodeLocalInput, encodeLocalKey, encodeLocalResize, LocalOutput, validateSize } from "./wire.ts";

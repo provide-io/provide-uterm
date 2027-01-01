@@ -1224,6 +1224,18 @@
       "additionalProperties": false,
       "description": "Worker-originated full-screen snapshot.",
       "properties": {
+        "ansi_repaint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ansi Repaint"
+        },
         "bytes_read": {
           "anyOf": [
             {

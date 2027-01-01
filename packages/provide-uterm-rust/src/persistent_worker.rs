@@ -81,8 +81,8 @@ mod socket_file;
 use socket_file::SocketFile;
 
 /// Open a local terminal stream. Drop the stream to detach. Output begins
-/// with an ANSI repaint and continues with raw PTY bytes. Input goes straight
-/// to the child. Only one local attachment is served at a time.
+/// with an ANSI repaint. Decode reads and handle key requests with [`Attachment`].
+/// Double literal 0x1d bytes in ordinary input. Only one viewer can attach.
 ///
 /// # Errors
 /// Refuses foreign, non-private, missing or non-socket paths.
@@ -100,13 +100,18 @@ pub async fn attach(path: &Path) -> io::Result<UnixStream> {
     UnixStream::connect(path).await
 }
 
+mod prompts;
+pub use prompts::Attachment;
 struct Display {
+    prompt: Option<prompts::Pending>,
+    serial: u32,
     terminal: TerminalEmulator,
     remote: Option<TerminalEmulator>,
     decoder: Utf8Decoder,
     watch: Option<Watch>,
 }
 struct Program {
+    events: broadcast::Sender<bool>,
     attached: AtomicBool,
     filter: Option<RemoteFilter>,
     display: Mutex<Display>,
@@ -124,7 +129,9 @@ impl Program {
         let (watch, text) = {
             let mut d = self.lock();
             d.terminal.process(chunk);
-            let _ = self.updates.send(Arc::from(chunk));
+            if d.prompt.is_none() {
+                let _ = self.updates.send(prompts::escape(chunk).into());
+            }
             (d.watch.clone(), d.decoder.decode(chunk))
         };
         let text = if let Some(filter) = &self.filter {
@@ -145,17 +152,24 @@ impl Program {
         }
     }
 
+    async fn local_keys(&self, keys: &[u8]) -> io::Result<()> {
+        if self.lock().prompt.is_none() {
+            self.input
+                .send(keys.to_vec())
+                .await
+                .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        }
+        Ok(())
+    }
+
     async fn local(&self, mut stream: UnixStream) -> io::Result<()> {
         // Subscribe and snapshot under the same lock so there is no gap or replay.
         let (mut rx, initial) = {
             let d = self.lock();
-            (
-                self.updates.subscribe(),
-                format!(
-                    "\x1b[2J\x1b[H{}",
-                    d.terminal.ansi_screen().replace('\n', "\r\n")
-                ),
-            )
+            let rx = self.updates.subscribe();
+            self.attached.store(true, Ordering::Release);
+            let _ = self.events.send(true);
+            (rx, d.repaint())
         };
         let (mut reader, mut writer) = stream.split();
         let input = async {
@@ -168,8 +182,8 @@ impl Program {
                 let mut rest = &buf[..n];
                 while !rest.is_empty() {
                     let end = rest.iter().position(|&c| c == 0x1d).unwrap_or(rest.len());
-                    if end > 0 && self.input.send(rest[..end].to_vec()).await.is_err() {
-                        return Ok(());
+                    if end > 0 {
+                        self.local_keys(&rest[..end]).await?;
                     }
                     if end == rest.len() {
                         break;
@@ -177,10 +191,16 @@ impl Program {
                     rest = &rest[end + 1..];
                     let mut control = AsyncReadExt::chain(&mut rest, &mut reader);
                     match control.read_u8().await? {
-                        0x1d => {
-                            if self.input.send(vec![0x1d]).await.is_err() {
-                                return Ok(());
+                        0x1d => self.local_keys(&[0x1d]).await?,
+                        b'K' => {
+                            let id = control.read_u32().await?;
+                            let len = usize::from(control.read_u8().await?);
+                            if len > 4 {
+                                return Err(invalid("invalid key"));
                             }
+                            let mut key = [0; 4];
+                            control.read_exact(&mut key[..len]).await?;
+                            self.answer(id, &key[..len]);
                         }
                         b'R' => {
                             self.set_size(control.read_u16().await?, control.read_u16().await?)
@@ -193,7 +213,7 @@ impl Program {
             }
         };
         let output = async {
-            writer.write_all(initial.as_bytes()).await?;
+            writer.write_all(&initial).await?;
             while let Ok(bytes) = rx.recv().await {
                 if bytes.is_empty() {
                     break;
@@ -248,7 +268,11 @@ impl Session for Program {
         };
         snap.raw_tail.clear();
         match serde_json::to_value(snap).ok()? {
-            Value::Object(fields) => Some(fields),
+            Value::Object(mut fields) => {
+                let terminal = d.remote.as_ref().unwrap_or(&d.terminal);
+                fields.insert("ansi_repaint".into(), prompts::paint(terminal).into());
+                Some(fields)
+            }
             _ => None,
         }
     }
@@ -411,8 +435,11 @@ impl WorkerOptions {
         let mut writer = pty.writer()?;
         let program = Arc::new(Program {
             filter: self.remote_filter,
+            events: broadcast::channel(64).0,
             attached: AtomicBool::new(false),
             display: Mutex::new(Display {
+                prompt: None,
+                serial: 0,
                 remote,
                 terminal,
                 decoder: Utf8Decoder::default(),
@@ -486,9 +513,8 @@ impl WorkerOptions {
                         if clients.is_empty() {
                             let local = program.clone();
                             clients.spawn(async move {
-                                local.attached.store(true,Ordering::Release);
                                 let _ = local.local(socket).await;
-                                local.attached.store(false,Ordering::Release);
+                                local.detach();
                             });
                         }
                     }
@@ -497,7 +523,7 @@ impl WorkerOptions {
             }
         };
         clients.shutdown().await;
-        program.attached.store(false, Ordering::Release);
+        program.detach();
         if let Some(bridge) = bridge {
             bridge.finish(Duration::from_secs(1)).await;
         }
@@ -564,12 +590,13 @@ impl WorkerHandle {
     pub fn shutdown(&self) {
         self.stop.cancel();
     }
-    /// Wait for cleanup.
+    /// Wait for cleanup and return the child exit code when available.
     ///
     /// # Errors
     /// Listener or worker task failure.
-    pub async fn wait(self) -> Result<(), BoxError> {
-        self.task.await?
+    pub async fn wait(self) -> Result<Option<u32>, BoxError> {
+        self.task.await??;
+        Ok(self.program.pty.exit_code())
     }
 }
 #[cfg(test)]

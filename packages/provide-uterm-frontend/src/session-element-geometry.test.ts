@@ -137,3 +137,10 @@ describe("uterm:geometry", () => {
     ]);
   });
 });
+
+it("paints the provided worker grid once and preserves its terminal modes", async () => {
+  const session = await makeSession();
+  const ansi_repaint = "\x1b[?1049h\x1b[4l\x1b[?1000;1006h\x1b[31m界\r\ncolor\x1b[1;2H";
+  receive(session, { type: "snapshot", screen: "fallback", ansi_repaint, cursor: { x: 9, y: 0 } });
+  expect((session.terminal as unknown as MockTerminal).writes).toEqual(["\x1b[!p\x1b[2J\x1b[H", ansi_repaint]);
+});

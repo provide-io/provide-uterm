@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -78,6 +79,7 @@ class HostedSessionRuntime(RecordingEventsMixin):
     ) -> None:
         self.definition = definition
         self._external_hub = hub
+        self._external_lock = asyncio.Lock()
         self._public_base_url = public_base_url.rstrip("/")
         self._recording_cfg = recording
         # One recording redactor per runtime, handed to the SessionLogger of
@@ -353,6 +355,29 @@ class HostedSessionRuntime(RecordingEventsMixin):
         if connector.is_connected():
             self._connected = True
         return connector
+
+    async def record_external(self, connection: object, frame: dict[str, Any] | None) -> None:
+        """Use the configured recording store only for the current external worker."""
+        if self.definition.connector_type != "external" or self._external_hub is None:
+            return
+        async with self._external_lock:
+            worker = self._external_hub.registry.get(self.definition.session_id)
+            active = worker.worker_ws if worker is not None else None
+            if frame is None:
+                if active is None:
+                    await self._stop_recording()
+                return
+            if active is not connection or not self._recording_enabled():
+                return
+            await self._start_recording()
+            clean = {k: v for k, v in frame.items() if k != "ansi_repaint"}
+            await self._log_wire_send(json.dumps(clean), clean)
+            if clean["type"] == "snapshot":
+                await self._log_snapshot(clean)
+            else:
+                data = clean["data"]
+                await self._scan_output(data)
+                await self._log_event("term", {"data": data})
 
     async def _start_recording(self) -> None:
         """Open a recording for one bridged connection.

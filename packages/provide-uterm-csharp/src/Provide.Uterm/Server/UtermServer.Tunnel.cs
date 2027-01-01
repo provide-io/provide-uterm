@@ -532,6 +532,7 @@ public sealed partial class UtermServer
                 return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
             }
 
+            if (_deps.Hub.OutputPolicyGate is not null) snap.Remove("ansi_repaint");
             if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, snap) is not { } committed) return false;
             await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, committed, cancellationToken)
                 .ConfigureAwait(false);

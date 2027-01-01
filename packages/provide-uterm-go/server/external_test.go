@@ -6,6 +6,7 @@
 package server
 
 import (
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"strings"
 	"testing"
@@ -31,5 +32,24 @@ func TestExternalInputMode(t *testing.T) {
 	rec := ts.do("POST", "/worker/ext/input_mode", `{"input_mode":"open"}`, adminHeaders())
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"input_mode":"hijack"`) {
 		t.Fatal(rec.Body.String())
+	}
+}
+
+func TestExternalSnapshotPolicy(t *testing.T) {
+	for _, gate := range []hub.OutputPolicyGate{nil, hub.DefaultRulesOutputPolicyGate{}} {
+		h := hub.NewTermHub(hub.TermHubConfig{OutputPolicyGate: gate})
+		s := Server{deps: Deps{Hub: h}, clock: newTestServer(t, nil).srv.clock}
+		wc := new(workerConn)
+		st := hub.NewWorkerTermState()
+		st.WorkerWS = wc
+		h.Registry.Put("w", st)
+		msg := map[string]any{"type": "snapshot", "screen": "plain", "ansi_repaint": "styled"}
+		if s.dispatchWorkerControl(t.Context(), wc, "w", controlchannel.ControlChunk{Control: msg}, nil) {
+			t.Fatal("unexpected rejection")
+		}
+		got, ok := st.LastSnapshot["ansi_repaint"].(string)
+		if ok != (gate == nil) || (ok && got != "styled") {
+			t.Fatalf("unexpected repaint %q", got)
+		}
 	}
 }

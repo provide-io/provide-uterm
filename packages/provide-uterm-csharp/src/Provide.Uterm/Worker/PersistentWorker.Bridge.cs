@@ -23,6 +23,7 @@ public sealed partial class PersistentWorker
         var message = new Dictionary<string, object?>
         {
             ["type"] = "snapshot", ["screen"] = screen.Screen,
+            ["ansi_repaint"] = Paint(_remoteScreen),
             ["cursor"] = new Dictionary<string, object?> { ["x"] = screen.Cursor.X, ["y"] = screen.Cursor.Y },
             ["cols"] = screen.Cols, ["rows"] = screen.Rows, ["screen_hash"] = screen.ScreenHash,
             ["cursor_at_end"] = screen.CursorAtEnd, ["has_trailing_space"] = screen.HasTrailingSpace,

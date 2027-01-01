@@ -134,6 +134,13 @@ pub trait SessionRegistry: Send + Sync {
         params: WatchParams,
     ) -> RegistryResult<Map<String, Value>>;
 
+    /// Observe accepted external output. None marks the end of the connection.
+    fn external_output(
+        &self,
+        _id: &str,
+        _frame: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) {
+    }
     /// Writes out what a session's recording still buffers, so that whoever reads
     /// it next finds all of it. Nothing to do for a session that is not
     /// recording.

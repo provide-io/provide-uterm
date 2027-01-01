@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import {
   attachWorker,
   encodeLocalResize,
+  LocalOutput,
   startWorker,
   validateSize,
   validateSocketPath,
@@ -120,7 +121,7 @@ export async function attachConsole(
     input.pause();
   }
   const onInput = (data: Buffer) => {
-    if (detached) return;
+    if (detached || decoder.consume(data)) return;
     const stop = data.indexOf(0x1d);
     const bytes = stop < 0 ? data : data.subarray(0, stop);
     if (bytes.length && !socket.write(bytes)) input.pause();
@@ -135,8 +136,21 @@ export async function attachConsole(
     if (output.columns > 0 && output.rows > 0 && !detached)
       sendSize(encodeLocalResize(Math.min(output.columns, 512), Math.min(output.rows, 256)));
   }
+  const decoder = new LocalOutput(
+    (data) => {
+      if (!output.write(data)) socket.pause();
+    },
+    (data) => {
+      if (!socket.write(data)) input.pause();
+    },
+  );
   const onData = (data: Buffer) => {
-    if (!output.write(data)) socket.pause();
+    try {
+      decoder.feed(data);
+    } catch {
+      socket.destroy(new Error("invalid worker output"));
+      return;
+    }
     if (seen) return;
     // Receipt of the first repaint means the worker accepted this viewer.
     seen = true;
@@ -170,6 +184,7 @@ export async function attachConsole(
     if (!seen && !signal.aborted) throw new Error("worker is busy or unavailable");
     return seen && !signal.aborted && !detached;
   } finally {
+    decoder.close();
     forget();
     socket.off("data", onData).off("drain", resumeInput).destroy();
     output.off("drain", resumeOutput).off("error", ioError).off("resize", windowChanged);

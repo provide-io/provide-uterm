@@ -215,6 +215,7 @@ public sealed partial class PersistentWorker
         finally
         {
             lock (_sync) { _program = null; _stop = null; }
+            _ready.TrySetCanceled();
             _ended.TrySetResult();
         }
     }
@@ -224,6 +225,7 @@ public sealed partial class PersistentWorker
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("local workers require Unix");
         CheckPath(_path);
         await SocketOwnership.RecoverAsync(_path, cancellationToken).ConfigureAwait(false);
+        SpawnedTerminal? child = null;
         if (UnixFiles.Look(_path).Error != UnixFiles.NotFound) throw new IOException("worker socket path already exists");
         using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try { listener.Bind(new OwnedAddress(_path)); }
@@ -241,7 +243,9 @@ public sealed partial class PersistentWorker
             marker = SocketOwnership.Track(_path);
             cancellationToken.ThrowIfCancellationRequested();
             await using var program = SpawnedTerminal.Start(_command, _terminal.Cols, _terminal.Rows, _cwd, _env);
+            child = program;
             lock (_sync) _program = program;
+            _ready.TrySetResult();
             var local = AcceptAsync(listener, program, stop.Token);
             var remote = _endpoint is null ? Task.CompletedTask : ConnectAsync(program, _endpoint, stop.Token);
             var output = PumpAsync(program, stop.Token);
@@ -254,6 +258,7 @@ public sealed partial class PersistentWorker
         }
         finally
         {
+            ExitCode = child?.ExitCode;
             SocketOwnership.RemoveSame(_path, entry);
             if (marker is not null) SocketOwnership.RemoveSame(marker, entry);
             await _typing.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -296,7 +301,7 @@ public sealed partial class PersistentWorker
             lock (_sync)
             {
                 _terminal.Process(buffer.AsSpan(0, count));
-                _local?.Send(buffer[..count]);
+                if (_prompt is null) _local?.Send(EscapeForClient(buffer[..count]));
                 if (_filter is not null && text.Length != 0) _remoteScreen.Process(Encoding.UTF8.GetBytes(text));
                 if (text.Length != 0) _remote?.Send(Encoding.UTF8.GetBytes(ControlChannel.ControlChannelCodec.EncodeTerminalData(text)));
             }
@@ -332,10 +337,11 @@ public sealed partial class PersistentWorker
         var feed = new Feed(end);
         lock (_sync)
         {
-            var repaint = "\x1b[2J\x1b[H" + _terminal.AnsiScreen().Replace("\n", "\r\n", StringComparison.Ordinal);
-            feed.Send(Encoding.UTF8.GetBytes(repaint));
+            feed.Send(Repaint());
             _local = feed;
         }
+
+        NotifyAttachment(true);
 
         async Task ReadAsync()
         {
@@ -349,13 +355,23 @@ public sealed partial class PersistentWorker
                 {
                     var escape = Array.IndexOf(buffer, (byte)0x1d, start, available - start);
                     var until = escape < 0 ? available : escape;
-                    if (until > start) await TypeAsync(program, buffer.AsMemory(start, until - start), end.Token).ConfigureAwait(false);
+                    if (until > start && !PromptActive())
+                        await TypeAsync(program, buffer.AsMemory(start, until - start), end.Token).ConfigureAwait(false);
                     start = until;
                     if (available - start < 2) break;
                     if (buffer[start + 1] == 0x1d)
                     {
-                        await TypeAsync(program, buffer.AsMemory(start, 1), end.Token).ConfigureAwait(false);
+                        if (!PromptActive()) await TypeAsync(program, buffer.AsMemory(start, 1), end.Token).ConfigureAwait(false);
                         start += 2;
+                    }
+                    else if (buffer[start + 1] == 'K')
+                    {
+                        if (available - start < 7) break;
+                        var length = buffer[start + 6];
+                        if (length > 4) return;
+                        if (available - start < 7 + length) break;
+                        Reply(buffer.AsSpan(start + 2, 5 + length));
+                        start += 7 + length;
                     }
                     else if (buffer[start + 1] == 0x52)
                     {
@@ -382,7 +398,15 @@ public sealed partial class PersistentWorker
         {
             // The attachment is gone. The PTY is still ours.
         }
-        finally { lock (_sync) _local = null; }
+        finally
+        {
+            lock (_sync)
+            {
+                _local = null;
+                FinishPrompt(null);
+            }
+            NotifyAttachment(false);
+        }
     }
 
     private static async Task ExchangeAsync(Task reading, Task writing, CancellationTokenSource end)

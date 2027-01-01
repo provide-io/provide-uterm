@@ -221,6 +221,7 @@ export class WorkerLink {
     this.#emit({
       type: "snapshot",
       screen: snapshot.screen ?? "",
+      ...(typeof snapshot.ansi_repaint === "string" ? { ansi_repaint: snapshot.ansi_repaint } : {}),
       cursor: snapshot.cursor ?? { x: 0, y: 0 },
       cols: safeInt(snapshot.cols, DEFAULT_COLS),
       rows: safeInt(snapshot.rows, DEFAULT_ROWS),

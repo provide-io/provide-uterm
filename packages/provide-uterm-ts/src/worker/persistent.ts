@@ -35,6 +35,9 @@ export interface PersistentWorker {
   readonly done: Promise<void>;
   /** Is a local viewer attached? This is independent of the network connection. */
   readonly attached: boolean;
+  readonly exitCode: number | null;
+  prompt(text: string, timeoutMs?: number): Promise<string | null>;
+  onAttachmentChange(listener: (attached: boolean) => void): () => void;
   snapshot(): Snapshot;
   send(data: string | Uint8Array): void;
   resize(cols: number, rows: number): void;
@@ -71,9 +74,11 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
   signal?.throwIfAborted();
   const { cols = 80, rows = 24, cwd, remoteOutput } = options;
   const env = { ...childEnvironment(process.env), ...options.env };
-  const screen = new TerminalEmulator({ cols, rows, receiveEncoding: "utf-8" });
-  const remote = remoteOutput ? new TerminalEmulator({ cols, rows, receiveEncoding: "utf-8" }) : screen;
-  const local = await listenLocal(socketPath, () => screen.ansiScreen());
+  const screen = new TerminalEmulator({ cols, rows, receiveEncoding: "utf-8", interactive: true });
+  const remote = remoteOutput
+    ? new TerminalEmulator({ cols, rows, receiveEncoding: "utf-8", interactive: true })
+    : screen;
+  const local = await listenLocal(socketPath, () => screen.ansiRepaint());
   const spawn = async () => {
     signal?.throwIfAborted();
     return spawnInTerminal(program, args, {
@@ -90,6 +95,7 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
   });
   const input = new TerminalInput(child, getLogger("provide.uterm.worker"));
   let hub: ReturnType<typeof connectHub> | undefined;
+  let exitCode: number | null = null;
   let stopping = false;
   let timer: NodeJS.Timeout | undefined;
   let finish: () => void;
@@ -136,7 +142,8 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
     local.write(bytes);
     forward(data);
   });
-  child.onExit(() => {
+  child.onExit((event) => {
+    exitCode = event?.signal ? 128 + event.signal : (event?.exitCode ?? 0);
     stopping = true;
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
@@ -160,7 +167,7 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
         async setHijacked() {},
         async requestStep() {},
         getSnapshot() {
-          return { ...remote.getSnapshot() };
+          return { ...remote.getSnapshot(), ansi_repaint: remote.ansiRepaint() };
         },
       });
     } catch (error) {
@@ -177,6 +184,11 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
   };
   return {
     pid: child.pid,
+    get exitCode() {
+      return exitCode;
+    },
+    onAttachmentChange: local.onAttachmentChange,
+    prompt: (text, timeoutMs = 10000) => local.prompt(text, screen.cols, timeoutMs),
     done,
     resize,
     send,

@@ -35,7 +35,7 @@ see its current screen. Output that scrolled away during the gap is not replayed
 
 The parent directory must be owned by the current user, with no group or
 other permissions. Neither the directory itself nor the socket may be a
-symlink. The worker creates a mode 0600 socket and refuses to replace an
+symlink. The worker creates a mode 0600 socket and refuses to replace a
 live socket or unrelated file. See [restart after a crash](#restart-after-a-crash)
 for stale sockets. Treat access to that account as full access to the program.
 
@@ -69,6 +69,14 @@ a disconnected worker as stopped. Start, stop and restart on the hub leave
 the program alone. Use the host to manage its lifetime. The session starts
 with remote input restricted to a control lease.
 
+Registration alone never creates a managed session. An undeclared ID can
+still carry a transient stream for sharing. Session lookup and takeover
+require an explicit definition. Set the owner, tenant, visibility and
+recording settings on that definition. The server applies its normal
+browser roles. With recording enabled, external output produces `term`
+entries and screen snapshots produce `read` entries. Treat recordings as
+sensitive even when recording redaction is enabled.
+
 Start the worker on the machine that owns the program.
 
 ```sh
@@ -86,7 +94,11 @@ Use TLS outside loopback. Leave out both options to stay local.
 
 The worker handles snapshot
 requests from its own emulator. It can repaint a newly attached terminal
-even after a hub disconnect. Local keystrokes go straight to the PTY.
+even after a hub disconnect. The plain screen, cursor, dimensions and hash
+are available on the snapshot. The optional `ansi_repaint` restores colors,
+the active screen and mouse modes. It comes from the same filtered emulator
+as the remote screen. Hubs with an output policy omit this field so an
+alternate rendering cannot bypass that policy. Local keystrokes go straight to the PTY.
 The program's output, including any echoed input, can reach remote viewers.
 [Server output policies](output-policy.md) apply at the hub. Local access
 does not pass through the hub's permissions or filters.
@@ -110,7 +122,7 @@ result of `await startWorker(options)` in Node, the result of
 
 | SDK | Local screen | Input | Interactive viewer | Grid | Stop | Remote output hook |
 |---|---|---|---|---|---|---|
-| Rust | `snapshot()` | `send(text).await` | `attached()` | `resize(cols, rows).await` | `shutdown()`, then `wait().await` | `remote_filter` |
+| Rust | `snapshot()` | `send_bytes(data).await` | `attached()` | `resize(cols, rows).await` | `shutdown()`, then `wait().await` | `remote_filter` |
 | Go | `Snapshot()` | `Send(ctx, data)` | `Attached()` | `Resize(cols, rows)` | `Shutdown(ctx)` | `RemoteOutput` |
 | Python | `snapshot()` | `await send(data)` | `attached` | `await resize(cols, rows)` | `await shutdown()` | `remote_filter` |
 | TypeScript | `snapshot()` | `send(data)` | `attached` | `resize(cols, rows)` | `await shutdown()` | `remoteOutput` |
@@ -126,14 +138,45 @@ The local terminal and host still see the original output. A stateless
 replacement can miss text split across reads. Use a stateful filter that
 holds partial matches when that matters.
 
-Read the initial ANSI repaint, then stream live output. On input, double
-each literal byte `0x1d`. To resize, send `0x1d 0x52` followed by the
-column count and row count as two unsigned 16-bit big-endian integers.
-Close the local connection to detach. The CLI handles Ctrl+]
-locally. SDK callers choose their own detach shortcut. See
-[local prompts](local-overlay.md) for a one-key overlay and
-[browser embedding](../packages/provide-uterm-frontend/EMBED.md) for a
-viewer with a fixed grid, zoom and panning.
+### Ask the attached person for a key
+
+Subscribe before starting the viewer. Query the current attachment state
+if a subscriber falls behind. A host can keep reading snapshots and sending
+input during a prompt. Only the local viewer displays the prompt. The CLI
+uses [LocalOverlay](local-overlay.md) and consumes the keyboard read that
+answers it. A fresh repaint follows even if the program changed meanwhile.
+Handle cancellation and disconnection without treating either as approval.
+
+| SDK | Attachment changes | Request | Normal process exit |
+|---|---|---|---|
+| Rust | `attachment_changes().recv().await` | `prompt(label, duration).await` | `wait().await?` returns an optional code |
+| Python | `on_attachment=callback` | `await worker.prompt(label, timeout=10)` | `exit_code` after the task completes |
+| Go | `AttachmentChanges()` | `Prompt(ctx, label)` with a deadline | `ExitCode()` after `Wait()` |
+| Node | `onAttachmentChange(listener)` | `await worker.prompt(label, 10000)` in milliseconds | `exitCode` after `done` |
+| C# | `AttachmentChanged` | `await worker.PromptAsync(label, TimeSpan.FromSeconds(10))` | `ExitCode` after `RunAsync` |
+
+### Local socket protocol
+
+Use Rust `Attachment`, Python or C# `LocalAttachment`, Node `LocalOutput`,
+or Go's `worker.Attach` connection to process fragmented control messages.
+Keep one decoder per connection. The first display bytes repaint the
+screen. Close to detach. The CLI reserves Ctrl+] locally.
+
+Double each literal byte `0x1d` in ordinary terminal data in both directions.
+Control messages begin with one `0x1d` and an ASCII letter. Integers are
+unsigned, big-endian. Lengths count bytes. Control payloads use their
+declared lengths without doubling.
+
+| Direction | Letter | Payload |
+|---|---|---|
+| Viewer to worker | R | Columns and rows, 16 bits each |
+| Worker to viewer | P | 32-bit request ID, 16-bit columns, 16-bit length, UTF-8 label |
+| Viewer to worker | K | Same ID, 8-bit length, one printable UTF-8 scalar of 1–4 bytes or zero length to cancel |
+| Worker to viewer | E | Same ID, followed by ordinary repaint data |
+
+One request can be active at a time. Keep reading the socket after replying
+and consume local keyboard input until E. Discard partial frames on close.
+A slow viewer can be disconnected and can reattach for a new repaint.
 
 ## Check interoperability
 
@@ -147,7 +190,24 @@ python tests/interop/worker.py --matrix --cli rust /path/to/uterm \
   --cli cs 'dotnet /path/to/uterm.dll'
 ```
 
-Each pairing starts a new PTY and a loopback protocol fixture. It checks the
+To exercise the host APIs, append the following flags to the command.
+Build the Rust example with Cargo, the Go driver with `go build` in its
+module, and the C# WorkerHost test project in Release mode first.
+
+```sh
+  --host rust /path/to/examples/worker_host \
+  --host python 'python tests/interop/python_host.py' \
+  --host go /path/to/hostdriver \
+  --host ts 'node packages/provide-uterm-ts/scripts/worker-host.ts' \
+  --host cs 'dotnet /path/to/WorkerHost.dll'
+```
+
+With all five drivers, the harness tests 25 offline host/viewer pairings,
+then 25 worker/server combinations with an authenticated late browser,
+recording, takeover and a second local viewer. Append `--host-only` to
+run just the offline cases.
+
+Each fixture pairing starts a new PTY and a loopback protocol fixture. It checks the
 worker route, authorization header, input mode, private socket, duplicate
 attachment refusal, detach key,
 screen after erasure, Unicode output, hub disconnect, snapshot after

@@ -6,6 +6,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Tests.Coverage100;
@@ -34,6 +35,45 @@ public sealed class SessionFieldsTests
     private sealed class ExternalWorker : IWorkerWs
     {
         public Task SendTextAsync(string payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task External_recording_uses_the_active_definition_and_omits_the_live_repaint(bool policy)
+    {
+        const string id = C100Server.Session;
+        const string key = "AKIAIOSFODNN7EXAMPLE"; // pragma: allowlist secret
+        var store = new InMemoryStore();
+        await using var server = await C100Server.StartAsync(new()
+        {
+            Configure = config =>
+            {
+                config.Sessions[^1].ConnectorType = "external";
+                config.Sessions[^1].RecordingEnabled = true;
+                config.Recording.RedactSensitive = true;
+            },
+            Deps = (cfg, hub) => C100Server.Default(cfg, hub, recording: store),
+            Hub = cfg => cfg.OutputPolicyGate = policy ? new Provide.Uterm.Server.DefaultRulesOutputPolicyGate() : null,
+        });
+        var worker = new ExternalWorker();
+        Assert.True(server.Hub.Conn.RegisterWorker(id, worker));
+        Assert.True(await server.Server.ProcessWorkerChunkAsync(id, worker, new DataChunk("line " + key)));
+        Assert.True(await server.Server.ProcessWorkerChunkAsync(id, worker, new ControlChunk(new()
+        {
+            ["type"] = "snapshot", ["screen"] = key, ["ansi_repaint"] = "\x1b[31mred",
+        })));
+        var snapshot = server.Hub.Router.GetLastSnapshot(id);
+        Assert.NotNull(snapshot);
+        Assert.Equal(!policy, snapshot.ContainsKey("ansi_repaint"));
+        var entries = await store.GetEntriesAsync(id, new());
+        Assert.Contains(entries, entry => entry["event"] is "term");
+        Assert.Contains(entries, entry => entry["event"] is "read");
+        Assert.DoesNotContain(key, JsonSerializer.Serialize(entries));
+        Assert.DoesNotContain("ansi_repaint", JsonSerializer.Serialize(entries));
+        server.Deps.Registry.PatchSession(id, def => def.RecordingEnabled = false);
+        Assert.True(await server.Server.ProcessWorkerChunkAsync(id, worker, new DataChunk("ignored")));
+        Assert.Equal(entries.Count, (await store.GetEntriesAsync(id, new())).Count);
     }
 
     [Fact]

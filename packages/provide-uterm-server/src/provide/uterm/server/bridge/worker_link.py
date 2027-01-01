@@ -510,6 +510,7 @@ class TermBridge:
             self.attach_session()
         emulator = getattr(session, "emulator", None)
         snapshot = (emulator.get_snapshot() if emulator else None) or self._latest_snapshot or {}
+        paint = getattr(self._worker, "remote_repaint", None)
         # Terminal data observed before this request is already in ``_send_q``.
         # Queue the correlated snapshot behind it instead of writing directly
         # from the receive task, which could let the snapshot overtake the
@@ -517,6 +518,7 @@ class TermBridge:
         await self._send_q.put(
             {
                 "type": "snapshot",
+                **({"ansi_repaint": paint()} if callable(paint) else {}),
                 "screen": snapshot.get("screen", ""),
                 "cursor": snapshot.get("cursor", {"x": 0, "y": 0}),
                 "cols": int(snapshot.get("cols", 80) or 80),

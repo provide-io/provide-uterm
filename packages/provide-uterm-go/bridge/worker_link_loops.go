@@ -339,7 +339,7 @@ func (b *TermBridge) snapshotFrame() map[string]any {
 	if snap == nil {
 		snap = map[string]any{}
 	}
-	return map[string]any{
+	frame := map[string]any{
 		"type":               "snapshot",
 		"screen":             snapString(snap, "screen", ""),
 		"cursor":             snapCursor(snap),
@@ -351,6 +351,10 @@ func (b *TermBridge) snapshotFrame() map[string]any {
 		"prompt_detected":    snap["prompt_detected"],
 		"ts":                 nowTS(),
 	}
+	if repaint, ok := snap["ansi_repaint"].(string); ok && repaint != "" {
+		frame["ansi_repaint"] = repaint
+	}
+	return frame
 }
 
 // sendKeys forwards keystrokes to the session, swallowing errors. Port of

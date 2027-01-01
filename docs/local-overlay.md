@@ -2,7 +2,9 @@
 
 Use a local overlay to ask the person at the attached terminal for one key.
 Your application chooses what it means. The prompt, the input and the result
-stay in your attachment code. The program and remote viewers keep running.
+stay on the local machine. With a [persistent worker](persistent-worker.md#ask-the-attached-person-for-a-key),
+call the host prompt method and let `uterm attach` handle the overlay.
+For a custom terminal UI, use the primitives below. The program and remote viewers keep running.
 
 | SDK | Constructor | Read and repaint |
 | --- | --- | --- |

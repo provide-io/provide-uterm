@@ -14,8 +14,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -36,17 +36,20 @@ var (
 )
 
 type terminal struct {
-	fd      int
-	step    sync.Mutex // Orders hub snapshot requests with the output that produced them.
-	mu      sync.Mutex // Protects emulator and attachment, never held for blocking I/O.
-	emu     *emulator.TerminalEmulator
-	remote  *emulator.TerminalEmulator
-	filter  func(string) string
-	stopped bool
-	local   *client
-	watch   bridge.WatchFunc
-	decoder screen.UTF8Decoder
-	send    chan struct{}
+	fd       int
+	step     sync.Mutex // Orders hub snapshot requests with the output that produced them.
+	mu       sync.Mutex // Protects emulator and attachment, never held for blocking I/O.
+	emu      *emulator.TerminalEmulator
+	remote   *emulator.TerminalEmulator
+	filter   func(string) string
+	stopped  bool
+	local    *client
+	watch    bridge.WatchFunc
+	decoder  screen.UTF8Decoder
+	send     chan struct{}
+	changes  chan bool
+	sequence uint32
+	prompt   *promptRequest
 }
 
 func newTerminal(fd int) *terminal { return configuredTerminal(fd, Config{}) }
@@ -55,7 +58,7 @@ func configuredTerminal(fd int, cfg Config) *terminal {
 	t := &terminal{
 		fd:  fd,
 		emu: emulator.NewWithEncoding(cols, rows, "xterm", emulator.UTF8), filter: cfg.RemoteOutput,
-		send: make(chan struct{}, 1),
+		send: make(chan struct{}, 1), changes: make(chan bool, 32),
 	}
 	t.remote = t.emu
 	if t.filter != nil {
@@ -128,9 +131,14 @@ func (h *Host) run(ctx context.Context, cfg Config, ready chan<- struct{}) error
 		<-ended
 		err = context.Cause(childCtx)
 	}
+	h.code = cmd.ProcessState.ExitCode()
+	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		h.code = 128 + int(status.Signal())
+	}
 	cancel(nil)
 	_ = ln.Close()
 	tasks.Wait()
+	close(t.changes)
 	if link != nil {
 		link.Stop()
 	}
@@ -169,10 +177,7 @@ func (t *terminal) pump(ctx context.Context, cancel context.CancelCauseFunc) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.stopped = true
-	if t.local != nil {
-		close(t.local.out)
-		t.local = nil
-	}
+	t.detach()
 }
 
 func waitFD(fd int, event int16) error {
@@ -191,12 +196,8 @@ func (t *terminal) output(raw []byte) {
 		t.emu.Finish()
 	} else {
 		t.emu.Process(raw)
-		if c := t.local; c != nil {
-			select {
-			case c.out <- append([]byte(nil), raw...):
-			default:
-				_ = c.conn.Close()
-			}
+		if c := t.local; c != nil && t.prompt == nil {
+			c.enqueue(quoteOutput(raw))
 		}
 	}
 	watch := t.watch
@@ -252,7 +253,8 @@ func (t *terminal) Snapshot() map[string]any {
 	defer t.mu.Unlock()
 	s := t.remote.GetSnapshot()
 	return map[string]any{
-		"screen": s.Screen, "cols": s.Cols, "rows": s.Rows,
+		"ansi_repaint": paint(t.remote),
+		"screen":       s.Screen, "cols": s.Cols, "rows": s.Rows,
 		"cursor": s.Cursor, "screen_hash": s.ScreenHash,
 		"cursor_at_end":      s.CursorAtEnd,
 		"has_trailing_space": s.HasTrailingSpace,
@@ -311,8 +313,9 @@ func (t *terminal) accept(ctx context.Context, ln net.Listener, cancel context.C
 			continue
 		}
 		c := &client{conn: conn, out: make(chan []byte, 16)}
-		c.out <- []byte("\x1b[2J\x1b[H" + strings.ReplaceAll(t.emu.ANSIScreen(), "\n", "\r\n"))
+		c.out <- t.repaint()
 		t.local = c
+		t.changed(true)
 		t.mu.Unlock()
 		tasks.Go(func() { t.serve(ctx, c) })
 	}
@@ -346,8 +349,7 @@ func (t *terminal) serve(ctx context.Context, c *client) {
 	}
 	t.mu.Lock()
 	if t.local == c {
-		t.local = nil
-		close(c.out)
+		t.detach()
 	}
 	t.mu.Unlock()
 	<-done

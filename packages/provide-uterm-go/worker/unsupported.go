@@ -23,10 +23,13 @@ func Attach(context.Context, string) (Attachment, error) { return nil, errUnsupp
 // Host keeps the SDK portable. Start returns an error on platforms without Unix PTYs.
 type Host struct{}
 
-func Start(context.Context, Config) (*Host, error) { return nil, errUnsupported }
-func (*Host) Wait() error                          { return errUnsupported }
-func (*Host) Shutdown(context.Context) error       { return errUnsupported }
-func (*Host) Snapshot() session.Snapshot           { return session.Snapshot{} }
-func (*Host) Attached() bool                       { return false }
-func (*Host) Send(context.Context, []byte) error   { return errUnsupported }
-func (*Host) Resize(int, int) error                { return errUnsupported }
+func Start(context.Context, Config) (*Host, error)           { return nil, errUnsupported }
+func (*Host) Wait() error                                    { return errUnsupported }
+func (*Host) Shutdown(context.Context) error                 { return errUnsupported }
+func (*Host) Snapshot() session.Snapshot                     { return session.Snapshot{} }
+func (*Host) Attached() bool                                 { return false }
+func (*Host) Send(context.Context, []byte) error             { return errUnsupported }
+func (*Host) Resize(int, int) error                          { return errUnsupported }
+func (*Host) ExitCode() (int, bool)                          { return 0, false }
+func (*Host) Prompt(context.Context, string) (string, error) { return "", errUnsupported }
+func (*Host) AttachmentChanges() <-chan bool                 { ch := make(chan bool); close(ch); return ch }

@@ -37,6 +37,8 @@ internal static class WorkerFrame
             },
             _ => BuildStatus(sent, now),
         };
+        if (sent["type"] is Snapshot && sent.GetValueOrDefault("ansi_repaint") is string repaint)
+            built["ansi_repaint"] = repaint;
         foreach (var (name, value) in built)
         {
             if (wrong.Length == 0 && (Unsendable(name) ?? Unsendable(value)) is { } unsendable) wrong = $"{name}: {unsendable}";

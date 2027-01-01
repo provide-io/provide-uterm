@@ -208,12 +208,12 @@ public sealed partial class UtermServer
     /// yet, its first write waits on the gate this write holds -- and the write
     /// is discarded.</para>
     /// </summary>
-    private async Task AppendSessionRecordingAsync(string sessionId, IReadOnlyList<Event> events)
+    private async Task AppendSessionRecordingAsync(string sessionId, IReadOnlyList<Event> events, SessionDefinition? expected = null)
     {
         await _recordingGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!StillHolds(sessionId, null, out var owner))
+            if (!StillHolds(sessionId, expected, out var owner))
             {
                 return;
             }

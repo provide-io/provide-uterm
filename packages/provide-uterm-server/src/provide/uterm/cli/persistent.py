@@ -82,7 +82,7 @@ def _worker(args: argparse.Namespace) -> None:
 
 
 async def _local(path: Path, cols: int | None = None, rows: int | None = None) -> None:
-    from provide.uterm.persistent_worker import attach, resize_frame
+    from provide.uterm.persistent_worker import LocalAttachment, attach, resize_frame
     from provide.uterm.tunnel.pty_capture import TtyProxy
 
     if (cols is None) != (rows is None):
@@ -92,6 +92,7 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
     previous = None
     reader, writer = await attach(path)
     tty = TtyProxy()
+    client = LocalAttachment()
 
     def resized() -> None:
         width, height = tty.term_size()
@@ -100,7 +101,8 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
 
     async def output() -> None:
         while data := await reader.read(8192):
-            await tty.write_local(data)
+            if shown := client.display(data):
+                await tty.write_local(shown)
 
     async def keys() -> None:
         loop = asyncio.get_running_loop()
@@ -124,11 +126,19 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
                     await ready.wait()
                     ready.clear()
                 data = os.read(fd, 4096)
+                if not data:
+                    return
+                reply = client.reply(data)
+                if reply is not None:
+                    if reply:
+                        writer.write(reply)
+                        await writer.drain()
+                    continue
                 chunk, escape, _ = data.partition(b"\x1d")
                 if chunk:
                     writer.write(chunk)
                     await writer.drain()
-                if escape or not data:
+                if escape:
                     return
         finally:
             loop.remove_reader(fd)
@@ -140,7 +150,7 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
         first = await reader.read(8192)
         if not first:
             raise ConnectionError("worker is busy or unavailable")
-        await tty.write_local(first)
+        await tty.write_local(client.display(first))
         if initial:
             writer.write(initial)
         if tty.active:
@@ -166,6 +176,7 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
             loop.remove_signal_handler(signal.SIGWINCH)
             signal.signal(signal.SIGWINCH, previous)
         writer.close()
+        client.close()
         tty.close()
     if disconnected:
         print("worker disconnected (program ended or viewer fell behind)", file=sys.stderr)

@@ -257,6 +257,7 @@ export class SessionHub {
   /** What the first hello says besides to the people of a session: what the parts of the server have to offer them. */
   presenceEnabled?: (workerId: string) => boolean;
   resetTurn?: (workerId: string) => void;
+  externalRecording?: import("./external-recording.ts").ExternalRecording;
   readonly offers: Record<string, unknown> = {};
   /** Told of a browser once it was greeted and before it is shown the screen. */
   readonly browserJoinHooks: BrowserJoinHook[] = [];

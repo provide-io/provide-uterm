@@ -8,9 +8,10 @@ import { once } from "node:events";
 import { chmodSync, linkSync, lstatSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { dirname, isAbsolute } from "node:path";
+import { LocalOverlay } from "../overlay/local.ts";
 import { QUEUE_CAP } from "../pty/node-backend.ts";
 import { ownerPath, recover, removeSame } from "./ownership.ts";
-import { LocalInput } from "./wire.ts";
+import { encodeLocalInput, endFrame, LocalInput, promptFrame } from "./wire.ts";
 
 export function validateSocketPath(path: string): void {
   if (process.getuid === undefined) throw new Error("local workers require Unix");
@@ -33,7 +34,7 @@ function requirePrivateParent(path: string): void {
   }
 }
 
-/** Read raw output, write encodeLocalInput or encodeLocalResize and end to detach. */
+/** Read using LocalOutput, write encodeLocalInput or encodeLocalResize and end to detach. */
 export async function attachWorker(path: string): Promise<Socket> {
   requirePrivateParent(path);
   const file = lstatSync(path);
@@ -56,6 +57,40 @@ export async function listenLocal(path: string, repaint: () => string) {
   if (lstatSync(path, { throwIfNoEntry: false }) || lstatSync(alias, { throwIfNoEntry: false }))
     throw new Error("worker socket path already exists");
   let active: Socket | undefined;
+  let seq = 0;
+  type Prompt = { id: number; overlay: LocalOverlay; resolve: (key: string | null) => void; timer: NodeJS.Timeout };
+  let pending: Prompt | undefined;
+  const listeners = new Set<(attached: boolean) => void>();
+  function notify(attached: boolean) {
+    for (const listener of [...listeners]) {
+      try {
+        listener(attached);
+      } catch {
+        /* Observers cannot own a connection. */
+      }
+    }
+  }
+  function repaintNow() {
+    write(encodeLocalInput(Buffer.from(repaint())));
+  }
+  function finish(key: string | null, redraw: boolean) {
+    const request = pending;
+    if (!request) return;
+    pending = undefined;
+    clearTimeout(request.timer);
+    request.overlay.cancel();
+    if (redraw) {
+      write(endFrame(request.id));
+      repaintNow();
+    }
+    request.resolve(key);
+  }
+  function drop(socket: Socket) {
+    if (active !== socket) return;
+    active = undefined;
+    finish(null, false);
+    notify(false);
+  }
   let input: { send: (bytes: Buffer) => void; resize: (cols: number, rows: number) => void } | undefined;
   const server = createServer({ pauseOnConnect: true }, (socket) => {
     socket.on("error", () => socket.destroy());
@@ -63,22 +98,36 @@ export async function listenLocal(path: string, repaint: () => string) {
       socket.destroy();
       return;
     }
+    if (active) drop(active);
     active = socket;
     socket.on("close", () => {
-      if (active === socket) active = undefined;
+      drop(socket);
     });
+    let consumed = false;
     const decoder = new LocalInput(
-      (bytes) => input?.send(bytes),
+      (bytes) => {
+        if (!pending && !consumed) input?.send(bytes);
+      },
       (cols, rows) => input?.resize(cols, rows),
+      (id, reply) => {
+        consumed = true;
+        if (!pending || pending.id !== id) return;
+        const result = pending.overlay.feed(reply);
+        const valid = result.kind === "key" && Buffer.from(result.key).equals(reply);
+        finish(valid ? result.key : null, true);
+      },
     );
     socket.on("data", (bytes: Buffer) => {
       try {
+        if (active !== socket) return;
+        consumed = false;
         decoder.feed(bytes);
       } catch {
         socket.destroy();
       }
     });
-    write(Buffer.from(`\x1b[2J\x1b[H${repaint().replaceAll("\n", "\r\n")}`));
+    repaintNow();
+    notify(true);
     if (input) socket.resume();
   });
   server.maxConnections = 2;
@@ -110,8 +159,29 @@ export async function listenLocal(path: string, repaint: () => string) {
       input = { send, resize };
       active?.resume();
     },
-    write,
+    write(bytes: Buffer) {
+      if (!pending && active?.writable) write(encodeLocalInput(bytes));
+    },
+    onAttachmentChange(listener: (attached: boolean) => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async prompt(text: string, cols: number, timeoutMs: number): Promise<string | null> {
+      if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
+        throw new RangeError("invalid prompt timeout");
+      const overlay = new LocalOverlay(text, cols);
+      if (!active?.writable || pending) return null;
+      seq = (seq + 1) >>> 0;
+      const id = seq;
+      return new Promise((resolve) => {
+        pending = { id, overlay, resolve, timer: setTimeout(() => finish(null, true), timeoutMs) };
+        write(promptFrame(id, cols, text));
+      });
+    },
     close(): Promise<void> {
+      finish(null, true);
       input = undefined;
       removeSame(path, original);
       removeSame(owner, original);
@@ -121,6 +191,8 @@ export async function listenLocal(path: string, repaint: () => string) {
         active?.end();
         server.close(() => {
           clearTimeout(timer);
+          if (active) drop(active);
+          listeners.clear();
           resolve();
         });
       });

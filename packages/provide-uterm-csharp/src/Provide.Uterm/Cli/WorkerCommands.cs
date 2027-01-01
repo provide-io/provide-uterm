@@ -90,6 +90,8 @@ internal static class WorkerCommands
         var keyboard = terminal is null ? Console.OpenStandardInput() : null;
         var display = Console.OpenStandardOutput();
 
+        using var attachment = new LocalAttachment();
+
         async Task TypeAsync(CancellationToken token)
         {
             if (given.Has("--cols"))
@@ -145,17 +147,22 @@ internal static class WorkerCommands
                     ? await keyboard!.ReadAsync(buffer, token).AsTask().WaitAsync(token).ConfigureAwait(false)
                     : await terminal.ReadAsync(buffer, token).ConfigureAwait(false);
                 if (read == 0) return;
+                if (attachment.TryReply(buffer.AsSpan(0, read), out var reply))
+                {
+                    if (reply.Length != 0) await WriteAsync(reply, token).ConfigureAwait(false);
+                    continue;
+                }
                 var detach = buffer.AsSpan(0, read).IndexOf((byte)0x1d);
                 await WriteAsync(buffer.AsMemory(0, detach < 0 ? read : detach), token).ConfigureAwait(false);
                 if (detach >= 0) return;
             }
         }
 
-        return await AttachStreamsAsync(stream, display, error, TypeAsync).ConfigureAwait(false);
+        return await AttachStreamsAsync(stream, display, error, TypeAsync, attachment).ConfigureAwait(false);
     }
 
     internal static async Task<int> AttachStreamsAsync(Stream stream, Stream display, TextWriter error,
-        Func<CancellationToken, Task> readKeys)
+        Func<CancellationToken, Task> readKeys, LocalAttachment? attachment = null)
     {
         // Busy workers close immediately. Wait for a repaint before consuming any input.
         var first = new byte[4096];
@@ -165,9 +172,16 @@ internal static class WorkerCommands
             await error.WriteLineAsync("worker is busy or unavailable").ConfigureAwait(false);
             return 1;
         }
-        await display.WriteAsync(first.AsMemory(0, length)).ConfigureAwait(false);
+        using var client = attachment ?? new LocalAttachment();
+        await display.WriteAsync(client.Display(first.AsSpan(0, length))).ConfigureAwait(false);
         using var stop = new CancellationTokenSource();
-        var shown = stream.CopyToAsync(display, 4096, stop.Token);
+        async Task ShowAsync()
+        {
+            while (await stream.ReadAsync(first, stop.Token).ConfigureAwait(false) is var count and > 0)
+                await display.WriteAsync(client.Display(first.AsSpan(0, count)), stop.Token).ConfigureAwait(false);
+        }
+
+        var shown = ShowAsync();
         var typed = readKeys(stop.Token);
         var finished = await Task.WhenAny(shown, typed).ConfigureAwait(false);
         await stop.CancelAsync().ConfigureAwait(false);

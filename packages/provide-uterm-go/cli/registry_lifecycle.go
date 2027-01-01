@@ -181,7 +181,16 @@ func settleRecording(rec *sessionRecorder) {
 func (r *SessionRegistryImpl) Shutdown(ctx context.Context) {
 	r.mu.Lock()
 	ids := append([]string(nil), r.order...)
+	var streams []*externalStreams
+	for _, e := range r.entries {
+		if e.def.ConnectorType == "external" {
+			streams = append(streams, &e.external)
+		}
+	}
 	r.mu.Unlock()
+	for _, g := range streams {
+		g.retire()
+	}
 	for _, id := range ids {
 		_, _ = r.StopSession(ctx, id)
 	}

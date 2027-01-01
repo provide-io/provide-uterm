@@ -51,7 +51,9 @@ login routes, the VNC relay or multi-session fan-out.
 | [Host control alongside local attachment](persistent-worker.md#embed-a-worker) | SDK | SDK | SDK | SDK | SDK |
 | Initial grid, local resize, environment and working directory | CLI and SDK | CLI and SDK | CLI and SDK | CLI and SDK | CLI and SDK |
 | Output filter before transmission | SDK | SDK | SDK | SDK | SDK |
-| [One-key overlay](local-overlay.md) | SDK | SDK | SDK | SDK | SDK |
+| [Host prompt and reply](local-overlay.md) | SDK and CLI | SDK and CLI | SDK and CLI | SDK and CLI | SDK and CLI |
+| Attachment events and child exit status | SDK | SDK | SDK | SDK | SDK |
+| External recording and full-screen repaint | Hosted | Hosted | Hosted | Hosted | Node |
 | [Output policy](output-policy.md) | Hosted | Hosted | Hosted | Hosted | Node |
 
 The [browser elements](../packages/provide-uterm-frontend/EMBED.md) are one
@@ -59,7 +61,9 @@ shared frontend for all five servers. The [worker pairing test](../tests/interop
 uses a loopback hub fixture. It checks native worker and attachment binaries
 independently of the hosted server matrix. The [external session test](../tests/interop/external.py)
 starts real loopback servers and checks the worker through the session and
-control APIs. The [restart test](../tests/interop/worker_lifecycle.py) checks
+control APIs. Its late browser checks the optional snapshot field
+`ansi_repaint` against a continuously updated emulator. Output policies
+disable that field. The [restart test](../tests/interop/worker_lifecycle.py) checks
 which port can recover an abandoned worker socket.
 
 ## Differences that affect deployment

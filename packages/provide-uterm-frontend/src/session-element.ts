@@ -3,32 +3,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { sessionLabel } from "./session-label.js";
-import { demoInput, editDemo, isDemo } from "./demo-input.js";
 import { getLogger } from "@provide-io/telemetry";
-import { sessionView } from "./hijack-view.js";
-import { SessionFollow } from "./session-element-follow.js";
-import { TurnInput } from "./turn-input.js";
-import { LitElement, html } from "lit";
-import { hijackStyles } from "./session-element-styles.js";
+import { html, LitElement } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import type { AnyFrame } from "./generated/frames.js";
-import {
-  type ApprovalPromptElement,
-  registerApprovalPromptElement,
-} from "./approval-prompt-element.js";
+import { type ApprovalPromptElement, registerApprovalPromptElement } from "./approval-prompt-element.js";
 import { ConnectionEvents } from "./connection-events.js";
-import {
-  ControlChannelDecoder,
-  type HijackConfig,
-  type ResolvedConfig,
-  type XTerminal,
-} from "./hijack-codec.js";
+import { demoInput, editDemo, isDemo } from "./demo-input.js";
+import type { AnyFrame } from "./generated/frames.js";
+import { ControlChannelDecoder, type HijackConfig, type ResolvedConfig, type XTerminal } from "./hijack-codec.js";
 import { type HijackHandlers, HijackState } from "./hijack-state.js";
 import { MOBILE_KEYS } from "./hijack-ui.js";
-import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
-import { SendKeysField } from "./send-keys-field.js";
-import { unescapeSendKeys } from "./send-keys.js";
+import { sessionView } from "./hijack-view.js";
 import {
   clearHeartbeat,
   connectWs,
@@ -38,9 +23,15 @@ import {
   startHeartbeat,
   wsSend,
 } from "./hijack-websocket.js";
-
+import { unescapeSendKeys } from "./send-keys.js";
+import { SendKeysField } from "./send-keys-field.js";
+import { SessionFollow } from "./session-element-follow.js";
+import { hijackStyles } from "./session-element-styles.js";
+import { sessionLabel } from "./session-label.js";
+import { installSessionCss, SessionTerminal } from "./session-terminal.js";
 import { validateApprovalPendingFrame, validateHelloFrame, validateHijackStateFrame } from "./session-validation.js";
-import { SessionTerminal, installSessionCss } from "./session-terminal.js";
+import { paintSnapshot } from "./snapshot-paint.js";
+import { TurnInput } from "./turn-input.js";
 import type { XtermRuntime } from "./xterm-runtime.js";
 
 export class UtermSessionElement extends LitElement {
@@ -190,7 +181,10 @@ export class UtermSessionElement extends LitElement {
       try {
         ws.close();
       } catch {
-        getLogger("provide.uterm.frontend").debug({}, "ProvideHijack: ws.close() failed during disconnect (best-effort cleanup)");
+        getLogger("provide.uterm.frontend").debug(
+          {},
+          "ProvideHijack: ws.close() failed during disconnect (best-effort cleanup)",
+        );
       }
     }
     this._events.dropped();
@@ -318,12 +312,7 @@ export class UtermSessionElement extends LitElement {
             this.dispatchEvent(new CustomEvent("uterm:geometry", { detail: { cols, rows } }));
           }
           const screen = msg.screen ?? "";
-          t.write(SNAPSHOT_PREAMBLE);
-          t.write(snapshotRows(screen));
-          // The live stream resumes from the snapshot's cursor, not from
-          // wherever the painted rows ended; see snapshot-paint.ts.
-          const restore = snapshotCursorRestore(screen, msg.cursor);
-          if (restore) t.write(restore);
+          paintSnapshot((text) => t.write(text), screen, msg.cursor, rawMsg.ansi_repaint);
         } catch {
           getLogger("provide.uterm.frontend").warn({}, "ProvideHijack: snapshot write failed");
         }
@@ -504,7 +493,7 @@ export class UtermSessionElement extends LitElement {
     if (event.key !== "Escape" || event.defaultPrevented || !this._follow.label) return;
     const path = event.composedPath();
     if (path.includes(this.terminalElement) || path.includes(this.inputField)) return;
-    if (!path.some(el => el instanceof Element && el.matches(".history, .dm-bar-host"))) return;
+    if (!path.some((el) => el instanceof Element && el.matches(".history, .dm-bar-host"))) return;
     event.preventDefault();
     this._follow.live(this.terminal);
   };
@@ -670,12 +659,16 @@ export class UtermSessionElement extends LitElement {
           <span class="hijack-status-dot ${this._statusLevel}" id="dot"></span>
           <span id="statustext">${this._statusText}</span>
         </span>
-      ${history && online ? html`
+      ${
+        history && online
+          ? html`
         <div class="history">
           <span title=${history}>${history}</span>
           ${this._follow.active ? html`<button class="hbtn" @click=${() => this._follow.detach()} aria-label="Stop following" title="Stop following">×</button>` : ""}
           <button class="hbtn" id="returnlive" title="Return to live output (Esc in viewing controls)" @click=${() => this._follow.live(state.term)} aria-label="Return to live">↓ Live</button>
-        </div>` : ""}
+        </div>`
+          : ""
+      }
         </div>
         ${mine && canInput ? html`<span class="hijack-lease-pill" id="leasepill">Exclusive control</span>` : ""}
         <div class="hijack-controls">
@@ -715,13 +708,14 @@ export class UtermSessionElement extends LitElement {
 
       ${
         chrome && field && this._demo && canInput
-          ? demoInput(text => {
+          ? demoInput((text) => {
               if (!sessionView(state).canInput || !this._demo) return;
               this._follow.detach();
               this._turn.send(state, text);
             })
-          : chrome && !this._demo ? this._input.render(canInput && field, this._mobileKeysVisible, () => this._sendInput())
-          : ""
+          : chrome && !this._demo
+            ? this._input.render(canInput && field, this._mobileKeysVisible, () => this._sendInput())
+            : ""
       }
       ${
         chrome && !this._demo && this._resolvedConfig.mobileKeys

@@ -21,6 +21,7 @@ import { pyRstrip } from "../pycompat/index.ts";
 import { renderCellRows, screenStateSuffix } from "../render/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
 import { Screen, Stream } from "../vt/index.ts";
+import { RepaintScreen } from "./repaint-screen.ts";
 
 /**
  * Bounded rolling raw-output tail, in decoded characters with ANSI and
@@ -32,6 +33,8 @@ const RAW_TAIL_MAX = 4096;
 
 /** Construction options for {@link TerminalEmulator}. */
 export interface TerminalEmulatorOptions {
+  /** Preserve full-screen application state for a new interactive viewer. */
+  interactive?: boolean;
   /** Width in columns. Defaults to 80. */
   cols?: number;
   /** Height in rows. Defaults to 25. */
@@ -110,7 +113,7 @@ export class TerminalEmulator {
     this.receiveEncoding = options.receiveEncoding ?? "cp437";
     const utf8 = sessionCodec(this.receiveEncoding) === "utf-8";
     this.#utf8 = utf8 ? new TextDecoder("utf-8", { ignoreBOM: true }) : undefined;
-    this.#screen = new Screen(this.cols, this.rows);
+    this.#screen = options.interactive ? new RepaintScreen(this.cols, this.rows) : new Screen(this.cols, this.rows);
     // DEC special graphics (NetHack's DECgraphics walls, curses line
     // drawing) only in a UTF-8 session, as the Python emulator does: a CP437
     // (BBS) session keeps the stream as it was, so a stray SO in ANSI art
@@ -218,6 +221,13 @@ export class TerminalEmulator {
     // Designations and SO/SI are state only where the stream honours them,
     // which is exactly where it draws DEC graphics.
     return rows + screenStateSuffix(this.#screen, { charsets: this.#utf8 !== undefined });
+  }
+
+  /** A complete repaint suitable for an interactive terminal. */
+  ansiRepaint(): string {
+    return this.#screen instanceof RepaintScreen
+      ? this.#screen.repaint()
+      : `\x1b[2J\x1b[H${this.ansiScreen().replaceAll("\n", "\r\n")}`;
   }
 
   /**

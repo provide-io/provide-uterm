@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from time import time
 from unittest.mock import AsyncMock
 
@@ -61,3 +62,28 @@ def test_external_config() -> None:
     assert not session.auto_start and session.input_mode == "hijack"
     with pytest.raises(ValueError, match="external"):
         SessionDefinition.model_validate({"session_id": "shell", "connector_type": "external", "cmd": "test"})
+
+
+@pytest.mark.asyncio
+async def test_external_recording_tracks_current_worker(tmp_path: Path) -> None:
+    hub = TermHub()
+    registry = SessionRegistry(
+        [],
+        hub=hub,
+        public_base_url="http://localhost",
+        recording=RecordingConfig(directory=tmp_path, enabled_by_default=True),
+    )
+    await registry.create_session({"session_id": "outside", "connector_type": "external"})
+    runtime = registry.get_runtime("outside")
+    assert runtime is not None
+    current = AsyncMock()
+    await hub.register_worker("outside", current)
+    await runtime.record_external(AsyncMock(), {"type": "term", "data": "stale"})
+    await runtime.record_external(current, {"type": "term", "data": "current"})
+    await runtime.record_external(current, {"type": "snapshot", "screen": "current", "ansi_repaint": "never-persist"})
+    await hub.deregister_worker("outside", current)
+    await runtime.record_external(current, None)
+    entries = await registry.recording_entries("outside")
+    assert "stale" not in str(entries) and "never-persist" not in str(entries)
+    assert any(entry["data"].get("screen") == "current" for entry in entries)
+    assert any(entry["data"].get("data") == "current" for entry in entries)
