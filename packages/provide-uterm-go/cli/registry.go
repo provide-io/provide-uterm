@@ -32,7 +32,8 @@ import (
 // sessionEntry is one managed session: its immutable definition plus the mutable
 // runtime state (lifecycle, input mode, live connector, last error).
 type sessionEntry struct {
-	def serverconfig.SessionDefinition
+	external externalStreams
+	def      serverconfig.SessionDefinition
 	// lifecycle is the wire runtime state; the names are declared once in
 	// server.SessionLifecycleStates, so this cannot drift into a vocabulary of
 	// its own.
@@ -205,6 +206,10 @@ func (r *SessionRegistryImpl) seed(def serverconfig.SessionDefinition) {
 	if _, ok := r.entries[def.SessionID]; ok {
 		return
 	}
+	if def.ConnectorType == "external" {
+		def.AutoStart = false
+		def.InputMode = "hijack"
+	}
 	created := def.CreatedAt
 	if created.IsZero() {
 		created = time.Now().UTC()
@@ -238,6 +243,14 @@ func connectedLocked(e *sessionEntry) bool {
 
 // snapshotStatus builds the wire status for an entry (caller holds r.mu).
 func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionStatus {
+	life, connected := e.lifecycle, connectedLocked(e)
+	if e.def.ConnectorType == "external" {
+		connected = r.hub != nil && r.hub.HasWorkerSocket(e.def.SessionID)
+		life = server.LifecycleStopped
+		if connected {
+			life = server.LifecycleRunning
+		}
+	}
 	tags := e.def.Tags
 	if tags == nil {
 		tags = []string{}
@@ -247,9 +260,9 @@ func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionSta
 		DisplayName:      e.def.DisplayName,
 		CreatedAt:        e.createdAt,
 		ConnectorType:    e.def.ConnectorType,
-		LifecycleState:   e.lifecycle,
+		LifecycleState:   life,
 		InputMode:        e.inputMode,
-		Connected:        connectedLocked(e),
+		Connected:        connected,
 		AutoStart:        e.def.AutoStart,
 		Tags:             tags,
 		RecordingEnabled: r.recordingEnabled(e.def),
@@ -354,8 +367,12 @@ func (r *SessionRegistryImpl) createSession(
 	// becomes visible, so nothing can read it as this one's.
 	retireErr := retireIn(store, def.SessionID)
 	var flush func()
+	external := false
 	// Deferred first, so it runs once r.mu is released: no disk under the lock.
 	defer func() {
+		if external {
+			r.syncHubInputMode(ctx, def.SessionID, "hijack")
+		}
 		if flush != nil {
 			flush()
 		}
@@ -373,6 +390,7 @@ func (r *SessionRegistryImpl) createSession(
 	}
 	r.seed(def)
 	e := r.entries[def.SessionID]
+	external = def.ConnectorType == "external"
 	flush = r.setDefinitionLocked(e)
 	if def.AutoStart {
 		r.startLocked(ctx, e)
@@ -524,6 +542,9 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 	r.mu.Unlock()
 	if hub != nil {
 		hub.Registry.EndSession(id)
+	}
+	if e != nil {
+		e.external.retire()
 	}
 	stopRemoved(ctx, id, old)
 	if capture != nil {

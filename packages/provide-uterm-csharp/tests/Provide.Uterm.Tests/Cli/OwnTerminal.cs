@@ -34,6 +34,8 @@ internal sealed class OwnTerminal : IDisposable
     }
 
     /// <summary>What the command sees of it.</summary>
+    internal int ProgramDescriptor => _program;
+
     internal LocalUnixTerminal Terminal() => new(_program, _program);
 
     internal string Shown

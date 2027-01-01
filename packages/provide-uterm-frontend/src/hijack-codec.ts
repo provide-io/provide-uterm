@@ -60,7 +60,8 @@ export interface XTerminal {
   scrollToLine?(line: number): void;
   readonly cols: number;
   readonly rows: number;
-  readonly options: { fontFamily: string; theme?: Record<string, string> };
+  readonly options: { fontFamily?: string; fontSize?: number; theme?: object };
+  resize(cols: number, rows: number): void;
   write(data: string): void;
   reset(): void;
   dispose(): void;
@@ -68,7 +69,7 @@ export interface XTerminal {
   focus(): void;
   onData(callback: (data: string) => void): { dispose(): void };
   onScroll(callback: (viewportY: number) => void): { dispose(): void };
-  loadAddon(addon: FitAddonInstance): void;
+  loadAddon(addon: unknown): void;
   readonly buffer: { readonly active: { readonly length: number } };
 }
 

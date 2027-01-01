@@ -78,6 +78,7 @@ public sealed partial class UtermServer
         {
             return false;
         }
+        await RecordExternalAsync(workerId, worker, "term", new() { ["data"] = data.Data }).ConfigureAwait(false);
         await _deps.Hub.Conn.BroadcastToBrowsersAsync(
             workerId,
             new Dictionary<string, object?>
@@ -112,15 +113,19 @@ public sealed partial class UtermServer
                 WebSocketCloseStatus.InvalidMessageType).ConfigureAwait(false);
         }
 
+        if (_deps.Hub.OutputPolicyGate is not null) frame.Remove("ansi_repaint");
         if (frame["type"] is WorkerFrame.Snapshot)
         {
             if (Hub.ScreenForOne.IsForThoseWhoWait(sent.GetValueOrDefault("req_id")))
             {
-                return await _deps.Hub.Screens.ShowAsync(workerId, worker, frame, cancellationToken).ConfigureAwait(false);
+                if (!await _deps.Hub.Screens.ShowAsync(workerId, worker, frame, cancellationToken).ConfigureAwait(false)) return false;
+                await RecordExternalAsync(workerId, worker, "snapshot", frame).ConfigureAwait(false);
+                return true;
             }
 
             if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, frame) is not { } committed) return false;
             frame = committed;
+            await RecordExternalAsync(workerId, worker, "snapshot", frame).ConfigureAwait(false);
         }
         else if (frame["type"] is WorkerFrame.Status
             && !_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "worker_status", new() { ["status"] = frame }, isActivity: false))
@@ -208,6 +213,7 @@ public sealed partial class UtermServer
             return true;
         }
 
+        if (ExternalSession(workerId)) mode = InputModes.Hijack;
         var result = _deps.Hub.Conn.SetWorkerHelloFrame(workerId, worker, (string)mode, version);
         if (result.Applied)
         {

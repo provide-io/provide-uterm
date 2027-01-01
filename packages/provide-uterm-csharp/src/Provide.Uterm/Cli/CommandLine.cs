@@ -37,7 +37,8 @@ internal sealed record Argument(
     bool IsRequired = false,
     string[]? Choices = null,
     double Least = double.MinValue,
-    double Most = double.MaxValue)
+    double Most = double.MaxValue,
+    bool Repeatable = false)
 {
     internal bool IsOption => Name.StartsWith("--", StringComparison.Ordinal);
 
@@ -78,6 +79,7 @@ internal sealed class Given
     }
 
     internal IReadOnlyList<string> Rest { get; }
+    internal Dictionary<string, List<string>> Repeated { get; init; } = new(StringComparer.Ordinal);
 
     internal bool Has(string name) => _values.ContainsKey(name);
 
@@ -144,6 +146,7 @@ internal static partial class CommandLine
         private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
         private readonly List<string> _unknown = [];
         private readonly List<string> _rest = [];
+        private readonly Dictionary<string, List<string>> _repeated = new(StringComparer.Ordinal);
         private readonly Queue<Argument> _words = new(command.Arguments.Where(one => !one.IsOption));
         private bool _isRestOver;
 
@@ -187,15 +190,20 @@ internal static partial class CommandLine
                     }
 
                     _values[option.Name] = Checked(option, value);
+                    if (option.Repeatable)
+                    {
+                        if (!_repeated.TryGetValue(option.Name, out var all)) _repeated[option.Name] = all = [];
+                        all.Add(_values[option.Name]);
+                    }
                 }
             }
 
             var missing = _words.Where(one => one.Kind != ArgumentKind.Rest)
-                .Concat(command.Arguments.Where(one => one.IsRequired && !_values.ContainsKey(one.Name))).Select(one => one.Written).ToList();
+                .Concat(command.Arguments.Where(one => one.IsRequired && (one.Kind == ArgumentKind.Rest ? _rest.Count == 0 : !_values.ContainsKey(one.Name)))).Select(one => one.Written).ToList();
             if (missing.Count > 0) throw new UsageException($"the following arguments are required: {string.Join(", ", missing)}");
             return _unknown.Count > 0
                 ? throw new UsageException($"unrecognized arguments: {string.Join(' ', _unknown)}")
-                : new Given(command, _values, _rest);
+                : new Given(command, _values, _rest) { Repeated = _repeated };
         }
 
         private void Word(string word)
@@ -265,7 +273,7 @@ internal static partial class CommandLine
             parts.Add(one.IsRequired ? written : $"[{written}]");
         }
 
-        parts.AddRange(command.Arguments.Where(one => !one.IsOption).Select(one => one.Kind == ArgumentKind.Rest ? $"[{one.Name} ...]" : one.Name));
+        parts.AddRange(command.Arguments.Where(one => !one.IsOption).Select(one => one.Kind != ArgumentKind.Rest ? one.Name : one.IsRequired ? $"{one.Name} ..." : $"[{one.Name} ...]"));
         if (command.Actions is not null) parts.Add($"{command.ActionName} ...");
         return string.Join(' ', parts);
     }

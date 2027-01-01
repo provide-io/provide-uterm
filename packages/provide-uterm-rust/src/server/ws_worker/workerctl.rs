@@ -21,6 +21,16 @@ pub(super) async fn input_mode(
     let mut fields = Fields::required(body)?;
     let mode = fields.input_mode();
     fields.check()?;
+    let mode = if state
+        .registry
+        .definition(&worker_id)
+        .await
+        .is_some_and(|d| d.connector_type == "external")
+    {
+        "hijack".to_owned()
+    } else {
+        mode
+    };
     // The field was checked to be one of the two.
     let parsed = parse_input_mode(&mode)
         .map_err(|error| ApiError::internal("input_mode", &error, HUB_FAILED))?;

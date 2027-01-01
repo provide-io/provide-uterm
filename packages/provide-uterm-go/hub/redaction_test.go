@@ -212,9 +212,13 @@ func TestRedactFrameFieldsSnapshot(t *testing.T) {
 		"type":            "snapshot",
 		"screen":          "sec on screen",
 		"raw_tail":        "sec tail",
+		"ansi_repaint":    "\x1b[31msec",
 		"prompt_detected": map[string]any{"prompt_text": "sec prompt", "prompt_id": "p1"},
 	}
 	out := redactFrameFields(in, r)
+	if _, exists := out["ansi_repaint"]; exists || in["ansi_repaint"] == nil {
+		t.Fatal("repaint must be removed from the redacted copy only")
+	}
 	mustEqual(t, out["screen"].(string), "[R] on screen", "screen redacted")
 	mustEqual(t, out["raw_tail"].(string), "[R] tail", "raw_tail redacted")
 	pd := out["prompt_detected"].(map[string]any)

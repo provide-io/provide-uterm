@@ -339,6 +339,9 @@ public sealed partial class UtermServer : IAsyncDisposable
         MapTunnelRoutes(app);
     }
 
+    private bool ExternalSession(string id) =>
+        _deps.Registry.TryGetDefinition(id, out var definition) && definition.ConnectorType == "external";
+
     private SessionStatus EnrichStatus(SessionStatus st)
     {
         var hubSt = _deps.Hub.Registry.Get(st.SessionId);
@@ -348,6 +351,13 @@ public sealed partial class UtermServer : IAsyncDisposable
             st.Connected = st.Connected || (hubSt.WorkerWs is not null && !_hosted.ContainsKey(st.SessionId));
             st.IsHijacked = _deps.Hub.State.IsHijacked(hubSt);
             st.InputMode = hubSt.InputMode;
+        }
+
+        if (st.ConnectorType == "external")
+        {
+            st.Connected = hubSt?.WorkerWs is not null;
+            st.LifecycleState = st.Connected ? SessionLifecycleState.Running : SessionLifecycleState.Stopped;
+            st.InputMode = "hijack";
         }
 
         if (_deps.Registry.TryGetDefinition(st.SessionId, out var def) && def.ConnectorConfig.Count > 0)

@@ -12,7 +12,7 @@
 
 import { pyTruthy, registeredTypes } from "../connectors/index.ts";
 import { pyRepr, pyStr } from "../pycompat/index.ts";
-import { coerceSection, sessionIdComplaint, validateSection } from "../serverconfig/index.ts";
+import { coerceSection, externalComplaint, sessionIdComplaint, validateSection } from "../serverconfig/index.ts";
 import { type SessionDefinition, sessionDefinitionFrom } from "./session-status.ts";
 
 /** What was asked for is no session. */
@@ -96,11 +96,13 @@ export function sessionFromBody(
   const { connector_type = "shell", display_name = sessionId, input_mode = "open" } = payload;
   const connectorType = pyStr(connector_type);
   const known = [...registeredTypes()].sort();
-  if (!known.includes(connectorType)) {
+  if (connectorType !== "external" && !known.includes(connectorType)) {
     const listed = known.map(pyRepr).join(", ");
     throw new SessionValidationError(`connector_type must be one of [${listed}], got: ${pyRepr(connectorType)}`);
   }
   refuse(unusableField(payload));
+  const external = connectorType === "external";
+  if (external) refuse(externalComplaint(sessionId, (payload.connector_config ?? {}) as Record<string, unknown>));
   const inputMode = input_mode as string;
   if (!INPUT_MODES.has(inputMode)) {
     throw new SessionValidationError(`${INPUT_MODE_COMPLAINT}, got: ${pyRepr(inputMode)}`);
@@ -116,8 +118,8 @@ export function sessionFromBody(
       display_name: pyStr(display_name),
       connector_type: connectorType,
       connector_config: { ...(payload.connector_config as Record<string, unknown> | undefined) },
-      input_mode: inputMode,
-      auto_start: pyTruthy(payload.auto_start ?? null),
+      input_mode: external ? "hijack" : inputMode,
+      auto_start: !external && pyTruthy(payload.auto_start ?? null),
       tags: [...((payload.tags as string[] | undefined) ?? [])],
       recording_enabled: recording_enabled === null ? null : pyTruthy(recording_enabled),
       owner: owner === null ? null : pyStr(owner),

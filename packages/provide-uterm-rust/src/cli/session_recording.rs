@@ -381,6 +381,35 @@ impl SessionRecorder {
 
     /// Runs one step: `record` sees whether a recording is open and returns
     /// what goes into it. Refused, it changes nothing.
+    pub(super) fn external(&self, frame: Option<&Map<String, Value>>) {
+        let Some(frame) = frame.filter(|_| lock(&self.state).enabled) else {
+            self.attempt_ended(None);
+            return;
+        };
+        if lock(&self.state).open.is_none() {
+            self.attempt_started();
+        }
+        let mut clean = frame.clone();
+        clean.remove("ansi_repaint");
+        let Ok(payload) = serde_json::to_string(&clean) else {
+            return;
+        };
+        if self.frame_sent(&payload, &clean).is_err() {
+            warn("external_recording_write_failed");
+            return;
+        }
+        if frame_text(frame, "type") == "term" {
+            let data = frame_text(frame, "data");
+            if self
+                .step(data.len(), |_, _| {
+                    vec![Entry::Event("term", object(json!({"data":data})))]
+                })
+                .is_err()
+            {
+                warn("external_recording_write_failed");
+            }
+        }
+    }
     fn step(
         &self,
         bytes: usize,

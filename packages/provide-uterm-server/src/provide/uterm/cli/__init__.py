@@ -357,6 +357,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     add_open_subcommand(sub)
 
+    from provide.uterm.cli.persistent import add_worker_commands
+
+    add_worker_commands(sub)
+
     return parser
 
 

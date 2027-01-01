@@ -80,7 +80,14 @@ class SpawnedPty:
     child_pid: int
     #: The child's end of the terminal, open here too until the child is gone.
     slave: io.FileIO | None = field(default=None, repr=False)
+    _child: subprocess.Popen[bytes] | None = field(default=None, repr=False)
     _closed: bool = field(default=False, repr=False)
+
+    @property
+    def exit_code(self) -> int | None:
+        """Exit code or 128 plus the terminating signal once reaped."""
+        code = self._child.poll() if self._child is not None else None
+        return 128 - code if code is not None and code < 0 else code
 
     @property
     def closed(self) -> bool:
@@ -136,11 +143,18 @@ class SpawnedPty:
             os.close(self.master_fd)
         if self.slave is not None:
             self.slave.close()
-        with suppress(ChildProcessError):
-            os.waitpid(self.child_pid, os.WNOHANG)
+        if self._child is None:
+            with suppress(ChildProcessError):
+                os.waitpid(self.child_pid, os.WNOHANG)
 
 
-def spawn_pty(cmd: list[str] | None = None) -> SpawnedPty:
+def spawn_pty(
+    cmd: list[str] | None = None,
+    *,
+    size: tuple[int, int] | None = None,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+) -> SpawnedPty:
     """Spawn a child process in a new PTY.
 
     *cmd* defaults to the user's ``$SHELL``.
@@ -151,15 +165,17 @@ def spawn_pty(cmd: list[str] | None = None) -> SpawnedPty:
     master_fd, slave_fd = pty.openpty()
     slave = io.FileIO(slave_fd, "r+")
     try:
+        if size is not None:
+            _set_term_size(slave_fd, *size)
         child = subprocess.Popen(  # nosec B603  # the person who shares names it
-            cmd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=partial(os.login_tty, slave_fd)
+            cmd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=partial(os.login_tty, slave_fd), cwd=cwd, env=env
         )
     except BaseException:
         os.close(master_fd)
         slave.close()
         raise
     threading.Thread(target=_let_go_after, args=(child, slave), name="uterm-pty", daemon=True).start()
-    return SpawnedPty(master_fd=master_fd, child_pid=child.pid, slave=slave)
+    return SpawnedPty(master_fd=master_fd, child_pid=child.pid, slave=slave, _child=child)
 
 
 def _let_go_after(child: subprocess.Popen[bytes], slave: io.FileIO) -> None:

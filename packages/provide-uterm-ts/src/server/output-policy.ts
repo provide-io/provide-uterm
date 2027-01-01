@@ -5,9 +5,11 @@
 
 /** What is hidden from whom in what a terminal shows. */
 
+import { createHash } from "node:crypto";
 import type { BrowserRole, OutputRules } from "../hub/index.ts";
-import type { RedactionRule } from "../redaction/index.ts";
+import { defaultRedactionRules, type RedactionRule } from "../redaction/index.ts";
 import type { RoleHolder } from "./policy-role.ts";
+import { PolicyWebhook } from "./policy-webhook.ts";
 
 /** Whoever reads: a browser or a request, with the principal behind it. */
 export interface Reader {
@@ -51,4 +53,89 @@ export function rulesOf(
       }
     })
   );
+}
+
+const portable = /^(?:[a-zA-Z0-9 _:@/=-]|\\[dws.]|\[0-9\]|\[A-Za-z0-9\])+\+?$/;
+
+/** Reject the whole answer on any malformed or unsupported rule. */
+export function outputRules(items: unknown): readonly RedactionRule[] {
+  if (!Array.isArray(items) || items.length > 32) return defaultRedactionRules();
+  const rules: RedactionRule[] = [];
+  for (const item of items) {
+    const pattern: unknown = item?.pattern;
+    const replacement: unknown = item?.replacement === undefined ? "[REDACTED]" : item.replacement;
+    if (
+      typeof pattern !== "string" ||
+      pattern.length > 256 ||
+      !portable.test(pattern) ||
+      typeof replacement !== "string" ||
+      !/^[ -~]{1,64}$/.test(replacement)
+    )
+      return defaultRedactionRules();
+    rules.push({ pattern, replacement });
+  }
+  return rules;
+}
+
+/** Look up rules by reader role without sending any terminal text. */
+export function configuredOutputPolicy(
+  config: Readonly<Record<string, unknown>>,
+  now?: (() => number) | undefined,
+): OutputPolicy | undefined {
+  const g = config.governance as {
+    output_policy: string;
+    output_policy_webhook_url: string;
+    output_policy_webhook_timeout_s: number;
+    output_policy_webhook_secret: string | null;
+  };
+  if (g.output_policy === "default") return async () => defaultRedactionRules();
+  if (g.output_policy !== "webhook") return undefined;
+  const security = config.security as { egress_proxy_url: string | null };
+  const webhook = new PolicyWebhook({
+    url: g.output_policy_webhook_url,
+    secret: g.output_policy_webhook_secret ?? undefined,
+    timeoutS: g.output_policy_webhook_timeout_s,
+    egressProxyUrl: security.egress_proxy_url ?? undefined,
+    now,
+  });
+  type Decision = { result: Promise<readonly RedactionRule[]>; expires: number };
+  const answers = new Map<string, Decision>();
+  return async ({ workerId, role }) => {
+    const question = {
+      action: "get_redaction_rules",
+      worker_id: workerId,
+      role,
+      client_id: null,
+      tenant_id: null,
+      session_tenant_id: null,
+      metadata: null,
+    };
+    const key = createHash("sha256").update(JSON.stringify(question)).digest("hex");
+    const cached = answers.get(key);
+    if (cached && cached.expires > performance.now()) return (await cached.result).map((rule) => ({ ...rule }));
+    answers.delete(key);
+    if (answers.size >= 256) {
+      for (const [id, entry] of answers) {
+        if (Number.isFinite(entry.expires)) {
+          answers.delete(id);
+          break;
+        }
+      }
+      if (answers.size >= 256) return defaultRedactionRules();
+    }
+    // Set the deadline only after the answer arrives. Concurrent readers
+    // of the very same question share the pending promise.
+    const entry: Decision = {
+      expires: Number.POSITIVE_INFINITY,
+      result: webhook
+        .ask(question)
+        .then((answer) => outputRules(answer?.rules))
+        .catch(() => defaultRedactionRules())
+        .finally(() => {
+          entry.expires = performance.now() + 1000;
+        }),
+    };
+    answers.set(key, entry);
+    return (await entry.result).map((rule) => ({ ...rule }));
+  };
 }

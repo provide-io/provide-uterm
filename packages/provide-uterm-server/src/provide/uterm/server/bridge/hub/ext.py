@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -384,8 +386,62 @@ class NoOpOutputPolicyGate:
         return []
 
 
+class DefaultRulesOutputPolicyGate:
+    """Apply the same built-in rules to each reader, with no outbound call."""
+
+    async def get_redaction_rules(self, context: PolicyContext) -> list[RedactionRule]:
+        from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
+
+        return default_rules()
+
+    async def aclose(self) -> None:
+        """No HTTP client to release."""
+
+
+def output_rules(items: object) -> list[RedactionRule]:
+    """Accept only bounded portable rules from the operator service."""
+    if not isinstance(items, list) or len(items) > 32:
+        raise ValueError("invalid output rules")
+    rules = []
+    for item in items:
+        rule = RedactionRule.model_validate(item)
+        if len(rule.pattern) > 256 or not re.fullmatch(
+            r"(?:[a-zA-Z0-9 _:@/=-]|\\[dws.]|\[0-9\]|\[A-Za-z0-9\])+\+?", rule.pattern
+        ):
+            raise ValueError("invalid output pattern")
+        if not re.fullmatch(r"[ -~]{1,64}", rule.replacement):
+            raise ValueError("invalid output replacement")
+        rules.append(rule)
+    return rules
+
+
 class WebhookOutputPolicyGate(_GovernanceWebhook):
     """Output policy gate that fetches redaction patterns from an external webhook."""
+
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, egress_proxy_url: str | None = None
+    ) -> None:
+        super().__init__(url, secret, timeout_s, egress_proxy_url=egress_proxy_url)
+        self._answers: dict[bytes, asyncio.Task[tuple[float, list[RedactionRule]]]] = {}
+
+    async def aclose(self) -> None:
+        pending = [task for task in self._answers.values() if not task.done()]
+        self._answers.clear()
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        await super().aclose()
+
+    async def _fetch(self, body: bytes) -> tuple[float, list[RedactionRule]]:
+        from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
+
+        try:
+            resp = await self._post(json.loads(body))
+            rules = output_rules(resp.json()["rules"]) if self._answered(resp) else default_rules()
+        except Exception:
+            rules = default_rules()
+        return time.monotonic() + 1.0, rules
 
     async def get_redaction_rules(self, context: PolicyContext) -> list[RedactionRule]:
         # Imported lazily: redaction_defaults imports RedactionRule from this
@@ -402,17 +458,22 @@ class WebhookOutputPolicyGate(_GovernanceWebhook):
             "metadata": context.metadata,
         }
         try:
-            resp = await self._post(payload)
-            if self._answered(resp):
-                rules_data = resp.json().get("rules", [])
-                return [RedactionRule(**r) for r in rules_data]
-            # Fail CLOSED: a non-200 or unsigned webhook response must not
-            # silently disable redaction. Fall back to the built-in default ruleset
-            # so secrets keep getting redacted from terminal output.
+            body = _encode_webhook_payload(payload)
+        except (TypeError, ValueError, RecursionError):
             return default_rules()
-        except Exception:
-            # Fail CLOSED on any transport/egress error — same rationale.
-            return default_rules()
+        key = hashlib.sha256(body).digest()
+        # No await between lookup and insertion. A cancelled reader leaves
+        # its bounded, timed request available to the other waiters.
+        task = self._answers.get(key)
+        if task is None or task.cancelled() or (task.done() and task.result()[0] <= time.monotonic()):
+            if task is None and len(self._answers) >= 256:
+                victim = next((k for k, t in self._answers.items() if t.done()), None)
+                if victim is None:
+                    return default_rules()
+                del self._answers[victim]
+            task = self._answers[key] = asyncio.create_task(self._fetch(body))
+        _, rules = await asyncio.shield(task)
+        return [rule.model_copy() for rule in rules]
 
 
 # Lazily-built singleton redactor for outbound governance webhook payloads.

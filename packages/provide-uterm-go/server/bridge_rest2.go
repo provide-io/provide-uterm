@@ -260,6 +260,7 @@ func (s *Server) handleWorkerInputMode(w http.ResponseWriter, r *http.Request) {
 		a.refused(w)
 		return
 	}
+	mode = s.workerInputMode(r.Context(), workerID, mode)
 	okSet, errKind, err := s.deps.Hub.SetInputMode(r.Context(), workerID, mode)
 	if err != nil {
 		s.hideError(w, detailError, http.StatusInternalServerError, hubOperationFailed, "input_mode_set_failed", err, "worker_id", workerID)

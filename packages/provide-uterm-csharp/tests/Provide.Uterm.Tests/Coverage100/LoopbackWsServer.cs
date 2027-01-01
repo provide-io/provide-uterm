@@ -25,7 +25,7 @@ internal sealed class LoopbackWsServer : IAsyncDisposable
     public int Port { get; }
     public string Url => $"ws://127.0.0.1:{Port}/ws";
 
-    public static async Task<LoopbackWsServer> StartAsync(Func<WebSocket, HttpContext, Task> handler)
+    public static async Task<LoopbackWsServer> StartAsync(Func<WebSocket, HttpContext, Task> handler, string path = "/ws")
     {
         var port = FreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = Array.Empty<string>() });
@@ -33,7 +33,7 @@ internal sealed class LoopbackWsServer : IAsyncDisposable
         builder.WebHost.UseKestrel().UseUrls($"http://127.0.0.1:{port}");
         var app = builder.Build();
         app.UseWebSockets();
-        app.Map("/ws", async ctx =>
+        app.Map(path, async ctx =>
         {
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
             await handler(ws, ctx);

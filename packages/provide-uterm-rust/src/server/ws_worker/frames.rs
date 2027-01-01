@@ -96,6 +96,12 @@ pub(crate) fn snapshot(message: &Event, now: f64) -> Result<Event, InvalidFrame>
     Ok(entries
         .map(|(k, v)| (k.to_owned(), v))
         .into_iter()
+        .chain(
+            message
+                .get("ansi_repaint")
+                .filter(|v| v.is_string())
+                .map(|v| ("ansi_repaint".to_owned(), v.clone())),
+        )
         .collect())
 }
 

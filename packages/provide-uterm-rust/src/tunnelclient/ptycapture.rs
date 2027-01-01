@@ -112,6 +112,7 @@ struct Process {
 
 /// A child process running in a new PTY.
 pub struct SpawnedPty {
+    exit: Mutex<Option<u32>>,
     process: Mutex<Option<Process>>,
     writer: SharedWriter,
     program: String,
@@ -152,6 +153,9 @@ fn let_go_after(child: Option<u32>, far_end: &FarEnd) {
 }
 
 impl SpawnedPty {
+    pub(crate) fn exit_code(&self) -> Option<u32> {
+        *lock(&self.exit)
+    }
     /// Runs `command` in the current directory; an empty command runs
     /// `$SHELL`, or `/bin/sh`.
     ///
@@ -159,6 +163,19 @@ impl SpawnedPty {
     ///
     /// [`PtyError`] for an invalid command or one that cannot be started.
     pub fn spawn(command: &[String]) -> Result<Self, PtyError> {
+        Self::spawn_at(
+            command,
+            None,
+            &std::collections::BTreeMap::new(),
+            DEFAULT_TERM_SIZE,
+        )
+    }
+    pub(crate) fn spawn_at(
+        command: &[String],
+        cwd: Option<&std::path::Path>,
+        env: &std::collections::BTreeMap<String, String>,
+        (cols, rows): (u16, u16),
+    ) -> Result<Self, PtyError> {
         if command.len() > MAX_ARGS
             || command.iter().any(|a| a.contains('\0'))
             || command.first().is_some_and(String::is_empty)
@@ -179,8 +196,14 @@ impl SpawnedPty {
         let mut builder = CommandBuilder::new(&program);
         builder.args(args);
         // portable-pty would otherwise start in the home directory.
-        builder.cwd(std::env::current_dir()?);
-        let (cols, rows) = DEFAULT_TERM_SIZE;
+        if let Some(dir) = cwd {
+            builder.cwd(dir);
+        } else {
+            builder.cwd(std::env::current_dir()?);
+        }
+        for (k, v) in env {
+            builder.env(k, v);
+        }
         let pair = native_pty_system()
             .openpty(size(cols, rows))
             .map_err(|e| spawn_error(&e))?;
@@ -196,6 +219,7 @@ impl SpawnedPty {
             .name("uterm-pty".to_owned())
             .spawn(move || let_go_after(pid, &far_end))?;
         Ok(Self {
+            exit: Mutex::new(None),
             process: Mutex::new(Some(Process {
                 master: pair.master,
                 child,
@@ -274,16 +298,19 @@ impl PtySource for SpawnedPty {
         let Some(mut process) = lock(&self.process).take() else {
             return Ok(());
         };
-        if !matches!(process.child.try_wait(), Ok(Some(_))) {
+        let mut status = process.child.try_wait()?;
+        if status.is_none() {
             // A child that exited meanwhile cannot be signalled; the loop reaps it.
             let _ = process.child.kill();
-            while process.child.try_wait()?.is_none() {
+            while status.is_none() {
                 if let Some(far_end) = process.far_end.upgrade() {
                     far_end.discard_unread();
                 }
                 std::thread::sleep(KILLED_POLL);
+                status = process.child.try_wait()?;
             }
         }
+        *lock(&self.exit) = status.map(|s| s.exit_code());
         // Only now, with the child gone, may the writer type its end-of-file.
         // A write still blocked on a grandchild keeps the handle instead.
         match self.writer.try_lock() {

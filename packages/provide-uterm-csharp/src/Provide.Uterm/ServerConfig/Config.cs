@@ -276,6 +276,10 @@ public sealed class WebhooksConfig
 /// <summary>Governance section — external policy/authz webhooks (Go GovernanceConfig subset).</summary>
 public sealed class GovernanceConfig
 {
+    public string OutputPolicy { get; set; } = "off";
+    public string? OutputPolicyWebhookUrl { get; set; }
+    public string? OutputPolicyWebhookSecret { get; set; }
+    public double OutputPolicyWebhookTimeoutS { get; set; } = 2.0;
     public string? PolicyWebhookUrl { get; set; }
     public string? PolicyWebhookSecret { get; set; }
     public double PolicyWebhookTimeoutS { get; set; } = 2.0;
@@ -315,6 +319,22 @@ public sealed class SessionDefinition
 
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
     public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "pty_capture", "shell", "ssh", "telnet", "ushell", "websocket"];
+
+    // External sessions are owned by a worker, never by a connector factory.
+    internal static readonly IReadOnlyList<string> ServerConnectorTypes = ["external", .. ConnectorTypes];
+    internal const string ExternalConfigError = "external sessions do not accept connector_config";
+
+    internal string? NormalizeExternal()
+    {
+        if (ConnectorType != "external") return null;
+        if (SessionId.Length is < 1 or > 64 || !char.IsAsciiLetterOrDigit(SessionId[0])
+            || SessionId.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-')))
+            return "invalid external session id";
+        if (ConnectorConfig.Count != 0) return ExternalConfigError;
+        AutoStart = false;
+        InputMode = "hijack";
+        return null;
+    }
 
     public string SessionId { get; set; } = "";
     public string DisplayName { get; set; } = "";

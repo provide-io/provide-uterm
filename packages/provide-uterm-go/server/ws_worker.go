@@ -117,6 +117,10 @@ func (s *Server) refuseWorker(conn *websocket.Conn, workerID string, why error) 
 // workerRecvLoop reads and dispatches inbound worker frames until the socket
 // closes. Port of the ws_worker_term recv loop.
 func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, workerID string, wc *workerConn) {
+	recording := s.workerRecording(workerID, wc)
+	if recording != nil {
+		defer recording.Close()
+	}
 	dec := controlchannel.NewDecoder(controlchannel.DecoderOptions{MaxControlPayloadBytes: s.deps.Hub.MaxWSMessageBytes()})
 	bg := context.Background()
 	for {
@@ -144,11 +148,15 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 			case controlchannel.DataChunk:
 				if e.Data != "" {
 					s.deps.Hub.State.TouchActivity(workerID)
-					_ = s.deps.Hub.Broadcast(bg, workerID, map[string]any{"type": "term", "data": e.Data, "ts": s.clock.Wall()})
+					frame := map[string]any{"type": "term", "data": e.Data, "ts": s.clock.Wall()}
+					if recording != nil {
+						recording.Record(ctx, frame)
+					}
+					_ = s.deps.Hub.Broadcast(bg, workerID, frame)
 					_, _ = s.deps.Hub.AppendEventData(bg, workerID, "term", map[string]any{"data": e.Data})
 				}
 			case controlchannel.ControlChunk:
-				if s.dispatchWorkerControl(bg, wc, workerID, e) {
+				if s.dispatchWorkerControl(bg, wc, workerID, e, recording) {
 					return
 				}
 			}
@@ -159,7 +167,7 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 // dispatchWorkerControl handles one inbound worker control frame. It returns
 // true when the caller should stop the recv loop (protocol mismatch, or a bad
 // frame that is not to be put up with).
-func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, workerID string, control controlchannel.ControlChunk) bool {
+func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, workerID string, control controlchannel.ControlChunk, recording WorkerRecording) bool {
 	msg := control.Control
 	mtype, _ := msg["type"].(string)
 	switch mtype {
@@ -175,6 +183,12 @@ func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, work
 		return s.isolateWorkerFrame(ctx, wc, workerID, err)
 	}
 	if mtype == "snapshot" {
+		if s.deps.Hub.HasOutputPolicy() {
+			delete(frame, "ansi_repaint")
+		}
+		if recording != nil {
+			recording.Record(ctx, frame)
+		}
 		if hub.IsForThoseWhoWait(msg["req_id"]) {
 			_ = s.deps.Hub.ShowThoseWhoWait(ctx, workerID, wc, frame)
 			return false
@@ -237,6 +251,7 @@ func (s *Server) handleWorkerHello(ctx context.Context, wc *workerConn, workerID
 	}
 	mode, _ := msg["input_mode"].(string)
 	if mode == "hijack" || mode == "open" {
+		mode = s.workerInputMode(ctx, workerID, mode)
 		if applied, _ := s.deps.Hub.SetWorkerHello(ctx, workerID, mode, &selected); applied {
 			_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
 		}
@@ -268,4 +283,14 @@ func (s *Server) periodicHijackCleanup(ctx context.Context, workerID string) {
 // workerPresenceFrame builds a worker_connected / worker_disconnected frame map.
 func workerPresenceFrame(kind, workerID string, ts float64) map[string]any {
 	return map[string]any{"type": kind, "worker_id": workerID, "ts": ts}
+}
+
+// A configured external terminal only accepts input under a lease.
+func (s *Server) workerInputMode(ctx context.Context, id, mode string) string {
+	if mode == "open" && s.deps.Registry != nil {
+		if def, ok := s.deps.Registry.GetDefinition(ctx, id); ok && def.ConnectorType == "external" {
+			return "hijack"
+		}
+	}
+	return mode
 }

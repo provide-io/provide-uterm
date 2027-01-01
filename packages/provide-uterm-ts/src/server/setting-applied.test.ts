@@ -98,6 +98,9 @@ const audited =
     return existsSync(join(directories[0], file));
   };
 
+const output: Question = async ({ hub }) =>
+  (await hub.textsFor("w1", ["pwd=sample"], { principal: { roles: new Set(["viewer"]) } }))[0];
+
 /** What the policy says about a command. */
 const policy: Question = async ({ hub }) => {
   const context = {
@@ -181,6 +184,8 @@ beforeAll(async () => {
     } else if (path.startsWith("/idp")) {
       const { status: code, headers, body } = idpAnswer(path, question);
       response.writeHead(code, headers).end(body);
+    } else if (path.startsWith("/output") && JSON.parse(question).action === "get_redaction_rules") {
+      response.end('{"rules":[{"pattern":"sample","replacement":"X"}]}');
     } else if (path.startsWith("/recording")) {
       response.end(recordingAnswer(request.headers.authorization));
     } else if (path.startsWith("/pam")) {
@@ -414,6 +419,29 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [422, 200],
   }),
 
+  "governance.output_policy": () => ({
+    set: { governance: { output_policy: "default" } },
+    ask: output,
+    answers: ["pwd=sample", "[PASSWORD_REDACTED]"],
+  }),
+  "governance.output_policy_webhook_url": () => ({
+    given: { governance: { output_policy: "webhook", output_policy_webhook_url: engineUrl } },
+    set: { governance: { output_policy_webhook_url: `${engineUrl}/output` } },
+    ask: output,
+    answers: ["[PASSWORD_REDACTED]", "pwd=X"],
+  }),
+  "governance.output_policy_webhook_secret": () => ({
+    given: { governance: { output_policy: "webhook", output_policy_webhook_url: `${engineUrl}/output` } },
+    set: { governance: { output_policy_webhook_secret: JWT_SECRET } },
+    ask: output,
+    answers: ["pwd=X", "[PASSWORD_REDACTED]"],
+  }),
+  "governance.output_policy_webhook_timeout_s": () => ({
+    given: { governance: { output_policy: "webhook", output_policy_webhook_url: `${engineUrl}/output/slow` } },
+    set: { governance: { output_policy_webhook_timeout_s: 0.05 } },
+    ask: output,
+    answers: ["pwd=X", "[PASSWORD_REDACTED]"],
+  }),
   "governance.policy_webhook_url": () => ({
     set: { governance: { policy_webhook_url: engineUrl } },
     ask: policy,

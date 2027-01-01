@@ -7,6 +7,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "provide-uterm-app": "file:../../../packages/provide-uterm-app",
     "provide-uterm-frontend": "file:../../../packages/provide-uterm-frontend",
     "provide-uterm-ts": "file:../../../packages/provide-uterm-ts",

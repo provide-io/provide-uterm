@@ -60,7 +60,7 @@ def argument(action: argparse.Action) -> dict[str, Any]:
     """What one argument is called and takes."""
     long = [name for name in action.option_strings if name.startswith("--")]
     short = [name for name in action.option_strings if not name.startswith("--")]
-    takes = "nothing" if action.nargs == 0 else "rest" if action.nargs == "*" else "value"
+    takes = "nothing" if action.nargs == 0 else "rest" if action.nargs in ("*", "+") else "value"
     looks_itself = takes == "nothing" or action.default is None or action.dest == "token_file"
     default = f"{action.default:g}" if isinstance(action.default, float) else str(action.default)
     return {

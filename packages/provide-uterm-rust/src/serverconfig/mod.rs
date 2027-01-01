@@ -57,10 +57,11 @@ pub use profiles::{
 pub use root::{InvalidFramePolicy, JoinScreenTimeout, UtermServerConfig};
 pub use sections::{
     AuditConfig, ControlChannelMode, ControlPlaneBackend, ControlPlaneConfig, CookieSameSite,
-    Environment, GovernanceConfig, GraphicalTargetConfig, ProfileStoreConfig, RecordingConfig,
-    RecordingStoreType, SecurityConfig, SecurityMode, ServerBindConfig, SessionPersistenceConfig,
-    TokenTransport, TunnelConfig, UiConfig, WebhooksConfig, FITADDON_CDN_DEFAULT,
-    FONTS_CDN_DEFAULT, MAX_PREVIOUS_KEEP_DAYS, MAX_PREVIOUS_SCROLLBACK_LINES, XTERM_CDN_DEFAULT,
+    Environment, GovernanceConfig, GraphicalTargetConfig, OutputPolicy, ProfileStoreConfig,
+    RecordingConfig, RecordingStoreType, SecurityConfig, SecurityMode, ServerBindConfig,
+    SessionPersistenceConfig, TokenTransport, TunnelConfig, UiConfig, WebhooksConfig,
+    FITADDON_CDN_DEFAULT, FONTS_CDN_DEFAULT, MAX_PREVIOUS_KEEP_DAYS, MAX_PREVIOUS_SCROLLBACK_LINES,
+    XTERM_CDN_DEFAULT,
 };
 pub(crate) use session::session_id_fault;
 pub use session::{

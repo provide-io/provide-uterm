@@ -392,6 +392,19 @@ impl ServerBindConfig {
     }
 }
 
+literal! {
+    /// Which rules a hosted server applies to a reader's terminal output.
+    pub enum OutputPolicy {
+        /// No per-reader output policy.
+        #[default]
+        Off = "off",
+        /// Built-in credential rules.
+        Default = "default",
+        /// Ask the configured operator service for each reader.
+        Webhook = "webhook",
+    }
+}
+
 model! {
     /// External policy and telemetry services.
     pub struct GovernanceConfig {
@@ -401,6 +414,14 @@ model! {
         policy_webhook_secret: Option<Secret> = None,
         /// How long one may take.
         policy_webhook_timeout_s: f64 = 2.0 => seconds("governance.policy_webhook_timeout_s"),
+        /// Which output rules to apply.
+        output_policy: OutputPolicy = OutputPolicy::Off,
+        /// A separate endpoint for per-reader redaction decisions.
+        output_policy_webhook_url: Option<String> = None,
+        /// Signs the question and requires a signed answer.
+        output_policy_webhook_secret: Option<Secret> = None,
+        /// Maximum duration of an output decision.
+        output_policy_webhook_timeout_s: f64 = 2.0,
         /// Where workers are discovered.
         discovery_provider: String = "webhook".to_owned(),
         /// The registry workers are discovered from.
@@ -441,6 +462,23 @@ model! {
         external_connectors: Vec<String> = Vec::new(),
     }
     rules |governance: &mut GovernanceConfig| {
+        let endpoint = governance.output_policy_webhook_url.as_deref();
+        let secret = governance.output_policy_webhook_secret.as_ref();
+        if governance.output_policy == OutputPolicy::Webhook {
+            if endpoint.is_none_or(|url| strip(url).is_empty()) {
+                return Err(ErrorDetail::value("governance.output_policy requires output_policy_webhook_url"));
+            }
+            if secret.is_some() && is_blank(secret) {
+                return Err(ErrorDetail::value("governance.output_policy_webhook_secret must not be blank"));
+            }
+        } else if endpoint.is_some() || secret.is_some() {
+            return Err(ErrorDetail::value("governance.output_policy must be webhook to configure its endpoint"));
+        }
+        let timeout = governance.output_policy_webhook_timeout_s;
+        if !(timeout > 0.0 && timeout <= 60.0) {
+            return Err(ErrorDetail::value("governance.output_policy_webhook_timeout_s must be in (0, 60]"));
+        }
+        require_secure_url(endpoint, "governance.output_policy_webhook_url")?;
         for (url, name) in [
             (&governance.policy_webhook_url, "governance.policy_webhook_url"),
             (&governance.registry_webhook_url, "governance.registry_webhook_url"),

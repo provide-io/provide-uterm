@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "./hijack-codec.js";
-import { type TerminalElement, registerTerminalElement } from "./terminal-element.js";
+import { registerTerminalElement, type TerminalElement } from "./terminal-element.js";
 
 registerTerminalElement();
 
@@ -18,7 +18,7 @@ class MockFitAddon {
 
 class MockXterm {
   static instances: MockXterm[] = [];
-  
+
   options: { fontSize: number; theme?: Record<string, unknown> } = { fontSize: 14 };
   buffer = {
     active: {
@@ -80,7 +80,7 @@ beforeEach(() => {
   MockXterm.instances = [];
   mockSockets = [];
   vi.useFakeTimers();
-  
+
   (window as any).Terminal = MockXterm;
   (window as any).FitAddon = { FitAddon: MockFitAddon };
   vi.stubGlobal("localStorage", {
@@ -88,18 +88,18 @@ beforeEach(() => {
     setItem: vi.fn(),
   });
   vi.stubGlobal("WebSocket", MockWebSocket);
-  
+
   Object.defineProperty(document, "fonts", {
     value: { ready: Promise.resolve() },
     writable: true,
     configurable: true,
   });
-  
+
   vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
     cb();
     return 0;
   });
-  
+
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -120,14 +120,14 @@ describe("TerminalElement", () => {
   it("attaches to the DOM and initializes xterm", async () => {
     const el = document.createElement("uterm-terminal") as TerminalElement;
     document.body.appendChild(el);
-    
+
     // Lit components render asynchronously, wait for update
     await el.updateComplete;
-    
+
     // Check that it rendered the DOM
     expect(el.querySelector(".terminal-frame")).toBeTruthy();
     expect(el.querySelector(".settings-panel")).toBeTruthy();
-    
+
     // Check that xterm was initialized
     expect(MockXterm.instances.length).toBe(1);
   });
@@ -150,10 +150,10 @@ describe("TerminalElement", () => {
     const el = document.createElement("uterm-terminal") as TerminalElement;
     document.body.appendChild(el);
     await el.updateComplete;
-    
+
     expect(typeof el.writeData).toBe("function");
     expect(typeof el.getBufferText).toBe("function");
-    
+
     // Should not throw
     el.writeData("test data");
   });
@@ -162,10 +162,10 @@ describe("TerminalElement", () => {
     const el = document.createElement("uterm-terminal") as TerminalElement;
     document.body.appendChild(el);
     await el.updateComplete;
-    
+
     el.connected = true;
     await el.updateComplete;
-    
+
     const dots = el.querySelectorAll(".status-dot");
     expect(dots.length).toBeGreaterThan(0);
     dots.forEach((dot) => {
@@ -228,6 +228,21 @@ describe("TerminalElement", () => {
     expect(writes.mock.calls.map((call) => call[0])).toEqual(["\x1b[!p\x1b[2J\x1b[H", "ab\r\ncd", "\x1b[1;2H"]);
   });
 
+  it("uses a worker repaint and discards unsupported control strings", async () => {
+    const el = document.createElement("uterm-terminal") as TerminalElement;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    const writes = vi.spyOn(el, "writeData");
+    el.connect();
+    const ws = mockSockets[0]!;
+    ws.open();
+    const ansi_repaint = "\x1b[31mstyled\r\nrow\x1b[?25l";
+    ws.receive(encodeControlFrame({ type: "snapshot", screen: "fallback", ansi_repaint, cursor: { x: 0, y: 0 } }));
+    ws.receive(encodeControlFrame({ type: "snapshot", screen: "safe", ansi_repaint: "\x1b]42;unsafe\x07" }));
+    const preamble = "\x1b[!p\x1b[2J\x1b[H";
+    expect(writes.mock.calls.map((call) => call[0])).toEqual([preamble, ansi_repaint, preamble, "safe"]);
+  });
+
   it("leaves an ANSI snapshot's own cursor state alone", async () => {
     const el = document.createElement("uterm-terminal") as TerminalElement;
     document.body.appendChild(el);
@@ -239,10 +254,7 @@ describe("TerminalElement", () => {
     ws.open();
     ws.receive(encodeControlFrame({ type: "snapshot", screen: "\x1b[0mab\x1b[0m\x1b[1;2H", cursor: { x: 0, y: 0 } }));
 
-    expect(writes.mock.calls.map((call) => call[0])).toEqual([
-      "\x1b[!p\x1b[2J\x1b[H",
-      "\x1b[0mab\x1b[0m\x1b[1;2H",
-    ]);
+    expect(writes.mock.calls.map((call) => call[0])).toEqual(["\x1b[!p\x1b[2J\x1b[H", "\x1b[0mab\x1b[0m\x1b[1;2H"]);
   });
 });
 

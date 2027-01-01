@@ -13,7 +13,7 @@ import asyncio
 import math
 from unittest import mock
 
-from provide.uterm.server.withdrawal import Visits
+from provide.uterm.server.withdrawal import Patience, Visits
 
 
 async def test_a_change_is_looked_at_before_the_next_is_waited_for() -> None:
@@ -32,3 +32,17 @@ async def test_a_change_is_looked_at_before_the_next_is_waited_for() -> None:
             await asyncio.sleep(0)
     assert judge.judge.mock_calls == [mock.call(visit)]
     visits.close(visit)
+
+
+async def test_success_uses_start_of_policy_request_for_expiry() -> None:
+    judge = mock.Mock()
+    judge.wall_time.return_value = 42.125
+    judge.good_for_s.return_value = 0.25
+    judge.judge = mock.AsyncMock(return_value=None)
+    visits = Visits(judge)
+    visit = visits.open("s1", "terminal", {})
+    try:
+        assert await visits._look(visit, Patience(visits._clock)) == 0.25
+        judge.good_for_s.assert_called_once_with(visit, 42.125)
+    finally:
+        visits.close(visit)

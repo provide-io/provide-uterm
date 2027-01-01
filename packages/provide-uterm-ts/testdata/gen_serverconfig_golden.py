@@ -303,7 +303,7 @@ def main() -> int:
             "jwt_algorithms": AuthConfig().jwt_algorithms,
         },
         "loopback_hosts": sorted(
-            __import__("provide.uterm.server.config_schema", fromlist=["_LOOPBACK_HOSTS"])._LOOPBACK_HOSTS
+            __import__("provide.uterm.server.config_schema_governance", fromlist=["_LOOPBACK_HOSTS"])._LOOPBACK_HOSTS
         ),
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")

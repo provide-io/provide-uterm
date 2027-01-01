@@ -36,7 +36,7 @@ const (
 
 // ServerBuiltinConnectorTypes mirrors SERVER_BUILTIN_CONNECTOR_TYPES.
 var ServerBuiltinConnectorTypes = map[string]struct{}{
-	"shell": {}, "ssh": {}, "telnet": {}, "websocket": {}, "ushell": {},
+	"external": {}, "shell": {}, "ssh": {}, "telnet": {}, "websocket": {}, "ushell": {},
 }
 
 // AdminOnlyConnectorTypes are the kinds of session whose commands work with the
@@ -385,37 +385,43 @@ func defaultPamConfig() PamConfig {
 
 // GovernanceConfig ports config_schema.GovernanceConfig.
 type GovernanceConfig struct {
-	PolicyWebhookURL         *string  `json:"policy_webhook_url" toml:"policy_webhook_url"`
-	PolicyWebhookSecret      *string  `json:"policy_webhook_secret" toml:"policy_webhook_secret"`
-	PolicyWebhookTimeoutS    float64  `json:"policy_webhook_timeout_s" toml:"policy_webhook_timeout_s"`
-	DiscoveryProvider        string   `json:"discovery_provider" toml:"discovery_provider"`
-	RegistryWebhookURL       *string  `json:"registry_webhook_url" toml:"registry_webhook_url"`
-	RegistryWebhookSecret    *string  `json:"registry_webhook_secret" toml:"registry_webhook_secret"`
-	RegistryWebhookIntervalS float64  `json:"registry_webhook_interval_s" toml:"registry_webhook_interval_s"`
-	AuthzWebhookURL          *string  `json:"authz_webhook_url" toml:"authz_webhook_url"`
-	AuthzWebhookSecret       *string  `json:"authz_webhook_secret" toml:"authz_webhook_secret"`
-	AuthzWebhookTimeoutS     float64  `json:"authz_webhook_timeout_s" toml:"authz_webhook_timeout_s"`
-	BehavioralAuditURL       *string  `json:"behavioral_audit_url" toml:"behavioral_audit_url"`
-	BehavioralAuditSecret    *string  `json:"behavioral_audit_secret" toml:"behavioral_audit_secret"`
-	BehavioralAuditIntervalS float64  `json:"behavioral_audit_interval_s" toml:"behavioral_audit_interval_s"`
-	BehavioralMaxCPS         *float64 `json:"behavioral_max_cps" toml:"behavioral_max_cps"`
-	BehavioralMinJitter      *float64 `json:"behavioral_min_jitter" toml:"behavioral_min_jitter"`
-	BehavioralFailOpen       bool     `json:"behavioral_fail_open" toml:"behavioral_fail_open"`
-	TelemetryWebhookURL      *string  `json:"telemetry_webhook_url" toml:"telemetry_webhook_url"`
-	TelemetryWebhookSecret   *string  `json:"telemetry_webhook_secret" toml:"telemetry_webhook_secret"`
-	TelemetryWebhookTimeoutS float64  `json:"telemetry_webhook_timeout_s" toml:"telemetry_webhook_timeout_s"`
-	ExternalConnectors       []string `json:"external_connectors" toml:"external_connectors"`
+	OutputPolicy                string   `json:"output_policy" toml:"output_policy"`
+	OutputPolicyWebhookURL      *string  `json:"output_policy_webhook_url" toml:"output_policy_webhook_url"`
+	OutputPolicyWebhookSecret   *string  `json:"output_policy_webhook_secret" toml:"output_policy_webhook_secret"`
+	OutputPolicyWebhookTimeoutS float64  `json:"output_policy_webhook_timeout_s" toml:"output_policy_webhook_timeout_s"`
+	PolicyWebhookURL            *string  `json:"policy_webhook_url" toml:"policy_webhook_url"`
+	PolicyWebhookSecret         *string  `json:"policy_webhook_secret" toml:"policy_webhook_secret"`
+	PolicyWebhookTimeoutS       float64  `json:"policy_webhook_timeout_s" toml:"policy_webhook_timeout_s"`
+	DiscoveryProvider           string   `json:"discovery_provider" toml:"discovery_provider"`
+	RegistryWebhookURL          *string  `json:"registry_webhook_url" toml:"registry_webhook_url"`
+	RegistryWebhookSecret       *string  `json:"registry_webhook_secret" toml:"registry_webhook_secret"`
+	RegistryWebhookIntervalS    float64  `json:"registry_webhook_interval_s" toml:"registry_webhook_interval_s"`
+	AuthzWebhookURL             *string  `json:"authz_webhook_url" toml:"authz_webhook_url"`
+	AuthzWebhookSecret          *string  `json:"authz_webhook_secret" toml:"authz_webhook_secret"`
+	AuthzWebhookTimeoutS        float64  `json:"authz_webhook_timeout_s" toml:"authz_webhook_timeout_s"`
+	BehavioralAuditURL          *string  `json:"behavioral_audit_url" toml:"behavioral_audit_url"`
+	BehavioralAuditSecret       *string  `json:"behavioral_audit_secret" toml:"behavioral_audit_secret"`
+	BehavioralAuditIntervalS    float64  `json:"behavioral_audit_interval_s" toml:"behavioral_audit_interval_s"`
+	BehavioralMaxCPS            *float64 `json:"behavioral_max_cps" toml:"behavioral_max_cps"`
+	BehavioralMinJitter         *float64 `json:"behavioral_min_jitter" toml:"behavioral_min_jitter"`
+	BehavioralFailOpen          bool     `json:"behavioral_fail_open" toml:"behavioral_fail_open"`
+	TelemetryWebhookURL         *string  `json:"telemetry_webhook_url" toml:"telemetry_webhook_url"`
+	TelemetryWebhookSecret      *string  `json:"telemetry_webhook_secret" toml:"telemetry_webhook_secret"`
+	TelemetryWebhookTimeoutS    float64  `json:"telemetry_webhook_timeout_s" toml:"telemetry_webhook_timeout_s"`
+	ExternalConnectors          []string `json:"external_connectors" toml:"external_connectors"`
 }
 
 func defaultGovernanceConfig() GovernanceConfig {
 	return GovernanceConfig{
-		PolicyWebhookTimeoutS:    2.0,
-		DiscoveryProvider:        "webhook",
-		RegistryWebhookIntervalS: 60.0,
-		AuthzWebhookTimeoutS:     2.0,
-		BehavioralAuditIntervalS: 30.0,
-		TelemetryWebhookTimeoutS: 2.0,
-		ExternalConnectors:       []string{},
+		OutputPolicy:                "off",
+		OutputPolicyWebhookTimeoutS: 2.0,
+		PolicyWebhookTimeoutS:       2.0,
+		DiscoveryProvider:           "webhook",
+		RegistryWebhookIntervalS:    60.0,
+		AuthzWebhookTimeoutS:        2.0,
+		BehavioralAuditIntervalS:    30.0,
+		TelemetryWebhookTimeoutS:    2.0,
+		ExternalConnectors:          []string{},
 	}
 }
 

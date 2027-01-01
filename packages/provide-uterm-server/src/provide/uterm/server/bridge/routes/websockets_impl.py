@@ -70,6 +70,7 @@ from provide.uterm.server.ws_denial import refuse_handshake
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import BrowserRoleResolutionError, TermHub
+    from provide.uterm.server.runtime import HostedSessionRuntime
 else:
     from provide.uterm.server.bridge.hub import BrowserRoleResolutionError
 
@@ -93,6 +94,16 @@ async def _periodic_hijack_cleanup(hub: TermHub, worker_id: str, interval_s: flo
     while True:
         await asyncio.sleep(interval_s)
         await hub.cleanup_expired_hijack(worker_id)
+
+
+def _external_runtime(websocket: WebSocket, worker_id: str) -> HostedSessionRuntime | None:
+    """A standalone hub may have no registry. Resolve anew after session changes."""
+    app = getattr(websocket, "scope", {}).get("app")
+    registry = getattr(getattr(app, "state", None), "uterm_registry", None)
+    if registry is None:
+        return None
+    runtime: HostedSessionRuntime | None = registry.get_runtime(worker_id)
+    return runtime if runtime and runtime.definition.connector_type == "external" else None
 
 
 async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) -> None:
@@ -155,6 +166,9 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                 if isinstance(event, DataChunk):
                     if event.data:  # pragma: no branch
                         await hub.touch_activity(worker_id)
+                        runtime = _external_runtime(websocket, worker_id)
+                        if runtime is not None:
+                            await runtime.record_external(websocket, {"type": "term", "data": event.data})
                         await hub.broadcast(
                             worker_id,
                             cast("dict[str, Any]", make_term_frame(event.data, ts=time.time())),
@@ -229,6 +243,13 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
 
                 # Builder succeeded → dispatch the I/O OUTSIDE the guard so a
                 # downstream failure propagates instead of being miscounted.
+                if mtype == "snapshot":
+                    paint = msg.get("ansi_repaint")
+                    if isinstance(paint, str) and hub._output_policy_gate is None:
+                        built_frame["ansi_repaint"] = paint
+                    runtime = _external_runtime(websocket, worker_id)
+                    if runtime is not None:
+                        await runtime.record_external(websocket, built_frame)
                 await _dispatch_worker_frame(hub, worker_id, mtype, built_frame, websocket, msg.get("req_id"))
     except WebSocketDisconnect:
         # Normal worker disconnect; the finally block below performs cleanup.
@@ -251,6 +272,9 @@ async def _worker_left(
     with get_tracer(__name__).start_as_current_span("uterm.ws.worker.disconnect") as _wd_span:
         _set_ws_span_attrs(_wd_span, worker_id=worker_id, operation="ws.worker.disconnect")
     if should_broadcast:
+        runtime = _external_runtime(websocket, worker_id)
+        if runtime is not None:
+            await runtime.record_external(websocket, None)
         hub.metric("ws_disconnect_total")
         hub.metric("ws_disconnect_worker_total")
         logger.info("term_worker_disconnected")

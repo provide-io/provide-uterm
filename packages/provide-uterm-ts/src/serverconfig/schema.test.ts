@@ -498,3 +498,21 @@ describe("the recorded-screen interval", () => {
     expect(validateSection("RecordingConfig", { screen_interval_s: value })).toEqual([]);
   });
 });
+
+it("requires a nonblank output webhook URL, rejects orphan credentials and accepts its inclusive timeout bound", () => {
+  const check = (options: Record<string, unknown>) =>
+    validateSection("GovernanceConfig", options).map((error) => error.msg);
+  const webhook = { output_policy: "webhook", output_policy_webhook_url: "https://example.test/output" };
+  expect(check({ ...webhook, output_policy_webhook_url: "  " })).toEqual([
+    "Value error, governance.output_policy requires output_policy_webhook_url",
+  ]);
+  expect(check({ output_policy_webhook_secret: crypto.randomUUID() })).toEqual([
+    "Value error, governance.output_policy must be webhook to configure its endpoint",
+  ]);
+  expect(check({ ...webhook, output_policy_webhook_timeout_s: 60 })).toEqual([]);
+  for (const value of [0, 60.001]) {
+    expect(check({ ...webhook, output_policy_webhook_timeout_s: value })).toEqual([
+      "Value error, governance.output_policy_webhook_timeout_s must be in (0, 60]",
+    ]);
+  }
+});

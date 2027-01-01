@@ -18,7 +18,8 @@ code examples, open the package for your language.
 | Connect a shell or remote host | [Terminal transports](../README.md#terminal-transports) | [Docker examples](../docker/README.md) |
 | Open a remote desktop | [VNC connection and input diagrams](../README.md#remote-desktops-over-vnc) | [Desktop lab](../docker/vnc-lab/README.md) · [Recorded examples](../demo/vnc-lab/README.md) |
 | Diagnose a missing Replay screen | [Screen history](operations/recording-data-handling.md#screen-history) | [Recording store contract](operations/recording-store-parity.md) |
-| Embed a terminal | [FastAPI](../README.md#embed-a-terminal-in-fastapi) | [Browser components](../packages/provide-uterm-frontend/README.md) |
+| Keep a program running | [Workers and local attach](persistent-worker.md) | [Prompt for a key](local-overlay.md) · [Redact viewer output](output-policy.md) |
+| Embed a terminal | [FastAPI](../README.md#embed-a-terminal-in-fastapi) | [Browser components](../packages/provide-uterm-frontend/EMBED.md) |
 | Connect a client | [Client library](../packages/provide-uterm-client/README.md) | [Handshake and resume](protocol/sessions.md#client-behavior-contract) |
 | Share control | [Presence and turns](protocol/sessions.md#deckmux-collaborative-presence) | [Leases](protocol/sessions.md#hijack-control) · [Group sends](protocol/sessions.md#multi-session-fan-out) |
 | Connect over SSH | [Gateway login](protocol/sessions.md#logging-in-through-an-ssh-gateway) | [Encoding](protocol/sessions.md#hosted-ssh-terminal-encoding) · [Login capture](protocol/capture.md) |

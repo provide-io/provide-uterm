@@ -223,6 +223,7 @@ func buildServerFromConfig(
 
 	h := hub.NewTermHub(hub.TermHubConfig{
 		OnWorkerEmpty:       registry.RemoveIfDeserted,
+		OutputPolicyGate:    server.NewOutputPolicyGate(cfg, guard.Guard, clock.Wall),
 		PolicyGate:          policy,
 		BehavioralAuditGate: behavior,
 		TelemetrySink:       telemetry,

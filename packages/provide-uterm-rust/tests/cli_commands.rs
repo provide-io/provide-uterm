@@ -21,7 +21,7 @@ use provide_uterm::serverauth::DevIdpOptions;
 use provide_uterm::serverconfig::{IdentityProvider, Secret, UtermServerConfig};
 use serde_json::Value;
 
-const COMMANDS: [&str; 13] = [
+const COMMANDS: [&str; 15] = [
     "proxy",
     "listen",
     "share",
@@ -35,6 +35,8 @@ const COMMANDS: [&str; 13] = [
     "doctor",
     "mcp-config",
     "open",
+    "worker",
+    "attach",
 ];
 
 fn long_options(name: &str) -> Vec<String> {
@@ -64,7 +66,7 @@ fn the_tree_is_sound_and_has_the_reference_commands_and_options() {
     let reference: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("inventory"))
         .expect("command JSON");
     let commands = reference["commands"].as_array().expect("commands");
-    assert_eq!(commands.len(), 20);
+    assert_eq!(commands.len(), 22);
     for row in commands {
         let name = row["command"].as_str().expect("command");
         if name.is_empty() {

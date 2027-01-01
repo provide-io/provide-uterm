@@ -80,6 +80,7 @@ class SnapshotFrame(_FrameBase):
     # Bounded rolling tail of raw decoded output (ANSI/control intact) so
     # consumers can recover content that scrolled off pyte's 25-row viewport
     # within a single turn. Optional/backward-compatible.
+    ansi_repaint: str | None = None
     raw_tail: str | None = None
     ts: float | None = None
     # Reader-loop ingest counters from the worker's own session, counted before

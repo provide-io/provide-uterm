@@ -258,6 +258,7 @@ func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *t
 			mode = hub.InputModeOpen
 		}
 		if mode, _ := mode.(string); mode == hub.InputModeHijack || mode == hub.InputModeOpen {
+			mode = s.workerInputMode(ctx, workerID, mode)
 			if applied, _ := s.deps.Hub.SetWorkerHello(ctx, workerID, mode, nil); applied {
 				_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
 			}
@@ -267,6 +268,9 @@ func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *t
 		if err != nil {
 			s.logger.Warn("tunnel_bad_snapshot", "worker_id", workerID, "error", err)
 			return
+		}
+		if s.deps.Hub.HasOutputPolicy() {
+			delete(snapshot, "ansi_repaint")
 		}
 		s.showSnapshot(ctx, workerID, wc, snapshot)
 	}

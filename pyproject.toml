@@ -5,13 +5,13 @@
 
 [project]
 name = "provide-uterm-workspace"
-version = "0.7.0"
+version = "0.8.0"
 requires-python = ">=3.11"
 dependencies = [
-    "provide-uterm[emulator,ssh]>=0.7.0",
-    "provide-uterm-annotation>=0.7.0",
-    "provide-uterm-server[all]>=0.7.0",
-    "provide-uterm-platform[all]>=0.7.0",
+    "provide-uterm[emulator,ssh]>=0.8.0",
+    "provide-uterm-annotation>=0.8.0",
+    "provide-uterm-server[all]>=0.8.0",
+    "provide-uterm-platform[all]>=0.8.0",
     "provide-telemetry>=0.12.0",
 ]
 
@@ -800,6 +800,7 @@ pytest_add_cli_args_test_selection = [
     # HostedSessionRuntime / registered_types / egress / asyncio.sleep / EventBus
     # so no external registry state or real async streaming reaches a forked worker).
     "packages/provide-uterm-server/tests/server/test_registry_mutation_killing.py",
+    "packages/provide-uterm-server/tests/server/test_external_session.py",
     # Retire-on-delete/create and the id reservation (_reserve_for_create,
     # _finish_removal, _release_mine). In-memory and tmp-dir stores, a real
     # TermHub and auto_start=False runtimes: no streaming, nothing external.

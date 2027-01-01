@@ -113,7 +113,7 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 	if len(id) > sessionid.MaxBytes {
 		return def, refused("session_id must be at most %d bytes (UTF-8), got: %s", sessionid.MaxBytes, quoted)
 	}
-	if known := connectors.RegisteredTypes(); !slices.Contains(known, def.ConnectorType) {
+	if known := connectors.RegisteredTypes(); def.ConnectorType != "external" && !slices.Contains(known, def.ConnectorType) {
 		return def, refused("connector_type must be one of ['%s'], got: %s",
 			strings.Join(known, "', '"), screen.PyRepr(def.ConnectorType))
 	}
@@ -147,6 +147,9 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 	if chosen, given := payload["recording_enabled"]; given && chosen != nil {
 		records := truthy(chosen)
 		def.RecordingEnabled = &records
+	}
+	if err := def.NormalizeExternal(); err != nil {
+		return def, refused("%s", err)
 	}
 	return def, nil
 }

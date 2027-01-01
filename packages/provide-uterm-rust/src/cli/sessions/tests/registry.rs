@@ -582,3 +582,49 @@ async fn a_session_takes_notes_whether_it_runs_or_not() {
     let refused = rig.sessions.annotate("b", note).await;
     assert_eq!(refused, Err(RegistryError::NotFound));
 }
+
+#[tokio::test]
+async fn external_session_tracks_worker_without_spawning() {
+    let rig = rig();
+    let st = rig
+        .create(json!({"session_id":"outside","connector_type":"external"}))
+        .await;
+    assert!(!st.auto_start && !st.connected);
+    assert_eq!(st.input_mode, "hijack");
+    assert!(
+        !rig.sessions
+            .start("outside")
+            .await
+            .expect("start")
+            .connected
+    );
+    let worker = WorkerConn::new(DeafWorker);
+    rig.hub
+        .register_worker("outside", &worker, false)
+        .await
+        .expect("worker");
+    assert!(rig.status("outside").await.connected);
+    assert!(rig.sessions.stop("outside").await.expect("stop").connected);
+    assert_eq!(
+        rig.sessions
+            .restart("outside")
+            .await
+            .expect("restart")
+            .lifecycle_state,
+        SessionLifecycle::Running
+    );
+    rig.hub
+        .deregister_worker("outside", &worker)
+        .await
+        .expect("disconnect");
+    assert_eq!(
+        rig.status("outside").await.lifecycle_state,
+        SessionLifecycle::Stopped
+    );
+    for body in [
+        json!({"session_id":"-bad","connector_type":"external"}),
+        json!({"session_id":"bad","connector_type":"external","connector_config":{"host":"x"}}),
+    ] {
+        assert!(rig.sessions.create(object(body)).await.is_err());
+    }
+}

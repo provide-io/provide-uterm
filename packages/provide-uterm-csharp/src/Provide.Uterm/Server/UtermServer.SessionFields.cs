@@ -65,7 +65,7 @@ public sealed partial class UtermServer
         var id = Str(body, "session_id");
         if (SessionIdError(id) is { } unusable) return DetailError(422, $"{unusable}, got: {PyText.PyRepr(id)}");
         var type = PyStr(body, "connector_type", "shell");
-        if (ConnectorTypeRefusal(type) is { } unknown) return unknown;
+        if (type != "external" && ConnectorTypeRefusal(type) is { } unknown) return unknown;
         if (SessionFieldRefusal(body) is { } wrongType) return wrongType;
         var mode = PyStr(body, "input_mode", InputModes.Open);
         if (InputModeRefusal(mode) is { } badMode) return badMode;
@@ -105,6 +105,7 @@ public sealed partial class UtermServer
             Ephemeral = Truthy(body, "ephemeral") ?? false,
         };
 
+        if (def.NormalizeExternal() is { } invalid) return DetailError(422, invalid);
         if (await TargetRefusalAsync(ctx, def.ConnectorType, def.ConnectorConfig).ConfigureAwait(false) is { } elsewhere) return elsewhere;
 
         // A live id is the live session's: creating over it would hand its
@@ -163,6 +164,11 @@ public sealed partial class UtermServer
 
         // Validate the same effective target that will be committed.
         var target = replacement ?? session!.ConnectorConfig;
+        if (session!.ConnectorType == "external")
+        {
+            if (target.Count > 0) return DetailError(422, SessionDefinition.ExternalConfigError);
+            changes.Add(def => def.NormalizeExternal());
+        }
         if (await TargetRefusalAsync(ctx, session!.ConnectorType, target).ConfigureAwait(false) is { } elsewhere) return elsewhere;
         var capture = replacement is not null && _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Capture : null;
         if (capture is not null)
@@ -172,7 +178,7 @@ public sealed partial class UtermServer
         }
 
         var st = body.TryGetValue("input_mode", out var mode)
-            ? await ChangeModeAsync(sessionId, mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)
+            ? await ChangeModeAsync(sessionId, session.ConnectorType == "external" ? InputModes.Hijack : mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)
             : Change();
         if (st is not null && _captureState is not null) await _captureState.SaveAsync(sessionId).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, st);

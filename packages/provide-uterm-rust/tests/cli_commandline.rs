@@ -39,7 +39,7 @@ fn taken(one: &Arg) -> Value {
         |long| format!("--{long}"),
     );
     let takes = match one.get_action() {
-        ArgAction::Append => "rest",
+        ArgAction::Append if one.is_positional() => "rest",
         action if action.takes_values() => "value",
         _ => "nothing",
     };
@@ -98,7 +98,7 @@ fn every_command_takes_what_it_takes_in_the_reference() {
         arguments.remove(at.unwrap_or_else(|| panic!("the list says there is {one}")));
     }
     let reference = rows(&list, "commands");
-    assert_eq!(reference.len(), 20);
+    assert_eq!(reference.len(), 22);
     let by_name = |one: &Value| text(one, "name");
     let mut wanted = BTreeMap::new();
     for one in &reference {

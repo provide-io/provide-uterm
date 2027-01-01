@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Hub;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Recording;
 
 namespace Provide.Uterm.Server;
@@ -107,15 +110,42 @@ public sealed partial class UtermServer
     private bool IsRecorded(string sessionId) =>
         _deps.Registry.TryGetStatus(sessionId, out var status) && status.RecordingEnabled;
 
+    // Annotation carry and deduplication belong to a single accepted connection.
+    private readonly ConditionalWeakTable<IWorkerWs, SessionRecorder> _externalRecorders = new();
+
+    private async Task RecordExternalAsync(string id, IWorkerWs worker, string type, Dictionary<string, object?> frame)
+    {
+        if (!StillHolds(id, null, out var owner) || owner.ConnectorType != "external" || !IsRecorded(id)) return;
+        var recorder = _externalRecorders.GetValue(worker, _ => new SessionRecorder(
+            id, _clock, () => IsRecorded(id), _deps.Config.Recording.ControlChannelMode == "wire", RecordingRedactor,
+            new SessionAnnotator(_annotationDetector,
+                () => _deps.Registry.TryGetStatus(id, out var status) && status.RecordingEnabled
+                    ? status.RecordingGeneration : null),
+            entries => RecordSessionAsync(id, entries, owner)));
+        List<Event> events = [];
+        if (type == "term")
+        {
+            events.Add(SessionRecorder.RecordingEntry(_clock, id, "term", SessionRecorder.RecordingPayload(frame, RecordingRedactor)));
+        }
+        // The ANSI repaint is a second rendering of the screen, for the live client only.
+        if (frame.ContainsKey("ansi_repaint"))
+        {
+            frame = new(frame);
+            frame.Remove("ansi_repaint");
+        }
+        recorder.Sent(type, frame, events);
+        await recorder.WriteAsync(events).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Write what a hosted session's recorder made. A store that fails costs the
     /// recording those entries and not the session its terminal.
     /// </summary>
-    private async Task RecordSessionAsync(string sessionId, IReadOnlyList<Event> entries)
+    private async Task RecordSessionAsync(string sessionId, IReadOnlyList<Event> entries, SessionDefinition? owner = null)
     {
         try
         {
-            await AppendSessionRecordingAsync(sessionId, entries).ConfigureAwait(false);
+            await AppendSessionRecordingAsync(sessionId, entries, owner).ConfigureAwait(false);
         }
         catch (Exception error)
         {

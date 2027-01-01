@@ -4,7 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
-import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
+import { paintSnapshot, SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
 
 describe("snapshot painting", () => {
   it("resets, clears and homes before the rows", () => {
@@ -41,4 +41,22 @@ describe("snapshot painting", () => {
     expect(snapshotCursorRestore("text", { x: 1, y: 0.5 })).toBe("");
     expect(snapshotCursorRestore("text", { x: "1", y: 0 })).toBe("");
   });
+});
+
+it.each([
+  "\x1b]0;title\x07",
+  "\x1bPpayload\x1b\\",
+  "\x9dosc",
+  "\x00",
+  "\x1b[6n",
+  "\x1b[31",
+  "\x1b[?999h",
+  "\x1b[?31m",
+  "\x1b[5h",
+  "",
+  null,
+])("falls back to plain text on disallowed repaint %j", (repaint) => {
+  const writes: string[] = [];
+  paintSnapshot((value) => writes.push(value), "plain\ntext", { x: 0, y: 1 }, repaint);
+  expect(writes).toEqual([SNAPSHOT_PREAMBLE, "plain\r\ntext", "\x1b[2;1H"]);
 });

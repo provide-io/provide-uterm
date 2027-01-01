@@ -95,6 +95,7 @@ class SnapshotFrame(TypedDict):
     has_trailing_space: bool
     prompt_detected: dict[str, Any] | None
     raw_tail: str | None
+    ansi_repaint: NotRequired[str]
     ts: float
     chunks_read: NotRequired[int | None]
     bytes_read: NotRequired[int | None]

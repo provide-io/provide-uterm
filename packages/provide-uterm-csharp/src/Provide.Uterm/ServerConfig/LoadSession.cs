@@ -45,11 +45,11 @@ internal static class SessionLoader
         if (def.DisplayName.Length == 0) def.DisplayName = def.SessionId;
         Take<string>(table, "connector_type", v => def.ConnectorType = v.Trim());
         if (def.ConnectorType.Length == 0) def.ConnectorType = "shell";
-        if (!SessionDefinition.ConnectorTypes.Contains(def.ConnectorType))
+        if (!SessionDefinition.ServerConnectorTypes.Contains(def.ConnectorType))
         {
             throw new ArgumentException(
                 $"invalid connector_type for {PyText.PyRepr(def.SessionId)}: {PyText.PyRepr(def.ConnectorType)} — must be one of "
-                + $"[{string.Join(", ", SessionDefinition.ConnectorTypes.Select(PyText.PyRepr))}]");
+                + $"[{string.Join(", ", SessionDefinition.ServerConnectorTypes.Select(PyText.PyRepr))}]");
         }
 
         Take<string>(table, "visibility", v => def.Visibility = v);
@@ -64,6 +64,7 @@ internal static class SessionLoader
         Take<bool>(table, "keystroke_replay_confirm", v => def.KeystrokeReplayConfirm = v);
         Take<bool>(table, "ephemeral", v => def.Ephemeral = v);
         Take<List<object>>(table, "tags", v => def.Tags = Texts(v));
+        if (def.NormalizeExternal() is { } error) throw new ArgumentException(error);
         return def;
     }
 

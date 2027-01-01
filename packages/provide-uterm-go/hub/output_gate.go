@@ -7,6 +7,16 @@ package hub
 
 import "context"
 
+// HasOutputPolicy reports whether an embedded server's hub filters output.
+func (h *TermHub) HasOutputPolicy() bool {
+	switch h.outputPolicyGate.(type) {
+	case nil, NoOpOutputPolicyGate, *NoOpOutputPolicyGate:
+		return false
+	default:
+		return true
+	}
+}
+
 // NoOpOutputPolicyGate is the default output-policy gate: it yields no rules, so
 // no redaction is applied. Port of ext.NoOpOutputPolicyGate. Wiring a hub with a
 // nil OutputPolicyGate has the same effect (the broadcast/read paths short-

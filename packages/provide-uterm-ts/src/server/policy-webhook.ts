@@ -122,7 +122,7 @@ export class PolicyWebhook {
     read: (answer: Record<string, unknown>) => PolicyDecision,
   ): Promise<PolicyDecision> {
     try {
-      const answer = await this.#ask(question);
+      const answer = await this.ask(question);
       return answer === undefined ? DENY : read(answer);
     } catch {
       // Nobody there, or nothing that can be read: no answer is not a yes.
@@ -130,7 +130,7 @@ export class PolicyWebhook {
     }
   }
 
-  async #ask(question: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+  async ask(question: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
     const { url, secret, timeoutS, egressProxyUrl, now = wallNow, resolve, dial, ca } = this.#options;
     const body = JSON.stringify(question);
     const route = await assertWebhookTargetAllowed(url, { egressProxyUrl, resolve });

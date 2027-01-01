@@ -68,6 +68,7 @@ fn message(frame: &dyn Frame) -> Event {
 /// panic can cause, it leaves all the same.
 pub(super) struct Registered {
     pub(super) hub: TermHub,
+    pub(super) registry: Arc<dyn crate::server::SessionRegistry>,
     pub(super) worker_id: String,
     pub(super) conn: WorkerConn,
     pub(super) left: bool,
@@ -78,7 +79,12 @@ impl Registered {
     /// waits for that, for a while.
     fn leave(&mut self) -> impl Future<Output = ()> + Send + 'static {
         self.left = true;
-        let leave = leave(self.hub.clone(), self.worker_id.clone(), self.conn.clone());
+        let leave = leave(
+            self.hub.clone(),
+            self.registry.clone(),
+            self.worker_id.clone(),
+            self.conn.clone(),
+        );
         see_through(&self.hub, leave)
     }
 }
@@ -91,10 +97,16 @@ impl Drop for Registered {
     }
 }
 
-async fn leave(hub: TermHub, worker_id: String, conn: WorkerConn) {
+async fn leave(
+    hub: TermHub,
+    registry: Arc<dyn crate::server::SessionRegistry>,
+    worker_id: String,
+    conn: WorkerConn,
+) {
     let worker_id = worker_id.as_str();
     match hub.deregister_worker(worker_id, &conn).await {
         Ok(Some(was_hijacked)) => {
+            registry.external_output(worker_id, None);
             hub.metric("ws_disconnect_total", 1);
             hub.metric("ws_disconnect_worker_total", 1);
             log_info("term_worker_disconnected");
@@ -134,6 +146,7 @@ async fn serve(
         }
     };
     let mut registered = Registered {
+        registry: state.registry.clone(),
         hub: hub.clone(),
         worker_id: worker_id.clone(),
         conn: conn.clone(),
@@ -223,7 +236,11 @@ impl Connection<'_> {
         let hub = &self.state.hub;
         hub.touch_activity(self.worker_id);
         let frame = make_term_frame(data.as_str(), Some(hub.clock().wall()));
-        broadcast(hub, self.worker_id, &message(&frame)).await;
+        let output = message(&frame);
+        self.state
+            .registry
+            .external_output(self.worker_id, Some(&output));
+        broadcast(hub, self.worker_id, &output).await;
         // The event is what fan-out collects a session's answer from.
         let event = Event::from_iter([("data".to_owned(), Value::from(data))]);
         hub.append_event(self.worker_id, "term", event);
@@ -256,7 +273,13 @@ impl Connection<'_> {
     async fn pass_on(&self, frame: WorkerFrame) {
         let (hub, worker_id) = (&self.state.hub, self.worker_id);
         match frame {
-            WorkerFrame::Snapshot(snapshot, request) => {
+            WorkerFrame::Snapshot(mut snapshot, request) => {
+                if hub.config().output_policy_gate.is_some() {
+                    snapshot.remove("ansi_repaint");
+                }
+                self.state
+                    .registry
+                    .external_output(worker_id, Some(&snapshot));
                 let sent =
                     hub.receive_snapshot(worker_id, self.conn, &snapshot, request.as_deref());
                 if sent.await.is_err() {
@@ -300,6 +323,17 @@ impl Connection<'_> {
         let Some(mode) = mode else {
             log_warn("worker_hello_invalid_mode");
             return None;
+        };
+        let mode = if self
+            .state
+            .registry
+            .definition(worker_id)
+            .await
+            .is_some_and(|d| d.connector_type == "external")
+        {
+            crate::bridge::InputMode::Hijack
+        } else {
+            mode
         };
         match hub.set_worker_hello(worker_id, mode, Some(selected)).await {
             Ok(true) => hub.broadcast_hijack_state(worker_id).await,

@@ -8,7 +8,7 @@ import { property, state } from "lit/decorators.js";
 import { ConnectionEvents, closeInfo } from "./connection-events.js";
 import { demoInput, editDemo, isDemo } from "./demo-input.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
-import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
+import { paintSnapshot } from "./snapshot-paint.js";
 import { whenClosed } from "./socket-refusal.js";
 import { installTerminalAccess } from "./terminal-access.js";
 import { safeLinkHandler } from "./terminal-links.js";
@@ -31,6 +31,9 @@ import {
   terminalColors,
 } from "./terminal-themes.js";
 
+import { TerminalViewport } from "./terminal-viewport.js";
+import type { XtermRuntime } from "./xterm-runtime.js";
+
 const ACK_THROTTLE_MS = 100;
 
 interface XtermLine {
@@ -50,10 +53,11 @@ export interface XtermTerminal {
   readonly cols?: number;
   readonly rows?: number;
   options: {
-    fontSize: number;
-    theme?: Record<string, unknown>;
+    fontSize?: number;
+    theme?: object;
   };
   buffer: XtermBuffer;
+  resize(cols: number, rows: number): void;
   write(data: string): void;
   open(element: HTMLElement): void;
   focus(): void;
@@ -94,6 +98,9 @@ let instanceCount = 0;
 export class TerminalElement extends LitElement {
   @property({ type: Object }) config: TerminalConfig = {};
   @property({ type: Boolean }) connected = false;
+
+  xterm?: XtermRuntime;
+  readonly sizing = new TerminalViewport(() => this.fitWithMinCols(this.settings.cols));
 
   @state() private demo = false;
   private uid = ++instanceCount;
@@ -271,7 +278,9 @@ export class TerminalElement extends LitElement {
         event.stopPropagation();
         togglePanel(false);
       } else if (event.key === "Tab") {
-        const last = this.q<HTMLDetailsElement>("appearance").open ? this.q<HTMLInputElement>("fxGlow") : this.q<HTMLElement>("advanced");
+        const last = this.q<HTMLDetailsElement>("appearance").open
+          ? this.q<HTMLInputElement>("fxGlow")
+          : this.q<HTMLElement>("advanced");
         if (event.target === (event.shiftKey ? done : last)) {
           event.preventDefault();
           (event.shiftKey ? last : done).focus();
@@ -377,11 +386,15 @@ export class TerminalElement extends LitElement {
 
   private fitWithMinCols(minCols: number): void {
     if (this.fitAddon === null || this.term === null) return;
+    if (this.sizing.apply(this.q<HTMLElement>("terminalDiv"), this.term, this.settings.fontSize)) {
+      this.updateGeometry();
+      return;
+    }
     const proposed = this.fitAddon.proposeDimensions();
     if (!proposed || proposed.cols <= 0) return;
     // A split can shrink the type. Restore it as space returns on zoom or close.
     const scale = Math.min(proposed.cols / minCols, (proposed.rows ?? Infinity) / this.settings.rows);
-    const fitted = Math.floor(this.term.options.fontSize * scale);
+    const fitted = Math.floor((this.term.options.fontSize ?? this.settings.fontSize) * scale);
     const tiled = this.closest(".pane:not(.spotlight)") && !window.matchMedia?.("(max-width: 600px)").matches;
     const size = Math.max(tiled ? 6 : 11, Math.min(this.settings.fontSize, fitted));
     if (size !== this.term.options.fontSize) this.term.options.fontSize = size;
@@ -400,17 +413,19 @@ export class TerminalElement extends LitElement {
   }
 
   private createTerminal(): void {
-    if (window.Terminal === undefined) {
+    const Terminal = this.xterm?.Terminal ?? window.Terminal;
+    const FitAddon = this.xterm?.FitAddon ?? window.FitAddon?.FitAddon;
+    if (Terminal === undefined) {
       throw new Error("xterm.js (Terminal) not loaded — include @xterm/xterm before terminal.js");
     }
-    if (window.FitAddon === undefined) {
+    if (FitAddon === undefined) {
       throw new Error("xterm addon-fit (FitAddon) not loaded — include @xterm/addon-fit before terminal.js");
     }
 
     applyThemeClasses(this, this.settings.theme, this.settings);
     this.refreshColors();
 
-    this.term = new window.Terminal({
+    this.term = new Terminal({
       theme: terminalColors(this.settings.followInterface ? interfaceBackground() : this.settings.termBg),
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: this.settings.fontSize,
@@ -426,8 +441,9 @@ export class TerminalElement extends LitElement {
     const terminalDiv = this.q<HTMLElement>("terminalDiv");
     this.term.open(terminalDiv);
     this.removeTerminalAccess = installTerminalAccess(terminalDiv, this.term);
-    this.fitAddon = new window.FitAddon.FitAddon();
+    this.fitAddon = new FitAddon();
     this.term.loadAddon(this.fitAddon);
+    this.sizing.apply(terminalDiv, this.term, this.settings.fontSize);
     requestAnimationFrame(() => this.fitWithMinCols(this.settings.cols));
 
     this.resizeObserver?.disconnect();
@@ -598,10 +614,7 @@ export class TerminalElement extends LitElement {
           this.demo = isDemo(msg.prompt_detected, screen);
           // Soft reset + home, then paint screen (same as session-element),
           // then put the cursor where the live stream resumes from.
-          this.writeData(SNAPSHOT_PREAMBLE);
-          this.writeData(snapshotRows(screen));
-          const restore = snapshotCursorRestore(screen, msg.cursor);
-          if (restore) this.writeData(restore);
+          paintSnapshot((text) => this.writeData(text), screen, msg.cursor, msg.ansi_repaint);
         } else if (["presence_sync", "presence_update", "presence_leave", "control_transfer"].includes(mtype)) {
           this.config.onPresenceMessage?.(msg);
         }
@@ -732,6 +745,7 @@ export class TerminalElement extends LitElement {
     this.disconnect();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.sizing.detach();
     this.term?.dispose();
     this.term = null;
     this.fitAddon = null;

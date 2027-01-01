@@ -22,6 +22,7 @@ import { SHARE } from "./share-command.ts";
 import { SSH_KEY } from "./ssh-key.ts";
 import { TUNNEL } from "./tunnel-command.ts";
 import { WATCH } from "./watch-command.ts";
+import { ATTACH, WORKER } from "./worker.ts";
 
 function localCommand(
   usage: string,
@@ -85,6 +86,8 @@ export const COMMANDS: ReadonlyMap<string | undefined, Command | Group> = new Ma
       (args, env) => runOpen(args, { readDevToken: () => readDevToken(undefined, env) }),
     ),
   ],
+  ["worker", WORKER],
+  ["attach", ATTACH],
   ["manager", MANAGER],
 ]);
 

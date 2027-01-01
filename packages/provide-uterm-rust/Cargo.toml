@@ -3,7 +3,7 @@
 
 [package]
 name = "provide-uterm"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 rust-version = "1.89"
 description = "Rust port of the provide-uterm terminal session platform, wire-compatible with the Python reference and the Go, C# and TypeScript ports."
@@ -129,7 +129,7 @@ libc = "0.2"
 # PTY spawn without `unsafe` here: nix and rustix offer no safe way to give a
 # child a controlling terminal (fork and pre_exec are unsafe).
 portable-pty = "0.9"
-rustix = { version = "1", features = ["fs", "process", "pty", "stdio", "system", "termios", "thread"] }
+rustix = { version = "1", features = ["event", "fs", "process", "pty", "stdio", "system", "termios", "thread"] }
 nix = { version = "0.31", default-features = false, features = ["user"] }
 pty-process = { version = "0.5", features = ["async"] }
 

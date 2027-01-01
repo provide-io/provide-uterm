@@ -37,6 +37,7 @@ describe("the match key", () => {
     ["a lone surrogate, passed through", "\ud800", [0xed, 0xa0, 0x80]],
     ["the last code point of each width", "\x7f߿￿", [0x7f, 0xdf, 0xbf, 0xef, 0xbf, 0xbf]],
     ["the first code point of each width", "\x80ࠀ\u{10000}", [0xc2, 0x80, 0xe0, 0xa0, 0x80, 0xf0, 0x90, 0x80, 0x80]],
+    ["high plane through surrogatepass", "\u{10ffff}\ud800", [0xf4, 0x8f, 0xbf, 0xbf, 0xed, 0xa0, 0x80]],
     ["the last code point there is", "\u{10ffff}", [0xf4, 0x8f, 0xbf, 0xbf]],
   ])("encodes %s as the reference's UTF-8 does", (_name, match, bytes) => {
     const expected = sha256Hex(Uint8Array.from([0x72, 0x00, ...bytes]));

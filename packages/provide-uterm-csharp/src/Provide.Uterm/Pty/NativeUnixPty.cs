@@ -220,7 +220,7 @@ internal static class NativeUnixPty
     /// </summary>
     /// <exception cref="ProgramStartException">There is no such program, or it cannot be run.</exception>
     internal static SafeUnixFdStream Spawn(
-        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false, bool switching = false)
+        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false, bool switching = false, string? cwd = null)
     {
         var ws = SizeOf(cols, rows);
         if (openpty(out var master, out var slave, IntPtr.Zero, IntPtr.Zero, ref ws) != 0)
@@ -283,6 +283,9 @@ internal static class NativeUnixPty
             {
                 throw new InvalidOperationException("posix_spawn_file_actions setup failed");
             }
+
+            if (cwd is not null && posix_spawn_file_actions_addchdir_np(actionsMem, cwd) != 0)
+                throw new InvalidOperationException("cannot set the PTY working directory");
 
             if (switching && (posix_spawn_file_actions_addchdir_np(actionsMem, "/") != 0 ||
                 posix_spawn_file_actions_addclosefrom_np(actionsMem, 3) != 0))
@@ -454,10 +457,24 @@ internal sealed class UnixChild(int pid)
         }
     }
 
+    internal int? ExitCode { get; private set; }
+
     /// <summary>Whether it has ended, and nothing is left of it.</summary>
     internal bool IsWaitedFor()
     {
-        lock (_lock) return _waitedFor = _waitedFor || waitpid(pid, out _, Wnohang) != 0;
+        lock (_lock)
+        {
+            if (_waitedFor) return true;
+            var result = waitpid(pid, out var status, Wnohang);
+            if (result == 0 || (result < 0 && Marshal.GetLastPInvokeError() == 4)) return false;
+            if (result == pid)
+            {
+                var signal = status & 0x7f;
+                ExitCode = signal == 0 ? (status >> 8) & 0xff : 128 + signal;
+            }
+            _waitedFor = true;
+            return true;
+        }
     }
 
     [DllImport("libc", SetLastError = true)]
@@ -617,6 +634,8 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
 
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    internal int? ExitCode => child.ExitCode;
 
     /// <summary>Tell the program that its terminal goes away. What it still says can be read.</summary>
     internal void HangUp()

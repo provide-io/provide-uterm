@@ -408,10 +408,28 @@ func validatePam(p *PamConfig) error {
 }
 
 func validateGovernance(g *GovernanceConfig) error {
+	endpoint, key := g.OutputPolicyWebhookURL, g.OutputPolicyWebhookSecret
+	if !inSet(g.OutputPolicy, "off", "default", "webhook") {
+		return literalError("governance.output_policy", "off", "default", "webhook")
+	}
+	if g.OutputPolicy == "webhook" {
+		if endpoint == nil || strings.TrimSpace(*endpoint) == "" {
+			return errors.New("governance.output_policy requires output_policy_webhook_url")
+		}
+		if key != nil && strings.TrimSpace(*key) == "" {
+			return errors.New("governance.output_policy_webhook_secret must not be blank")
+		}
+	} else if endpoint != nil || key != nil {
+		return errors.New("governance.output_policy must be webhook to configure its endpoint")
+	}
+	if timeout := g.OutputPolicyWebhookTimeoutS; !(timeout > 0 && timeout <= 60) {
+		return errors.New("governance.output_policy_webhook_timeout_s must be in (0, 60]")
+	}
 	checks := []struct {
 		u *string
 		f string
 	}{
+		{endpoint, "governance.output_policy_webhook_url"},
 		{g.PolicyWebhookURL, "governance.policy_webhook_url"},
 		{g.RegistryWebhookURL, "governance.registry_webhook_url"},
 		{g.AuthzWebhookURL, "governance.authz_webhook_url"},

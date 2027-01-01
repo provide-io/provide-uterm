@@ -156,6 +156,9 @@ impl Inner {
 
     /// Stops a session. A start in progress is given up.
     pub(super) async fn stop(&self, entry: &Entry) -> RegistryResult<SessionStatus> {
+        if entry.definition().connector_type == "external" {
+            return Ok(self.status(entry));
+        }
         if let Some(cancel) = entry.with(|state| state.starting.clone()) {
             cancel.cancel();
         }

@@ -24,6 +24,7 @@ import { shutdownSignal } from "./shutdown.ts";
 import { SSH_KEY } from "./ssh-key.ts";
 import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
 import { WATCH_USAGE } from "./watch-command.ts";
+import { ATTACH, WORKER } from "./worker.ts";
 
 const USAGES = [
   "usage: uterm-ts -V | --version",
@@ -40,6 +41,8 @@ const USAGES = [
   "usage: uterm-ts doctor [--port PORT] [--json]",
   "usage: uterm-ts mcp-config [--url URL] [--role viewer|operator|admin]",
   "usage: uterm-ts open [--url URL] [--token TOKEN] [--no-browser]",
+  WORKER.usage,
+  ATTACH.usage,
   MANAGER.usage,
 ];
 
@@ -159,7 +162,7 @@ describe("what the reference takes", () => {
     // Those that others are below are the groups, and the program itself.
     const names = all.filter((name) => name !== "" && !all.some((other) => other.startsWith(`${name} `)));
     const more = besides.filter(({ name }) => name === null).map(({ command }) => command);
-    expect([names.length, more.length]).toEqual([16, 1]);
+    expect([names.length, more.length]).toEqual([18, 1]);
     expect([...ours.keys()]).toEqual([...names, ...more]);
   });
 

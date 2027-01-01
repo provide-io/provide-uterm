@@ -517,6 +517,7 @@ public sealed partial class UtermServer
             if (msg.GetValueOrDefault("input_mode", InputModes.Open) is InputModes.Hijack or InputModes.Open)
             {
                 var mode = (string)msg.GetValueOrDefault("input_mode", InputModes.Open)!;
+                if (ExternalSession(workerId)) mode = "hijack";
                 var (current, applied) = _deps.Hub.Conn.SetWorkerHelloFrame(workerId, worker, mode);
                 if (applied) await _deps.Hub.Conn.BroadcastHijackStateAsync(workerId, cancellationToken).ConfigureAwait(false);
                 return current;
@@ -531,6 +532,7 @@ public sealed partial class UtermServer
                 return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
             }
 
+            if (_deps.Hub.OutputPolicyGate is not null) snap.Remove("ansi_repaint");
             if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, snap) is not { } committed) return false;
             await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, committed, cancellationToken)
                 .ConfigureAwait(false);

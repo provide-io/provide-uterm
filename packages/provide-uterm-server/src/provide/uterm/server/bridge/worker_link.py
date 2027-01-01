@@ -143,6 +143,8 @@ class TermBridge:
         *,
         max_ws_message_bytes: int = 1_048_576,
         encoding: str = "cp437",
+        bearer_token: str | None = None,
+        announce_hijack: bool = False,
         snapshot_debounce_s: float = TerminalDefaults.SNAPSHOT_PUSH_DEBOUNCE_S,
         max_event_data_chars: int = TerminalDefaults.MAX_EVENT_DATA_CHARS,
     ) -> None:
@@ -151,6 +153,8 @@ class TermBridge:
         self._manager_url = manager_url
         self._max_ws_message_bytes = max(1024, int(max_ws_message_bytes))
         self._encoding = encoding
+        self._bearer_token = bearer_token
+        self._announce_hijack = announce_hijack
         self._max_event_data_chars = max(256, int(max_event_data_chars))
         # Debounce state for change-driven snapshot pushes; see _watch.
         self._snapshot_debounce_s = snapshot_debounce_s
@@ -324,6 +328,10 @@ class TermBridge:
 
     async def _handle_connection(self, ws: Any) -> None:
         """Handle one connection lifetime: create recv/send tasks and wait for completion."""
+        if self._announce_hijack:
+            from provide.uterm.shell.terminal._output import worker_hello
+
+            await ws.send(_encode_bridge_frame(worker_hello("hijack")))
         send_task = asyncio.create_task(self._send_loop(ws))
         recv_task = asyncio.create_task(self._recv_loop(ws))
         # Use FIRST_COMPLETED so a normal recv-loop return (connection
@@ -378,6 +386,9 @@ class TermBridge:
                     websockets.connect(
                         url,
                         create_connection=NoRedirectConnection,
+                        additional_headers={"Authorization": f"Bearer {self._bearer_token}"}
+                        if self._bearer_token
+                        else None,
                         max_size=self._max_ws_message_bytes,
                         ping_interval=TerminalDefaults.WS_PING_INTERVAL,
                         ping_timeout=TerminalDefaults.WS_PING_TIMEOUT,
@@ -499,6 +510,7 @@ class TermBridge:
             self.attach_session()
         emulator = getattr(session, "emulator", None)
         snapshot = (emulator.get_snapshot() if emulator else None) or self._latest_snapshot or {}
+        paint = getattr(self._worker, "remote_repaint", None)
         # Terminal data observed before this request is already in ``_send_q``.
         # Queue the correlated snapshot behind it instead of writing directly
         # from the receive task, which could let the snapshot overtake the
@@ -506,6 +518,7 @@ class TermBridge:
         await self._send_q.put(
             {
                 "type": "snapshot",
+                **({"ansi_repaint": paint()} if callable(paint) else {}),
                 "screen": snapshot.get("screen", ""),
                 "cursor": snapshot.get("cursor", {"x": 0, "y": 0}),
                 "cols": int(snapshot.get("cols", 80) or 80),

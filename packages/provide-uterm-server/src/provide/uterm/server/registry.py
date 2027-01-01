@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from provide.telemetry import get_logger
 from provide.uterm.recording import retire_recording
 from provide.uterm.server.config_schema import OWNER_ONLY_CAPTURE_SOCKET_MODE
-from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
+from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text, validate_external
 from provide.uterm.server.models import (
     InputMode,
     RecordingConfig,
@@ -140,6 +140,11 @@ class SessionRegistry:
         # a create waiting on it (see _reserve_for_create).
         self._retiring: dict[str, asyncio.Event] = {}
         hub.on_worker_empty = self._on_worker_empty
+        hub.external_worker = self._is_external
+
+    def _is_external(self, worker_id: str) -> bool:
+        session = self.definition(worker_id)
+        return session is not None and session.connector_type == "external"
 
     @property
     def hub(self) -> TermHub:
@@ -387,7 +392,12 @@ class SessionRegistry:
         from provide.uterm.server.connectors import registered_types
 
         known = registered_types()
-        if connector_type_raw not in known:
+        if connector_type_raw == "external":
+            try:
+                validate_external(session_id, payload.get("connector_config"))
+            except ValueError as exc:
+                raise SessionValidationError(str(exc)) from exc
+        elif connector_type_raw not in known:
             raise SessionValidationError(f"connector_type must be one of {sorted(known)}, got: {connector_type_raw!r}")
         if (problem := unusable_session_field(payload)) is not None:
             raise SessionValidationError(problem)
@@ -460,6 +470,8 @@ class SessionRegistry:
                 runtime = self._runtime_for(session)
         finally:
             self._release_mine(session.session_id, reservation)  # However this ended, cancelled included.
+        if session.connector_type == "external":
+            await self._hub.set_input_mode(session_id, "hijack")
         await self._save_definition(session)
         if session.auto_start:
             await runtime.start()

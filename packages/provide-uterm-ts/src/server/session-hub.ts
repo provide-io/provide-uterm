@@ -257,6 +257,7 @@ export class SessionHub {
   /** What the first hello says besides to the people of a session: what the parts of the server have to offer them. */
   presenceEnabled?: (workerId: string) => boolean;
   resetTurn?: (workerId: string) => void;
+  externalRecording?: import("./external-recording.ts").ExternalRecording;
   readonly offers: Record<string, unknown> = {};
   /** Told of a browser once it was greeted and before it is shown the screen. */
   readonly browserJoinHooks: BrowserJoinHook[] = [];
@@ -651,11 +652,15 @@ export class SessionHub {
    * @returns The reference's `(ok, reason)` pair — `not_found` for a worker
    *   this hub does not know, `active_hijack` for one that is held.
    */
-  async setInputMode(workerId: string, mode: InputMode): Promise<{ ok: boolean; reason?: string }> {
+  async setInputMode(
+    workerId: string,
+    requested: InputMode,
+  ): Promise<{ ok: boolean; reason?: string; effective?: InputMode }> {
     const state = this.registry.get(workerId);
     if (state === undefined) {
       return { ok: false, reason: "not_found" };
     }
+    const mode = this.sessionOf(workerId)?.connector_type === "external" ? "hijack" : requested;
     if (mode === "open" && this.store.isHijacked(state)) {
       return { ok: false, reason: "active_hijack" };
     }
@@ -667,7 +672,7 @@ export class SessionHub {
     state.inputModeSetByOperator = true;
     await this.router.broadcast(workerId, { type: "input_mode_changed", input_mode: mode, ts: this.#wallNow() });
     await this.router.broadcastHijackState(workerId);
-    return { ok: true };
+    return mode === requested ? { ok: true } : { ok: true, effective: mode };
   }
 
   /**
@@ -726,6 +731,11 @@ export class SessionHub {
   /** Attach `socket` as the worker for `workerId`, and say whether a lease has run out with that. */
   joinWorker(workerId: string, socket: WorkerSocket, arrival?: number): boolean {
     const leaseEnded = this.connections.registerWorker(workerId, socket, arrival);
+    if (this.sessionOf(workerId)?.connector_type === "external") {
+      const state = this.registry.get(workerId) as WorkerTermState;
+      state.inputMode = "hijack";
+      state.inputModeSetByOperator = true;
+    }
     this.resetTurn?.(workerId);
     this.report("session.registered", workerId, { metadata: { session_type: "worker" } });
     return leaseEnded;

@@ -77,6 +77,16 @@ public static class ServerFactory
         {
             Clock = clock,
             WorkerToken = cfg.Auth.WorkerBearerToken,
+            OutputPolicyGate = cfg.Governance.OutputPolicy switch
+            {
+                "off" => null,
+                "default" => new DefaultRulesOutputPolicyGate(),
+                "webhook" when cfg.Governance.OutputPolicyWebhookUrl is { } outputUrl =>
+                    new WebhookOutputPolicyGate(new OperatorWebhook(
+                        outputUrl, cfg.Governance.OutputPolicyWebhookSecret,
+                        cfg.Governance.OutputPolicyWebhookTimeoutS, egressProxy: cfg.Security.EgressProxyUrl)),
+                _ => throw new ArgumentException("Invalid governance.output_policy"),
+            },
             PolicyGate = PolicyWebhook(cfg) is { } policyWebhook ? new WebhookPolicyGate(policyWebhook) : null,
             MaxWorkers = cfg.MaxWorkers,
             WorkerFrameOnInvalid = cfg.WorkerFrameOnInvalid,

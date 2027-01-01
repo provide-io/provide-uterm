@@ -6,6 +6,10 @@ import { UtermSessionElement, registerUtermSessionElement } from "./session-elem
 import { TerminalElement, registerTerminalElement } from "./terminal-element";
 
 export { TerminalElement, UtermSessionElement };
+export type { XtermRuntime } from "./xterm-runtime.js";
+export type { TerminalViewport } from "./terminal-viewport.js";
+export type { TerminalConfig } from "./terminal-settings.js";
+export type { HijackConfig } from "./hijack-codec.js";
 export {
   FINAL_CLOSE_CODES,
   NO_ACCESS_TEXT,

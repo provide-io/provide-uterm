@@ -1,0 +1,20 @@
+{
+  "sample": "price 1234 pwd=sample",
+  "default": "price 1234 [PASSWORD_REDACTED]",
+  "answers": [
+    {"answer": {"rules": []}, "text": "price 1234 pwd=sample"},
+    {"answer": {"rules": [{"pattern": "price"}]}, "text": "[REDACTED] 1234 pwd=sample"},
+    {"answer": {"rules": [{"pattern": "[0-9]+", "replacement": "N"}, {"pattern": "sample", "replacement": "X"}]}, "text": "price N pwd=X"},
+    {"answer": {"rules": [{"pattern": "price", "replacement": ""}]}},
+    {"answer": {}},
+    {"answer": {"rules": null}},
+    {"answer": {"rules": [null]}},
+    {"answer": {"rules": [{"pattern": 1}]}},
+    {"answer": {"rules": [{"pattern": ""}]}},
+    {"answer": {"rules": [{"pattern": "a", "replacement": 5}]}},
+    {"answer": {"rules": [{"pattern": "a", "replacement": null}]}},
+    {"answer": {"rules": [{"pattern": "price"}, {"pattern": "["}]}},
+    {"answer": {"rules": [{"pattern": "a", "replacement": "line\nbreak"}]}},
+    {"answer": {"rules": [{"pattern": "a", "replacement": "12345678901234567890123456789012345678901234567890123456789012345"}]}}
+  ]
+}

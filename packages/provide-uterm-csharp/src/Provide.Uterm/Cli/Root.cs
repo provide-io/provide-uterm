@@ -34,6 +34,8 @@ public static class Root
             DoctorCommand.Spec,
             McpConfigCommand.Spec,
             OpenCommand.Spec,
+            WorkerCommands.Worker,
+            WorkerCommands.Attach,
         ])
     {
         ActionName = "COMMAND",

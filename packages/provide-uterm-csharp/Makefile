@@ -59,6 +59,9 @@ TEST_BATCH_2 := FullyQualifiedName~TelemetryPrivacyTests|FullyQualifiedName~Upst
 TEST_BATCH_3A := FullyQualifiedName~Cli
 TEST_BATCH_3B := FullyQualifiedName~Embed|FullyQualifiedName~.Emulator.|FullyQualifiedName~Gui
 TEST_BATCH_3C := FullyQualifiedName~Gateway|FullyQualifiedName~SshLogin|FullyQualifiedName~Shell|FullyQualifiedName~Tunnel|FullyQualifiedName~KnownHosts|FullyQualifiedName~SshTransport|FullyQualifiedName~SshPolicy
+# Worker tests guard native cases individually. Run portable cases on Windows
+# and collect the same worker batch under coverlet on every CI host.
+TEST_BATCH_WORKER := FullyQualifiedName~LocalOverlayTests|FullyQualifiedName~PersistentWorkerTests|FullyQualifiedName~WorkerCommandsTests
 TEST_BATCH_3D := FullyQualifiedName~PtyAndUnicode|FullyQualifiedName~LastOutput|FullyQualifiedName~LiveParity
 TEST_BATCH_4 := FullyQualifiedName~Coverage|FullyQualifiedName~DeepCoverage|FullyQualifiedName~HighCoverage|FullyQualifiedName~Over90|FullyQualifiedName~HubAndCli
 
@@ -98,6 +101,7 @@ test: built
 	else \
 	  echo "=== test batch: 3d pty/live SKIPPED on Windows (no posix_spawn) ==="; \
 	fi
+	$(call DOTNET_TEST_BATCH,worker,$(TEST_BATCH_WORKER))
 	$(call DOTNET_TEST_BATCH,4 coverage-boost,$(TEST_BATCH_4))
 
 .PHONY: _test_batch_3d
@@ -158,6 +162,7 @@ cover:
 	else \
 	  echo "=== cover batch: 3d pty/live SKIPPED on CI/Windows ==="; \
 	fi
+	$(call DOTNET_COVER_BATCH,worker,$(TEST_BATCH_WORKER))
 	$(call DOTNET_COVER_BATCH,4,$(TEST_BATCH_4))
 	@if [ "$$RUNNER_OS" = Linux ] && [ "$$GITHUB_ACTIONS" = true ]; then bash ci/cover_isolated.sh "$(CONFIGURATION)"; fi
 	@python3 ci/coverage_gate.py coverage-out $(COVER_THRESHOLD)

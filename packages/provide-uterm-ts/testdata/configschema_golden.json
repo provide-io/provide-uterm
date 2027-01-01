@@ -638,6 +638,31 @@
         "optional": false,
         "required": false
       },
+      "output_policy": {
+        "kind": "literal",
+        "choices": [
+          "off",
+          "default",
+          "webhook"
+        ],
+        "optional": false,
+        "required": false
+      },
+      "output_policy_webhook_url": {
+        "kind": "str",
+        "optional": true,
+        "required": false
+      },
+      "output_policy_webhook_secret": {
+        "kind": "str",
+        "optional": true,
+        "required": false
+      },
+      "output_policy_webhook_timeout_s": {
+        "kind": "float",
+        "optional": false,
+        "required": false
+      },
       "discovery_provider": {
         "kind": "str",
         "optional": false,
@@ -4006,6 +4031,176 @@
     },
     {
       "model": "GovernanceConfig",
+      "name": "built-in output rules",
+      "kwargs": {
+        "output_policy": "default"
+      },
+      "accepted": {
+        "policy_webhook_url": null,
+        "policy_webhook_secret": null,
+        "policy_webhook_timeout_s": 2.0,
+        "output_policy": "default",
+        "output_policy_webhook_url": null,
+        "output_policy_webhook_secret": null,
+        "output_policy_webhook_timeout_s": 2.0,
+        "discovery_provider": "webhook",
+        "registry_webhook_url": null,
+        "registry_webhook_secret": null,
+        "registry_webhook_interval_s": 60.0,
+        "authz_webhook_url": null,
+        "authz_webhook_secret": null,
+        "authz_webhook_timeout_s": 2.0,
+        "behavioral_audit_url": null,
+        "behavioral_audit_secret": null,
+        "behavioral_audit_interval_s": 30.0,
+        "behavioral_max_cps": null,
+        "behavioral_min_jitter": null,
+        "behavioral_fail_open": false,
+        "telemetry_webhook_url": null,
+        "telemetry_webhook_secret": null,
+        "telemetry_webhook_timeout_s": 2.0,
+        "external_connectors": []
+      }
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "unknown output mode",
+      "kwargs": {
+        "output_policy": "other"
+      },
+      "errors": [
+        {
+          "type": "literal_error",
+          "loc": [
+            "output_policy"
+          ],
+          "msg": "Input should be 'off', 'default' or 'webhook'"
+        }
+      ]
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "missing output URL",
+      "kwargs": {
+        "output_policy": "webhook"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, governance.output_policy requires output_policy_webhook_url"
+        }
+      ]
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "unused output URL",
+      "kwargs": {
+        "output_policy_webhook_url": "https://policy.example/"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, governance.output_policy must be webhook to configure its endpoint"
+        }
+      ]
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "invalid output timeout",
+      "kwargs": {
+        "output_policy_webhook_timeout_s": 0
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, governance.output_policy_webhook_timeout_s must be in (0, 60]"
+        }
+      ]
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "excessive output timeout",
+      "kwargs": {
+        "output_policy_webhook_timeout_s": 61
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, governance.output_policy_webhook_timeout_s must be in (0, 60]"
+        }
+      ]
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "output webhook",
+      "kwargs": {
+        "output_policy": "webhook",
+        "output_policy_webhook_url": "https://policy.example/"
+      },
+      "accepted": {
+        "policy_webhook_url": null,
+        "policy_webhook_secret": null,
+        "policy_webhook_timeout_s": 2.0,
+        "output_policy": "webhook",
+        "output_policy_webhook_url": "https://policy.example/",
+        "output_policy_webhook_secret": null,
+        "output_policy_webhook_timeout_s": 2.0,
+        "discovery_provider": "webhook",
+        "registry_webhook_url": null,
+        "registry_webhook_secret": null,
+        "registry_webhook_interval_s": 60.0,
+        "authz_webhook_url": null,
+        "authz_webhook_secret": null,
+        "authz_webhook_timeout_s": 2.0,
+        "behavioral_audit_url": null,
+        "behavioral_audit_secret": null,
+        "behavioral_audit_interval_s": 30.0,
+        "behavioral_max_cps": null,
+        "behavioral_min_jitter": null,
+        "behavioral_fail_open": false,
+        "telemetry_webhook_url": null,
+        "telemetry_webhook_secret": null,
+        "telemetry_webhook_timeout_s": 2.0,
+        "external_connectors": []
+      }
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "cleartext output URL",
+      "kwargs": {
+        "output_policy": "webhook",
+        "output_policy_webhook_url": "http://policy.example/"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, governance.output_policy_webhook_url must use https:// (cleartext http:// is only allowed for loopback hosts)"
+        }
+      ]
+    },
+    {
+      "model": "GovernanceConfig",
+      "name": "blank output key",
+      "kwargs": {
+        "output_policy": "webhook",
+        "output_policy_webhook_url": "https://policy.example/",
+        "output_policy_webhook_secret": " "
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, governance.output_policy_webhook_secret must not be blank"
+        }
+      ]
+    },
+    {
+      "model": "GovernanceConfig",
       "name": "a cleartext policy webhook",
       "kwargs": {
         "policy_webhook_url": "http://policy.example/hook"
@@ -4028,6 +4223,10 @@
         "policy_webhook_url": "http://127.0.0.1:9000/hook",
         "policy_webhook_secret": null,
         "policy_webhook_timeout_s": 2.0,
+        "output_policy": "off",
+        "output_policy_webhook_url": null,
+        "output_policy_webhook_secret": null,
+        "output_policy_webhook_timeout_s": 2.0,
         "discovery_provider": "webhook",
         "registry_webhook_url": null,
         "registry_webhook_secret": null,
@@ -4113,6 +4312,10 @@
         "policy_webhook_url": null,
         "policy_webhook_secret": null,
         "policy_webhook_timeout_s": 2.0,
+        "output_policy": "off",
+        "output_policy_webhook_url": null,
+        "output_policy_webhook_secret": null,
+        "output_policy_webhook_timeout_s": 2.0,
         "discovery_provider": "webhook",
         "registry_webhook_url": null,
         "registry_webhook_secret": null,
@@ -4156,6 +4359,10 @@
         "policy_webhook_url": null,
         "policy_webhook_secret": null,
         "policy_webhook_timeout_s": 2.0,
+        "output_policy": "off",
+        "output_policy_webhook_url": null,
+        "output_policy_webhook_secret": null,
+        "output_policy_webhook_timeout_s": 2.0,
         "discovery_provider": "webhook",
         "registry_webhook_url": null,
         "registry_webhook_secret": null,
@@ -4185,6 +4392,10 @@
         "policy_webhook_url": null,
         "policy_webhook_secret": null,
         "policy_webhook_timeout_s": 2.0,
+        "output_policy": "off",
+        "output_policy_webhook_url": null,
+        "output_policy_webhook_secret": null,
+        "output_policy_webhook_timeout_s": 2.0,
         "discovery_provider": "webhook",
         "registry_webhook_url": null,
         "registry_webhook_secret": null,
@@ -5001,6 +5212,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -5215,6 +5430,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -5444,6 +5663,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -5643,6 +5866,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -5842,6 +6069,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -6041,6 +6272,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -6240,6 +6475,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -6439,6 +6678,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -6638,6 +6881,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -6837,6 +7084,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -7243,6 +7494,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,
@@ -7484,6 +7739,10 @@
           "policy_webhook_url": null,
           "policy_webhook_secret": null,
           "policy_webhook_timeout_s": 2.0,
+          "output_policy": "off",
+          "output_policy_webhook_url": null,
+          "output_policy_webhook_secret": null,
+          "output_policy_webhook_timeout_s": 2.0,
           "discovery_provider": "webhook",
           "registry_webhook_url": null,
           "registry_webhook_secret": null,

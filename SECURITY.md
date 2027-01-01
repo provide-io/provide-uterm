@@ -50,7 +50,8 @@ follow this policy.
 
 | Version line | Supported |
 |---|:---:|
-| `0.7.x` | From the 0.7.0 release |
+| `0.8.x` | From the 0.8.0 release |
+| `0.7.x` | Until the 0.8.0 release |
 | `0.6.x` | Until the 0.7.0 release |
 | `< 0.6` | ❌ |
 

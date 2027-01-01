@@ -198,10 +198,12 @@ fn marks_of_vanished_workers_are_dropped_when_there_are_many() {
 #[tokio::test]
 async fn a_worker_that_is_dropped_leaves() {
     for left in [false, true] {
-        let hub = plain().state.hub.clone();
+        let state = plain().state;
+        let hub = state.hub.clone();
         let conn = WorkerConn::new(Socket(Arc::default()));
         hub.register_worker("w", &conn, false).await.unwrap();
         drop(Registered {
+            registry: state.registry.clone(),
             hub: hub.clone(),
             worker_id: "w".to_owned(),
             conn,

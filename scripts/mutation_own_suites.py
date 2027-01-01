@@ -75,6 +75,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
     ),
     "src/provide/uterm/server/bridge/hub/connection.py": (
+        "packages/provide-uterm-server/tests/server/test_external_session.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_browser_disconnect.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_worker_admission.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_hijack_clearing.py",
@@ -191,6 +192,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/server/test_ws_denial_mutation_killing.py",
     ),
     "src/provide/uterm/server/registry.py": (
+        "packages/provide-uterm-server/tests/server/test_external_session.py",
         "packages/provide-uterm-server/tests/server/test_registry_mutation_killing.py",
         "packages/provide-uterm-server/tests/server/test_registry_recording_retire.py",
         "packages/provide-uterm-server/tests/server/test_registry_tells.py",

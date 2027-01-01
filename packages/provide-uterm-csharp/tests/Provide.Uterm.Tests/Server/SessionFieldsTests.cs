@@ -6,6 +6,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Tests.Coverage100;
 
@@ -30,7 +32,92 @@ public sealed class SessionFieldsTests
         Deps = (cfg, hub) => C100Server.Default(cfg, hub, recording: new InMemoryStore()),
     });
 
+    private sealed class ExternalWorker : IWorkerWs
+    {
+        public Task SendTextAsync(string payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task External_recording_uses_the_active_definition_and_omits_the_live_repaint(bool policy)
+    {
+        const string id = C100Server.Session;
+        const string key = "AKIAIOSFODNN7EXAMPLE"; // pragma: allowlist secret
+        var store = new InMemoryStore();
+        await using var server = await C100Server.StartAsync(new()
+        {
+            Configure = config =>
+            {
+                config.Sessions[^1].ConnectorType = "external";
+                config.Sessions[^1].RecordingEnabled = true;
+                config.Recording.RedactSensitive = true;
+            },
+            Deps = (cfg, hub) => C100Server.Default(cfg, hub, recording: store),
+            Hub = cfg => cfg.OutputPolicyGate = policy ? new Provide.Uterm.Server.DefaultRulesOutputPolicyGate() : null,
+        });
+        var worker = new ExternalWorker();
+        Assert.True(server.Hub.Conn.RegisterWorker(id, worker));
+        Assert.True(await server.Server.ProcessWorkerChunkAsync(id, worker, new DataChunk("line " + key)));
+        Assert.True(await server.Server.ProcessWorkerChunkAsync(id, worker, new ControlChunk(new()
+        {
+            ["type"] = "snapshot", ["screen"] = key, ["ansi_repaint"] = "\x1b[31mred",
+        })));
+        var snapshot = server.Hub.Router.GetLastSnapshot(id);
+        Assert.NotNull(snapshot);
+        Assert.Equal(!policy, snapshot.ContainsKey("ansi_repaint"));
+        var entries = await store.GetEntriesAsync(id, new());
+        Assert.Contains(entries, entry => entry["event"] is "term");
+        Assert.Contains(entries, entry => entry["event"] is "read");
+        Assert.DoesNotContain(key, JsonSerializer.Serialize(entries));
+        Assert.DoesNotContain("ansi_repaint", JsonSerializer.Serialize(entries));
+        server.Deps.Registry.PatchSession(id, def => def.RecordingEnabled = false);
+        Assert.True(await server.Server.ProcessWorkerChunkAsync(id, worker, new DataChunk("ignored")));
+        Assert.Equal(entries.Count, (await store.GetEntriesAsync(id, new())).Count);
+    }
+
+    [Fact]
+    public async Task External_session_reports_the_worker_without_spawning_or_stopping_it()
+    {
+        await using var server = await StartAsync();
+        using var http = server.Http(server.AdminToken);
+        const string path = "/api/sessions/guest";
+        var (status, plain) = await SendAsync(http, HttpMethod.Post, "/api/sessions",
+            """{"session_id":"guest","connector_type":"external","auto_start":true,"input_mode":"open"}""");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("hijack", Text(plain, "input_mode"));
+        Assert.False(plain.GetProperty("auto_start").GetBoolean());
+        var (bad, _) = await SendAsync(http, HttpMethod.Patch, path, """{"connector_config":{"command":"no"}}""");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, bad);
+        var (_, updated) = await SendAsync(http, HttpMethod.Patch, path, """{"auto_start":true,"input_mode":"open"}""");
+        Assert.Equal("hijack", Text(updated, "input_mode"));
+        Assert.False(updated.GetProperty("auto_start").GetBoolean());
+        var (_, offline) = await SendAsync(http, HttpMethod.Post, path + "/connect", "{}");
+        Assert.False(offline.GetProperty("connected").GetBoolean());
+        var worker = new ExternalWorker();
+        Assert.True(server.Hub.Conn.RegisterWorker("guest", worker));
+        foreach (var route in new[] { "/worker/guest/input_mode", path + "/mode" })
+        {
+            var (result, effective) = await SendAsync(http, HttpMethod.Post, route, """{"input_mode":"open"}""");
+            Assert.Equal(HttpStatusCode.OK, result);
+            Assert.Equal("hijack", Text(effective, "input_mode"));
+            Assert.Equal("hijack", server.Hub.Registry.Get("guest")?.InputMode);
+        }
+        foreach (var action in new[] { "connect", "restart", "disconnect" })
+        {
+            var (_, actual) = await SendAsync(http, HttpMethod.Post, path + "/" + action, "{}");
+            Assert.True(actual.GetProperty("connected").GetBoolean());
+            Assert.Equal("running", Text(actual, "lifecycle_state"));
+            Assert.Same(worker, server.Hub.Registry.Get("guest")?.WorkerWs);
+        }
+        Assert.True(server.Hub.Conn.DisconnectWorker("guest"));
+        var (_, gone) = await SendAsync(http, HttpMethod.Post, path + "/disconnect", "{}");
+        Assert.Equal("stopped", Text(gone, "lifecycle_state"));
+    }
+
+    [Theory]
+    [InlineData("""{"session_id":"_new","connector_type":"external"}""", "invalid external session id")]
+    [InlineData("""{"session_id":"new","connector_type":"external","connector_config":{"command":"no"}}""", "external sessions do not accept connector_config")]
     [InlineData("""{}""", "session_id is required")]
     [InlineData("""{"session_id": null}""", "session_id is required")]
     [InlineData("""{"session_id": "a b"}""", "session_id must match ^[\\w\\-]+$, got: 'a b'")]

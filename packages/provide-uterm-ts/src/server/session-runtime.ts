@@ -51,6 +51,7 @@ import { diagnosticCode } from "../telemetry/error-code.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { within } from "./connect/byte-reader.ts";
 import { errorText } from "./error-text.ts";
+import { ExternalRecording } from "./external-recording.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { type RecordingSettings, recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import type { SessionRegistry } from "./session-registry.ts";
@@ -205,6 +206,8 @@ export class SessionRuntimes {
 
   constructor(registry: SessionRegistry, hub: SessionHub, options: SessionRuntimeOptions = {}) {
     this.#registry = registry;
+    hub.externalRecording = new ExternalRecording(hub, registry, (id) => this.#recordingFor(id));
+    registry.externalConnected = (id) => hub.registry.get(id)?.workerWs !== undefined;
     this.#hub = hub;
     this.#build = options.build ?? buildConnector;
     this.#now = options.now ?? (() => Date.now() / 1000);
@@ -322,6 +325,7 @@ export class SessionRuntimes {
    * @returns What settles once it is up, or its first attempt has failed.
    */
   start(sessionId: string): Promise<void> {
+    if (this.#registry.definition(sessionId)?.connector_type === "external") return Promise.resolve();
     const before = this.#running.get(sessionId);
     if (before !== undefined) {
       return before.abort.signal.aborted ? before.over.then(() => this.start(sessionId)) : before.tried;
@@ -545,6 +549,8 @@ export class SessionRuntimes {
    * @throws What failed first on the way down, once it is down.
    */
   async stop(sessionId: string): Promise<void> {
+    if (this.#registry.definition(sessionId)?.connector_type === "external") return;
+    if (this.#registry.definition(sessionId) === undefined) await this.#hub.externalRecording?.end(sessionId);
     const running = this.#running.get(sessionId);
     if (running === undefined) {
       this.#registry.setState(sessionId, { lifecycle_state: "stopped", connected: false, stopped_at: this.#now() });
@@ -603,6 +609,7 @@ export class SessionRuntimes {
   async stopAll(): Promise<void> {
     const outcomes = await Promise.allSettled([...this.#running.keys()].map((sessionId) => this.stop(sessionId)));
     await within(Promise.all(this.#leaving), LEAVING_TIMEOUT_MS);
+    await this.#hub.externalRecording?.closeAll();
     await this.#recordingStore.close?.();
     for (const outcome of outcomes) {
       if (outcome.status === "rejected") {

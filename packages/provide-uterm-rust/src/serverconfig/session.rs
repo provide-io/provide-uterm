@@ -22,7 +22,8 @@ use crate::pycompat::{str_repr, strip};
 pub const MAX_SESSION_ID_BYTES: usize = 200;
 
 /// The connector types every server has.
-pub const BUILTIN_CONNECTOR_TYPES: [&str; 5] = ["shell", "ssh", "telnet", "ushell", "websocket"];
+pub const BUILTIN_CONNECTOR_TYPES: [&str; 6] =
+    ["external", "shell", "ssh", "telnet", "ushell", "websocket"];
 
 /// Those only an admin has to do with. Their commands work with the server's own
 /// rights: they fetch whatever address they are told.
@@ -298,10 +299,28 @@ impl Field for SessionDefinition {
                 let name = Some(strip(&name))
                     .filter(|n| !n.is_empty())
                     .unwrap_or("shell");
+                if name == "external"
+                    && (id.len() > 64
+                        || !id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                        || !id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)))
+                {
+                    return Err(ErrorDetail::value("invalid external session id".to_owned()));
+                }
                 known.check(name, &id).map(|()| name.to_owned())
             },
         );
-        let connector_config = reader.field("connector_config", ConnectorConfig::default, Ok);
+        let external = connector_type.as_deref() == Some("external");
+        let connector_config =
+            reader.field("connector_config", ConnectorConfig::default, |config| {
+                if external && !config.0.is_empty() {
+                    return Err(ErrorDetail::value(
+                        "external sessions do not accept connector_config".to_owned(),
+                    ));
+                }
+                Ok(config)
+            });
         let input_mode = reader.field(
             "input_mode",
             || Quoted::Read(SessionInputMode::Open),
@@ -337,8 +356,12 @@ impl Field for SessionDefinition {
                 display_name: display_name.filter(|n| !n.is_empty()).unwrap_or(id),
                 connector_type: connector_type?,
                 connector_config: connector_config?,
-                input_mode: input_mode?.into_read()?,
-                auto_start: auto_start?,
+                input_mode: if external {
+                    SessionInputMode::Hijack
+                } else {
+                    input_mode?.into_read()?
+                },
+                auto_start: !external && auto_start?,
                 tags: tags?,
                 recording_enabled: recording_enabled?,
                 created_at: created_at?,

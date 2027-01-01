@@ -323,6 +323,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
 
     public SessionDefinition Upsert(SessionDefinition def)
     {
+        if (def.NormalizeExternal() is { } error) throw new ArgumentException(error);
         lock (_gate)
         {
             _defs[def.SessionId] = def;

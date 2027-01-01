@@ -45,6 +45,7 @@ export type Ts1 = number | null;
 export type Type1 = "input";
 export type Ts2 = number | null;
 export type Type2 = "snapshot_req";
+export type AnsiRepaint = string | null;
 export type BytesRead = number | null;
 export type ChunksRead = number | null;
 export type Cols = number | null;
@@ -212,6 +213,7 @@ export interface SnapshotReqFrame {
  * Worker-originated full-screen snapshot.
  */
 export interface SnapshotFrame {
+  ansi_repaint?: AnsiRepaint;
   bytes_read?: BytesRead;
   chunks_read?: ChunksRead;
   cols?: Cols;

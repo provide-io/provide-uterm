@@ -260,7 +260,7 @@ public sealed class SecurityIdentityGoldenTests
     }
 
     [Theory]
-    [InlineData("{}", "")]
+    [InlineData("{}", null)]
     [InlineData("{\"rules\":[{\"pattern\":\"a\",\"replacement\":\"b\"},{\"pattern\":\"c\"}]}", "a>b c>[REDACTED]")]
     [InlineData("{\"rules\":null}", null)]
     [InlineData("{\"rules\":[\"a\"]}", null)]
@@ -307,6 +307,99 @@ public sealed class SecurityIdentityGoldenTests
                 who + "\"action\":\"get_redaction_rules\"}",
             ],
             heard);
+    }
+
+    private sealed class DelayedRules : HttpMessageHandler
+    {
+        public int Requests;
+        public readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var count = Interlocked.Increment(ref Requests);
+            await Ready.Task.WaitAsync(ct);
+            return count == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"rules":[]}""") };
+        }
+    }
+
+    [Fact]
+    public async Task Output_answers_include_failures_and_expire_per_complete_question()
+    {
+        using var handler = new DelayedRules();
+        using var http = new HttpClient(handler);
+        using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+        long now = 0;
+        var gate = new WebhookOutputPolicyGate(webhook) { Milliseconds = () => now };
+        var reader = new PolicyContext { WorkerId = "w", TenantId = "a" };
+        var first = gate.GetRedactionRulesAsync(reader);
+        var second = gate.GetRedactionRulesAsync(reader);
+        handler.Ready.SetResult();
+        Assert.NotEmpty(await first);
+        Assert.NotEmpty(await second);
+        Assert.NotEmpty(await gate.GetRedactionRulesAsync(reader));
+        Assert.Equal(1, handler.Requests);
+        Assert.Empty(await gate.GetRedactionRulesAsync(new PolicyContext { WorkerId = "w", TenantId = "b" }));
+        Assert.Empty(await gate.GetRedactionRulesAsync(new PolicyContext
+            { WorkerId = "w", TenantId = "a", Metadata = new Dictionary<string, object?> { ["n"] = 1 } }));
+        Assert.Equal(3, handler.Requests);
+        now = 1000;
+        Assert.Empty(await gate.GetRedactionRulesAsync(reader));
+        Assert.Empty(await gate.GetRedactionRulesAsync(reader));
+        Assert.Equal(4, handler.Requests);
+    }
+
+    [Fact]
+    public async Task A_full_output_cache_protects_inflight_requests_then_reuses_a_completed_slot()
+    {
+        using var handler = new DelayedRules();
+        using var http = new HttpClient(handler);
+        using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+        var gate = new WebhookOutputPolicyGate(webhook) { Milliseconds = () => 0 };
+        var pending = Enumerable.Range(0, 256)
+            .Select(i => gate.GetRedactionRulesAsync(new PolicyContext { WorkerId = $"worker-{i}" }))
+            .ToArray();
+        var next = new PolicyContext { WorkerId = "next" };
+        try
+        {
+            Assert.NotEmpty(await gate.GetRedactionRulesAsync(next));
+            Assert.Equal(256, handler.Requests);
+        }
+        finally
+        {
+            handler.Ready.SetResult();
+            await Task.WhenAll(pending);
+        }
+        Assert.Empty(await gate.GetRedactionRulesAsync(next));
+        Assert.Equal(257, handler.Requests);
+    }
+
+    [Fact]
+    public async Task Output_policy_corpus()
+    {
+        var directory = Path.GetDirectoryName(ServerConfigNestedKeyTests.LocateGolden())!;
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "output_policy.json")));
+        var corpus = document.RootElement;
+        var cfg = UtermServerConfig.Default();
+        cfg.Governance.OutputPolicy = "default";
+        var gate = ServerFactory.CreateFromConfig(cfg).Server.HubForTests.OutputPolicyGate;
+        var defaults = Assert.IsType<DefaultRulesOutputPolicyGate>(gate);
+        var local = await defaults.GetRedactionRulesAsync(new PolicyContext { WorkerId = "w" });
+        Assert.Equal(corpus.GetProperty("default").GetString(),
+            new StreamRedactor(local).Redact(corpus.GetProperty("sample").GetString()!));
+        cfg.Governance.OutputPolicy = "unknown";
+        Assert.Throws<ArgumentException>(() => ServerFactory.CreateFromConfig(cfg));
+        cfg.Governance.OutputPolicy = "webhook";
+        cfg.Governance.OutputPolicyWebhookUrl = "https://policy.example/output";
+        Assert.IsType<WebhookOutputPolicyGate>(ServerFactory.CreateFromConfig(cfg).Server.HubForTests.OutputPolicyGate);
+        foreach (var item in corpus.GetProperty("answers").EnumerateArray())
+        {
+            using var http = new HttpClient(new Answer(item.GetProperty("answer").GetRawText()));
+            using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+            var rules = await new WebhookOutputPolicyGate(webhook).GetRedactionRulesAsync(new PolicyContext { WorkerId = "w" });
+            var expected = item.TryGetProperty("text", out var text) ? text : corpus.GetProperty("default");
+            Assert.Equal(expected.GetString(), new StreamRedactor(rules).Redact(corpus.GetProperty("sample").GetString()!));
+        }
     }
 
     [Fact]

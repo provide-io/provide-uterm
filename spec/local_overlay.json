@@ -1,0 +1,39 @@
+{
+  "prompt": "Continue? [y/n]",
+  "cols": 16,
+  "draw": "\u001b7\u001b[H\u001b[0m\u001b[2K\u001b[7mContinue? [y/n]\u001b[0m\u001b8",
+  "repaint": "\u001b[H\u001b[2Klatest output\u001b[3;2H",
+  "invalid": [
+    ["", 80], ["   ", 80], ["enter\n", 80], ["\u001b[0m", 80],
+    ["\u0000", 80], ["\u009b", 80], ["\u007f", 80], ["\u200d", 80], ["\u202eok", 80],
+    ["a", 0], ["a", 1], ["a", 2049], ["界", 2], ["wide", 4]
+  ],
+  "cases": [
+    {"name":"simple", "hex":["79"], "key":"y"},
+    {"name":"only first", "hex":["", "6e790d"], "key":"n"},
+    {"name":"space", "hex":["20"], "key":" "},
+    {"name":"accent", "hex":["c3","a9"], "key":"é"},
+    {"name":"wide", "hex":["e795","8c"], "key":"界"},
+    {"name":"emoji", "hex":["f0","9f","98","8079"], "key":"😀"},
+    {"name":"bad prefix", "hex":["ff"], "key":null},
+    {"name":"incomplete", "hex":["e2","28"], "key":null},
+    {"name":"zero width", "hex":["cc81"], "key":null},
+    {"name":"NUL", "hex":["00"], "key":null},
+    {"name":"interrupt", "hex":["0379"], "key":null},
+    {"name":"enter", "hex":["0d"], "key":null},
+    {"name":"escape plus key", "hex":["1b","79"], "key":null},
+    {"name":"arrow", "hex":["1b","5b","41"], "key":null},
+    {"name":"function key", "hex":["1b4f","50"], "key":null},
+    {"name":"modified key", "hex":["1b5b31","3b35","43"], "key":null},
+    {"name":"OSC", "hex":["1b5d30","3b79","07"], "key":null},
+    {"name":"DCS", "hex":["1b5061","1b","5c"], "key":null},
+    {"name":"bracketed paste", "hex":["1b5b3230307e","7965730a","1b5b32","30317e"], "key":null},
+    {"name":"paste with stray escape", "hex":["1b","5b323030","7e","1b5b3230","791b","1b5b32","30317e79"], "key":null},
+    {"name":"long control", "hex":["1b5b313233343536","3b353b","44"], "key":null},
+    {"name":"legacy mouse", "hex":["1b5b4d","20","79","59"], "key":null},
+    {"name":"escape then alt", "hex":["1b","1b"], "key":null},
+    {"name":"bad UTF-8", "hex":["eda0"], "key":null},
+    {"name":"cancel", "hex":["1b",null], "key":null},
+    {"name":"disconnect during paste", "hex":["1b5b3230307e","61",null], "key":null}
+  ]
+}

@@ -450,7 +450,7 @@ public sealed partial class UtermServer
         var hadWorkerState = _deps.Hub.Registry.Contains(workerId);
         if (!await TakesWorkerAsync(workerId, conn, ws, arrival, ctx.RequestAborted).ConfigureAwait(false)) return;
 
-        if (!hadWorkerState && _deps.Registry.TryGetDefinition(workerId, out var wdef))
+        if (_deps.Registry.TryGetDefinition(workerId, out var wdef) && (!hadWorkerState || wdef.ConnectorType == "external"))
         {
             _deps.Hub.Registry.Get(workerId)!.InputMode = wdef.InputMode;
         }

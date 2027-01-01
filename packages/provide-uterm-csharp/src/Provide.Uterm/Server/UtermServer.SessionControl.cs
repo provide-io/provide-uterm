@@ -96,8 +96,10 @@ public sealed partial class UtermServer
     /// </summary>
     private async Task<IResult> HandleDisconnectSession(HttpContext ctx, string sessionId)
     {
-        var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
+        var (_, def, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
+        if (def!.ConnectorType == "external")
+            return StatusOrNotFound(sessionId, _deps.Registry.TryGetStatus(sessionId, out var external) ? external : null);
         await StopHostedAsync(sessionId).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, _deps.Registry.StopSession(sessionId));
     }
@@ -131,6 +133,7 @@ public sealed partial class UtermServer
             return DetailError(422, "input_mode must be 'open' or 'hijack'");
         }
 
+        if (ExternalSession(sessionId)) mode = InputModes.Hijack;
         var st = await ChangeModeAsync(sessionId, mode, () => _deps.Registry.SetMode(sessionId, mode), ctx.RequestAborted)
             .ConfigureAwait(false);
         return StatusOrNotFound(sessionId, st);

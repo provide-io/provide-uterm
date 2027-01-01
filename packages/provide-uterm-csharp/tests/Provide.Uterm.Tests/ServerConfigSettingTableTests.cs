@@ -40,6 +40,26 @@ public sealed class ServerConfigSettingTableTests
     }
 
     [Fact]
+    public void OutputPolicy_loads_the_configured_webhook_independently_of_input_policy()
+    {
+        var governance = Load($"""
+            [governance]
+            output_policy = "webhook"
+            output_policy_webhook_url = "https://output.example/rules"
+            output_policy_webhook_secret = "{Secret}"
+            output_policy_webhook_timeout_s = 1.25
+            policy_webhook_url = "https://input.example/check"
+            """).Governance;
+
+        Assert.Equal("webhook", governance.OutputPolicy);
+        Assert.Equal("https://output.example/rules", governance.OutputPolicyWebhookUrl);
+        Assert.Equal(Secret, governance.OutputPolicyWebhookSecret);
+        Assert.Equal(1.25, governance.OutputPolicyWebhookTimeoutS);
+        Assert.Equal("https://input.example/check", governance.PolicyWebhookUrl);
+        Assert.Null(governance.PolicyWebhookSecret);
+    }
+
+    [Fact]
     public void Audit_chain_needs_both_the_switch_and_the_file()
     {
         Assert.False(Load("[audit]\nchain_file = \"/audit.log\"").Audit.ChainEnabled);
@@ -96,6 +116,9 @@ public sealed class ServerConfigSettingTableTests
     /// <summary>What a setting may not be written without.</summary>
     private static string Needed(string section, string key) => (section, key) switch
     {
+        ("governance", "output_policy") => "output_policy_webhook_url = \"https://x.example\"\n",
+        ("governance", "output_policy_webhook_url") => "output_policy = \"webhook\"\n",
+        ("governance", "output_policy_webhook_secret") => "output_policy = \"webhook\"\noutput_policy_webhook_url = \"https://x.example\"\n",
         ("control_plane", "backend") => "database_url = \"file:x\"\n",
         ("audit", "chain_enabled") => "chain_file = \"/x\"\n",
         ("session_persistence", "persist_capture" or "previous_keep_days") => "state_dir = \"/x\"\n",
@@ -315,7 +338,7 @@ public sealed class ServerConfigSettingTableTests
     [InlineData("[[sessions]]\nsession_id = \" \"", "session_id is required for each [[sessions]] entry")]
     [InlineData(
         "[[sessions]]\nsession_id = \"s1\"\nconnector_type = \"serial\"",
-        "invalid connector_type for 's1': 'serial' \u2014 must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']")]
+        "invalid connector_type for 's1': 'serial' \u2014 must be one of ['external', 'pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']")]
     [InlineData("nonsense = 1\n[server]\nhsot = 1", "nonsense: Extra inputs are not permitted")]
     [InlineData("max_workers = 0\n[server]\nhsot = 1", "server.hsot: Extra inputs are not permitted")]
     [InlineData("[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \" \"", "control_plane.database_url is required when control_plane.backend='sqlite'")]

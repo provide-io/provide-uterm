@@ -35,18 +35,21 @@ internal sealed class SpawnedTerminal : ISharedTerminal
 
     /// <summary>Start <paramref name="command"/>, or the user's shell if it is empty, with all of this process's environment.</summary>
     /// <exception cref="ProgramStartException">There is no such program, or it cannot be run.</exception>
-    internal static SpawnedTerminal Start(IReadOnlyList<string> command)
+    internal static SpawnedTerminal Start(IReadOnlyList<string> command, int cols = Cols, int rows = Rows,
+        string? cwd = null, IReadOnlyDictionary<string, string>? overrides = null)
     {
         var environment = ChildEnvironment.ThisProcess();
+        if (overrides is not null)
+            foreach (var (key, value) in overrides) environment[key] = value;
         var name = command.Count > 0 ? command[0] : environment.GetValueOrDefault("SHELL") is { Length: > 0 } shell ? shell : "/bin/sh";
-        return new(NativeUnixPty.Spawn(PathOf(name, environment.GetValueOrDefault("PATH", "")), [.. command.Skip(1)], Cols, Rows, environment, echo: true));
+        return new(NativeUnixPty.Spawn(PathOf(name, environment.GetValueOrDefault("PATH", ""), cwd), [.. command.Skip(1)], cols, rows, environment, echo: true, cwd: cwd));
     }
 
     /// <summary>Where the program is that somebody has named. A name with a slash is a path already.</summary>
-    internal static string PathOf(string name, string path)
+    internal static string PathOf(string name, string path, string? cwd = null)
     {
         if (name.Contains('/', StringComparison.Ordinal)) return name;
-        return name.Length > 0 && path.Split(':').Select(directory => Path.Combine(directory.Length > 0 ? directory : ".", name)).FirstOrDefault(IsProgram) is { } found
+        return name.Length > 0 && path.Split(':').Select(directory => Path.Combine(Path.Combine(cwd ?? "", directory.Length > 0 ? directory : "."), name)).FirstOrDefault(IsProgram) is { } found
             ? found
             : throw new ProgramStartException(name, "No such file or directory");
     }
@@ -58,7 +61,11 @@ internal sealed class SpawnedTerminal : ISharedTerminal
 
     public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct) => _program.WriteAsync(data, ct).AsTask();
 
+    internal int? ExitCode => _program.ExitCode;
+
     public void HangUp() => _program.HangUp();
+
+    internal void Resize(int cols, int rows) => _program.Resize(cols, rows);
 
     public ValueTask DisposeAsync() => new(_program.EndAsync());
 }

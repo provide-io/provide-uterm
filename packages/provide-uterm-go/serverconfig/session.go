@@ -129,6 +129,9 @@ func sessionFromMapping(value map[string]any, at string) (SessionDefinition, err
 	if !inSet(sd.KeystrokeQueue, "display", "replay") {
 		return SessionDefinition{}, literalError(at+".keystroke_queue", "display", "replay")
 	}
+	if err := sd.NormalizeExternal(); err != nil {
+		return SessionDefinition{}, err
+	}
 	return sd, nil
 }
 

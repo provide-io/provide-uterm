@@ -340,6 +340,8 @@ class ConnectionManager:
             # The decision flag is what makes this expressible at all:
             # `input_mode` defaults to `hijack`, so refusing every lowering would
             # refuse every worker that legitimately announces `open`.
+            if hub.external_worker is not None and hub.external_worker(worker_id):
+                mode = "hijack"
             would_lower = mode == "open" and st.input_mode == "hijack"
             if would_lower and (st.input_mode_set_by_operator or hub.is_hijacked(st)):
                 logger.warning(
