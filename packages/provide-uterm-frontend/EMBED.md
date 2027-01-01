@@ -1,6 +1,14 @@
 # Embed a uTerm terminal
 
-The standalone `provide-uterm-frontend` package has not been published yet.
+The standalone package contains browser elements and their styles.
+For a published version, replace `VERSION` with its exact release number.
+
+```sh
+npm install --save-exact provide-uterm-frontend@VERSION @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0
+```
+
+## Install from a checkout before publication
+
 Build a versioned archive from a uTerm checkout with its workspace dependencies
 installed. From the repository root, run
 
@@ -16,6 +24,8 @@ and the xterm.js modules together.
 ```sh
 npm install --save-exact ./provide-uterm-frontend-VERSION.tgz @xterm/xterm@6.0.0 @xterm/addon-fit@0.11.0
 ```
+
+## Create a terminal
 
 The package ships ESM and TypeScript declarations. Register the elements once
 before creating the first terminal.
