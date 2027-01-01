@@ -274,3 +274,23 @@ func TestHelpers(t *testing.T) {
 		t.Errorf("pyTypeName wrong")
 	}
 }
+
+func TestOutputPolicyBoundaries(t *testing.T) {
+	g := defaultGovernanceConfig()
+	g.OutputPolicy = "webhook"
+	g.OutputPolicyWebhookURL = sp("https://policy.example/")
+	g.OutputPolicyWebhookSecret = sp("example")
+	g.OutputPolicyWebhookTimeoutS = 60
+	if err := validateGovernance(&g); err != nil {
+		t.Fatal("inclusive upper limit:", err)
+	}
+	g.OutputPolicyWebhookURL = sp(" ")
+	if err := validateGovernance(&g); err == nil || err.Error() != "governance.output_policy requires output_policy_webhook_url" {
+		t.Fatalf("blank endpoint: %v", err)
+	}
+	g.OutputPolicy = "off"
+	g.OutputPolicyWebhookURL = nil
+	if err := validateGovernance(&g); err == nil || err.Error() != "governance.output_policy must be webhook to configure its endpoint" {
+		t.Fatalf("unused secret: %v", err)
+	}
+}

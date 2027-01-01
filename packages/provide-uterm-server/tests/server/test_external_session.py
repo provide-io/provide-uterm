@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
-from time import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -31,6 +31,9 @@ async def test_external_worker_session() -> None:
         with pytest.raises(SessionValidationError, match="external"):
             await registry.create_session({**opts, **invalid})
     status = await registry.create_session({"session_id": "worker-1", **opts})
+    assert hub.external_worker is not None
+    assert hub.external_worker("worker-1") is True
+    assert hub.external_worker("absent") is False
     assert not status.connected and not status.auto_start
     assert status.lifecycle_state == "stopped" and status.input_mode == "hijack"
     assert not (await registry.start_session("worker-1")).connected
@@ -50,7 +53,7 @@ async def test_external_worker_session() -> None:
     result = await _set_input_mode(hub, "worker-1", "open")
     assert result["input_mode"] == "hijack"
     acquired, _ = await hub.try_acquire_rest_hijack(
-        "worker-1", owner="alice", lease_s=30, hijack_id="lease", now=time()
+        "worker-1", owner="alice", lease_s=30, hijack_id="lease", now=time.time()
     )
     assert acquired
     await hub.deregister_worker("worker-1", ws)
@@ -79,6 +82,12 @@ async def test_external_recording_tracks_current_worker(tmp_path: Path) -> None:
     current = AsyncMock()
     await hub.register_worker("outside", current)
     await runtime.record_external(AsyncMock(), {"type": "term", "data": "stale"})
+    await runtime.record_external(AsyncMock(), None)
+    await registry.create_session({"session_id": "local", "connector_type": "shell", "auto_start": False})
+    local = registry.get_runtime("local")
+    assert local is not None
+    await local.record_external(current, {"type": "term", "data": "ignored"})
+    assert not await registry.recording_entries("local")
     await runtime.record_external(current, {"type": "term", "data": "current"})
     await runtime.record_external(current, {"type": "snapshot", "screen": "current", "ansi_repaint": "never-persist"})
     await hub.deregister_worker("outside", current)

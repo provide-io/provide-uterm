@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { startCommand } from "../testing/command.ts";
-import { encodeLocalResize } from "../worker/index.ts";
+import { encodeLocalKey, encodeLocalResize } from "../worker/index.ts";
+import { endFrame, promptFrame } from "../worker/wire.ts";
 import type { Console } from "./command.ts";
 import { attachConsole } from "./worker.ts";
 
@@ -176,4 +177,24 @@ it("releases a paused stdin handle when the CLI detaches", async () => {
   } finally {
     stdin.mockRestore();
   }
+});
+
+it("answers only on the prompt channel, pauses under pressure and closes on malformed control", async () => {
+  const { socket, input, output, attach } = setup();
+  const result = attach();
+  socket.emit("data", Buffer.from("first"));
+  for (const blocked of [false, true]) {
+    const id = blocked ? 42 : 41;
+    socket.emit("data", promptFrame(id, 80, "Continue?"));
+    socket.emit("data", Buffer.from("suppressed"));
+    socket.write.mockReturnValueOnce(!blocked);
+    input.emit("data", Buffer.from("yignored"));
+    expect(socket.write).toHaveBeenLastCalledWith(encodeLocalKey(id, "y"));
+    if (blocked) expect(input.pause).toHaveBeenCalledOnce();
+    socket.emit("data", endFrame(id));
+  }
+  expect(output.write).not.toHaveBeenCalledWith(Buffer.from("suppressed"));
+  socket.emit("data", Buffer.from([29, 99]));
+  await expect(result).rejects.toThrow("invalid worker output");
+  expect(input.listenerCount("data")).toBe(0);
 });

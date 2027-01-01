@@ -384,7 +384,7 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | `attach --socket PATH` | Connect directly to the running terminal. Press Ctrl+] to detach |
 
 Run `uterm --version` or `uterm -V` to identify the local CLI, for example
-`uterm 0.7.0 (Rust)`. The npm command is `uterm-ts --version`. This identifies
+`uterm 0.8.0 (Rust)`. The npm command is `uterm-ts --version`. This identifies
 the executable you ran. A remote server can use another language or version.
 Use `doctor --json` for runtime and server package details.
 

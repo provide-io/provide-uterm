@@ -194,3 +194,52 @@ async def test_attach_resize_with_unpollable_stdin(
     restore.assert_called_once_with(signal.SIGWINCH, previous)
     writer.close.assert_called_once()
     tty.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_attach_answer_only_reaches_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Feed a split display command and a split Unicode key through the CLI."""
+    reader = asyncio.StreamReader()
+    writer = Mock(spec=asyncio.StreamWriter)
+    monkeypatch.setattr(persistent_worker, "attach", AsyncMock(return_value=(reader, writer)))
+    displayed = asyncio.Event()
+    resumed = asyncio.Event()
+    partial = asyncio.Event()
+    reply = persistent_worker.LocalAttachment.reply
+
+    def observed(client: persistent_worker.LocalAttachment, data: bytes) -> bytes | None:
+        result = reply(client, data)
+        if result == b"":
+            partial.set()
+        return result
+
+    monkeypatch.setattr(persistent_worker.LocalAttachment, "reply", observed)
+
+    async def paint(_tty: TtyProxy, data: bytes) -> None:
+        if b"Choose?" in data:
+            displayed.set()
+        elif displayed.is_set():
+            resumed.set()
+
+    monkeypatch.setattr(TtyProxy, "write_local", paint)
+    reader.feed_data(b"screen")
+    rx, tx = os.pipe()
+    with os.fdopen(rx, "rb") as keyboard, os.fdopen(tx, "wb", buffering=0) as sender:
+        monkeypatch.setattr(sys, "stdin", keyboard)
+        async with asyncio.timeout(3), asyncio.TaskGroup() as tasks:
+            tasks.create_task(persistent._local(Path("unused")))
+            while not writer.drain.await_count:
+                await asyncio.sleep(0)
+            reader.feed_data(b"\x1d")
+            await asyncio.sleep(0)
+            reader.feed_data(b"P\0\0\0\x01\0P\0\x07Choose?")
+            await displayed.wait()
+            sender.write(b"\xc3")
+            await partial.wait()
+            sender.write(b"\xa9")
+            while not writer.write.call_count:
+                await asyncio.sleep(0)
+            reader.feed_data(b"\x1dE\0\0\0\x01screen")
+            await resumed.wait()
+            sender.write(b"\x1d")
+    writer.write.assert_called_once_with(b"\x1dK\0\0\0\x01\x02\xc3\xa9")

@@ -9,6 +9,12 @@ import { CostlyPatternError, checkSteps } from "./steps.ts";
 
 /** What the reference says of some that no corpus has: whether they may take too long. */
 const COSTLY: readonly (readonly [pattern: string, isCostly: boolean])[] = [
+  // A local flag matters both when looking ahead to a group and when
+  // stepping into it. Disjoint upper/lower runs overlap only under /i.
+  ["a+(?i:A+)X", true],
+  ["(?i:a+)A+X", true],
+  ["a+(A+)X", false],
+  ["(a+)A+X", false],
   ["[a-é]*[é-ü]", false],
   ["[à-ü]*:x", false],
   ["(a)?(?(1)b)", false],

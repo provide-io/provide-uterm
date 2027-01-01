@@ -68,6 +68,7 @@ fn message(frame: &dyn Frame) -> Event {
 /// panic can cause, it leaves all the same.
 pub(super) struct Registered {
     pub(super) hub: TermHub,
+    pub(super) registry: Arc<dyn crate::server::SessionRegistry>,
     pub(super) worker_id: String,
     pub(super) conn: WorkerConn,
     pub(super) left: bool,
@@ -78,7 +79,12 @@ impl Registered {
     /// waits for that, for a while.
     fn leave(&mut self) -> impl Future<Output = ()> + Send + 'static {
         self.left = true;
-        let leave = leave(self.hub.clone(), self.worker_id.clone(), self.conn.clone());
+        let leave = leave(
+            self.hub.clone(),
+            self.registry.clone(),
+            self.worker_id.clone(),
+            self.conn.clone(),
+        );
         see_through(&self.hub, leave)
     }
 }
@@ -91,10 +97,16 @@ impl Drop for Registered {
     }
 }
 
-async fn leave(hub: TermHub, worker_id: String, conn: WorkerConn) {
+async fn leave(
+    hub: TermHub,
+    registry: Arc<dyn crate::server::SessionRegistry>,
+    worker_id: String,
+    conn: WorkerConn,
+) {
     let worker_id = worker_id.as_str();
     match hub.deregister_worker(worker_id, &conn).await {
         Ok(Some(was_hijacked)) => {
+            registry.external_output(worker_id, None);
             hub.metric("ws_disconnect_total", 1);
             hub.metric("ws_disconnect_worker_total", 1);
             log_info("term_worker_disconnected");
@@ -134,6 +146,7 @@ async fn serve(
         }
     };
     let mut registered = Registered {
+        registry: state.registry.clone(),
         hub: hub.clone(),
         worker_id: worker_id.clone(),
         conn: conn.clone(),
@@ -155,9 +168,6 @@ async fn serve(
         () = housekeeping(state, &worker_id, &peer) => Some(Ending::new(1000, "")),
     };
     finish(reader, ending, registered.leave()).await;
-    if !hub.has_worker_socket(&worker_id) {
-        state.registry.external_output(&worker_id, None);
-    }
 }
 
 struct Connection<'a> {

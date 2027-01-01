@@ -16,9 +16,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import httpx2 as httpx
-from websockets.asyncio.client import connect
-from worker import launch
+import httpx2
+from websockets.asyncio import client as ws_client
+from worker_process import launch
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
 from provide.uterm.emulator import TerminalEmulator
@@ -80,13 +80,15 @@ def check_repaint(snapshot: dict[str, Any], original: bytes) -> None:
         assert snapshot[field] == expected[field], f"worker snapshot {field} differs from the reference"
 
 
-async def late_browser(client: httpx.AsyncClient, name: str, original: bytes) -> None:
+async def late_browser(client: httpx2.AsyncClient, name: str, original: bytes) -> None:
     """Wait for the hub to show a new browser the screen without another keystroke."""
     url = str(client.base_url).replace("http://", "ws://").rstrip("/") + f"/ws/browser/{name}/term"
     decoder = ControlFrameDecoder()
     async with (
         asyncio.timeout(8),
-        connect(url, additional_headers={"Authorization": client.headers["Authorization"]}, proxy=None) as viewer,
+        ws_client.connect(
+            url, additional_headers={"Authorization": client.headers["Authorization"]}, proxy=None
+        ) as viewer,
     ):
         async for message in viewer:
             for chunk in decoder.feed(message if isinstance(message, str) else message.decode()):
@@ -100,7 +102,7 @@ async def late_browser(client: httpx.AsyncClient, name: str, original: bytes) ->
     raise AssertionError("browser disconnected before initial screen")
 
 
-async def recording(client: httpx.AsyncClient, session: str) -> None:
+async def recording(client: httpx2.AsyncClient, session: str) -> None:
     for _ in range(40):
         response = await client.get(session + "/recording/entries", params={"limit": 100})
         entries = response.json() if response.is_success else []
@@ -114,7 +116,7 @@ async def recording(client: httpx.AsyncClient, session: str) -> None:
     raise AssertionError((response.status_code, [e.get("event") for e in entries]))
 
 
-async def status(client: httpx.AsyncClient, path: str, *, connected: bool) -> None:
+async def status(client: httpx2.AsyncClient, path: str, *, connected: bool) -> None:
     for _ in range(100):
         data = (await client.get(path)).raise_for_status().json()
         assert data["connector_type"] == "external" and not data["auto_start"]
@@ -125,7 +127,7 @@ async def status(client: httpx.AsyncClient, path: str, *, connected: bool) -> No
     raise AssertionError(f"session failed to reach connected={connected}")
 
 
-async def pair(client: httpx.AsyncClient, worker: list[str], local: list[str], base: Path, name: str) -> None:
+async def pair(client: httpx2.AsyncClient, worker: list[str], local: list[str], base: Path, name: str) -> None:
     session = f"/api/sessions/{name}"
     await status(client, session, connected=False)
     path = str(base / "s")
@@ -236,7 +238,7 @@ directory="{base}/recordings"
     dev = base / "dev"
     async with (
         launch(["env", f"UTERM_DEV_TOKEN_PATH={dev}", *ports[server], "server", "--config", str(cfg)]) as hub,
-        httpx.AsyncClient(base_url=url, trust_env=False) as client,
+        httpx2.AsyncClient(base_url=url, trust_env=False) as client,
     ):
         async with asyncio.timeout(30):
             while True:
@@ -246,7 +248,8 @@ directory="{base}/recordings"
                     try:
                         if (await client.get("/healthz")).is_success:
                             break
-                    except httpx.ConnectError:
+                    except httpx2.ConnectError:
+                        # Startup creates the token before binding the listener.
                         pass
                 await asyncio.sleep(0.1)
         client.headers["Authorization"] = "Bearer " + dev.read_text().strip()

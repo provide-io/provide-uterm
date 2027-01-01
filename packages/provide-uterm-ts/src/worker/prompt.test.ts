@@ -143,3 +143,23 @@ it.skipIf(process.platform === "win32")(
     }
   },
 );
+
+it("holds the normal screen until all overlapping alternate modes are cleared", () => {
+  const vt = new TerminalEmulator({ interactive: true, cols: 19, rows: 5, receiveEncoding: "utf-8" });
+  vt.process(Buffer.from("main\x1b[?47happ\x1b[?1049h\x1b[?47l"));
+  expect(vt.ansiRepaint()).toContain("app");
+  vt.process(Buffer.from("\x1b[?1049l"));
+  expect(vt.ansiRepaint()).toContain("main");
+  const plain = new TerminalEmulator({ cols: 5, rows: 2 });
+  plain.process(Buffer.from("raw"));
+  expect(plain.ansiRepaint()).toEqual(`\x1b[2J\x1b[H${plain.ansiScreen().replaceAll("\n", "\r\n")}`);
+});
+
+it("completes split UTF-8 only on EOF and never appends a duplicate character on a second flush", () => {
+  const utf8 = new TerminalEmulator({ interactive: true, receiveEncoding: "utf-8" });
+  utf8.process(Buffer.from([0xe2, 0x82]));
+  expect(utf8.finish()).toBe("\ufffd");
+  expect(utf8.finish()).toBe("");
+  expect(utf8.getSnapshot().screen.trim()).toBe("\ufffd");
+  expect(new TerminalEmulator().finish()).toBe("");
+});

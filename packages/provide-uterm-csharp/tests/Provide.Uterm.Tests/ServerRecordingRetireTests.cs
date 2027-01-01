@@ -316,17 +316,29 @@ public sealed class ServerRecordingRetireTests : IDisposable
         // A detector annotation from a worker's late output can arrive after its
         // session is gone; nothing of it reaches the store.
         var store = new InMemoryStore();
-        var (server, client) = await StartAsync(store);
+        ISessionRegistry? registry = null;
+        var (server, client) = await StartAsync(store, inner => registry = inner);
         await using (server)
         using (client)
         {
-            await Create(client, Sid);
+            (await Create(client, Sid)).EnsureSuccessStatusCode();
+            Assert.NotNull(registry);
+            Assert.True(registry.TryGetDefinition(Sid, out var original));
             await Annotate(client, Sid, "secretA");
-            await client.DeleteAsync($"/api/sessions/{Sid}");
+            (await client.DeleteAsync($"/api/sessions/{Sid}")).EnsureSuccessStatusCode();
             var append = typeof(UtermServer).GetMethod(
-                "AppendSessionRecordingAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            await (Task)append.Invoke(server, [Sid, new[] { new Event { ["ts"] = 1.0, ["event"] = "annotation" } }])!;
+                "AppendSessionRecordingAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .CreateDelegate<Func<string, IReadOnlyList<Event>, SessionDefinition?, Task>>(server);
+            Event[] late = [new Event { ["ts"] = 1.0, ["event"] = "annotation" }];
+            await append(Sid, late, null);
             Assert.False((await store.RecordingMetaAsync(Sid)).Exists);
+
+            // An external worker's delayed write names its original owner, even after id reuse.
+            (await Create(client, Sid)).EnsureSuccessStatusCode();
+            await append(Sid, late, original);
+            Assert.False((await store.RecordingMetaAsync(Sid)).Exists);
+            await Annotate(client, Sid, "fresh");
+            Assert.True((await store.RecordingMetaAsync(Sid)).Exists);
         }
     }
 

@@ -65,7 +65,9 @@ Documented equivalents (no test targets these):
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -702,3 +704,32 @@ async def test_disconnect_and_hijack_background_tasks_are_silent_on_success(
 
     assert hub.broadcast_hijack_state_calls == [WID]
     assert fake_logger.warnings == []
+
+
+@pytest.mark.parametrize("policy", [None, object()])
+@pytest.mark.parametrize("connector", ["external", "shell"])
+async def test_worker_recording_and_repaint_dispatch(
+    monkeypatch: pytest.MonkeyPatch, fake_logger: _FakeLogger, policy: object, connector: str
+) -> None:
+    hub = _FakeHub(deregister_result=(True, False))
+    monkeypatch.setattr(hub, "_output_policy_gate", policy, raising=False)
+    ws = _FakeWorkerWebSocket(["batch"])
+    runtime = SimpleNamespace(definition=SimpleNamespace(connector_type=connector), record_external=AsyncMock())
+    registry = SimpleNamespace(get_runtime=Mock(return_value=runtime))
+    app = SimpleNamespace(state=SimpleNamespace(uterm_registry=registry))
+    monkeypatch.setattr(ws, "scope", {"app": app}, raising=False)
+    _install_decoder(
+        monkeypatch, {"batch": [DataChunk("hello"), ControlChunk({"type": "snapshot", "ansi_repaint": "paint"})]}
+    )
+    calls: list[Any] = []
+    monkeypatch.setattr(websockets_impl, "_dispatch_worker_frame", _dispatch_fake(calls))
+    await _run(hub, ws)
+    assert registry.get_runtime.call_args_list == [call(WID)] * 3
+    assert len(calls) == 1
+    frame = calls[0][3]
+    if policy is None:
+        assert frame["ansi_repaint"] == "paint"
+    else:
+        assert "ansi_repaint" not in frame
+    expected = [call(ws, {"type": "term", "data": "hello"}), call(ws, frame), call(ws, None)]
+    assert runtime.record_external.await_args_list == (expected if connector == "external" else [])

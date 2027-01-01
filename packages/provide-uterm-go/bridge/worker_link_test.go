@@ -316,14 +316,14 @@ func TestSendSnapshotNoSession(t *testing.T) {
 
 func TestSendSnapshotFromEmulator(t *testing.T) {
 	session := &mockSession{snapshot: map[string]any{
-		"screen": "live", "cols": float64(100), "rows": float64(40),
+		"screen": "live", "ansi_repaint": "\x1b[31mlive", "cols": float64(100), "rows": float64(40),
 		"screen_hash": "h", "cursor_at_end": true, "has_trailing_space": true,
 		"prompt_detected": map[string]any{"id": "p"},
 	}}
 	b := newBridge(&mockWorker{session: session})
 	b.sendSnapshot()
 	snap := drainControl(t, b)
-	if snap["screen"] != "live" || snap["cols"] != 100 || snap["rows"] != 40 {
+	if snap["screen"] != "live" || snap["ansi_repaint"] != "\x1b[31mlive" || snap["cols"] != 100 || snap["rows"] != 40 {
 		t.Fatalf("snapshot = %v", snap)
 	}
 	if snap["cursor_at_end"] != true || snap["has_trailing_space"] != true {

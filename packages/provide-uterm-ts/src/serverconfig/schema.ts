@@ -734,8 +734,8 @@ export function coerceSection(section: string, input: Record<string, unknown>): 
     FIELD_TRANSFORMS[section] ?? {},
     BEFORE_RULES[section] ?? {},
   );
-  if (section === "SessionDefinition" && values.connector_type === "external")
-    Object.assign(values, { auto_start: false, input_mode: "hijack" });
+  // Only a session definition accepts the external connector.
+  if (values.connector_type === "external") Object.assign(values, { auto_start: false, input_mode: "hijack" });
   return values;
 }
 

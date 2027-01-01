@@ -18,11 +18,10 @@ import shlex
 import stat
 import sys
 import tempfile
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from websockets.asyncio.server import ServerConnection, serve
+from worker_process import launch
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, DataChunk, encode_control_frame
 
@@ -46,26 +45,6 @@ while key := os.read(0, 1):
 """
 WORKER_ID = "Demo.42-z_9"
 BEARER = "local-fixture-only"
-
-
-@asynccontextmanager
-async def launch(argv: list[str], *, interactive: bool = False) -> AsyncIterator[asyncio.subprocess.Process]:
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        stdin=asyncio.subprocess.PIPE if interactive else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE if interactive else asyncio.subprocess.DEVNULL,
-        limit=1 << 20,
-    )
-    try:
-        yield proc
-    finally:
-        if proc.returncode is None:
-            proc.terminate()
-            try:
-                await asyncio.wait_for(proc.wait(), 3)
-            except TimeoutError:
-                proc.kill()
-                await proc.wait()
 
 
 class Hub:

@@ -94,3 +94,66 @@ func TestExternalRecording(t *testing.T) {
 		t.Fatal("deleted session recreated")
 	}
 }
+
+type offlineRecordingGate struct{}
+
+func (offlineRecordingGate) GetRedactionRules(context.Context, hub.PolicyContext) ([]hub.RedactionRule, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func TestExternalRecordingShutdown(t *testing.T) {
+	ctx := t.Context()
+	r := newTestRegistry(t)
+	h := hub.NewTermHub(hub.TermHubConfig{OutputPolicyGate: offlineRecordingGate{}})
+	r.SetHubLink(ctx, h, "", "")
+	store := recording.NewInMemoryStore()
+	r.SetRecording(store, nil)
+	const id = "outside"
+	if _, err := r.CreateSession(ctx, map[string]any{"session_id": id, "connector_type": "external", "recording_enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	ws := &idleWorker{}
+	if _, err := h.RegisterWorker(ctx, id, ws); err != nil {
+		t.Fatal(err)
+	}
+	disabled := r.OpenExternalRecording(id, ws)
+	if disabled == nil {
+		t.Fatal("missing observer")
+	}
+	disabled.Close()
+	if _, err := r.UpdateSession(ctx, id, map[string]any{"recording_enabled": true}); err != nil {
+		t.Fatal(err)
+	}
+	stream := r.OpenExternalRecording(id, ws)
+	if stream == nil {
+		t.Fatal("missing active observer")
+	}
+	stream.Record(ctx, map[string]any{"type": "term", "data": "sample"})
+	r.Shutdown(ctx)
+	stream.Close()
+	if len(entriesOf(t, store, id, "term")) != 0 {
+		t.Fatal("recorded despite unavailable output policy")
+	}
+	if r.OpenExternalRecording(id, ws) != nil {
+		t.Fatal("recording revived after shutdown")
+	}
+}
+
+func TestExternalSessionAdoptsWorkerMode(t *testing.T) {
+	ctx := t.Context()
+	r, h := hubLinkedRegistry(t)
+	const id = "outside"
+	if _, err := h.RegisterWorker(ctx, id, &idleWorker{}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := h.SetWorkerHello(ctx, id, "open", nil); err != nil || !ok {
+		t.Fatalf("initial mode: %v", err)
+	}
+	if h.Registry.Get(id).InputMode != "open" {
+		t.Fatal("expected open worker before configuration")
+	}
+	st, err := r.CreateSession(ctx, map[string]any{"session_id": id, "connector_type": "external"})
+	if err != nil || !st.Connected || st.InputMode != "hijack" || h.Registry.Get(id).InputMode != "hijack" {
+		t.Fatalf("external session: %+v %v", st, err)
+	}
+}

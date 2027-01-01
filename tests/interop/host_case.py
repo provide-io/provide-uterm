@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from worker import launch
+from worker_process import launch
 
 PROGRAM = r"""
 import os,tty

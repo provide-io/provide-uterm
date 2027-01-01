@@ -40,6 +40,26 @@ public sealed class ServerConfigSettingTableTests
     }
 
     [Fact]
+    public void OutputPolicy_loads_the_configured_webhook_independently_of_input_policy()
+    {
+        var governance = Load($"""
+            [governance]
+            output_policy = "webhook"
+            output_policy_webhook_url = "https://output.example/rules"
+            output_policy_webhook_secret = "{Secret}"
+            output_policy_webhook_timeout_s = 1.25
+            policy_webhook_url = "https://input.example/check"
+            """).Governance;
+
+        Assert.Equal("webhook", governance.OutputPolicy);
+        Assert.Equal("https://output.example/rules", governance.OutputPolicyWebhookUrl);
+        Assert.Equal(Secret, governance.OutputPolicyWebhookSecret);
+        Assert.Equal(1.25, governance.OutputPolicyWebhookTimeoutS);
+        Assert.Equal("https://input.example/check", governance.PolicyWebhookUrl);
+        Assert.Null(governance.PolicyWebhookSecret);
+    }
+
+    [Fact]
     public void Audit_chain_needs_both_the_switch_and_the_file()
     {
         Assert.False(Load("[audit]\nchain_file = \"/audit.log\"").Audit.ChainEnabled);

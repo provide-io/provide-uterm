@@ -42,7 +42,7 @@ login routes, the VNC relay or multi-session fan-out.
 | Manage access | Roles, API keys, identity and authorization webhooks, GUI control and VNC relay | [Security controls](security-language-parity.md) |
 | Run a fleet | Agent manager, saved state, health probes and provide-telemetry request context | [Operations](protocol/operations.md) |
 
-## Embedded workers and viewers (unreleased)
+## Embedded workers and viewers (0.8.0)
 
 | Capability | Rust | Python | Go | C# | TypeScript |
 |---|---|---|---|---|---|

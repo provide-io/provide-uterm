@@ -9,6 +9,7 @@ import {
   BUILTIN_CONNECTOR_TYPES,
   type ConfigError,
   coerceSection,
+  isSessionId,
   setRegisteredConnectorTypes,
   validateSection,
   validateServerConfig,
@@ -324,4 +325,24 @@ describe("a session definition inside a document", () => {
   it("accepts the entries a working config has", () => {
     expect(validateServerConfig({ sessions: [{ session_id: "provide-shell", connector_type: "shell" }] })).toEqual([]);
   });
+});
+
+it("reserves external for a worker id without turning connection profiles into sessions", () => {
+  const supplied = { session_id: "one", connector_type: "external", auto_start: true, input_mode: "open" };
+  expect(coerceSection("SessionDefinition", supplied)).toMatchObject({ auto_start: false, input_mode: "hijack" });
+  const profile = { profile_id: "id", owner: "me", name: "profile", connector_type: "external" };
+  expect(validateSection("ConnectionProfile", profile).map((error) => error.loc)).toContainEqual(["connector_type"]);
+  expect(coerceSection("ConnectionProfile", { ...profile, connector_type: "ssh", input_mode: "open" })).toEqual({
+    ...profile,
+    connector_type: "ssh",
+    input_mode: "open",
+  });
+});
+
+it("permits Unicode names in ordinary sessions and requires portable external ids", () => {
+  expect(isSessionId("café")).toBe(true);
+  expect(isSessionId("not an id")).toBe(false);
+  expect(
+    validateSection("SessionDefinition", { session_id: "café", connector_type: "external" }).map((error) => error.msg),
+  ).toEqual(["Value error, invalid external session id"]);
 });

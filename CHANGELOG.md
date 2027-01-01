@@ -4,6 +4,19 @@ All notable changes to provide-uterm are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] — 2027-01-01
+
+### Added
+
+- Run a persistent Unix PTY in Rust, Python, Go, C# or Node. Use the host
+  SDK to read the screen, send bytes, observe attachment changes, filter
+  outbound output, request a local key and collect the child exit status.
+- Attach locally while the host remains in control. Resize the shared grid
+  and restore full-screen applications when joining late.
+- Declare external workers on the hub for lifecycle tracking, control leases
+  and recording. Configure server output policies with built-in rules or a webhook.
+- Embed a terminal with an injected xterm dependency, fixed columns, zoom and pan.
+
 ## [0.7.0] — 2026-12-31
 
 ### Added

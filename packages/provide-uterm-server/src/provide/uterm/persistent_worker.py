@@ -392,7 +392,8 @@ class PersistentWorker:
                     start = len(pending)
                 pending = pending[start:]
         except (OSError, ValueError, RuntimeError):
-            pass
+            # A closed viewer or invalid frame ends only this attachment.
+            return
         finally:
             self._active = None
             writer.close()

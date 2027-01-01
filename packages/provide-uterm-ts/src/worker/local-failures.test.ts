@@ -11,12 +11,11 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { readBearer } from "../cli/worker.ts";
 import { listenLocal, validateSocketPath } from "./local.ts";
+import { recover } from "./ownership.ts";
+import { encodeLocalKey } from "./wire.ts";
 
 let accept: (socket: EventEmitter) => void;
-
-import { recover } from "./ownership.ts";
-
-let replaceClaim = false;
+let replacement: string | undefined;
 let failLink = false;
 let truncate = false;
 vi.mock("node:net", async (importOriginal) => {
@@ -35,10 +34,8 @@ vi.mock("node:fs", async (importOriginal) => {
     ...real,
     renameSync: (...args: Parameters<typeof real.renameSync>) => {
       real.renameSync(...args);
-      if (replaceClaim) {
-        real.unlinkSync(args[1]);
-        real.writeFileSync(args[1], "another file");
-      }
+      // Replace the elected claim atomically inside the private fixture directory.
+      if (replacement) real.renameSync(replacement, args[1]);
     },
     readSync: (...args: Parameters<typeof real.readSync>) => (truncate ? 0 : real.readSync(...args)),
     linkSync: (...args: Parameters<typeof real.linkSync>) => {
@@ -48,7 +45,7 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 afterEach(() => {
-  replaceClaim = false;
+  replacement = undefined;
   failLink = false;
   truncate = false;
   vi.restoreAllMocks();
@@ -73,8 +70,7 @@ it.skipIf(process.platform === "win32")(
     const path = setup(onTestFinished);
     failLink = true;
     await expect(listenLocal(path, () => "")).rejects.toThrow("read only");
-    expect(existsSync(path)).toBe(false);
-    writeFileSync(path, "local");
+    expect(() => writeFileSync(path, "local", { flag: "wx" })).not.toThrow();
     truncate = true;
     expect(() => readBearer(path)).toThrow("incomplete");
   },
@@ -104,15 +100,28 @@ it.skipIf(process.platform === "win32")(
     try {
       const first = viewer();
       expect(first.resume).not.toHaveBeenCalled();
-      local.start(vi.fn(), vi.fn());
+      const input = vi.fn();
+      local.start(input, vi.fn());
       expect(first.resume).toHaveBeenCalledOnce();
       first.writableLength = 1 << 20;
       local.write(Buffer.from("overflow"));
       expect(first.destroy).toHaveBeenCalledOnce();
       const second = viewer();
+      first.emit("data", Buffer.from("stale"));
       first.emit("close");
       expect(local.attached).toBe(true);
+      const prompt = local.prompt("Continue?", 80, 1000);
+      second.emit("data", Buffer.from("no forwarding"));
+      second.emit("data", Buffer.concat([encodeLocalKey(1, "Y"), Buffer.from("discard")]));
+      expect(await prompt).toBe("Y");
+      expect(input).not.toHaveBeenCalled();
+      second.emit("data", Buffer.from("after"));
+      expect(input).toHaveBeenCalledExactlyOnceWith(Buffer.from("after"));
+      const interrupted = local.prompt("Online?", 80, 10);
       second.emit("error", new Error("client gone"));
+      const sent = second.write.mock.calls.length;
+      expect(await interrupted).toBeNull();
+      expect(second.write).toHaveBeenCalledTimes(sent);
       expect(local.attached).toBe(false);
     } finally {
       await local.close();
@@ -132,7 +141,8 @@ it.skipIf(process.platform === "win32")(
     linkSync(path, `${path}.uterm-v1-2147483647-${"a".repeat(32)}`);
     server.close();
     await once(server, "close");
-    replaceClaim = true;
+    replacement = `${path}.replacement`;
+    writeFileSync(replacement, "another file", { flag: "wx" });
     await recover(path);
     expect(existsSync(path)).toBe(true);
   },

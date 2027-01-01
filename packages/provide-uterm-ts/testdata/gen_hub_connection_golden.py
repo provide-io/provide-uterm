@@ -143,6 +143,7 @@ class _FakeHub:
         self.max_workers = max_workers
         self.max_connections_per_principal = max_connections_per_principal
         self._event_deque_maxlen = EVENT_DEQUE_MAXLEN
+        self.external_worker = None
         self._worker_token = None
         self._resume_store = None
         self._resume_ttl_s = 60

@@ -35,10 +35,10 @@ class RecordingEventsMixin(ConnectionRecordingMixin):
         # text a rule should match then never reaches a snapshot at all.
         self._read_stream: StreamingDetector | None = None
         if detector is not None:
-            from provide.uterm.annotation import StreamingDetector
+            from provide.uterm.annotation import StreamingDetector as DetectorStream
 
-            self._send_stream = StreamingDetector(detector)
-            self._read_stream = StreamingDetector(detector)
+            self._send_stream = DetectorStream(detector)
+            self._read_stream = DetectorStream(detector)
         # An escape sequence the last streamed chunk ended inside of, held back
         # and prepended to the next chunk before strip_ansi: see _scan_output.
         self._escape_carry = ""

@@ -50,7 +50,7 @@ func TestASettingOfTheWrongTypeIsNotIgnored(t *testing.T) {
 		"[[sessions]]\nsession_id = \"s\"\nkeystroke_queue = \"x\"":   "sessions[0].keystroke_queue: Input should be 'display' or 'replay'",
 		"[[sessions]]\nsession_id = \"s\"\ncreated_at = \"monday\"":   "sessions[0].created_at: Input should be a valid datetime",
 		"[[sessions]]\nsession_id = \"s\"\ncreated_at = 12:00:00":     "sessions[0].created_at: Input should be a valid datetime",
-		"[[sessions]]\nsession_id = \"s\"\nconnector_type = \"no\"":   `invalid connector_type for 's': 'no' — must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']`,
+		"[[sessions]]\nsession_id = \"s\"\nconnector_type = \"no\"":   `invalid connector_type for 's': 'no' — must be one of ['external', 'pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']`,
 		"[[sessions]]\nsession_id = \"s\"\nvisibility = [\"public\"]": `invalid visibility for s: ['public']`,
 	} {
 		if cfg, err := loadText(t, text); err == nil || err.Error() != want {

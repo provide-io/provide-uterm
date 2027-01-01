@@ -306,6 +306,56 @@ impl FanOutPolicyGate for WebhookPolicyGate {
 mod tests {
     use super::*;
 
+    #[test]
+    fn output_policy_rule_limits() {
+        let parse = |count: usize, length: usize| {
+            let rule = json!({"pattern":"a".repeat(length)});
+            let map = Map::from_iter([("rules".to_owned(), Value::Array(vec![rule; count]))]);
+            output_rules(&map)
+        };
+        assert_eq!(parse(32, 256).map(|rules| rules.len()), Some(32));
+        assert!(parse(33, 1).is_none());
+        assert!(parse(1, 257).is_none());
+    }
+
+    #[tokio::test]
+    async fn output_policy_factory() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::serverauth::output_gate_from_config;
+        use crate::serverconfig::{OutputPolicy, UtermServerConfig};
+        let mut config = UtermServerConfig::default();
+        let clock = crate::hub::new_real_clock();
+        assert!(output_gate_from_config(&config, &clock).is_none());
+        for policy in [OutputPolicy::Default, OutputPolicy::Webhook] {
+            config.governance.output_policy = policy;
+            // An absent webhook endpoint must give the default rules without IO.
+            let gate = output_gate_from_config(&config, &clock).ok_or("missing gate")?;
+            let rules = gate.get_redaction_rules(&PolicyContext::default()).await?;
+            assert_eq!(rules, default_rules());
+            assert!(!rules.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn output_policy_memo_pins_pending_readers() -> Result<(), Box<dyn std::error::Error>> {
+        let memo = OutputMemo::default();
+        let mut held = Vec::new();
+        for k in 0..=255u8 {
+            held.push(memo.slot([k; 32]).ok_or("early eviction")?);
+        }
+        let key = Sha256::digest(b"next").into();
+        assert!(memo.slot(key).is_none());
+        held.pop();
+        let resolved = memo
+            .slot(key)
+            .ok_or("unreferenced cell should be replaceable")?;
+        resolved
+            .set((Instant::now() + Duration::from_secs(60), default_rules()))
+            .map_err(|_| "cell already set")?;
+        assert!(memo.slot([255; 32]).is_some());
+        Ok(())
+    }
+
     #[tokio::test(start_paused = true)]
     async fn output_policy_memo() {
         let memo = OutputMemo::default();

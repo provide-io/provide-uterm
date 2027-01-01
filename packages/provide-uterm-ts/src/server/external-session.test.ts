@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ask, serve, VIEWER } from "../testing/served.ts";
-import { joinWorker } from "../testing/socket-harness.ts";
+import { FakeSocket, joinWorker } from "../testing/socket-harness.ts";
 
 const session = { connector_type: "external", session_id: "external-1", auto_start: true, input_mode: "open" };
 const path = "/api/sessions/external-1";
@@ -122,4 +122,53 @@ it("omits ANSI repaint when output rules apply and does not record unregistered 
   }
   expect(await runtimes.recordingStore.getEntries("anonymous")).toEqual([]);
   await runtimes.stopAll();
+});
+
+it("serializes recording ownership, drops stale output and flushes the last live stream on shutdown", async () => {
+  const { hub, runtimes } = serve([{ ...session, recording_enabled: true }], { recording: { store_type: "memory" } });
+  const id = session.session_id;
+  const worker = await joinWorker(hub, id);
+  const other = new FakeSocket();
+  const recording = hub.externalRecording;
+  if (!recording) throw new Error("recording unavailable");
+  const term = (data: string) => ({ type: "term", data });
+  try {
+    await Promise.all([
+      recording.output(id, worker, term("first")),
+      recording.output(id, other, term("stale")),
+      recording.end(id, other),
+    ]);
+    await recording.output(id, worker, term("second"));
+    await runtimes.stopAll();
+    const entries = await runtimes.recordingStore.getEntries(id);
+    expect(entries.map((entry) => entry.event)).toEqual(["log_start", "term", "term", "log_stop"]);
+    expect(entries.filter((entry) => entry.event === "term").map((entry) => entry.data)).toEqual([
+      { data: "first" },
+      { data: "second" },
+    ]);
+  } finally {
+    await worker.leave();
+  }
+});
+
+it("counts recording startup failures and retries while the worker stays connected", async () => {
+  const { hub, runtimes } = serve([{ ...session, recording_enabled: true }], { recording: { store_type: "memory" } });
+  const id = session.session_id;
+  const worker = await joinWorker(hub, id);
+  const metric = vi.spyOn(hub.store, "metric");
+  const start = vi.spyOn(runtimes.recordingStore, "startSession").mockRejectedValueOnce(new Error("storage failure"));
+  try {
+    await worker.type("first");
+    expect(metric).toHaveBeenCalledWith("external_recording_failed_total");
+    await worker.type("second");
+    expect(start).toHaveBeenCalledTimes(2);
+    await hub.externalRecording?.end(id, worker);
+    const entries = await runtimes.recordingStore.getEntries(id);
+    expect(entries.map((entry) => entry.event)).toEqual(["log_start", "term", "log_stop"]);
+  } finally {
+    start.mockRestore();
+    metric.mockRestore();
+    await worker.leave();
+    await runtimes.stopAll();
+  }
 });
