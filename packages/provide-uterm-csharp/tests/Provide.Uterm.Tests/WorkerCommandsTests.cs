@@ -104,6 +104,43 @@ public sealed class WorkerCommandsTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+    [Fact]
+    public async Task Attach_reads_redirected_input_until_eof_without_closing_the_program()
+    {
+        if (!NativeUnixPty.IsSupported) return;
+        using var deadline = new CancellationTokenSource(RunningCommand.Soon);
+        var ct = deadline.Token;
+        var directory = PrivateDirectory();
+        var path = Path.Combine(directory, "w");
+        var worker = new PersistentWorker("pipe", path, ["/bin/sh", "-c", "read a; printf 'received:%s' \"$a\"; read b"]);
+        var running = worker.RunAsync(ct);
+        try
+        {
+            await worker.Ready.WaitAsync(ct);
+            var inputFile = Path.Combine(directory, "input");
+            await File.WriteAllTextAsync(inputFile, "piped\n", ct);
+            using var input = File.OpenRead(inputFile);
+            using var terminal = OwnTerminal.Open();
+            using (new SavedDescriptor(0, input.SafeFileHandle.DangerousGetHandle().ToInt32()))
+            using (new SavedDescriptor(1, terminal.ProgramDescriptor))
+                Assert.Equal((0, ""), await Run("attach", "--socket", path).WaitAsync(ct));
+
+            while (worker.Attached || !worker.Snapshot().Screen.Contains("received:piped", StringComparison.Ordinal))
+                await Task.Delay(5, ct);
+            Assert.False(running.IsCompleted);
+            await worker.SendAsync("end\n", ct);
+            await running.WaitAsync(ct);
+        }
+        finally
+        {
+            await worker.ShutdownAsync();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [DllImport("libc")]
+    private static extern int raise(int signal);
+
     [Theory]
     [InlineData(false, 93, 27)]
     [InlineData(true, 101, 31)]
@@ -138,6 +175,17 @@ public sealed class WorkerCommandsTests
                 await worker.SendAsync("host\n", ct);
                 await terminal.UntilShownAsync("GOT:host");
                 Assert.DoesNotContain("Choose?", worker.Snapshot().Screen);
+                if (RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64)
+                {
+                    // A pseudo-terminal created by openpty has no foreground process group.
+                    // Notify this test process of the changed size as its terminal normally would.
+                    terminal.Resize(89, 30);
+                    const int sigwinch = 28; // macOS and Linux on x64 and arm64
+                    Assert.Equal(0, raise(sigwinch));
+                    while (worker.Snapshot() is var resized && (resized.Cols != 89 || resized.Rows != 30))
+                        await Task.Delay(5, ct);
+                }
+
                 await terminal.TypeAsync("local\u001d");
                 Assert.Equal((0, ""), await attach.WaitAsync(ct));
                 Assert.True(terminal.IsAsBefore());

@@ -214,6 +214,64 @@ public sealed class PersistentWorkerTests
     }
 
     [Fact]
+    public void Local_prompt_rejects_invalid_dimensions_lengths_and_labels()
+    {
+        foreach (var (cols, length, label) in new (int, int, byte)[]
+        {
+            (1, 1, (byte)'Y'), (513, 1, (byte)'Y'), (80, 0, 0), (80, 2049, 0), (80, 1, 0xff), (80, 1, 0x1b),
+        })
+        {
+            using var client = new LocalAttachment();
+            byte[] request = [0x1d, (byte)'P', 0, 0, 0, 1, (byte)(cols >> 8), (byte)cols, (byte)(length >> 8), (byte)length, label];
+            Assert.Empty(client.Display(request.AsSpan(0, 5)));
+            var refusal = Assert.Throws<IOException>(() => client.Display(request.AsSpan(5)));
+            Assert.Equal("invalid local prompt", refusal.Message);
+            Assert.False(client.TryReply("x"u8, out _));
+        }
+    }
+
+    [Fact]
+    public async Task Prompt_timeout_restores_live_output_and_preserves_literal_control_bytes()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = MakeDirectory();
+        var path = Path.Combine(home, "s");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var ct = deadline.Token;
+        var worker = new PersistentWorker("app", path, ["/bin/sh", "-c",
+            "printf READY; read a; printf 'before\\035Pafter'; read b"]);
+        var attached = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        worker.AttachmentChanged += _ => throw new InvalidOperationException("observer failed");
+        worker.AttachmentChanged += attached.Enqueue;
+        var running = worker.RunAsync(ct);
+        try
+        {
+            await worker.Ready.WaitAsync(ct);
+            await using var stream = await PersistentWorker.AttachAsync(path, ct);
+            using var client = new LocalAttachment();
+            await Until(stream, "READY", ct);
+            Assert.Null(await worker.PromptAsync("Continue?", TimeSpan.FromMilliseconds(50), ct));
+            var restored = await Until(stream, "READY", ct);
+            var display = Encoding.UTF8.GetString(client.Display(Encoding.UTF8.GetBytes(restored)));
+            Assert.Contains("Continue?", display);
+            Assert.Contains("READY", display);
+            Assert.False(client.TryReply("x"u8, out _));
+            await stream.WriteAsync("next\n"u8.ToArray(), ct);
+            var output = await Until(stream, "after", ct);
+            Assert.Contains("before\u001d\u001dPafter", output);
+            Assert.Contains("before\u001dPafter", Encoding.UTF8.GetString(client.Display(Encoding.UTF8.GetBytes(output))));
+            await worker.SendAsync("done\n", ct);
+            await running.WaitAsync(ct);
+            Assert.Equal(new[] { true, false }, attached.ToArray());
+        }
+        finally
+        {
+            await worker.ShutdownAsync();
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task A_prompt_is_local_and_ends_with_the_current_repaint()
     {
         if (OperatingSystem.IsWindows()) return;
