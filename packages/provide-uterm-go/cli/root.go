@@ -44,6 +44,9 @@ func NewRootCmd() *cobra.Command {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
+	root.Flags().BoolP("version", "V", false, "show the version and exit")
+	root.SetVersionTemplate("uterm {{.Version}} (Go)\n")
+
 	// No default `completion` command — the Python CLI has no equivalent.
 	root.CompletionOptions.DisableDefaultCmd = true
 

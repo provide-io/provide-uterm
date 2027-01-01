@@ -20,6 +20,7 @@ After [installing the Python server and CLI](../../README.md#installation),
 run these commands in a terminal.
 
 ```sh
+uterm --version
 uterm doctor --json
 uterm server
 ```
@@ -39,6 +40,12 @@ for port in go csharp rust; do
 done
 uv run --frozen python scripts/check_onboarding.py
 ```
+
+The check runs both `--version` and `-V` before starting each server. It verifies
+the actual CLI output against the checkout version and expected language.
+For TypeScript the installed command is `uterm-ts`. To verify all five local
+executables without starting servers, run
+`uv run --frozen python scripts/check_onboarding.py --versions-only`.
 
 To test just one runtime, pass `--backend python`, `--backend rust`,
 `--backend go`, `--backend csharp` or `--backend typescript`. Supply

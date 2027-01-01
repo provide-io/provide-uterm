@@ -40,6 +40,7 @@ COMMANDS = {
     "csharp": PACKAGES / "provide-uterm-csharp/cmd/Uterm/bin/Release/net10.0/uterm.dll",
     "typescript": PACKAGES / "provide-uterm-ts/bin/uterm-ts.mjs",
 }
+LANGUAGES = {"rust": "Rust", "python": "Python", "go": "Go", "csharp": "C#", "typescript": "TypeScript"}
 HOST = "127.0.0.1"
 DOCTOR_CHECK = PACKAGES.parent / "ci/check_doctor_report.py"
 
@@ -97,6 +98,15 @@ def run(cmd: list[str], env: dict[str, str], *args: str) -> str:
     )
     require(result.returncode == 0, f"{args[0]} exited with code {result.returncode}")
     return result.stdout.decode()
+
+
+def report_version(backend: str, cmd: list[str], env: dict[str, str]) -> None:
+    version = (PACKAGES.parent / "VERSION").read_text(encoding="utf-8").strip()
+    expected = f"uterm {version} ({LANGUAGES[backend]})"
+    output = run(cmd, env, "--version").splitlines()
+    require(output == [expected], f"Unexpected {backend} CLI version or language")
+    require(run(cmd, env, "-V").splitlines() == output, "Version flags disagree")
+    print(output[0], flush=True)
 
 
 def report_doctor(output: str) -> None:
@@ -194,17 +204,21 @@ def visit(port: int, path: str) -> None:
         print("  GET /api/sessions/first-session  200     connector shell")
 
 
-def check(backend: str, cli: Path | None, frontend: Path) -> None:
+def check(backend: str, cli: Path | None, frontend: Path, *, versions_only: bool = False) -> None:
     cmd = command(backend, cli)
     with tempfile.TemporaryDirectory(prefix="onboarding-") as directory:
         env = environment(Path(directory))
         if backend != "python":
             env["UTERM_FRONTEND_DIR"] = str(frontend.resolve())
+        executable = "uterm-ts" if backend == "typescript" else "uterm"
+        print(f"\n{backend}   /   {executable} --version", flush=True)
+        report_version(backend, cmd, env)
+        if versions_only:
+            return
         with socket.socket() as sock:
             sock.bind((HOST, 0))
             port = sock.getsockname()[1]
         origin = f"http://{HOST}:{port}"
-        print(f"\n{backend}   /   isolated local session")
         print("1   uterm doctor --json --port $PORT")
         report_doctor(run(cmd, env, "doctor", "--json", "--port", str(port)))
         print("2   uterm server --host 127.0.0.1 --port $PORT")
@@ -219,6 +233,7 @@ def check(backend: str, cli: Path | None, frontend: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--versions-only", action="store_true", help="Check CLI identities without starting servers")
     parser.add_argument("--backend", choices=["all", *COMMANDS], default="all")
     parser.add_argument("--cli", type=Path, help="Installed CLI file for a single backend")
     parser.add_argument("--frontend-dir", type=Path, default=FRONTEND, help="Browser assets for non-Python servers")
@@ -227,7 +242,7 @@ def main() -> int:
         parser.error("--cli requires a single --backend")
     for backend in COMMANDS if args.backend == "all" else (args.backend,):
         try:
-            check(backend, args.cli, args.frontend_dir)
+            check(backend, args.cli, args.frontend_dir, versions_only=args.versions_only)
         except OnboardingError as error:
             print(f"{backend} failed: {error}", file=sys.stderr)
             return 1

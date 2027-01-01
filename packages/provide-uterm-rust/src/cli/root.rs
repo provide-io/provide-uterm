@@ -39,7 +39,7 @@ const EXIT_INTERRUPTED: i32 = 130;
 #[derive(Parser)]
 #[command(
     name = "uterm",
-    version,
+    version = concat!(env!("CARGO_PKG_VERSION"), " (Rust)"),
     infer_long_args = true,
     disable_help_subcommand = true
 )]

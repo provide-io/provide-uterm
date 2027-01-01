@@ -10,6 +10,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	uterm "github.com/provide-io/provide-uterm/packages/provide-uterm-go"
 )
 
 func TestExecuteHelp(t *testing.T) {
@@ -35,12 +37,12 @@ func TestExecuteHelp(t *testing.T) {
 }
 
 func TestExecuteVersion(t *testing.T) {
-	var out, errw bytes.Buffer
-	if code := Execute([]string{"--version"}, &out, &errw); code != 0 {
-		t.Fatalf("version exit = %d", code)
-	}
-	if !strings.Contains(out.String(), Version) {
-		t.Fatalf("version output missing %q: %s", Version, out.String())
+	want := "uterm " + uterm.Version + " (Go)\n"
+	for _, flag := range []string{"-V", "--version"} {
+		var out, errw bytes.Buffer
+		if code := Execute([]string{flag}, &out, &errw); code != 0 || out.String() != want || errw.Len() != 0 {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q, want %q", flag, code, out.String(), errw.String(), want)
+		}
 	}
 }
 

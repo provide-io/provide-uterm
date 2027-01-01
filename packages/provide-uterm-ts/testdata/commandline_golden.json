@@ -2,7 +2,16 @@
   "commands": [
     {
       "command": "",
-      "arguments": []
+      "arguments": [
+        {
+          "name": "--version",
+          "short": "-V",
+          "takes": "nothing",
+          "required": false,
+          "default": null,
+          "choices": null
+        }
+      ]
     },
     {
       "command": "server",
@@ -765,16 +774,6 @@
       "command": "server",
       "name": "--frontend-dir",
       "why": "the reference has the built frontend in its package; a port is told where it is"
-    },
-    {
-      "ports": [
-        "csharp",
-        "go",
-        "rust"
-      ],
-      "command": "",
-      "name": "--version",
-      "why": "a single program has no package manager to ask for its version"
     },
     {
       "ports": [

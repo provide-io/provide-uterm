@@ -24,7 +24,7 @@ public sealed class ServerDeps
     public required UtermServerConfig Config { get; init; }
     public required ISessionRegistry Registry { get; init; }
     public IGraphicalTargetRegistry GraphicalTargets { get; init; } = new InMemoryGraphicalTargetRegistry();
-    public string Version { get; init; } = "0.0.0-dev";
+    public string Version { get; init; } = PackageVersion.Current;
     public IClock? Clock { get; init; }
     /// <summary>Backs /api/sessions/{id}/recording routes. Defaults to <see cref="NullStore"/>.</summary>
     public IRecordingStore? Recording { get; init; }

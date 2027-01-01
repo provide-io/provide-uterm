@@ -6,6 +6,7 @@
 /** Which command of `uterm-ts` was asked for. One line for each. */
 
 import { SERVER_PORT } from "../defaults/index.ts";
+import { SERVER_VERSION } from "../server/bootstrap.ts";
 import { AUDIT } from "./audit.ts";
 import { type Command, type Group, type Surroundings, UsageError, usageOf } from "./command.ts";
 import { checkFrontendAssets, runDoctor } from "./doctor.ts";
@@ -101,9 +102,14 @@ function choiceOf(names: readonly string[]): string {
 /** Run one, and return the exit code: two for one there is not, or that was not called as it can be. */
 export async function runUterm(argv: readonly string[], surroundings: Surroundings): Promise<number> {
   const [name, ...rest] = argv;
+  if (name === "--version" || name === "-V") {
+    surroundings.print(`uterm ${SERVER_VERSION} (TypeScript)`);
+    return 0;
+  }
   const found = COMMANDS.get(name);
   if (found === undefined) {
     const asked = asksForHelp([String(name)]);
+    surroundings[asked ? "print" : "say"]("usage: uterm-ts -V | --version");
     for (const one of COMMANDS.values()) {
       surroundings[asked ? "print" : "say"](usageOf(one));
     }

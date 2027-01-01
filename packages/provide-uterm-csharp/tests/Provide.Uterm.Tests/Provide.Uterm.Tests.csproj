@@ -38,6 +38,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../VERSION" Link="VERSION" CopyToOutputDirectory="PreserveNewest" />
     <None Include="testdata\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Coverage.runsettings" CopyToOutputDirectory="PreserveNewest" />
     <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />

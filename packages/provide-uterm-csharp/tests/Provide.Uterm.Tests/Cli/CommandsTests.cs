@@ -51,7 +51,7 @@ public sealed class CliCommandsTests : IDisposable
     [Fact]
     public void Every_command_takes_what_it_takes_in_the_reference()
     {
-        var besides = Rows("commandline_golden.json", "differences", 5).Where(one => one.GetProperty("ports").EnumerateArray().Any(port => port.GetString() == "csharp")).ToList();
+        var besides = Rows("commandline_golden.json", "differences", 4).Where(one => one.GetProperty("ports").EnumerateArray().Any(port => port.GetString() == "csharp")).ToList();
         Assert.All(besides, one => Assert.NotEqual("", Text(one, "why")));
         var ours = new List<(string Command, Command Spec)>();
         void Walk(string path, Command command)
@@ -82,7 +82,13 @@ public sealed class CliCommandsTests : IDisposable
     [Theory]
     [InlineData("--version")]
     [InlineData("-V")]
-    public void The_version_is_shown(string option) => Assert.Equal((0, Root.Version + "\n", ""), Run(option));
+    public void The_version_is_shown(string option)
+    {
+        var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "VERSION")).Trim();
+        Assert.Equal(expected, Root.Version);
+        Assert.Equal((0, $"uterm {expected} (C#)\n", ""), Run(option));
+        Assert.Contains($"Provide.Uterm {expected} ", DoctorCommand.CheckServerPackage().Detail, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData("", "uterm", "the following arguments are required: COMMAND")]

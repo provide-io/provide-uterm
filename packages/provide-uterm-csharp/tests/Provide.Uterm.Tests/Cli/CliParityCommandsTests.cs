@@ -363,6 +363,9 @@ public class CliParityCommandsTests
 
                 using (var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }))
                 {
+                    var health = await SecurityCorpus.SendAsync(client, "GET", $"{baseUrl.TrimEnd('/')}/api/health");
+                    Assert.Equal(200, health.Status);
+                    Assert.Equal(Root.Version, health.Body.GetProperty("version").GetString());
                     var mint = $"{baseUrl.TrimEnd('/')}/auth/ticket";
                     using var missing = await client.PostAsync(mint, null);
                     Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);

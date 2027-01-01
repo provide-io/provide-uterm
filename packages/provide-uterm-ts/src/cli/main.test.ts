@@ -6,6 +6,7 @@
 /** The command line, by its commands. */
 
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { noTerminal } from "../testing/command.ts";
 import { loadGolden } from "../testing/golden.ts";
@@ -25,6 +26,7 @@ import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
 import { WATCH_USAGE } from "./watch-command.ts";
 
 const USAGES = [
+  "usage: uterm-ts -V | --version",
   SERVER_USAGE,
   SHARE_USAGE,
   TUNNEL_COMMAND_USAGE,
@@ -56,6 +58,11 @@ describe("uterm-ts", () => {
   };
 
   const run = (...argv: string[]) => runWith({}, ...argv);
+
+  it.each(["--version", "-V"])("reports the installed TypeScript version with %s", async (flag) => {
+    const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+    expect(await run(flag)).toEqual({ code: 0, said: [], printed: [`uterm ${manifest.version} (TypeScript)`] });
+  });
 
   it("keeps local command configuration and failures on separate streams", async () => {
     const env = {
@@ -134,6 +141,12 @@ interface CommandLineGolden {
 describe("what the reference takes", () => {
   const golden = loadGolden<CommandLineGolden>("commandline_golden.json");
   const besides = golden.differences.filter(({ ports }) => ports.includes("ts"));
+
+  it("shares both root version flags with the reference", () => {
+    expect(golden.commands.find(({ command }) => command === "")?.arguments).toEqual([
+      { name: "--version", short: "-V", takes: "nothing", required: false, default: null, choices: null },
+    ]);
+  });
   const ours = new Map<string, Command>();
   for (const [name, one] of COMMANDS) {
     for (const [action, command] of "actions" in one ? one.actions : [["", one] as const]) {

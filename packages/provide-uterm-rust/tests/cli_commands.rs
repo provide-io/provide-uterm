@@ -97,11 +97,11 @@ async fn help_goes_to_the_output_and_does_not_show_a_token() {
         let (_, given, _) = uterm(&[name, "--token", "s3cret", "--help"]).await;
         assert!(!given.contains("s3cret"));
     }
-    let (code, out, _) = uterm(&["--version"]).await;
-    assert_eq!(
-        (code, out),
-        (0, format!("uterm {}\n", env!("CARGO_PKG_VERSION")))
-    );
+    for flag in ["--version", "-V"] {
+        let (code, out, err) = uterm(&[flag]).await;
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert_eq!(out, format!("uterm {} (Rust)\n", env!("CARGO_PKG_VERSION")));
+    }
 }
 
 #[tokio::test]

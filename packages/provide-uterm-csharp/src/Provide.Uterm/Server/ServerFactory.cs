@@ -41,7 +41,7 @@ public static class ServerFactory
     /// caller's. Without one a restart finds no head, so a log that was cut off is not known.</param>
     public static (UtermServer Server, string? DevToken) CreateFromConfig(
         UtermServerConfig cfg,
-        string version = "0.0.0-dev",
+        string? version = null,
         IGraphicalTargetRegistry? graphicalTargets = null,
         IClock? clock = null,
         TextWriter? logWriter = null,
@@ -143,7 +143,7 @@ public static class ServerFactory
             Config = cfg,
             Registry = registry,
             GraphicalTargets = graphicalTargets,
-            Version = version,
+            Version = version ?? PackageVersion.Current,
             Clock = clock,
             Recording = BuildRecordingStore(cfg),
             Webhooks = webhooks,
@@ -183,7 +183,7 @@ public static class ServerFactory
     /// </summary>
     public static async Task<(UtermServer Server, string? DevToken, ControlPlane.IEngine Engine)>
         CreateFromConfigAsync(
-            UtermServerConfig cfg, string version = "0.0.0-dev", string? frontendDir = null, CancellationToken ct = default)
+            UtermServerConfig cfg, string? version = null, string? frontendDir = null, CancellationToken ct = default)
     {
         var engine = await ControlPlane.Bootstrap
             .OpenAsync(cfg.ControlPlane.Backend, cfg.ControlPlane.DatabaseUrl, ct)

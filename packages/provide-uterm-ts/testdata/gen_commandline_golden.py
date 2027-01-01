@@ -42,12 +42,6 @@ DIFFERENCES: list[dict[str, Any]] = [
     {"ports": ["csharp", "go", "rust", "ts"], "command": "proxy", "name": "--frontend-dir", "why": FRONTEND},
     {"ports": ["csharp", "go", "rust", "ts"], "command": "server", "name": "--frontend-dir", "why": FRONTEND},
     {
-        "ports": ["csharp", "go", "rust"],
-        "command": "",
-        "name": "--version",
-        "why": "a single program has no package manager to ask for its version",
-    },
-    {
         "ports": ["go"],
         "command": "help",
         "name": None,

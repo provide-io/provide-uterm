@@ -70,3 +70,30 @@ def test_failed_check_still_terminates_the_server(tmp_path: Path) -> None:
         process.terminate.assert_called_once_with()
         process.kill.assert_called_once_with()
         assert process.wait.call_count == 2
+
+
+@pytest.mark.parametrize("backend", onboard.COMMANDS)
+def test_reports_only_verified_cli_identity(backend: str, capsys: pytest.CaptureFixture[str]) -> None:
+    version = (_SOURCE.parents[1] / "VERSION").read_text().strip()
+    expected = f"uterm {version} ({onboard.LANGUAGES[backend]})"
+    with patch.object(onboard, "run", return_value=expected + "\r\n") as run:
+        onboard.report_version(backend, ["binary"], {})
+        assert [call.args[-1] for call in run.call_args_list] == ["--version", "-V"]
+        assert capsys.readouterr().out == expected + "\n"
+    for results in ([expected + "\nextra"], [expected, "uterm 0.0.0-dev"], ["unexpected binary"]):
+        with patch.object(onboard, "run", side_effect=results), pytest.raises(onboard.OnboardingError):
+            onboard.report_version(backend, ["binary"], {})
+        assert not capsys.readouterr().out
+
+
+def test_versions_only_uses_no_server_or_socket() -> None:
+    with (
+        patch.object(onboard, "command", return_value=["uterm"]),
+        patch.object(onboard, "report_version") as report,
+        patch.object(onboard.socket, "socket") as sock,
+        patch.object(onboard, "server") as launch,
+    ):
+        onboard.check("rust", None, onboard.FRONTEND, versions_only=True)
+        report.assert_called_once()
+        sock.assert_not_called()
+        launch.assert_not_called()
