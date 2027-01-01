@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using Provide.Uterm.Cli;
@@ -15,6 +16,58 @@ namespace Provide.Uterm.Tests;
 
 public sealed class PersistentWorkerTests
 {
+    [Theory]
+    [InlineData("", 1, "worker is busy or unavailable")]
+    [InlineData("screen", 0, "worker disconnected (program ended or viewer fell behind)")]
+    public async Task Attach_reports_remote_eof_on_stderr(string repaint, int expectedCode, string message)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(repaint));
+        using var display = new MemoryStream();
+        using var error = new StringWriter();
+        var readInput = false;
+        Task Keys(CancellationToken token)
+        {
+            readInput = true;
+            return Task.Delay(Timeout.Infinite, token);
+        }
+        var result = await WorkerCommands.AttachStreamsAsync(stream, display, error, Keys);
+        Assert.Equal(expectedCode, result);
+        Assert.Equal(repaint, Encoding.UTF8.GetString(display.ToArray()));
+        Assert.Equal(message + Environment.NewLine, error.ToString());
+        if (repaint.Length == 0) Assert.False(readInput);
+    }
+
+    [Fact]
+    public async Task Only_a_marked_dead_workers_socket_is_recovered()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = MakeDirectory();
+        try
+        {
+            var path = Path.Combine(home, "s");
+            var alias = path + ".u";
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            using (var live = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
+            {
+                live.Bind(new UnixDomainSocketEndPoint(alias));
+                live.Listen(2);
+                File.SetUnixFileMode(alias, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.Move(SocketOwnership.Track(alias), path);
+                var worker = new PersistentWorker("busy", path, ["/usr/bin/true"]);
+                await Assert.ThrowsAsync<IOException>(() => worker.RunAsync(deadline.Token));
+                var owner = SocketOwnership.Track(path);
+                await SocketOwnership.RecoverAsync(path, deadline.Token);
+                Assert.True(UnixFiles.Look(owner).Found.IsSocket);
+                File.Move(owner, path + ".uterm-v1-2147483647-" + new string('a', 32));
+                await SocketOwnership.RecoverAsync(path, deadline.Token);
+                Assert.True(UnixFiles.Look(path).Found.IsSocket);
+            }
+            await new PersistentWorker("replacement", path, ["/usr/bin/true"]).RunAsync(deadline.Token);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(home));
+        }
+        finally { Directory.Delete(home, recursive: true); }
+    }
+
     [Fact]
     public async Task Requires_arguments_before_starting()
     {

@@ -151,3 +151,29 @@ async fn last_output_precedes_eof() -> Result<(), Box<dyn std::error::Error + Se
     })
     .await?
 }
+
+#[tokio::test]
+async fn only_recover_a_dead_workers_socket() {
+    use std::os::unix::net::UnixListener;
+    let (_dir, mut options) = fixture();
+    options.command = vec!["/usr/bin/true".into()];
+    let path = options.socket.clone();
+    let listener = UnixListener::bind(&path).expect("bind");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    let marker = path.with_file_name(format!(
+        "worker.sock.uterm-v1-2147483647-{}",
+        "a".repeat(32)
+    ));
+    std::fs::hard_link(&path, &marker).expect("mark");
+    let (_other, mut collision) = fixture();
+    collision.socket = path.clone();
+    collision.command = vec!["/usr/bin/true".into()];
+    assert!(collision.run(CancellationToken::new()).await.is_err());
+    assert!(path.exists() && marker.exists());
+    drop(listener);
+    options
+        .run(CancellationToken::new())
+        .await
+        .expect("reclaim");
+    assert!(!path.exists() && !marker.exists());
+}

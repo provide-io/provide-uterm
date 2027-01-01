@@ -309,6 +309,46 @@ public sealed class SecurityIdentityGoldenTests
             heard);
     }
 
+    private sealed class DelayedRules : HttpMessageHandler
+    {
+        public int Requests;
+        public readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var count = Interlocked.Increment(ref Requests);
+            await Ready.Task.WaitAsync(ct);
+            return count == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"rules":[]}""") };
+        }
+    }
+
+    [Fact]
+    public async Task Output_answers_include_failures_and_expire_per_complete_question()
+    {
+        using var handler = new DelayedRules();
+        using var http = new HttpClient(handler);
+        using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+        long now = 0;
+        var gate = new WebhookOutputPolicyGate(webhook) { Milliseconds = () => now };
+        var reader = new PolicyContext { WorkerId = "w", TenantId = "a" };
+        var first = gate.GetRedactionRulesAsync(reader);
+        var second = gate.GetRedactionRulesAsync(reader);
+        handler.Ready.SetResult();
+        Assert.NotEmpty(await first);
+        Assert.NotEmpty(await second);
+        Assert.NotEmpty(await gate.GetRedactionRulesAsync(reader));
+        Assert.Equal(1, handler.Requests);
+        Assert.Empty(await gate.GetRedactionRulesAsync(new PolicyContext { WorkerId = "w", TenantId = "b" }));
+        Assert.Empty(await gate.GetRedactionRulesAsync(new PolicyContext
+            { WorkerId = "w", TenantId = "a", Metadata = new Dictionary<string, object?> { ["n"] = 1 } }));
+        Assert.Equal(3, handler.Requests);
+        now = 1000;
+        Assert.Empty(await gate.GetRedactionRulesAsync(reader));
+        Assert.Empty(await gate.GetRedactionRulesAsync(reader));
+        Assert.Equal(4, handler.Requests);
+    }
+
     [Fact]
     public async Task Output_policy_corpus()
     {

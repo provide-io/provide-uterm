@@ -76,7 +76,7 @@ export const WORKER: Command = {
 };
 
 /** Ctrl+] ends only this attachment, even when it arrives in a larger read. */
-export async function attachConsole(socket: Socket, { input, output }: Console, signal: AbortSignal): Promise<void> {
+export async function attachConsole(socket: Socket, { input, output }: Console, signal: AbortSignal): Promise<boolean> {
   const wasRaw = input.isRaw === true;
   const wasFlowing = input.readableFlowing;
   let seen = false;
@@ -94,8 +94,13 @@ export async function attachConsole(socket: Socket, { input, output }: Console, 
     if (stop >= 0) detach();
   };
   const onData = (data: Buffer) => {
-    seen = true;
     if (!output.write(data)) socket.pause();
+    if (seen) return;
+    // Receipt of the first repaint means the worker accepted this viewer.
+    seen = true;
+    input.once("end", detach).on("error", ioError).on("data", onInput);
+    if (input.readableEnded) detach();
+    else input.resume();
   };
   const resumeInput = () => {
     if (!detached) input.resume();
@@ -110,11 +115,9 @@ export async function attachConsole(socket: Socket, { input, output }: Console, 
       socket.once("close", () => resolve());
       socket.on("data", onData).on("drain", resumeInput);
       output.on("drain", resumeOutput).on("error", ioError);
-      input.once("end", detach).on("error", ioError).on("data", onInput);
-      if (input.readableEnded) detach();
-      else input.resume();
     });
-    if (!seen && !signal.aborted && !detached) throw new Error("worker is already attached or closed");
+    if (!seen && !signal.aborted) throw new Error("worker is busy or unavailable");
+    return seen && !signal.aborted && !detached;
   } finally {
     forget();
     socket.off("data", onData).off("drain", resumeInput).destroy();
@@ -134,12 +137,14 @@ export async function attachConsole(socket: Socket, { input, output }: Console, 
 export const ATTACH: Command = {
   usage: "usage: uterm-ts attach --socket PATH",
   options: socketOptions,
-  async run(argv, { terminal, until }) {
+  async run(argv, { terminal, until, say }) {
     const path = flags(argv, socketOptions).socket ?? "";
     parsed(() => validateSocketPath(path));
     const console = terminal();
     const signal = stopSignal(until);
-    await attachConsole(await attachWorker(path), console, signal);
+    if (await attachConsole(await attachWorker(path), console, signal)) {
+      say("worker disconnected (program ended or viewer fell behind)");
+    }
     return 0;
   },
 };

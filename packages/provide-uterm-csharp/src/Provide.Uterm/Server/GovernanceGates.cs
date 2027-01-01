@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Provide.Uterm.Hub;
@@ -31,9 +32,14 @@ internal static class GovernanceAnswers
         Dictionary<string, object?> question,
         Func<JsonElement, T?> read,
         CancellationToken cancellationToken)
+        where T : class =>
+        await AskEncodedAsync(webhook, JsonSerializer.SerializeToUtf8Bytes(question), read, cancellationToken).ConfigureAwait(false);
+
+    internal static async Task<T?> AskEncodedAsync<T>(
+        OperatorWebhook webhook, byte[] body, Func<JsonElement, T?> read, CancellationToken cancellationToken)
         where T : class
     {
-        if (await webhook.PostAsync(JsonSerializer.SerializeToUtf8Bytes(question), cancellationToken).ConfigureAwait(false) is not { } answer)
+        if (await webhook.PostAsync(body, cancellationToken).ConfigureAwait(false) is not { } answer)
         {
             return null;
         }
@@ -147,13 +153,51 @@ public sealed class DefaultRulesOutputPolicyGate : IOutputPolicyGate
 /// </summary>
 public sealed partial class WebhookOutputPolicyGate(OperatorWebhook webhook) : IOutputPolicyGate
 {
+    private const int Capacity = 256;
+    private readonly Dictionary<string, Entry> _answers = new();
+    internal Func<long> Milliseconds { get; init; } = static () => Environment.TickCount64;
+
+    private sealed class Entry
+    {
+        internal required Lazy<Task<IReadOnlyList<RedactionRule>>> Answer { get; init; }
+        internal long Expires = long.MaxValue;
+    }
+
+    // A waiter's cancellation must not cancel a request shared with other readers.
+    private async Task<IReadOnlyList<RedactionRule>> FetchAsync(string key, byte[] body)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(webhook.TimeoutS));
+        var rules = await GovernanceAnswers.AskEncodedAsync(webhook, body, Read, timeout.Token).ConfigureAwait(false)
+            ?? RedactionDefaults.DefaultRules();
+        lock (_answers) _answers[key].Expires = Milliseconds() + 1000;
+        return rules;
+    }
+
     public async Task<IReadOnlyList<RedactionRule>> GetRedactionRulesAsync(
         PolicyContext context, CancellationToken cancellationToken = default)
     {
         var question = GovernanceAnswers.Question(context);
         question["action"] = "get_redaction_rules";
-        return await GovernanceAnswers.AskAsync(webhook, question, Read, cancellationToken).ConfigureAwait(false)
-            ?? RedactionDefaults.DefaultRules();
+        cancellationToken.ThrowIfCancellationRequested();
+        var body = JsonSerializer.SerializeToUtf8Bytes(question);
+        var key = Convert.ToHexString(SHA256.HashData(body));
+        Entry entry;
+        lock (_answers)
+        {
+            if (!_answers.TryGetValue(key, out entry!) || entry.Expires <= Milliseconds())
+            {
+                if (_answers.Count == Capacity)
+                {
+                    var oldest = _answers.MinBy(pair => pair.Value.Expires);
+                    if (oldest.Value.Expires == long.MaxValue) return RedactionDefaults.DefaultRules();
+                    _answers.Remove(oldest.Key);
+                }
+                entry = new Entry { Answer = new(() => FetchAsync(key, body)) };
+                _answers[key] = entry;
+            }
+        }
+        var rules = await entry.Answer.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return rules.ToArray();
     }
 
     [GeneratedRegex(@"\A(?:[a-zA-Z0-9 _:@/=-]|\\[dws.]|\[0-9\]|\[A-Za-z0-9\])+\+?\z", RegexOptions.CultureInvariant)]

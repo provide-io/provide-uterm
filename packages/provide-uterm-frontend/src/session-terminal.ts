@@ -87,8 +87,10 @@ export class SessionTerminal {
       term.loadAddon(this.fitAddon);
       this.viewport.apply(host, term, FONT_SIZE);
       requestAnimationFrame(this.fit);
-      this.observer = new ResizeObserver(this.fit);
-      this.observer.observe(host);
+      if (typeof ResizeObserver !== "undefined") {
+        this.observer = new ResizeObserver(this.fit);
+        this.observer.observe(host);
+      }
       document.fonts?.addEventListener("loadingdone", this.refitForFonts);
     }
 

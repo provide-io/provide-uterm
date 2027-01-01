@@ -15,7 +15,7 @@ import (
 	"os"
 )
 
-func attachTerminal(context.Context, net.Conn, io.Reader, io.Writer) error {
+func attachTerminal(context.Context, net.Conn, io.Reader, io.Writer, io.Writer) error {
 	return errors.New("attach requires Unix")
 }
 

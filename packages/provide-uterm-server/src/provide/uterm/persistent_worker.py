@@ -12,10 +12,10 @@ import errno
 import os
 import re
 import stat
-from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from provide.uterm._worker_socket import owner_path, recover, remove_same
 from provide.uterm.emulator import TerminalEmulator
 from provide.uterm.server.bridge.worker_link import TermBridge
 
@@ -157,7 +157,7 @@ class PersistentWorker:
                     local.write(data)
 
     async def run(self) -> None:
-        """Serve one PTY until EOF or cancellation. Never replace an existing socket."""
+        """Serve one PTY until EOF or cancellation. Recover only a marked worker socket left after a crash."""
         import socket
 
         from provide.uterm.tunnel.pty_capture import spawn_pty
@@ -166,11 +166,14 @@ class PersistentWorker:
             raise RuntimeError("worker already started")
         _check(self._path)
         self._started = True
+        recover(self._path)
+        marker = owner_path(self._path)
         with socket.socket(socket.AF_UNIX) as listener:
             listener.bind(os.fspath(self._path))
             original = self._path.lstat()
             try:
                 self._path.chmod(0o600)
+                marker.hardlink_to(self._path)
                 self._pty = spawn_pty(self._command)
                 self._pty.resize(80, 24)
                 if self._bridge:
@@ -184,8 +187,7 @@ class PersistentWorker:
                 if self._pty:
                     self._pty.close()
                     self._pty = None
-                with suppress(FileNotFoundError):
-                    if os.path.samestat(original, self._path.lstat()):
-                        self._path.unlink()
+                remove_same(self._path, original)
+                remove_same(marker, original)
                 if self._bridge:
                     await self._bridge.stop()

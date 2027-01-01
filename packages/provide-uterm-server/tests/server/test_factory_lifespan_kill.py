@@ -372,19 +372,26 @@ def test_the_control_plane_is_closed_whatever_fails(monkeypatch: pytest.MonkeyPa
 
 
 def test_the_governance_gates_are_released_on_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The four gates are passed positionally; a dropped one leaks its client."""
+    """The five gates are passed positionally; a dropped one leaks its client."""
     seen: list[tuple[Any, ...]] = []
+
+    close = factory_impl._aclose_webhook_gates
 
     async def _record(*gates: Any) -> None:
         seen.append(gates)
+        await close(*gates)
 
     monkeypatch.setattr(factory_impl, "_aclose_webhook_gates", _record)
 
-    with TestClient(_app()):
-        pass
+    cfg = default_server_config()
+    cfg.governance.output_policy = "webhook"
+    cfg.governance.output_policy_webhook_url = "https://policy.example/output"
+    app = _app(cfg)
+    with TestClient(app):
+        gate = app.state.uterm_hub._output_policy_gate
+        assert gate is not None
 
-    assert len(seen) == 1
-    assert len(seen[0]) == 4, "policy, fanout policy, behavioral audit and telemetry gates"
+    assert seen == [(gate, None, None, None, None)]
 
 
 def test_a_missing_pam_integration_is_not_a_startup_failure(

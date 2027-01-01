@@ -13,7 +13,7 @@ use crate::screen::Utf8Decoder;
 use crate::tunnelclient::{PtySource, SpawnedPty};
 use serde_json::{Map, Value};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -62,22 +62,8 @@ fn check_path(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-struct SocketFile {
-    path: PathBuf,
-    dev: u64,
-    ino: u64,
-}
-impl Drop for SocketFile {
-    fn drop(&mut self) {
-        if self
-            .path
-            .symlink_metadata()
-            .is_ok_and(|m| m.dev() == self.dev && m.ino() == self.ino)
-        {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
+mod socket_file;
+use socket_file::SocketFile;
 
 /// Open a local terminal stream. Drop the stream to detach. Output begins
 /// with an ANSI repaint and continues with raw PTY bytes. Input goes straight
@@ -164,20 +150,25 @@ impl Program {
     }
 }
 
+// Keep stream order under load. The bridge cancels its receive loop on
+// disconnect, dropping any pending send rather than replaying it later.
+async fn queue_input(input: &mpsc::Sender<Vec<u8>>, data: &str) -> Result<(), BoxError> {
+    if data.len() > 65536 {
+        return Err(invalid("input exceeds 65536 bytes").into());
+    }
+    input
+        .send(data.as_bytes().to_vec())
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "PTY input unavailable"))?;
+    Ok(())
+}
+
 impl Session for Program {
     fn add_watch(&self, watch: Watch) {
         self.lock().watch = Some(watch);
     }
     fn send<'a>(&'a self, data: &'a str) -> BoxFuture<'a, Result<(), BoxError>> {
-        Box::pin(async move {
-            if data.len() > 65536 {
-                return Err(invalid("input exceeds 65536 bytes").into());
-            }
-            self.input
-                .try_send(data.as_bytes().to_vec())
-                .map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, "PTY input unavailable"))?;
-            Ok(())
-        })
+        Box::pin(queue_input(&self.input, data))
     }
     fn set_size(&self, cols: u16, rows: u16) -> BoxFuture<'_, Result<(), BoxError>> {
         Box::pin(async move {
@@ -269,14 +260,9 @@ impl WorkerOptions {
     /// Invalid settings, startup failure, or local listener failure.
     pub async fn run(self, stop: CancellationToken) -> Result<(), BoxError> {
         self.validate()?;
+        SocketFile::recover(&self.socket).await?;
         let listener = UnixListener::bind(&self.socket)?;
-        let m = self.socket.symlink_metadata()?;
-        let _file = SocketFile {
-            path: self.socket.clone(),
-            dev: m.dev(),
-            ino: m.ino(),
-        };
-        std::fs::set_permissions(&self.socket, std::fs::Permissions::from_mode(0o600))?;
+        let _file = SocketFile::track(&self.socket)?;
         let terminal = TerminalEmulator::new(EmulatorOptions {
             cols: 80,
             rows: 24,
@@ -372,5 +358,26 @@ impl WorkerOptions {
         }
         pty.close()?;
         result.map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::{mpsc, queue_input, BoxError};
+
+    #[tokio::test]
+    async fn remote_input_waits_for_capacity_in_order() -> Result<(), BoxError> {
+        let (input, mut receiver) = mpsc::channel(1);
+        queue_input(&input, "first").await?;
+        let next = queue_input(&input, "second");
+        tokio::pin!(next);
+        assert!(futures_util::poll!(&mut next).is_pending());
+        assert_eq!(receiver.recv().await.as_deref(), Some(b"first".as_slice()));
+        next.await?;
+        assert_eq!(receiver.recv().await.as_deref(), Some(b"second".as_slice()));
+        assert!(queue_input(&input, &"x".repeat(65537)).await.is_err());
+        drop(receiver);
+        assert!(queue_input(&input, "closed").await.is_err());
+        Ok(())
     }
 }

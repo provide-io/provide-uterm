@@ -39,7 +39,13 @@ internal static class WorkerCommands
         var bytes = new byte[8195];
         var count = file.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
         if (count == bytes.Length || !Ascii.IsValid(bytes.AsSpan(0, count))) throw new ArgumentException("invalid worker token file");
-        return Encoding.ASCII.GetString(bytes, 0, count).TrimEnd('\r', '\n');
+        // Remove one line ending only. Worker validation rejects any remaining controls.
+        if (count > 0 && bytes[count - 1] == '\n')
+        {
+            count--;
+            if (count > 0 && bytes[count - 1] == '\r') count--;
+        }
+        return Encoding.ASCII.GetString(bytes, 0, count);
     }
 
     private static async Task<int> RunAsync(Given given, TextWriter output, TextWriter error)
@@ -64,32 +70,49 @@ internal static class WorkerCommands
     {
         using var stream = await PersistentWorker.AttachAsync(given.Needed("--socket")).ConfigureAwait(false);
         using var terminal = LocalUnixTerminal.IsTerminal(0) ? new LocalUnixTerminal() : null;
-        using var stop = new CancellationTokenSource();
         terminal?.Start();
         var keyboard = terminal is null ? Console.OpenStandardInput() : null;
         var display = Console.OpenStandardOutput();
 
-        async Task TypeAsync()
+        async Task TypeAsync(CancellationToken token)
         {
             var buffer = new byte[4096];
             while (true)
             {
                 var read = terminal is null
-                    ? await keyboard!.ReadAsync(buffer, stop.Token).AsTask().WaitAsync(stop.Token).ConfigureAwait(false)
-                    : await terminal.ReadAsync(buffer, stop.Token).ConfigureAwait(false);
+                    ? await keyboard!.ReadAsync(buffer, token).AsTask().WaitAsync(token).ConfigureAwait(false)
+                    : await terminal.ReadAsync(buffer, token).ConfigureAwait(false);
                 if (read == 0) return;
                 var detach = buffer.AsSpan(0, read).IndexOf((byte)0x1d);
-                await stream.WriteAsync(buffer.AsMemory(0, detach < 0 ? read : detach), stop.Token).ConfigureAwait(false);
+                await stream.WriteAsync(buffer.AsMemory(0, detach < 0 ? read : detach), token).ConfigureAwait(false);
                 if (detach >= 0) return;
             }
         }
 
+        return await AttachStreamsAsync(stream, display, error, TypeAsync).ConfigureAwait(false);
+    }
+
+    internal static async Task<int> AttachStreamsAsync(Stream stream, Stream display, TextWriter error,
+        Func<CancellationToken, Task> readKeys)
+    {
+        // Busy workers close immediately. Wait for a repaint before consuming any input.
+        var first = new byte[4096];
+        var length = await stream.ReadAsync(first).ConfigureAwait(false);
+        if (length == 0)
+        {
+            await error.WriteLineAsync("worker is busy or unavailable").ConfigureAwait(false);
+            return 1;
+        }
+        await display.WriteAsync(first.AsMemory(0, length)).ConfigureAwait(false);
+        using var stop = new CancellationTokenSource();
         var shown = stream.CopyToAsync(display, 4096, stop.Token);
-        var typed = TypeAsync();
-        await Task.WhenAny(shown, typed).ConfigureAwait(false);
+        var typed = readKeys(stop.Token);
+        var finished = await Task.WhenAny(shown, typed).ConfigureAwait(false);
         await stop.CancelAsync().ConfigureAwait(false);
         try { await Task.WhenAll(shown, typed).ConfigureAwait(false); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        if (finished == shown)
+            await error.WriteLineAsync("worker disconnected (program ended or viewer fell behind)").ConfigureAwait(false);
         return 0;
     }
 }

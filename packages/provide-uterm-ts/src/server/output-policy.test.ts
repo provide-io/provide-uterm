@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { StreamRedactor } from "../redaction/index.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { outputRules } from "./output-policy.ts";
+import { configuredOutputPolicy, outputRules } from "./output-policy.ts";
+import { PolicyWebhook } from "./policy-webhook.ts";
 
 test("shared output policy corpus", () => {
   const corpus = loadGolden<{
@@ -17,5 +18,38 @@ test("shared output policy corpus", () => {
   for (const { answer, text } of corpus.answers) {
     const rules = outputRules(answer.rules);
     expect(new StreamRedactor(rules).redact(corpus.sample)).toBe(text ?? corpus.default);
+  }
+});
+
+test("output decisions coalesce, isolate roles, expire and cap completed answers", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const ask = vi
+    .spyOn(PolicyWebhook.prototype, "ask")
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue({ rules: [] });
+  try {
+    const decision = configuredOutputPolicy({
+      governance: { output_policy: "webhook", output_policy_webhook_url: "https://policy.example/output" },
+      security: {},
+    });
+    if (!decision) throw new Error("missing gate");
+    const reader = { workerId: "one", role: "viewer" } as const;
+    const [first, second] = await Promise.all([decision(reader), decision(reader)]);
+    expect(first.length).toBeGreaterThan(0);
+    expect(second).toEqual(first);
+    expect(second).not.toBe(first);
+    await decision(reader);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await decision({ ...reader, role: "admin" })).toEqual([]);
+    expect(ask).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1000);
+    expect(await decision(reader)).toEqual([]);
+    expect(ask).toHaveBeenCalledTimes(3);
+    for (let n = 0; n < 256; n++) await decision({ ...reader, workerId: String(n) });
+    await decision(reader);
+    expect(ask).toHaveBeenCalledTimes(260);
+  } finally {
+    ask.mockRestore();
+    vi.useRealTimers();
   }
 });

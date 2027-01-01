@@ -59,7 +59,7 @@ TEST_BATCH_2 := FullyQualifiedName~TelemetryPrivacyTests|FullyQualifiedName~Upst
 TEST_BATCH_3A := FullyQualifiedName~Cli
 TEST_BATCH_3B := FullyQualifiedName~Embed|FullyQualifiedName~.Emulator.|FullyQualifiedName~Gui
 TEST_BATCH_3C := FullyQualifiedName~Gateway|FullyQualifiedName~SshLogin|FullyQualifiedName~Shell|FullyQualifiedName~Tunnel|FullyQualifiedName~KnownHosts|FullyQualifiedName~SshTransport|FullyQualifiedName~SshPolicy
-TEST_BATCH_3D := FullyQualifiedName~PtyAndUnicode|FullyQualifiedName~LastOutput|FullyQualifiedName~LiveParity
+TEST_BATCH_3D := FullyQualifiedName~LocalOverlayTests|FullyQualifiedName~PersistentWorkerTests|FullyQualifiedName~PtyAndUnicode|FullyQualifiedName~LastOutput|FullyQualifiedName~LiveParity
 TEST_BATCH_4 := FullyQualifiedName~Coverage|FullyQualifiedName~DeepCoverage|FullyQualifiedName~HighCoverage|FullyQualifiedName~Over90|FullyQualifiedName~HubAndCli
 
 XUNIT_ARGS := -- xUnit.ParallelizeAssembly=false xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::CliError;
+use super::{CliError, Console};
 use crate::persistent_worker::{attach, WorkerOptions};
 use crate::tunnelclient::TtyProxy;
 use clap::Args;
@@ -73,11 +73,14 @@ pub(super) async fn worker(args: WorkerArgs, stop: CancellationToken) -> Result<
         .map_err(|e| CliError::Failed(e.to_string()))
 }
 
-pub(super) async fn local(args: AttachArgs, stop: CancellationToken) -> Result<(), CliError> {
+pub(super) async fn local(
+    args: AttachArgs,
+    console: &Console,
+    stop: CancellationToken,
+) -> Result<(), CliError> {
     let mut stream = attach(&args.socket).await?.into_std()?;
     stream.set_nonblocking(false)?;
-    stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
-    tokio::task::spawn_blocking(move || {
+    let disconnected = tokio::task::spawn_blocking(move || {
         let tty = TtyProxy::new()?;
         let stdin = io::stdin();
         if stdin.is_terminal() {
@@ -90,18 +93,27 @@ pub(super) async fn local(args: AttachArgs, stop: CancellationToken) -> Result<(
             tv_sec: 0,
             tv_nsec: 100_000_000,
         };
+        let mut seen = false;
+        let mut writing = false;
         while !stop.is_cancelled() {
             let mut fds = [
                 PollFd::new(&stream, PollFlags::IN),
                 PollFd::new(&input, PollFlags::IN),
             ];
-            rustix::io::retry_on_intr(|| poll(&mut fds, Some(&tick))).map_err(io::Error::from)?;
+            // A refused connection has no repaint. Do not consume stdin until accepted.
+            let count = if seen { 2 } else { 1 };
+            rustix::io::retry_on_intr(|| poll(&mut fds[..count], Some(&tick)))
+                .map_err(io::Error::from)?;
             let [socket, keyboard] = fds.map(|fd| !fd.revents().is_empty());
             if socket {
                 let n = stream.read(&mut buf)?;
                 if n == 0 {
-                    break;
+                    if !seen {
+                        return Err(CliError::Failed("worker is busy or unavailable".into()));
+                    }
+                    return Ok(true);
                 }
+                seen = true;
                 output.write_all(&buf[..n])?;
                 output.flush()?;
             }
@@ -109,14 +121,24 @@ pub(super) async fn local(args: AttachArgs, stop: CancellationToken) -> Result<(
                 let n = input.read(&mut buf)?;
                 let bytes = &buf[..n];
                 let end = bytes.iter().position(|&b| b == 0x1d).unwrap_or(n);
+                // Darwin can reject socket options after the peer closes.
+                // Drain a final repaint before attempting any write setup.
+                if end > 0 && !writing {
+                    stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
+                    writing = true;
+                }
                 stream.write_all(&bytes[..end])?;
                 if n == 0 || end < n {
                     break;
                 }
             }
         }
-        Ok(())
+        Ok(false)
     })
     .await
-    .map_err(|e| CliError::Failed(e.to_string()))?
+    .map_err(|e| CliError::Failed(e.to_string()))??;
+    if disconnected {
+        console.err("worker disconnected (program ended or viewer fell behind)\n");
+    }
+    Ok(())
 }

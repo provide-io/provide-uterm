@@ -95,7 +95,7 @@ func newAttachCmd() *cobra.Command {
 				return err
 			}
 			defer func() { _ = c.Close() }()
-			return attachTerminal(ctx, c, cmd.InOrStdin(), cmd.OutOrStdout())
+			return attachTerminal(ctx, c, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&path, "socket", "", "private local Unix socket path")

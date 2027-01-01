@@ -5,10 +5,11 @@
 
 /** One private local viewer. Raw output is independent of the network link. */
 import { once } from "node:events";
-import { chmodSync, lstatSync } from "node:fs";
+import { chmodSync, linkSync, lstatSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { dirname, isAbsolute } from "node:path";
 import { QUEUE_CAP } from "../pty/node-backend.ts";
+import { ownerPath, recover, removeSame } from "./ownership.ts";
 
 export function validateSocketPath(path: string): void {
   if (process.getuid === undefined) throw new Error("local workers require Unix");
@@ -46,7 +47,13 @@ export async function attachWorker(path: string): Promise<Socket> {
 /** Bind before spawning, so a collision never starts somebody else's program. */
 export async function listenLocal(path: string, repaint: () => string) {
   requirePrivateParent(path);
-  if (lstatSync(path, { throwIfNoEntry: false })) throw new Error("worker socket path already exists");
+  await recover(path);
+  // libuv unlinks its bound address on close. Publish a hard link instead
+  // so a replacement at the public path cannot be deleted by server.close().
+  const alias = `${path}.u`;
+  const owner = ownerPath(path);
+  if (lstatSync(path, { throwIfNoEntry: false }) || lstatSync(alias, { throwIfNoEntry: false }))
+    throw new Error("worker socket path already exists");
   let active: Socket | undefined;
   let input: ((data: Buffer) => void) | undefined;
   const server = createServer({ pauseOnConnect: true }, (socket) => {
@@ -64,11 +71,15 @@ export async function listenLocal(path: string, repaint: () => string) {
     if (input) socket.resume();
   });
   server.maxConnections = 2;
-  server.listen(path);
+  server.listen(alias);
   await once(server, "listening");
+  const original = lstatSync(alias, { bigint: true });
   try {
-    chmodSync(path, 0o600);
+    chmodSync(alias, 0o600);
+    linkSync(alias, owner);
+    linkSync(alias, path);
   } catch (error) {
+    removeSame(owner, original);
     server.close();
     throw error;
   }
@@ -88,6 +99,8 @@ export async function listenLocal(path: string, repaint: () => string) {
     write,
     close(): Promise<void> {
       input = undefined;
+      removeSame(path, original);
+      removeSame(owner, original);
       return new Promise((resolve) => {
         // Allow the final write to drain, but a stalled reader cannot keep us alive.
         const timer = setTimeout(() => active?.destroy(), 1000);

@@ -110,6 +110,7 @@ public sealed partial class PersistentWorker
             _started = true;
         }
         CheckPath(_path);
+        await SocketOwnership.RecoverAsync(_path, cancellationToken).ConfigureAwait(false);
         if (UnixFiles.Look(_path).Error != UnixFiles.NotFound) throw new IOException("worker socket path already exists");
         using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try { listener.Bind(new OwnedAddress(_path)); }
@@ -118,11 +119,13 @@ public sealed partial class PersistentWorker
             throw new IOException($"worker socket bind failed ({error.NativeErrorCode})", error);
         }
         var entry = UnixFiles.Look(_path).Found;
+        string? marker = null;
         try
         {
             if (!entry.IsSocket || entry.User != UnixFiles.User) throw new IOException("cannot verify worker socket");
             File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             listener.Listen(4);
+            marker = SocketOwnership.Track(_path);
             await using var program = SpawnedTerminal.Start(_command);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var local = AcceptAsync(listener, program, stop.Token);
@@ -136,8 +139,8 @@ public sealed partial class PersistentWorker
         }
         finally
         {
-            var current = UnixFiles.Look(_path).Found;
-            if (current.IsSocket && current.User == UnixFiles.User && current.Inode == entry.Inode) File.Delete(_path);
+            SocketOwnership.RemoveSame(_path, entry);
+            if (marker is not null) SocketOwnership.RemoveSame(marker, entry);
             _typing.Dispose();
         }
     }

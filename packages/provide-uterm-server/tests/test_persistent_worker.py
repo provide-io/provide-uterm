@@ -84,3 +84,28 @@ def test_server_and_token_limits() -> None:
             with pytest.raises(ValueError):
                 PersistentWorker("demo", path, ["cat"], server="wss://example.org", token=token)
         PersistentWorker("demo", path, ["cat"], server="wss://example.org", token="x" * 8192)
+
+
+@pytest.mark.asyncio
+async def test_socket_generation() -> None:
+    import socket
+
+    from provide.uterm._worker_socket import owner_path, recover
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "w"
+        owner = owner_path(path)
+        marker = path.with_name(f"w.uterm-v1-2147483647-{'a' * 32}")
+        with socket.socket(socket.AF_UNIX) as live:
+            live.bind(os.fspath(path))
+            live.listen(2)
+            path.chmod(0o600)
+            recover(path)
+            owner.hardlink_to(path)
+            recover(path)
+            assert owner.samefile(path)
+            owner.rename(marker)
+            recover(path)
+            assert marker.samefile(path)
+        await PersistentWorker("replacement", path, ["/usr/bin/true"]).run()
+        assert not path.exists() and not marker.exists()

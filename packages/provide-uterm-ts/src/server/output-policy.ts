@@ -5,6 +5,7 @@
 
 /** What is hidden from whom in what a terminal shows. */
 
+import { createHash } from "node:crypto";
 import type { BrowserRole, OutputRules } from "../hub/index.ts";
 import { defaultRedactionRules, type RedactionRule } from "../redaction/index.ts";
 import type { RoleHolder } from "./policy-role.ts";
@@ -97,20 +98,44 @@ export function configuredOutputPolicy(
     egressProxyUrl: security.egress_proxy_url ?? undefined,
     now,
   });
+  type Decision = { result: Promise<readonly RedactionRule[]>; expires: number };
+  const answers = new Map<string, Decision>();
   return async ({ workerId, role }) => {
-    try {
-      const answer = await webhook.ask({
-        action: "get_redaction_rules",
-        worker_id: workerId,
-        role,
-        client_id: null,
-        tenant_id: null,
-        session_tenant_id: null,
-        metadata: null,
-      });
-      return outputRules(answer?.rules);
-    } catch {
-      return defaultRedactionRules();
+    const question = {
+      action: "get_redaction_rules",
+      worker_id: workerId,
+      role,
+      client_id: null,
+      tenant_id: null,
+      session_tenant_id: null,
+      metadata: null,
+    };
+    const key = createHash("sha256").update(JSON.stringify(question)).digest("hex");
+    const cached = answers.get(key);
+    if (cached && cached.expires > performance.now()) return (await cached.result).map((rule) => ({ ...rule }));
+    answers.delete(key);
+    if (answers.size >= 256) {
+      for (const [id, entry] of answers) {
+        if (Number.isFinite(entry.expires)) {
+          answers.delete(id);
+          break;
+        }
+      }
+      if (answers.size >= 256) return defaultRedactionRules();
     }
+    // Set the deadline only after the answer arrives. Concurrent readers
+    // of the very same question share the pending promise.
+    const entry: Decision = {
+      expires: Number.POSITIVE_INFINITY,
+      result: webhook
+        .ask(question)
+        .then((answer) => outputRules(answer?.rules))
+        .catch(() => defaultRedactionRules())
+        .finally(() => {
+          entry.expires = performance.now() + 1000;
+        }),
+    };
+    answers.set(key, entry);
+    return (await entry.result).map((rule) => ({ ...rule }));
   };
 }

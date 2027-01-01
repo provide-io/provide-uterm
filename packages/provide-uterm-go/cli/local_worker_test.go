@@ -79,9 +79,18 @@ func TestAttachLocalKeys(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		c, peer := net.Pipe()
 		output := make(chan string, 1)
-		go func() { data, _ := io.ReadAll(peer); output <- string(data); _ = peer.Close() }()
-		if err = attachTerminal(ctx, c, r, new(bytes.Buffer)); err != nil {
+		go func() {
+			_, _ = io.WriteString(peer, "ready")
+			data, _ := io.ReadAll(peer)
+			output <- string(data)
+			_ = peer.Close()
+		}()
+		var diagnostics bytes.Buffer
+		if err = attachTerminal(ctx, c, r, new(bytes.Buffer), &diagnostics); err != nil {
 			t.Fatal(err)
+		}
+		if diagnostics.Len() != 0 {
+			t.Fatalf("local detach diagnostic: %s", diagnostics.String())
 		}
 		if ctx.Err() != nil {
 			t.Fatal("detach timed out")

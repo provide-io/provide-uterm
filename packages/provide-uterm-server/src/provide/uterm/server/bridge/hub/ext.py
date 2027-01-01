@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import time
@@ -417,6 +418,31 @@ def output_rules(items: object) -> list[RedactionRule]:
 class WebhookOutputPolicyGate(_GovernanceWebhook):
     """Output policy gate that fetches redaction patterns from an external webhook."""
 
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, egress_proxy_url: str | None = None
+    ) -> None:
+        super().__init__(url, secret, timeout_s, egress_proxy_url=egress_proxy_url)
+        self._answers: dict[bytes, asyncio.Task[tuple[float, list[RedactionRule]]]] = {}
+
+    async def aclose(self) -> None:
+        pending = [task for task in self._answers.values() if not task.done()]
+        self._answers.clear()
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        await super().aclose()
+
+    async def _fetch(self, body: bytes) -> tuple[float, list[RedactionRule]]:
+        from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
+
+        try:
+            resp = await self._post(json.loads(body))
+            rules = output_rules(resp.json()["rules"]) if self._answered(resp) else default_rules()
+        except Exception:
+            rules = default_rules()
+        return time.monotonic() + 1.0, rules
+
     async def get_redaction_rules(self, context: PolicyContext) -> list[RedactionRule]:
         # Imported lazily: redaction_defaults imports RedactionRule from this
         # module, so a top-level import here would be circular.
@@ -432,16 +458,22 @@ class WebhookOutputPolicyGate(_GovernanceWebhook):
             "metadata": context.metadata,
         }
         try:
-            resp = await self._post(payload)
-            if self._answered(resp):
-                return output_rules(resp.json()["rules"])
-            # Fail CLOSED: a non-200 or unsigned webhook response must not
-            # silently disable redaction. Fall back to the built-in default ruleset
-            # so secrets keep getting redacted from terminal output.
+            body = _encode_webhook_payload(payload)
+        except (TypeError, ValueError, RecursionError):
             return default_rules()
-        except Exception:
-            # Fail CLOSED on any transport/egress error — same rationale.
-            return default_rules()
+        key = hashlib.sha256(body).digest()
+        # No await between lookup and insertion. A cancelled reader leaves
+        # its bounded, timed request available to the other waiters.
+        task = self._answers.get(key)
+        if task is None or task.cancelled() or (task.done() and task.result()[0] <= time.monotonic()):
+            if task is None and len(self._answers) >= 256:
+                victim = next((k for k, t in self._answers.items() if t.done()), None)
+                if victim is None:
+                    return default_rules()
+                del self._answers[victim]
+            task = self._answers[key] = asyncio.create_task(self._fetch(body))
+        _, rules = await asyncio.shield(task)
+        return [rule.model_copy() for rule in rules]
 
 
 # Lazily-built singleton redactor for outbound governance webhook payloads.

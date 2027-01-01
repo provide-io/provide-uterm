@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { existsSync, lstatSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -73,6 +74,7 @@ it.skipIf(process.platform === "win32")(
       } else if (method === "eof") input.end();
       else await client.stop();
       expect(await client.code).toBe(0);
+      expect(client.said).toEqual([]);
       expect(raw).toEqual([true, false]);
       expect(input.listenerCount("data")).toBe(0);
     }
@@ -107,3 +109,27 @@ it.skipIf(process.platform === "win32")(
     expect(check).toThrow();
   },
 );
+
+it.skipIf(process.platform === "win32").each([
+  ["", 1, "worker is busy or unavailable"],
+  ["ready", 0, "worker disconnected (program ended or viewer fell behind)"],
+] as const)("distinguishes worker EOF after %j from local detach", async (data, code, message) => {
+  const root = mkdtempSync(join(tmpdir(), "at-"));
+  const path = join(root, "s");
+  const server = createServer((socket) => socket.end(data));
+  try {
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(path, () => resolve()));
+    chmodSync(path, 0o600);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    if (!data) input.end("pending");
+    const client = startCommand(["attach", "--socket", path], {}, { input, output } as unknown as Console);
+    expect(await client.code).toBe(code);
+    expect(client.said).toEqual([expect.stringContaining(message)]);
+    expect(output.read()?.toString() ?? "").toBe(data);
+    if (!data) expect(input.read()?.toString()).toBe("pending");
+  } finally {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

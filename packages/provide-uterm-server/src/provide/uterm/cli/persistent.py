@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 import stat
 import sys
 from pathlib import Path
@@ -15,6 +16,32 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import argparse
+
+    from provide.uterm.persistent_worker import PersistentWorker
+
+
+async def _serve(program: PersistentWorker) -> None:
+    """Cancel the CLI worker on SIGTERM so the PTY and private socket are released."""
+    loop = asyncio.get_running_loop()
+    previous = signal.getsignal(signal.SIGTERM)
+    task = asyncio.create_task(program.run())
+    terminated = False
+
+    def terminate() -> None:
+        nonlocal terminated
+        if not terminated:
+            terminated = True
+            task.cancel()
+
+    loop.add_signal_handler(signal.SIGTERM, terminate)
+    try:
+        await task
+    except asyncio.CancelledError:
+        if not terminated:
+            raise
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _worker(args: argparse.Namespace) -> None:
@@ -33,7 +60,7 @@ def _worker(args: argparse.Namespace) -> None:
             token = (data[:-2] if data.endswith(b"\r\n") else data.removesuffix(b"\n")).decode("ascii")
         command = args.cmd
         program = PersistentWorker(args.id, Path(args.socket), command, server=args.server, token=token)
-        asyncio.run(program.run())
+        asyncio.run(_serve(program))
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
 
@@ -62,13 +89,19 @@ async def _local(path: Path) -> None:
 
         try:
             while True:
-                loop.add_reader(fd, readable)
-                await ready.wait()
-                ready.clear()
+                try:
+                    loop.add_reader(fd, readable)
+                except PermissionError:
+                    # epoll cannot monitor regular files or /dev/null.
+                    pass
+                else:
+                    await ready.wait()
+                    ready.clear()
                 data = os.read(fd, 4096)
                 chunk, escape, _ = data.partition(b"\x1d")
-                writer.write(chunk)
-                await writer.drain()
+                if chunk:
+                    writer.write(chunk)
+                    await writer.drain()
                 if escape or not data:
                     return
         finally:
@@ -77,11 +110,19 @@ async def _local(path: Path) -> None:
     try:
         if sys.stdin.isatty():
             tty.start()
-        tasks = [asyncio.create_task(keys()), asyncio.create_task(output())]
+        # The first repaint confirms acceptance. A busy worker closes immediately.
+        first = await reader.read(8192)
+        if not first:
+            raise ConnectionError("worker is busy or unavailable")
+        await tty.write_local(first)
+        keyboard = asyncio.create_task(keys())
+        display = asyncio.create_task(output())
+        tasks = [keyboard, display]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 task.result()
+            disconnected = display in done and keyboard not in done
         finally:
             for task in tasks:
                 task.cancel()
@@ -89,6 +130,8 @@ async def _local(path: Path) -> None:
     finally:
         writer.close()
         tty.close()
+    if disconnected:
+        print("worker disconnected (program ended or viewer fell behind)", file=sys.stderr)
 
 
 def _attach(args: argparse.Namespace) -> None:

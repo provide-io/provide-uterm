@@ -46,6 +46,9 @@ var (
 )
 
 func listen(path string) (*net.UnixListener, func(), error) {
+	if err := recoverSocket(path); err != nil {
+		return nil, nil, err
+	}
 	// The parent is already private. bind atomically rejects an occupied path.
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
@@ -57,13 +60,17 @@ func listen(path string) (*net.UnixListener, func(), error) {
 		_ = listener.Close()
 		return nil, nil, errors.New("worker: cannot identify local socket")
 	}
+	marker := ownerPath(path)
 	cleanup := func() {
 		_ = listener.Close()
-		if current, e := os.Lstat(path); e == nil && os.SameFile(original, current) {
-			_ = os.Remove(path)
-		}
+		removeSame(path, original)
+		removeSame(marker, original)
 	}
 	if err = chmodSocket(path, 0600); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	if err = linkOwner(path, marker); err != nil {
 		cleanup()
 		return nil, nil, err
 	}

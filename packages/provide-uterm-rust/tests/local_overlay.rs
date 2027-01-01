@@ -47,10 +47,10 @@ fn local_only() -> Result<(), Box<dyn std::error::Error>> {
             };
             assert_eq!(event, expected, "{}", case.name);
         }
-        assert!(overlay.draw().is_empty());
+        assert_eq!(overlay.draw(), "");
         assert_eq!(overlay.feed(b"y"), OverlayEvent::Cancelled);
         assert_eq!(overlay.restore(&spec.repaint), spec.repaint);
-        assert!(overlay.restore("stale").is_empty());
+        assert_eq!(overlay.restore("stale"), "");
     }
     Ok(())
 }

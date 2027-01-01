@@ -291,3 +291,51 @@ func TestWorkerResize(t *testing.T) {
 		t.Fatal("ignored resize error")
 	}
 }
+
+func TestWorkerSocketOwnership(t *testing.T) {
+	path := socket(t)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.SetUnlinkOnClose(false)
+	defer func() { _ = ln.Close() }()
+	if err = os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	collide := func() {
+		t.Helper()
+		if _, cleanup, e := listen(path); e == nil {
+			cleanup()
+			t.Fatal("overwrote another socket")
+		}
+	}
+	collide()
+	marker := path + ".uterm-v1-2147483647-" + strings.Repeat("a", 32)
+	if err = os.Link(path, marker); err != nil {
+		t.Fatal(err)
+	}
+	collide() // marker, but still accepting connections
+	_ = ln.Close()
+	live := ownerPath(path)
+	if err = os.Rename(marker, live); err != nil {
+		t.Fatal(err)
+	}
+	collide() // owner PID still present
+	if err = os.Rename(live, marker); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Link(path, path+".u"); err != nil {
+		t.Fatal(err)
+	}
+	_, cleanup, err := listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup()
+	for _, name := range []string{path, path + ".u", marker} {
+		if _, err := os.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("left worker socket")
+		}
+	}
+}

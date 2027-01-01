@@ -5,10 +5,16 @@
 //! `WebhookPolicyGate` and `WebhookFanOutPolicyGate` in
 //! `provide.uterm.server.bridge.hub.ext`.
 
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use tokio::sync::OnceCell;
+use tokio::time::Instant;
 
 use super::object;
 use super::outbound::{signed_headers, timeout_from, HttpClient, WebhookError};
@@ -53,7 +59,11 @@ impl Oracle {
     }
 
     pub(super) async fn ask(&self, question: &Value) -> Result<Map<String, Value>, WebhookError> {
-        let body = dumps(question, &DumpsOptions::COMPACT).into_bytes();
+        self.ask_encoded(dumps(question, &DumpsOptions::COMPACT).into_bytes())
+            .await
+    }
+
+    async fn ask_encoded(&self, body: Vec<u8>) -> Result<Map<String, Value>, WebhookError> {
         let headers = signed_headers(self.secret.as_ref(), &body, &self.clock)?;
         let reply = self.http.post(&self.url, headers, body).await?;
         if reply.status != HTTP_OK {
@@ -78,7 +88,52 @@ impl Oracle {
 /// here both questions, which go to one address, may be answered alike.
 ///
 /// Credentials are removed from the text before it is sent.
-pub struct WebhookPolicyGate(Oracle);
+pub struct WebhookPolicyGate(Oracle, OutputMemo);
+
+type RulesCell = Arc<OnceCell<(Instant, Vec<RedactionRule>)>>;
+
+#[derive(Default)]
+struct OutputMemo(Mutex<HashMap<[u8; 32], RulesCell>>);
+
+impl OutputMemo {
+    // A pending decision remains pinned, so another reader joins it. Cancellation
+    // leaves an empty cell, which can either be retried or evicted.
+    fn slot(&self, key: [u8; 32]) -> Option<RulesCell> {
+        const LIMIT: usize = 256;
+        let mut answers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(cell) = answers.get(&key) {
+            if cell.get().is_none_or(|(until, _)| Instant::now() < *until) {
+                return Some(Arc::clone(cell));
+            }
+            answers.remove(&key);
+        }
+        if answers.len() >= LIMIT {
+            let victim = answers
+                .iter()
+                .filter(|(_, cell)| cell.get().is_some() || Arc::strong_count(cell) == 1)
+                .min_by_key(|(_, cell)| cell.get().map(|(until, _)| *until))
+                .map(|(key, _)| *key)?;
+            answers.remove(&victim);
+        }
+        Some(Arc::clone(answers.entry(key).or_default()))
+    }
+
+    async fn lookup<F>(&self, body: Vec<u8>, fetch: impl FnOnce(Vec<u8>) -> F) -> Vec<RedactionRule>
+    where
+        F: std::future::Future<Output = Vec<RedactionRule>>,
+    {
+        let Some(cell) = self.slot(Sha256::digest(&body).into()) else {
+            return default_rules();
+        };
+        let (_, rules) = cell
+            .get_or_init(|| async {
+                let rules = fetch(body).await;
+                (Instant::now() + Duration::from_secs(1), rules)
+            })
+            .await;
+        rules.clone()
+    }
+}
 
 impl fmt::Debug for WebhookPolicyGate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -97,7 +152,10 @@ impl WebhookPolicyGate {
         egress: Egress,
         clock: SharedClock,
     ) -> Self {
-        Self(Oracle::new(url.into(), secret, timeout_s, egress, clock))
+        Self(
+            Oracle::new(url.into(), secret, timeout_s, egress, clock),
+            OutputMemo::default(),
+        )
     }
 
     async fn decide(&self, question: &Value) -> PolicyDecision {
@@ -206,14 +264,19 @@ impl crate::hub::OutputPolicyGate for WebhookPolicyGate {
             "action": "get_redaction_rules",
             "metadata": context.metadata,
         });
+        let body = dumps(&question, &DumpsOptions::COMPACT).into_bytes();
         Ok(self
-            .0
-            .ask(&question)
-            .await
-            .ok()
-            .as_ref()
-            .and_then(output_rules)
-            .unwrap_or_else(default_rules))
+            .1
+            .lookup(body, |body| async move {
+                self.0
+                    .ask_encoded(body)
+                    .await
+                    .ok()
+                    .as_ref()
+                    .and_then(output_rules)
+                    .unwrap_or_else(default_rules)
+            })
+            .await)
     }
 }
 
@@ -242,6 +305,34 @@ impl FanOutPolicyGate for WebhookPolicyGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn output_policy_memo() {
+        let memo = OutputMemo::default();
+        let calls = std::cell::Cell::new(0);
+        let fetch = |_: Vec<u8>| async {
+            calls.set(calls.get() + 1);
+            tokio::task::yield_now().await;
+            default_rules()
+        };
+        let (a, b) = tokio::join!(memo.lookup(vec![1], fetch), memo.lookup(vec![1], fetch));
+        assert_eq!(a, b);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(memo.lookup(vec![1], fetch).await, a);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(memo.lookup(vec![2], fetch).await, a);
+        assert_eq!(calls.get(), 2);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(memo.lookup(vec![1], fetch).await, a);
+        assert_eq!(calls.get(), 3);
+        for key in 0_u16..300 {
+            let _ = memo.slot(Sha256::digest(key.to_be_bytes()).into());
+        }
+        assert_eq!(
+            memo.0.lock().unwrap_or_else(PoisonError::into_inner).len(),
+            256
+        );
+    }
 
     #[test]
     fn output_policy_corpus() -> Result<(), Box<dyn std::error::Error>> {

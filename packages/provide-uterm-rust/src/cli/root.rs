@@ -143,7 +143,7 @@ async fn dispatch(
         #[cfg(unix)]
         Command::Worker(args) => super::persistent::worker(args, shutdown.clone()).await,
         #[cfg(unix)]
-        Command::Attach(args) => super::persistent::local(args, shutdown.clone()).await,
+        Command::Attach(args) => super::persistent::local(args, console, shutdown.clone()).await,
         Command::Open(args) => open_browser::run_open(args, console).await,
     }
 }

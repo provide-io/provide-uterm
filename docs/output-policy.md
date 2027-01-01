@@ -35,6 +35,12 @@ Return HTTP 200 with the complete set of rules to use. For example, this answer 
 - Send up to 32 rules. Each pattern contains 1–256 ASCII characters. Use letters, digits, spaces, `_`, `:`, `@`, `/`, `=`, `-`, escaped dot, `\d`, `\w`, `\s`, `[0-9]` or `[A-Za-z0-9]`. Only the final element can take `+`. Use explicit classes for consistent ASCII matching across runtimes. Unicode membership in shorthand classes varies by regular-expression engine.
 - A replacement is 1–64 printable ASCII characters. Omitting it uses `[REDACTED]`.
 
+## How often the server asks
+
+Each hosted webhook gate caches up to 256 decisions, including pending requests. It keys them by the complete serialized output question, so differences in any field sent to the webhook separate the decisions. Identical concurrent requests share a single lookup. Successful answers and fallback rules both expire one second after the lookup completes. A busy terminal therefore avoids waiting on the same slow endpoint for each frame, and policy changes can take up to one second to appear. If all slots are occupied by pending requests, a new question uses built-in rules instead of starting another request.
+
+Live broadcast can already group viewers by role and prepare one payload for that role. Node's question contains only worker and role information about the reader. Treat broadcast decisions as role-level decisions. Do not use a webhook as a per-person authorization boundary. The cache is local to one gate and does not affect input approval.
+
 ## Limits
 
 Redaction is a best-effort filter on text the hub presents to a reader. A credential split across writes, wrapped in terminal controls or outside the configured patterns can remain visible. Do not rely on this setting to protect stored data, the program's own output or an attachment connected directly to its local socket. Review [recording and screen retention](operations/recording-data-handling.md) separately. Cloudflare Worker deployments have their own configuration.

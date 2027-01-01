@@ -29,7 +29,7 @@ func openWorkerToken(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 }
 
-func attachTerminal(ctx context.Context, c net.Conn, in io.Reader, out io.Writer) (err error) {
+func attachTerminal(ctx context.Context, c net.Conn, in io.Reader, out, diagnostics io.Writer) (err error) {
 	file, ok := in.(*os.File)
 	if !ok {
 		return errors.New("attach: expected a terminal or file descriptor for stdin")
@@ -46,13 +46,27 @@ func attachTerminal(ctx context.Context, c net.Conn, in io.Reader, out io.Writer
 	defer cancel()
 	closeSocket := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer closeSocket()
+	// A busy worker closes before the repaint. Leave any pending input alone.
+	if _, err = io.CopyN(out, c, 1); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, io.EOF) {
+			return errors.New("worker is busy or unavailable")
+		}
+		return err
+	}
 	output := make(chan error, 1)
 	go func() {
 		_, e := io.Copy(out, c)
+		if e == nil && ctx.Err() == nil {
+			_, _ = io.WriteString(diagnostics, "worker disconnected (program ended or viewer fell behind)\n")
+		}
 		output <- e
 		cancel()
 	}()
 	err = copyLocalKeys(ctx, c, fd)
+	cancel()
 	_ = c.Close()
 	return errors.Join(detachResult(err), detachResult(<-output))
 }

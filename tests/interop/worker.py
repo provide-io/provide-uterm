@@ -122,6 +122,8 @@ async def local_client(cli: list[str], socket: Path, *, first: bool) -> None:
         repaint = await client.stdout.readuntil(b"READY" if first else "VIEW AB λ".encode())
         assert b"\x1b[2J" in repaint
         if first:
+            async with launch([*cli, "attach", "--socket", str(socket)], interactive=True) as busy:
+                assert await asyncio.wait_for(busy.wait(), 8) != 0, "duplicate attach reported success"
             client.stdin.write(b"A")
             await client.stdout.readuntil("VIEW A λ".encode())
             client.stdin.write(b"\x1dZ")
@@ -204,6 +206,39 @@ async def scenario(worker: list[str], client: list[str], directory: Path) -> Non
             assert not socket.exists(), "socket left behind after child exit"
 
 
+async def token_contract(cli: list[str], directory: Path) -> None:
+    token = directory / "token"
+    socket = directory / "worker"
+    marker = directory / "started"
+    token.touch(mode=0o600)
+    async with serve(lambda ws: ws.wait_closed(), "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        for ending in (b"", b"\n", b"\r\n", b"\r", b"\n\n", b"\r\n\n"):
+            token.write_bytes(BEARER.encode() + ending)
+            argv = [
+                *cli,
+                "worker",
+                "--socket",
+                str(socket),
+                "--id",
+                WORKER_ID,
+                "--server",
+                f"http://127.0.0.1:{port}",
+                "--token-file",
+                str(token),
+                "--",
+                sys.executable,
+                "-IBc",
+                "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()",
+                str(marker),
+            ]
+            async with launch(argv) as proc:
+                code = await asyncio.wait_for(proc.wait(), 15)
+            valid = ending in (b"", b"\n", b"\r\n")
+            assert (code == 0) == valid and marker.exists() == valid, (cli, ending, code)
+            marker.unlink(missing_ok=True)
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", action="append", nargs=2, metavar=("NAME", "COMMAND"), required=True)
@@ -213,6 +248,9 @@ async def main() -> None:
     if len(ports) != len(args.cli) or not all(ports.values()):
         parser.error("use distinct port names and nonempty commands")
     for name, worker in ports.items():
+        with tempfile.TemporaryDirectory(prefix="wc-") as directory:
+            await token_contract(worker, Path(directory))
+        print(f"PASS token endings for {name}", flush=True)
         for other, client in ports.items():
             if not args.matrix and name != other:
                 continue

@@ -26,10 +26,18 @@ You should see the current screen, including the greeting. Type `exit` to
 end the shell. Its worker exits and removes the socket. EOF on the attaching
 client detaches it. A second simultaneous local attachment is refused.
 
+Wait for the initial repaint before sending input. An attachment that closes
+before repainting exits with an error. Once connected, a viewer can disconnect
+when the program exits or when the viewer falls behind. Each worker bounds the
+output it queues for a local viewer so that a stalled terminal cannot stall
+the program or other viewers. If the worker is still running, attach again to
+see its current screen. Output that scrolled away during the gap is not replayed.
+
 The parent directory must be owned by the current user, with no group or
 other permissions. Neither the directory itself nor the socket may be a
 symlink. The worker creates a mode 0600 socket and refuses to replace an
-existing path. Treat access to that account as full access to the program.
+live socket or unrelated file. See [restart after a crash](#restart-after-a-crash)
+for stale sockets. Treat access to that account as full access to the program.
 
 ## Add a hub
 
@@ -86,8 +94,36 @@ python tests/interop/worker.py --matrix --cli rust /path/to/uterm \
 ```
 
 Each pairing starts a new PTY and a loopback protocol fixture. It checks the
-worker route, authorization header, input mode, private socket, detach key,
+worker route, authorization header, input mode, private socket, duplicate
+attachment refusal, detach key,
 screen after erasure, Unicode output, hub disconnect, snapshot after
-reconnection and cleanup. This checks worker-to-client combinations.
+reconnection and cleanup. Each worker also checks token files with no line
+ending, one LF or one CRLF, and rejects bare CR or multiple line endings.
 The hub here is a fixture. Hosted server interoperability has its own
 [live matrix](../conformance/live/README.md).
+
+## Restart after a crash
+
+Use a private runtime directory on a local Unix filesystem that supports
+hard links to sockets. The worker creates a mode 0600 socket and a hard link
+named `<socket>.uterm-v1-<pid>-<nonce>`. Node also reserves `<socket>.u` for
+its listener. Keep these names together. Keep the directory private until
+the worker has exited.
+
+After a crash, rerun the worker command with the same socket path. Any of
+the five ports can recover it. Recovery requires a matching ownership link,
+the original process ID to be absent, and a refused connection. One contender
+claims that generation by renaming the link, then rechecks the socket's
+identity before removing it. A successful restart starts a fresh program.
+
+If the old process ID was reused, the filesystem lacks socket hard links,
+or a crash interrupted startup before the worker recorded ownership, startup
+can fail. Use a fresh private directory and confirm through your supervisor
+that the old program has stopped. Leave unrelated files and sockets alone.
+A supervisor can remove a runtime directory dedicated to that worker after
+all its processes exit.
+
+[The lifecycle test](../tests/interop/worker_lifecycle.py) takes the same
+`--cli` arguments as the worker harness. Pass foreground executables directly.
+It stops only its own test workers, checks recovery after an abrupt exit,
+and verifies that normal termination leaves a replacement file intact.

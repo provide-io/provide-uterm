@@ -193,3 +193,54 @@ func TestWorkerLostProgram(t *testing.T) {
 		t.Fatal("input after program exit did not detach")
 	}
 }
+
+func TestWorkerRecoveryFailures(t *testing.T) {
+	defer func() {
+		openOwnerDir = os.Open
+		dialOwner = net.DialTimeout
+		claimOwner = os.Rename
+		linkOwner = os.Link
+	}()
+	path := socket(t)
+	linkOwner = func(string, string) error { return unix.ENOTSUP }
+	if _, _, err := listen(path); !errors.Is(err, unix.ENOTSUP) {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("left socket on setup failure")
+	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.SetUnlinkOnClose(false)
+	_ = ln.Close()
+	if err = os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	marker := path + ".uterm-v1-2147483647-0123456789abcdef0123456789abcdef"
+	if err = os.Link(path, marker); err != nil {
+		t.Fatal(err)
+	}
+	openOwnerDir = func(string) (*os.File, error) { return nil, unix.EACCES }
+	if _, _, err = listen(path); !errors.Is(err, unix.EACCES) {
+		t.Fatal(err)
+	}
+	openOwnerDir = func(string) (*os.File, error) { return os.Open(os.DevNull) }
+	if err = recoverSocket(path); err == nil {
+		t.Fatal("lost directory read failure")
+	}
+	openOwnerDir = os.Open
+	dialOwner = func(string, string, time.Duration) (net.Conn, error) { return nil, unix.ETIMEDOUT }
+	if err = recoverSocket(path); err != nil {
+		t.Fatal(err)
+	}
+	dialOwner = net.DialTimeout
+	claimOwner = func(string, string) error { return unix.ENOENT }
+	if err = recoverSocket(path); !errors.Is(err, unix.ENOENT) {
+		t.Fatal(err)
+	}
+	if _, err = os.Lstat(path); err != nil {
+		t.Fatal("removed socket without a claim")
+	}
+}
