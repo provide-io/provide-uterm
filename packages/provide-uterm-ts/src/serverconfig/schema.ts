@@ -500,7 +500,7 @@ export const ADMIN_ONLY_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ushell"
 export const HOST_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["pty", "pty_capture"]);
 
 /** The connector types every server has, whatever else is registered. */
-export const BUILTIN_CONNECTOR_TYPES: readonly string[] = ["shell", "ssh", "telnet", "ushell", "websocket"];
+export const BUILTIN_CONNECTOR_TYPES: readonly string[] = ["external", "shell", "ssh", "telnet", "ushell", "websocket"];
 
 /**
  * The connector types registered so far.
@@ -591,6 +591,12 @@ function foldConnectorConfig(input: Record<string, unknown>): Record<string, unk
  * handed a value its own field refused.
  */
 const SECTION_RULES: Readonly<Record<string, (input: Record<string, unknown>) => void>> = {
+  SessionDefinition: (data) => {
+    if (data.connector_type === "external") {
+      const problem = externalComplaint(data.session_id as string, data.connector_config as Record<string, unknown>);
+      if (problem) throw new Error(problem);
+    }
+  },
   AuthConfig: validateAuthConfig,
   GatewayConfig: validateGatewayConfig,
   AuditConfig: validateAuditConfig,
@@ -721,13 +727,16 @@ export function validateSection(section: string, input: Record<string, unknown>)
  * @throws {Error} When there is no such section.
  */
 export function coerceSection(section: string, input: Record<string, unknown>): Record<string, unknown> {
-  return checkFields(
+  const { values } = checkFields(
     fieldsOf(section),
     SECTION_PRE[section]?.(input) ?? input,
     FIELD_RULES[section] ?? {},
     FIELD_TRANSFORMS[section] ?? {},
     BEFORE_RULES[section] ?? {},
-  ).values;
+  );
+  if (section === "SessionDefinition" && values.connector_type === "external")
+    Object.assign(values, { auto_start: false, input_mode: "hijack" });
+  return values;
 }
 
 /** Everything wrong with a whole document, said in terms of where it is. */
@@ -758,4 +767,10 @@ function sectionErrors(spec: ModelSpec, value: unknown, prefix: (string | number
     return [{ type: "model_type", loc: prefix, msg: `Input should be a valid dictionary or instance of ${spec.name}` }];
   }
   return validateSection(spec.name, value).map((error) => ({ ...error, loc: [...prefix, ...error.loc] }));
+}
+
+/** External workers own their program. Only the portable session ID selects one. */
+export function externalComplaint(id: string, config: Readonly<Record<string, unknown>>): string | undefined {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) return "invalid external session id";
+  return Object.keys(config).length ? "external sessions do not accept connector_config" : undefined;
 }

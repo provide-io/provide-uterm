@@ -36,7 +36,7 @@ const (
 
 // ServerBuiltinConnectorTypes mirrors SERVER_BUILTIN_CONNECTOR_TYPES.
 var ServerBuiltinConnectorTypes = map[string]struct{}{
-	"shell": {}, "ssh": {}, "telnet": {}, "websocket": {}, "ushell": {},
+	"external": {}, "shell": {}, "ssh": {}, "telnet": {}, "websocket": {}, "ushell": {},
 }
 
 // AdminOnlyConnectorTypes are the kinds of session whose commands work with the

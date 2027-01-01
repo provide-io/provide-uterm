@@ -1,0 +1,63 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Configured external workers follow hub presence and never spawn a connector."""
+
+from __future__ import annotations
+
+from time import time
+from unittest.mock import AsyncMock
+
+import pytest
+
+from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.routes.rest_workerctl import _set_input_mode
+from provide.uterm.server.models import RecordingConfig, SessionDefinition
+from provide.uterm.server.registry import SessionRegistry, SessionValidationError
+
+
+@pytest.mark.asyncio
+async def test_external_worker_session() -> None:
+    hub = TermHub()
+    registry = SessionRegistry([], hub=hub, public_base_url="http://localhost", recording=RecordingConfig())
+    opts = {"connector_type": "external", "auto_start": True, "input_mode": "open"}
+    for invalid in (
+        {"session_id": "_bad"},
+        {"session_id": "a" * 65},
+        {"session_id": "test", "connector_config": {"a": 1}},
+    ):
+        with pytest.raises(SessionValidationError, match="external"):
+            await registry.create_session({**opts, **invalid})
+    status = await registry.create_session({"session_id": "worker-1", **opts})
+    assert not status.connected and not status.auto_start
+    assert status.lifecycle_state == "stopped" and status.input_mode == "hijack"
+    assert not (await registry.start_session("worker-1")).connected
+    ws = AsyncMock()
+    await hub.register_worker("worker-1", ws)
+    await hub.set_worker_hello("worker-1", "open")
+    state = hub.registry.get("worker-1")
+    assert state is not None and state.input_mode == "hijack"
+    for action in (registry.start_session, registry.stop_session, registry.restart_session):
+        status = await action("worker-1")
+        assert status.connected and status.lifecycle_state == "running"
+    assert (await registry.set_mode("worker-1", "open")).input_mode == "hijack"
+    updated = await registry.update_session("worker-1", {"input_mode": "open", "auto_start": True})
+    assert not updated.auto_start and updated.input_mode == "hijack"
+    with pytest.raises(SessionValidationError, match="external"):
+        await registry.update_session("worker-1", {"connector_config": {"cmd": "test"}})
+    result = await _set_input_mode(hub, "worker-1", "open")
+    assert result["input_mode"] == "hijack"
+    acquired, _ = await hub.try_acquire_rest_hijack(
+        "worker-1", owner="alice", lease_s=30, hijack_id="lease", now=time()
+    )
+    assert acquired
+    await hub.deregister_worker("worker-1", ws)
+    assert not (await registry.get_session("worker-1")).connected
+
+
+def test_external_config() -> None:
+    session = SessionDefinition(session_id="A" * 64, connector_type="external")
+    assert not session.auto_start and session.input_mode == "hijack"
+    with pytest.raises(ValueError, match="external"):
+        SessionDefinition.model_validate({"session_id": "shell", "connector_type": "external", "cmd": "test"})

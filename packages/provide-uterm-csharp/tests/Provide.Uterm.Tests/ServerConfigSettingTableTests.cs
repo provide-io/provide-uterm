@@ -318,7 +318,7 @@ public sealed class ServerConfigSettingTableTests
     [InlineData("[[sessions]]\nsession_id = \" \"", "session_id is required for each [[sessions]] entry")]
     [InlineData(
         "[[sessions]]\nsession_id = \"s1\"\nconnector_type = \"serial\"",
-        "invalid connector_type for 's1': 'serial' \u2014 must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']")]
+        "invalid connector_type for 's1': 'serial' \u2014 must be one of ['external', 'pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']")]
     [InlineData("nonsense = 1\n[server]\nhsot = 1", "nonsense: Extra inputs are not permitted")]
     [InlineData("max_workers = 0\n[server]\nhsot = 1", "server.hsot: Extra inputs are not permitted")]
     [InlineData("[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \" \"", "control_plane.database_url is required when control_plane.backend='sqlite'")]

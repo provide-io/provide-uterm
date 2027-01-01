@@ -52,6 +52,14 @@ def is_session_id_text(value: str) -> bool:
     return re.fullmatch(r"[\w\-]+", value) is not None and all(category(char) != "No" for char in value)
 
 
+def validate_external(session_id: str, connector_config: object) -> None:
+    """The worker owns its process. Only a portable worker id identifies it."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", session_id):
+        raise ValueError("invalid external session id")
+    if connector_config:
+        raise ValueError("external sessions do not accept connector_config")
+
+
 class SessionDefinition(ServerBaseModel):
     """Config-backed definition for a named hosted terminal session."""
 
@@ -103,6 +111,14 @@ class SessionDefinition(ServerBaseModel):
             connector_config[key] = data.pop(key)
         data["connector_config"] = connector_config
         return data
+
+    @model_validator(mode="after")
+    def _external_session(self) -> SessionDefinition:
+        if self.connector_type == "external":
+            validate_external(self.session_id, self.connector_config)
+            self.auto_start = False
+            self.input_mode = "hijack"
+        return self
 
     @field_validator("session_id")
     @classmethod

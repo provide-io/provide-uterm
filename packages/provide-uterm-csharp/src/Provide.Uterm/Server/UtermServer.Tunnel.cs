@@ -517,6 +517,7 @@ public sealed partial class UtermServer
             if (msg.GetValueOrDefault("input_mode", InputModes.Open) is InputModes.Hijack or InputModes.Open)
             {
                 var mode = (string)msg.GetValueOrDefault("input_mode", InputModes.Open)!;
+                if (ExternalSession(workerId)) mode = "hijack";
                 var (current, applied) = _deps.Hub.Conn.SetWorkerHelloFrame(workerId, worker, mode);
                 if (applied) await _deps.Hub.Conn.BroadcastHijackStateAsync(workerId, cancellationToken).ConfigureAwait(false);
                 return current;

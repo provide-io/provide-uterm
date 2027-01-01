@@ -48,6 +48,9 @@ async def _set_input_mode(hub: TermHub, worker_id: str, input_mode: str) -> Any:
     Kept out of the decorated route so mutmut, which skips decorated
     functions, can mutate it (see docs/engineering/mutmut-survivors-triage.md Wave 9).
     """
+    external = getattr(hub, "external_worker", None)
+    if input_mode == "open" and external is not None and external(worker_id):
+        input_mode = "hijack"
     # input_mode is validated by Pydantic to be "hijack" or "open" via the
     # regex pattern on InputModeRequest, so the cast is sound.
     ok, err = await hub.set_input_mode(worker_id, input_mode)  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]

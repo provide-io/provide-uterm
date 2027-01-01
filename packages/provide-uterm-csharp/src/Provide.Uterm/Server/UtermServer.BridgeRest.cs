@@ -450,6 +450,7 @@ public sealed partial class UtermServer
         if (unreadable is not null) return unreadable;
         var mode = Str(body, "input_mode");
         if (mode is not (InputModes.Open or InputModes.Hijack)) return DetailError(422, "input_mode must be 'open' or 'hijack'");
+        if (ExternalSession(workerId)) mode = InputModes.Hijack;
         var (ok, reason) = await _deps.Hub.Router.SetInputModeAsync(workerId, mode, ctx.RequestAborted).ConfigureAwait(false);
         if (!ok) return InputModeError(reason);
         return Results.Json(new { ok = true, worker_id = workerId, input_mode = mode }, JsonOpts);

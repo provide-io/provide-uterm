@@ -369,7 +369,17 @@ impl Inner {
     }
 
     fn status(&self, entry: &Entry) -> SessionStatus {
-        entry.status(self.recording.enabled_by_default)
+        let mut status = entry.status(self.recording.enabled_by_default);
+        if status.connector_type == "external" {
+            status.connected = self.parts.hub.has_worker_socket(&entry.id);
+            status.lifecycle_state = if status.connected {
+                crate::server::SessionLifecycle::Running
+            } else {
+                crate::server::SessionLifecycle::Stopped
+            };
+            status.recording_available = false;
+        }
+        status
     }
 
     /// A session that is not started, and what records and keeps it.
@@ -491,7 +501,9 @@ impl Inner {
         }
         drop(reservation);
         self.write_definition(&entry).await;
-        if auto_start {
+        if entry.definition().connector_type == "external" {
+            self.apply_mode(&entry, SessionInputMode::Hijack).await;
+        } else if auto_start {
             return self.start(&entry).await;
         }
         Ok(self.status(&entry))

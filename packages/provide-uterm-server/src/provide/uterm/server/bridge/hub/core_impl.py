@@ -651,6 +651,7 @@ class TermHub:
         self._on_hijack_changed = on_hijack_changed
         self._on_metric = on_metric
         self._resolve_browser_role = resolve_browser_role
+        self.external_worker: Callable[[str], bool] | None = None
         self.on_worker_empty: WorkerEmptyCallback | None = on_worker_empty
         self._worker_token = worker_token
         # Without a token no worker is admitted, unless the caller asks for that.

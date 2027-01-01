@@ -195,6 +195,7 @@ export class SessionLifecycle {
     }
     // Kept from here on, though not written yet: a removal meanwhile ends it.
     const written = this.#options.captureState?.begin(definition);
+    if (definition.connector_type === "external") await this.#hub.setInputMode(sessionId, "hijack");
     if (definition.auto_start) {
       void this.#runtimes.start(sessionId);
     }
@@ -279,8 +280,9 @@ export class SessionLifecycle {
    * takes away whatever lease there is first, or its holder would go on
    * believing that nobody else types.
    */
-  async setMode(sessionId: string, mode: InputMode): Promise<SessionRuntimeStatus> {
-    this.#definition(sessionId);
+  async setMode(sessionId: string, requested: InputMode): Promise<SessionRuntimeStatus> {
+    const definition = this.#definition(sessionId);
+    const mode = definition.connector_type === "external" ? "hijack" : requested;
     if (mode === "open") {
       await this.#hub.forceReleaseHijack(sessionId);
     }

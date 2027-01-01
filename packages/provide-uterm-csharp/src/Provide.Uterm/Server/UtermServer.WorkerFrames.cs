@@ -208,6 +208,7 @@ public sealed partial class UtermServer
             return true;
         }
 
+        if (ExternalSession(workerId)) mode = InputModes.Hijack;
         var result = _deps.Hub.Conn.SetWorkerHelloFrame(workerId, worker, (string)mode, version);
         if (result.Applied)
         {

@@ -71,3 +71,16 @@ func TestSessionDefinitionCorpus(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalSessionDefinition(t *testing.T) {
+	if _, err := sessionFromMapping(map[string]any{"session_id": "_worker", "connector_type": "external"}, "sessions"); err == nil {
+		t.Fatal("accepted an invalid id")
+	}
+	sd, err := sessionFromMapping(map[string]any{"session_id": "worker", "connector_type": "external"}, "sessions")
+	if err != nil || sd.AutoStart || sd.InputMode != "hijack" {
+		t.Fatalf("configuration %+v %v", sd, err)
+	}
+	if _, err = sessionFromMapping(map[string]any{"session_id": "worker", "connector_type": "external", "cmd": "shell"}, "sessions"); err == nil {
+		t.Fatal("accepted a program")
+	}
+}

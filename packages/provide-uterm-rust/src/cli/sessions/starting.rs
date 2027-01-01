@@ -58,6 +58,9 @@ impl Inner {
         self: &Arc<Self>,
         entry: &Arc<Entry>,
     ) -> RegistryResult<SessionStatus> {
+        if entry.definition().connector_type == "external" {
+            return Ok(self.status(entry));
+        }
         if entry.with(|state| state.is_starting()) {
             return Ok(self.status(entry));
         }

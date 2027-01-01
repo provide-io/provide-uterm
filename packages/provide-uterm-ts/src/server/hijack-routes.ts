@@ -405,7 +405,7 @@ async function setWorkerInputMode(request: Request, workerId: string, hub: Sessi
       ? leaseError(404, WORKER_MODE_NO_WORKER_ERROR)
       : leaseError(409, WORKER_MODE_ACTIVE_HIJACK_ERROR);
   }
-  return Response.json({ ok: true, input_mode: mode, worker_id: workerId });
+  return Response.json({ ok: true, input_mode: result.effective ?? mode, worker_id: workerId });
 }
 
 /** The refusal a path's own grammar earns, or nothing when it is well-formed. */

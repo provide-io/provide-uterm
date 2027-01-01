@@ -301,6 +301,17 @@ impl Connection<'_> {
             log_warn("worker_hello_invalid_mode");
             return None;
         };
+        let mode = if self
+            .state
+            .registry
+            .definition(worker_id)
+            .await
+            .is_some_and(|d| d.connector_type == "external")
+        {
+            crate::bridge::InputMode::Hijack
+        } else {
+            mode
+        };
         match hub.set_worker_hello(worker_id, mode, Some(selected)).await {
             Ok(true) => hub.broadcast_hijack_state(worker_id).await,
             Ok(false) => {}

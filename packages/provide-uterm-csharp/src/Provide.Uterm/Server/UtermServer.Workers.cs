@@ -37,6 +37,9 @@ public sealed partial class UtermServer
         using var span = Provide.Telemetry.Tracing.GetTracer("provide.uterm.server").StartSpan("ActivateSession");
         span.SetAttribute("connector_type", def.ConnectorType);
 
+        if (def.ConnectorType == "external")
+            return _deps.Registry.TryGetStatus(sessionId, out var external) ? external : null;
+
         var made = HostedSessionFor(sessionId, def);
         var stands = _hosted.AddOrUpdate(sessionId, made, (_, before) => before.IsRunning ? before : made);
         if (stands == made) made.Start();

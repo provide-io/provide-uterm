@@ -1,5 +1,6 @@
 {
   "builtin_connector_types": [
+    "external",
     "shell",
     "ssh",
     "telnet",
@@ -1363,7 +1364,7 @@
           "loc": [
             "connector_type"
           ],
-          "msg": "Value error, invalid connector_type for 's': 'carrier-pigeon' — must be one of ['aaa-recorded', 'recorded-fake', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']"
+          "msg": "Value error, invalid connector_type for 's': 'carrier-pigeon' — must be one of ['aaa-recorded', 'external', 'recorded-fake', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']"
         }
       ]
     },
@@ -1385,7 +1386,7 @@
           "loc": [
             "connector_type"
           ],
-          "msg": "Value error, invalid connector_type for '<unknown>': 'carrier-pigeon' — must be one of ['aaa-recorded', 'recorded-fake', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']"
+          "msg": "Value error, invalid connector_type for '<unknown>': 'carrier-pigeon' — must be one of ['aaa-recorded', 'external', 'recorded-fake', 'shell', 'ssh', 'telnet', 'ushell', 'websocket']"
         }
       ]
     },

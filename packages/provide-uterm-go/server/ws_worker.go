@@ -237,6 +237,7 @@ func (s *Server) handleWorkerHello(ctx context.Context, wc *workerConn, workerID
 	}
 	mode, _ := msg["input_mode"].(string)
 	if mode == "hijack" || mode == "open" {
+		mode = s.workerInputMode(ctx, workerID, mode)
 		if applied, _ := s.deps.Hub.SetWorkerHello(ctx, workerID, mode, &selected); applied {
 			_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
 		}
@@ -268,4 +269,14 @@ func (s *Server) periodicHijackCleanup(ctx context.Context, workerID string) {
 // workerPresenceFrame builds a worker_connected / worker_disconnected frame map.
 func workerPresenceFrame(kind, workerID string, ts float64) map[string]any {
 	return map[string]any{"type": kind, "worker_id": workerID, "ts": ts}
+}
+
+// A configured external terminal only accepts input under a lease.
+func (s *Server) workerInputMode(ctx context.Context, id, mode string) string {
+	if mode == "open" && s.deps.Registry != nil {
+		if def, ok := s.deps.Registry.GetDefinition(ctx, id); ok && def.ConnectorType == "external" {
+			return "hijack"
+		}
+	}
+	return mode
 }

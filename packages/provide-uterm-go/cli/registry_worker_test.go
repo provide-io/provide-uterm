@@ -272,3 +272,41 @@ func TestClearRepaintsTheWorkerAfterTheConnectorClears(t *testing.T) {
 		t.Fatalf("connector actions = %q", got)
 	}
 }
+
+func TestExternalSession(t *testing.T) {
+	r, h := hubLinkedRegistry(t)
+	ctx := t.Context()
+	id := "worker-1"
+	for _, bad := range []string{"_who", strings.Repeat("w", 65)} {
+		if _, err := r.CreateSession(ctx, map[string]any{"session_id": bad, "connector_type": "external"}); err == nil {
+			t.Fatal("accepted invalid worker id")
+		}
+	}
+	st, err := r.CreateSession(ctx, map[string]any{"session_id": id, "connector_type": "external", "auto_start": true, "input_mode": "open"})
+	if err != nil || st.Connected || st.AutoStart || st.InputMode != "hijack" || st.LifecycleState != "stopped" {
+		t.Fatalf("new: %v %+v", err, st)
+	}
+	if _, err = h.RegisterWorker(ctx, id, stubWorkerWS{}); err != nil {
+		t.Fatal(err)
+	}
+	st, err = r.RestartSession(ctx, id)
+	if err != nil || !st.Connected || st.LifecycleState != "running" || r.entries[id].starting != nil {
+		t.Fatalf("restart: %v %+v", err, st)
+	}
+	st, err = r.SetMode(ctx, id, "open")
+	if err != nil || st.InputMode != "hijack" {
+		t.Fatal("lowered mode")
+	}
+	if _, err = r.UpdateSession(ctx, id, map[string]any{"connector_config": map[string]any{"cmd": "true"}}); err == nil {
+		t.Fatal("accepted connector")
+	}
+	data, err := r.AnalyzeSession(ctx, id)
+	if err != nil || data["connected"] != true {
+		t.Fatal("analysis failed")
+	}
+	_, _ = h.Conn.DisconnectWorker(ctx, id)
+	st, err = r.GetSession(ctx, id)
+	if err != nil || st.Connected || st.LifecycleState != "stopped" {
+		t.Fatal("still connected")
+	}
+}

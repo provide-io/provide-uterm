@@ -95,6 +95,11 @@ func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*serv
 		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
+	if e.def.ConnectorType == "external" {
+		st := r.snapshotStatus(e)
+		r.mu.Unlock()
+		return st, nil
+	}
 	old := takeRunning(e)
 	markStopped(e)
 	st := r.snapshotStatus(e)
@@ -208,6 +213,9 @@ func (r *SessionRegistryImpl) SetMode(ctx context.Context, id, mode string) (*se
 		r.mu.Unlock()
 		return nil, unknownInputMode(id, mode)
 	}
+	if e.def.ConnectorType == "external" {
+		mode = "hijack"
+	}
 	setModeLocked(e, mode)
 	flush := r.setDefinitionLocked(e)
 	st := r.snapshotStatus(e)
@@ -257,11 +265,12 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	if !ok {
 		return nil, server.ErrSessionNotFound
 	}
+	st := r.snapshotStatus(e)
 	out := map[string]any{
 		"session_id":     id,
-		"connected":      connectedLocked(e),
+		"connected":      st.Connected,
 		"connector_type": e.def.ConnectorType,
-		"lifecycle":      e.lifecycle,
+		"lifecycle":      st.LifecycleState,
 	}
 	if e.conn != nil {
 		out["analysis"] = e.conn.Analysis()

@@ -134,7 +134,9 @@ pub fn create_definition(
         return Err(RegistryError::Invalid(fault));
     }
     let kind = payload.get("connector_type").and_then(Value::as_str);
-    if let Some(kind) = kind.filter(|kind| !known.iter().any(|known| known == kind)) {
+    if let Some(kind) =
+        kind.filter(|kind| *kind != "external" && !known.iter().any(|known| known == kind))
+    {
         return Err(RegistryError::Invalid(format!(
             "connector_type must be one of [{}], got: {}",
             known

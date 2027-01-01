@@ -205,6 +205,7 @@ export class SessionRuntimes {
 
   constructor(registry: SessionRegistry, hub: SessionHub, options: SessionRuntimeOptions = {}) {
     this.#registry = registry;
+    registry.externalConnected = (id) => hub.registry.get(id)?.workerWs !== undefined;
     this.#hub = hub;
     this.#build = options.build ?? buildConnector;
     this.#now = options.now ?? (() => Date.now() / 1000);
@@ -322,6 +323,7 @@ export class SessionRuntimes {
    * @returns What settles once it is up, or its first attempt has failed.
    */
   start(sessionId: string): Promise<void> {
+    if (this.#registry.definition(sessionId)?.connector_type === "external") return Promise.resolve();
     const before = this.#running.get(sessionId);
     if (before !== undefined) {
       return before.abort.signal.aborted ? before.over.then(() => this.start(sessionId)) : before.tried;
@@ -545,6 +547,7 @@ export class SessionRuntimes {
    * @throws What failed first on the way down, once it is down.
    */
   async stop(sessionId: string): Promise<void> {
+    if (this.#registry.definition(sessionId)?.connector_type === "external") return;
     const running = this.#running.get(sessionId);
     if (running === undefined) {
       this.#registry.setState(sessionId, { lifecycle_state: "stopped", connected: false, stopped_at: this.#now() });

@@ -110,6 +110,8 @@ export function filterSessions(
 
 /** Every session a server was configured with, and the state each is in. */
 export class SessionRegistry {
+  /** A separately owned worker is running exactly while it is present in the hub. */
+  externalConnected?: (id: string) => boolean;
   readonly #definitions = new Map<string, SessionDefinition>();
   readonly #writes = new Map<string, Promise<void>>();
   readonly #states = new Map<string, SessionRuntimeState>();
@@ -174,6 +176,13 @@ export class SessionRegistry {
     }
     // Present for every definition, because both maps are filled together.
     const state = this.#states.get(sessionId) as SessionRuntimeState;
+    if (definition.connector_type === "external" && this.externalConnected?.(sessionId)) {
+      return sessionRuntimeStatus(
+        definition,
+        { ...state, lifecycle_state: "running", connected: true },
+        this.#recordingEnabledByDefault,
+      );
+    }
     return sessionRuntimeStatus(definition, state, this.#recordingEnabledByDefault);
   }
 

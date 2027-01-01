@@ -283,7 +283,7 @@ describe("the connector type", () => {
     // same connectors read the same complaint.
     setRegisteredConnectorTypes(["zzz-late", "aaa-early"]);
     expect(validateSection("SessionDefinition", { session_id: "s", connector_type: "nope" })[0]?.msg).toContain(
-      "['aaa-early', 'shell', 'ssh', 'telnet', 'ushell', 'websocket', 'zzz-late']",
+      "['aaa-early', 'external', 'shell', 'ssh', 'telnet', 'ushell', 'websocket', 'zzz-late']",
     );
   });
 

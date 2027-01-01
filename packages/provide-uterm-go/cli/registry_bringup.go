@@ -58,7 +58,7 @@ type bringUp struct {
 // startLocked begins to bring a session up, unless it runs or is coming up. Caller holds
 // r.mu. The end of ctx, a request's perhaps, does not end it.
 func (r *SessionRegistryImpl) startLocked(ctx context.Context, e *sessionEntry) {
-	if e.starting != nil || (e.conn != nil && e.conn.IsConnected()) {
+	if e.def.ConnectorType == "external" || e.starting != nil || (e.conn != nil && e.conn.IsConnected()) {
 		return
 	}
 	// Of a session that ended a moment ago, or whose bridge gave up.

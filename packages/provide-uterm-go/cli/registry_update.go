@@ -100,6 +100,9 @@ func updatedDefinition(def serverconfig.SessionDefinition, payload map[string]an
 		}
 		def.Visibility = visibility.(string)
 	}
+	if err := def.NormalizeExternal(); err != nil {
+		return def, refused("%s", err)
+	}
 	return def, nil
 }
 
