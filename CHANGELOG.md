@@ -6,8 +6,6 @@ All notable changes to provide-uterm are documented in this file.
 
 ## [0.7.0] — 2026-12-31
 
-Release candidate prepared on this date. Publication is pending.
-
 ### Added
 
 - Run `uterm doctor` for local setup checks. Use `--json` for automation in
@@ -36,6 +34,11 @@ Release candidate prepared on this date. Publication is pending.
   0.7.0 core, client and annotation packages.
 
 ### Fixed
+
+- Go TCP forwarding finishes processing received frames before registering the
+  next connection, preventing a late frame from reaching the next client.
+- All five servers recheck session access when a deadline passes during a
+  successful access decision.
 
 - Inspect keeps a paused request and unsent edits visible if a disconnected
   socket prevents sending an action. Retry manually after reconnecting.

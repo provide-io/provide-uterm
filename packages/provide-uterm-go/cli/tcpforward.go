@@ -36,15 +36,17 @@ type tcpForward struct {
 	mu    sync.Mutex
 	turn  *tcpTurn
 	open  map[net.Conn]struct{}
-	ended bool
+	begin chan *tcpTurn
+	done  chan struct{}
 }
 
 // tcpTurn is what the far end does to the connection whose turn it is.
 type tcpTurn struct {
-	conn net.Conn
-	over chan struct{}
-	once sync.Once
-	gone atomic.Bool // the near end takes nothing more
+	conn  net.Conn
+	ready chan struct{}
+	over  chan struct{}
+	once  sync.Once
+	gone  atomic.Bool // the near end takes nothing more
 
 	mu sync.Mutex
 	// patience ends the turn when the far end is silent for too long; nil for as long as
@@ -53,7 +55,10 @@ type tcpTurn struct {
 }
 
 func newTCPForward(send func(message []byte) error) *tcpForward {
-	return &tcpForward{send: send, linger: tcpLinger, writeTimeout: tcpWriteTimeout, open: map[net.Conn]struct{}{}}
+	return &tcpForward{
+		send: send, linger: tcpLinger, writeTimeout: tcpWriteTimeout,
+		open: map[net.Conn]struct{}{}, begin: make(chan *tcpTurn), done: make(chan struct{}),
+	}
 }
 
 func (t *tcpTurn) end() { t.once.Do(func() { close(t.over) }) }
@@ -71,15 +76,36 @@ func (t *tcpTurn) bePatient(limit time.Duration) {
 // with it.
 func (f *tcpForward) run(arrived <-chan []byte) {
 	defer f.end()
-	for message := range arrived {
-		f.take(message)
+	// Register each turn in the same loop that receives frames. A sender on
+	// arrived can resume before take runs, so serve must never install a new
+	// recipient between a receive and the corresponding take.
+	for {
+		select {
+		case message, ok := <-arrived:
+			if !ok {
+				return
+			}
+			f.take(message)
+		case turn := <-f.begin:
+			f.mu.Lock()
+			f.turn = turn
+			f.mu.Unlock()
+			close(turn.ready)
+		case <-f.done:
+			return
+		}
 	}
 }
 
 func (f *tcpForward) end() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ended = true
+	select {
+	case <-f.done:
+		return
+	default:
+		close(f.done)
+	}
 	if f.turn != nil {
 		f.turn.end()
 	}
@@ -129,13 +155,12 @@ func (f *tcpForward) serve(conn net.Conn) {
 	f.open[conn] = struct{}{}
 	f.mu.Unlock()
 	f.free.Lock()
-	turn := &tcpTurn{conn: conn, over: make(chan struct{})}
-	f.mu.Lock()
-	ended := f.ended
-	f.turn = turn
-	f.mu.Unlock()
-	if !ended {
+	turn := &tcpTurn{conn: conn, ready: make(chan struct{}), over: make(chan struct{})}
+	select {
+	case f.begin <- turn:
+		<-turn.ready
 		f.carry(turn)
+	case <-f.done:
 	}
 	f.mu.Lock()
 	f.turn = nil
