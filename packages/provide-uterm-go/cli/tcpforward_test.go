@@ -197,6 +197,9 @@ func TestAForwardWhoseTunnelTakesNothing(t *testing.T) {
 	for _, says := range []string{"a word", ""} {
 		ours, theirs := net.Pipe()
 		forward := newTCPForward(func([]byte) error { return errors.New("the tunnel is closed") })
+		inbox := make(chan []byte)
+		go forward.run(inbox)
+		t.Cleanup(func() { close(inbox) })
 		done := make(chan struct{})
 		go func() { forward.serve(ours); close(done) }()
 		_, _ = theirs.Write([]byte(says))
@@ -223,5 +226,26 @@ func TestATurnThatIsOverGetsNothing(t *testing.T) {
 	forward.take(tcpEOF)
 	if forward.take(tcpData("more")); forward.turn.gone.Load() {
 		t.Error("it was written to")
+	}
+}
+
+func TestTCPForwardShutdownReleasesWaitingConnections(t *testing.T) {
+	forward := newTCPForward(func([]byte) error {
+		t.Error("sent a frame after shutdown")
+		return nil
+	})
+	forward.end()
+	ours, theirs := net.Pipe()
+	defer func() { _ = theirs.Close() }()
+	done := make(chan struct{})
+	go func() {
+		forward.serve(ours)
+		forward.run(nil)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(patience):
+		t.Fatal("shutdown left a pending registration")
 	}
 }

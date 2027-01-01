@@ -107,10 +107,14 @@ class SessionJudge:
         self._definition = definition
         self._tunnel_tokens = tunnel_tokens
         self._api_keys = api_keys
-        self.wall_time = clock
+        self._clock = clock
         self._room = asyncio.Semaphore(_AT_ONCE)
 
     # -- what is known here ------------------------------------------------
+
+    def wall_time(self) -> float:
+        """Use the same clock for decisions and their expiry checks."""
+        return self._clock()
 
     def let_in(self, visit: Visit) -> bool:
         needed = {TERMINAL: ADMITTED_ROLE, AGENT: AGENT_TOKEN}.get(visit.door, "uterm_principal")
