@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppBootstrap } from "../../api/types";
 import { useInspectStore } from "../../stores/inspectStore";
 import { getQueryParam, replaceQueryParams } from "../../utils/urlState";
@@ -30,6 +30,7 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
   } = useInspectStore();
 
   const { sendJson } = useInspectWs(sessionId);
+  const [sendError, setSendError] = useState("");
 
   useEffect(() => {
     const method = getQueryParam("method");
@@ -62,28 +63,32 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
     [exchanges, selected],
   );
 
-  function handleToggleInspect() {
-    const next = !inspectEnabled;
-    setInspectEnabled(next);
-    sendJson({ type: "http_inspect_toggle", enabled: next });
-    if (!next) {
-      setInterceptEnabled(false);
-      sendJson({ type: "http_intercept_toggle", enabled: false });
+  function send(label: string, message: Record<string, unknown>) {
+    const sent = sendJson(message);
+    setSendError(sent ? "" : `${label} was not sent. Check your connection and try again.`);
+    return sent;
+  }
+
+  function changeIntercept(enabled: boolean) {
+    if (send("The Intercept change", { type: "http_intercept_toggle", enabled })) {
+      setInterceptEnabled(enabled);
     }
   }
 
-  function handleToggleIntercept() {
-    const next = !interceptEnabled;
-    setInterceptEnabled(next);
-    sendJson({ type: "http_intercept_toggle", enabled: next });
+  function handleToggleInspect() {
+    const next = !inspectEnabled;
+    if (!send("The Inspect change", { type: "http_inspect_toggle", enabled: next })) return;
+    setInspectEnabled(next);
+    if (!next) changeIntercept(false);
   }
 
   function handleAction(id: string, action: string, headers?: Record<string, string>, bodyB64?: string) {
     const msg: Record<string, unknown> = { type: "http_action", id, action };
     if (headers) msg.headers = headers;
     if (bodyB64 !== undefined) msg.body_b64 = bodyB64;
-    sendJson(msg);
+    if (!send("The request action", msg)) return false;
     resolveIntercept(id, action);
+    return true;
   }
 
   return (
@@ -96,9 +101,10 @@ export function InspectPage({ bootstrap }: InspectPageProps) {
         <PageTitle>HTTP inspector · {sessionId}</PageTitle>
         <InspectToolbar
           onToggleInspect={handleToggleInspect}
-          onToggleIntercept={handleToggleIntercept}
+          onToggleIntercept={() => changeIntercept(!interceptEnabled)}
           filteredCount={filtered.length}
         />
+        {sendError && <div role="alert">{sendError}</div>}
         <div style={{ display: "flex", flex: 1, overflow: "hidden", gap: 1, border: "1px solid var(--border-primary, #333)", borderRadius: 6 }}>
           <div style={{ flex: 1, display: "flex", flexDirection: "column", borderRight: "1px solid var(--border-primary, #333)" }}>
             <InspectList exchanges={filtered} selected={selected} onSelect={select} />

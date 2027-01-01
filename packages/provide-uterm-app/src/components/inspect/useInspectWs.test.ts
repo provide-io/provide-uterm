@@ -244,7 +244,7 @@ describe("useInspectWs", () => {
 
   it("returns a sendJson that posts a DLE/STX control frame when socket is open", () => {
     const { result } = renderHook(() => useInspectWs("s1"));
-    result.current.sendJson({ a: 1 });
+    expect(result.current.sendJson({ a: 1 })).toBe(true);
     const sent = (lastSocket as unknown as MockWebSocket).sent;
     expect(sent).toHaveLength(1);
     const [frame] = sent;
@@ -252,11 +252,20 @@ describe("useInspectWs", () => {
     expect(decodeControlFrames(frame as string)).toEqual([{ a: 1 }]);
   });
 
-  it("sendJson is a noop when socket not open", () => {
+  it("reports an unsent frame when the socket is not open", () => {
     const { result } = renderHook(() => useInspectWs("s1"));
     (lastSocket as unknown as MockWebSocket).readyState = 0;
-    result.current.sendJson({ b: 2 });
+    expect(result.current.sendJson({ b: 2 })).toBe(false);
     expect((lastSocket as unknown as MockWebSocket).sent).toEqual([]);
+  });
+
+  it("reports a synchronous send failure without replaying the frame", () => {
+    const { result } = renderHook(() => useInspectWs("s1"));
+    const ws = lastSocket as unknown as MockWebSocket;
+    vi.spyOn(ws, "send").mockImplementationOnce(() => { throw new Error("connection closed"); });
+    expect(result.current.sendJson({ a: 1 })).toBe(false);
+    act(() => ws.emit("open"));
+    expect(ws.send).toHaveBeenCalledOnce();
   });
 
   it("re-throws non-validation errors raised in handlers", () => {

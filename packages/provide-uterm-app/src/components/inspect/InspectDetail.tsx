@@ -46,7 +46,7 @@ function HeaderTable({ headers }: { headers: Record<string, string> }) {
 
 interface InspectDetailProps {
   exchange: HttpExchangeEntry | null;
-  onAction: (id: string, action: string, headers?: Record<string, string>, bodyB64?: string) => void;
+  onAction: (id: string, action: string, headers?: Record<string, string>, bodyB64?: string) => boolean;
 }
 
 export function InspectDetail({ exchange, onAction }: InspectDetailProps) {
@@ -72,8 +72,7 @@ export function InspectDetail({ exchange, onAction }: InspectDetailProps) {
   function sendModified() {
     const hdrs = Object.fromEntries(editHeaders.filter((h) => h.name).map((h) => [h.name, h.value]));
     const body = editBody === reqBody ? r.body_b64 : encodeUtf8Base64(editBody);
-    onAction(r.id, "modify", hdrs, body);
-    setEditing(false);
+    if (onAction(r.id, "modify", hdrs, body)) setEditing(false);
   }
 
   return (
@@ -85,7 +84,7 @@ export function InspectDetail({ exchange, onAction }: InspectDetailProps) {
           <span style={{ fontSize: 11, padding: "2px 8px", background: "var(--bg-warning)", borderRadius: 4 }}>PAUSED</span>
           <button type="button" onClick={() => onAction(r.id, "forward")}>Forward</button>
           <button type="button" onClick={() => onAction(r.id, "drop")}>Drop</button>
-          <button type="button" onClick={startModify}>Modify &amp; Forward</button>
+          <button type="button" disabled={editing} onClick={startModify}>Modify &amp; Forward</button>
         </div>
       )}
       {exchange.interceptAction && (

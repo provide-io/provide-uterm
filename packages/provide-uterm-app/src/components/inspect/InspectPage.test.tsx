@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppBootstrap, HttpRequestEntry } from "../../api/types";
 import { useInspectStore } from "../../stores/inspectStore";
@@ -19,7 +19,7 @@ const request = (id: string, method: string, url: string, intercepted = false): 
 });
 
 beforeEach(() => {
-  sendJson.mockClear();
+  sendJson.mockReset().mockReturnValue(true);
   useInspectStore.getState().clear();
   useInspectStore.getState().addRequest(request("one", "GET", "https://example.test/users"));
   useInspectStore.getState().addRequest(request("two", "POST", "https://example.test/upload", true));
@@ -42,6 +42,62 @@ describe("InspectPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Forward" }));
     expect(sendJson).toHaveBeenCalledWith({ type: "http_action", id: "two", action: "forward" });
     expect(useInspectStore.getState().exchanges[1]).toMatchObject({ interceptResolved: true, interceptAction: "forward" });
+  });
+
+  it("keeps the paused request and edits until an explicit retry succeeds", () => {
+    sendJson.mockReturnValueOnce(false);
+    useInspectStore.getState().addRequest({
+      ...request("draft", "POST", "https://example.test/upload", true), headers: { "X-Review": "initial" },
+    });
+    useInspectStore.getState().select("draft");
+    render(<InspectPage bootstrap={bootstrap} />);
+    fireEvent.click(screen.getByRole("button", { name: "Modify & Forward" }));
+    fireEvent.change(screen.getByLabelText("Header 1 value"), { target: { value: "checked" } });
+    fireEvent.change(screen.getByLabelText("Request body"), { target: { value: "revised" } });
+    const send = screen.getByRole("button", { name: "Send Modified" });
+    fireEvent.click(send);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("not sent");
+    expect(screen.getByLabelText("Header 1 value")).toHaveValue("checked");
+    expect(screen.getByLabelText("Request body")).toHaveValue("revised");
+    expect(useInspectStore.getState().exchanges[2]?.interceptResolved).toBe(false);
+    act(() => useInspectStore.getState().setWsStatus("connected"));
+    expect(sendJson).toHaveBeenCalledOnce();
+
+    fireEvent.click(send);
+    expect(sendJson).toHaveBeenLastCalledWith({
+      type: "http_action", id: "draft", action: "modify", headers: { "X-Review": "checked" }, body_b64: btoa("revised"),
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByLabelText("Request body")).toBeNull();
+    expect(useInspectStore.getState().exchanges[2]?.interceptResolved).toBe(true);
+  });
+
+  it.each(["Forward", "Drop"])("keeps an unsent %s action pending", (name) => {
+    sendJson.mockReturnValue(false);
+    useInspectStore.getState().select("two");
+    render(<InspectPage bootstrap={bootstrap} />);
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("alert")).toHaveTextContent("not sent");
+    expect(useInspectStore.getState().exchanges[1]).toMatchObject({ interceptResolved: false, interceptAction: null });
+  });
+
+  it.each(["Inspect: ON", "Intercept: OFF"])("leaves %s unchanged on send failure", (name) => {
+    sendJson.mockReturnValue(false);
+    render(<InspectPage bootstrap={bootstrap} />);
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("alert")).toHaveTextContent("not sent");
+    expect(sendJson).toHaveBeenCalledOnce();
+    expect(useInspectStore.getState()).toMatchObject({ inspectEnabled: true, interceptEnabled: false });
+  });
+
+  it("reports a failure to send the second toggle independently", () => {
+    sendJson.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    useInspectStore.setState({ inspectEnabled: true, interceptEnabled: true });
+    render(<InspectPage bootstrap={bootstrap} />);
+    fireEvent.click(screen.getByRole("button", { name: "Inspect: ON" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/intercept/i);
+    expect(useInspectStore.getState()).toMatchObject({ inspectEnabled: false, interceptEnabled: true });
   });
 
   it("turns interception off whenever inspection is disabled", () => {
