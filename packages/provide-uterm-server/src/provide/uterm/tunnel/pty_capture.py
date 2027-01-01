@@ -140,7 +140,13 @@ class SpawnedPty:
             os.waitpid(self.child_pid, os.WNOHANG)
 
 
-def spawn_pty(cmd: list[str] | None = None) -> SpawnedPty:
+def spawn_pty(
+    cmd: list[str] | None = None,
+    *,
+    size: tuple[int, int] | None = None,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+) -> SpawnedPty:
     """Spawn a child process in a new PTY.
 
     *cmd* defaults to the user's ``$SHELL``.
@@ -151,8 +157,10 @@ def spawn_pty(cmd: list[str] | None = None) -> SpawnedPty:
     master_fd, slave_fd = pty.openpty()
     slave = io.FileIO(slave_fd, "r+")
     try:
+        if size is not None:
+            _set_term_size(slave_fd, *size)
         child = subprocess.Popen(  # nosec B603  # the person who shares names it
-            cmd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=partial(os.login_tty, slave_fd)
+            cmd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=partial(os.login_tty, slave_fd), cwd=cwd, env=env
         )
     except BaseException:
         os.close(master_fd)

@@ -24,7 +24,14 @@ public sealed partial class PersistentWorker
     private readonly string? _token;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _typing = new(1);
-    private readonly TerminalEmulator _terminal = new(80, 24, encoding: ReceiveEncoding.Utf8);
+    private readonly TerminalEmulator _terminal;
+    private readonly TerminalEmulator _remoteScreen;
+    private readonly Func<string, string>? _filter;
+    private readonly string? _cwd;
+    private readonly Dictionary<string, string> _env;
+    private SpawnedTerminal? _program;
+    private CancellationTokenSource? _stop;
+    private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Feed? _local;
     private Feed? _remote;
     private bool _started;
@@ -33,7 +40,8 @@ public sealed partial class PersistentWorker
     private static partial Regex Id();
 
     public PersistentWorker(string workerId, string socketPath, IReadOnlyList<string> command,
-        string? server = null, string? token = null)
+        string? server = null, string? token = null, int cols = 80, int rows = 24,
+        string? cwd = null, IReadOnlyDictionary<string, string>? env = null, Func<string, string>? remoteFilter = null)
     {
         if (!Id().IsMatch(workerId)) throw new ArgumentException("invalid worker id");
         if (command.Count is 0 or > 4096 || string.IsNullOrEmpty(command[0])
@@ -53,10 +61,95 @@ public sealed partial class PersistentWorker
         }
         if (token is not null && (server is null || token.Length is 0 or > 8192 || token.Any(c => c is <= ' ' or > '~')))
             throw new ArgumentException("invalid worker token");
+        ValidateSize(cols, rows);
+        if (cwd is not null && (!Path.IsPathFullyQualified(cwd) || cwd.Contains('\0')))
+            throw new ArgumentException("expected absolute working directory");
+        _env = env is null ? [] : new(env, StringComparer.Ordinal);
+        if (_env.Any(pair => !EnvName().IsMatch(pair.Key) || pair.Value is null || pair.Value.Contains('\0')))
+            throw new ArgumentException("invalid worker environment");
+        _cwd = cwd;
+        _terminal = new(cols, rows, encoding: ReceiveEncoding.Utf8);
+        _remoteScreen = remoteFilter is null ? _terminal : new(cols, rows, encoding: ReceiveEncoding.Utf8);
+        _filter = remoteFilter;
         CheckPath(socketPath);
         _token = token;
         _path = socketPath;
         _command = [.. command];
+    }
+
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]*\z")]
+    private static partial Regex EnvName();
+
+    private static void ValidateSize(int cols, int rows)
+    {
+        if (cols is < 1 or > 512 || rows is < 1 or > 256) throw new ArgumentException("invalid terminal size");
+    }
+
+    /// <summary>Whether the local interactive slot is occupied.</summary>
+    public bool Attached { get { lock (_sync) return _local is not null; } }
+
+    /// <summary>Read a copy of the local terminal independently of its attachments.</summary>
+    public Session.Snapshot Snapshot()
+    {
+        lock (_sync)
+        {
+            var screen = _terminal.GetSnapshot();
+            screen.Cursor = new Session.Cursor { X = screen.Cursor.X, Y = screen.Cursor.Y };
+            return screen;
+        }
+    }
+
+    public async Task ShutdownAsync()
+    {
+        lock (_sync)
+        {
+            if (!_started) return;
+            _stop?.Cancel();
+        }
+        await _ended.Task.ConfigureAwait(false);
+    }
+
+    public Task SendAsync(string text, CancellationToken cancellationToken = default) =>
+        SendAsync(Encoding.UTF8.GetBytes(text), cancellationToken);
+
+    public async Task SendAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+    {
+        if (data.Length > 65536) throw new ArgumentException("worker input too large");
+        SpawnedTerminal program;
+        CancellationTokenSource stop;
+        lock (_sync)
+        {
+            program = _program ?? throw new InvalidOperationException("worker is not running");
+            stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop!.Token);
+        }
+        using (stop) await TypeAsync(program, data, stop.Token).ConfigureAwait(false);
+    }
+
+    public void Resize(int cols, int rows)
+    {
+        ValidateSize(cols, rows);
+        lock (_sync)
+        {
+            var program = _program ?? throw new InvalidOperationException("worker is not running");
+            program.Resize(cols, rows);
+            _terminal.Resize(cols, rows);
+            if (_filter is not null) _remoteScreen.Resize(cols, rows);
+        }
+    }
+
+    private string Filter(string text)
+    {
+        if (_filter is null || text.Length == 0) return text;
+        try
+        {
+            var filtered = _filter(text);
+            return filtered is { Length: <= 65536 } && Encoding.UTF8.GetByteCount(filtered) <= 65536 ? filtered : "";
+        }
+        catch (Exception)
+        {
+            // A failing filter can drop data, but must never reveal the original.
+            return "";
+        }
     }
 
     private static void CheckPath(string path)
@@ -68,6 +161,13 @@ public sealed partial class PersistentWorker
         var (parent, error) = UnixFiles.Look(Path.GetDirectoryName(path)!);
         if (error != 0 || !parent.IsDirectory || parent.User != UnixFiles.User || (parent.Permissions & 0x3F) != 0)
             throw new ArgumentException("worker socket requires a private directory owned by this user");
+    }
+
+    /// <summary>Local resize frame. Double literal 0x1d in ordinary input.</summary>
+    public static byte[] ResizeFrame(int cols, int rows)
+    {
+        ValidateSize(cols, rows);
+        return [0x1d, 0x52, (byte)(cols >> 8), (byte)(cols & 255), (byte)(rows >> 8), (byte)(rows & 255)];
     }
 
     /// <summary>Open a local raw duplex stream. Dispose it to detach without stopping the program.</summary>
@@ -104,11 +204,24 @@ public sealed partial class PersistentWorker
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("local workers require Unix");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lock (_sync)
         {
             if (_started) throw new InvalidOperationException("worker already started");
             _started = true;
+            _stop = stop;
         }
+        try { await ServeAsync(stop, stop.Token).ConfigureAwait(false); }
+        finally
+        {
+            lock (_sync) { _program = null; _stop = null; }
+            _ended.TrySetResult();
+        }
+    }
+
+    private async Task ServeAsync(CancellationTokenSource stop, CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("local workers require Unix");
         CheckPath(_path);
         await SocketOwnership.RecoverAsync(_path, cancellationToken).ConfigureAwait(false);
         if (UnixFiles.Look(_path).Error != UnixFiles.NotFound) throw new IOException("worker socket path already exists");
@@ -126,12 +239,14 @@ public sealed partial class PersistentWorker
             File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             listener.Listen(4);
             marker = SocketOwnership.Track(_path);
-            await using var program = SpawnedTerminal.Start(_command);
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            await using var program = SpawnedTerminal.Start(_command, _terminal.Cols, _terminal.Rows, _cwd, _env);
+            lock (_sync) _program = program;
             var local = AcceptAsync(listener, program, stop.Token);
             var remote = _endpoint is null ? Task.CompletedTask : ConnectAsync(program, _endpoint, stop.Token);
             var output = PumpAsync(program, stop.Token);
             await Task.WhenAny(output, local).ConfigureAwait(false);
+            lock (_sync) _program = null;
             await stop.CancelAsync().ConfigureAwait(false);
             program.HangUp();
             try { await Task.WhenAll(output, local, remote).ConfigureAwait(false); }
@@ -141,7 +256,8 @@ public sealed partial class PersistentWorker
         {
             SocketOwnership.RemoveSame(_path, entry);
             if (marker is not null) SocketOwnership.RemoveSame(marker, entry);
-            _typing.Dispose();
+            await _typing.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            _typing.Release();
         }
     }
 
@@ -176,11 +292,12 @@ public sealed partial class PersistentWorker
         {
             var count = await program.ReadAsync(buffer, ct).ConfigureAwait(false);
             if (count == 0) return;
+            var text = Filter(TerminalEmulator.DecodeStream(decoder, buffer.AsSpan(0, count)));
             lock (_sync)
             {
                 _terminal.Process(buffer.AsSpan(0, count));
                 _local?.Send(buffer[..count]);
-                var text = TerminalEmulator.DecodeStream(decoder, buffer.AsSpan(0, count));
+                if (_filter is not null && text.Length != 0) _remoteScreen.Process(Encoding.UTF8.GetBytes(text));
                 if (text.Length != 0) _remote?.Send(Encoding.UTF8.GetBytes(ControlChannel.ControlChannelCodec.EncodeTerminalData(text)));
             }
         }
@@ -223,8 +340,37 @@ public sealed partial class PersistentWorker
         async Task ReadAsync()
         {
             var buffer = new byte[4096];
-            while (await stream.ReadAsync(buffer, end.Token).ConfigureAwait(false) is var count and > 0)
-                await TypeAsync(program, buffer.AsMemory(0, count), end.Token).ConfigureAwait(false);
+            var held = 0;
+            while (await stream.ReadAsync(buffer.AsMemory(held), end.Token).ConfigureAwait(false) is var count and > 0)
+            {
+                var available = held + count;
+                var start = 0;
+                while (start < available)
+                {
+                    var escape = Array.IndexOf(buffer, (byte)0x1d, start, available - start);
+                    var until = escape < 0 ? available : escape;
+                    if (until > start) await TypeAsync(program, buffer.AsMemory(start, until - start), end.Token).ConfigureAwait(false);
+                    start = until;
+                    if (available - start < 2) break;
+                    if (buffer[start + 1] == 0x1d)
+                    {
+                        await TypeAsync(program, buffer.AsMemory(start, 1), end.Token).ConfigureAwait(false);
+                        start += 2;
+                    }
+                    else if (buffer[start + 1] == 0x52)
+                    {
+                        if (available - start < 6) break;
+                        var cols = buffer[start+2] * 256 + buffer[start+3];
+                        var rows = buffer[start+4] * 256 + buffer[start+5];
+                        if (cols is < 1 or > 512 || rows is < 1 or > 256) return;
+                        Resize(cols, rows);
+                        start += 6;
+                    }
+                    else return;
+                }
+                held = available - start;
+                Array.Copy(buffer, start, buffer, 0, held);
+            }
         }
 
         try
@@ -232,7 +378,7 @@ public sealed partial class PersistentWorker
             var sending = feed.WriteAsync(bytes => stream.WriteAsync(bytes, end.Token).AsTask());
             await ExchangeAsync(ReadAsync(), sending, end).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is IOException or OperationCanceledException or SocketException)
+        catch (Exception error) when (error is IOException or OperationCanceledException or SocketException or InvalidOperationException)
         {
             // The attachment is gone. The PTY is still ours.
         }

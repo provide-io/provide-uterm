@@ -12,6 +12,7 @@ import errno
 import os
 import re
 import stat
+import struct
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -20,7 +21,7 @@ from provide.uterm.emulator import TerminalEmulator
 from provide.uterm.server.bridge.worker_link import TermBridge
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from provide.uterm.tunnel.pty_capture import SpawnedPty
@@ -45,11 +46,56 @@ async def attach(path: Path) -> tuple[asyncio.StreamReader, asyncio.StreamWriter
     return await asyncio.open_unix_connection(path)
 
 
+def _size(cols: int, rows: int) -> None:
+    if type(cols) is not int or type(rows) is not int or not (1 <= cols <= 512 and 1 <= rows <= 256):
+        raise ValueError("invalid terminal size")
+
+
+def resize_frame(cols: int, rows: int) -> bytes:
+    """Encode a local attachment resize. Double literal 0x1d in input data."""
+    _size(cols, rows)
+    return struct.pack("!BBHH", 0x1D, 0x52, cols, rows)
+
+
+def _filtered(fn: Callable[[str], str], text: str) -> bytes:
+    try:
+        result = fn(text)
+        if isinstance(result, str) and len(result) <= 65536:
+            raw = result.encode()
+            if len(raw) <= 65536:
+                return raw
+    except Exception:
+        # Never publish the original text on a hook failure.
+        return b""
+    return b""
+
+
+class _RemoteSession:
+    """Expose only the filtered emulator to the hub's snapshot responder."""
+
+    def __init__(self, worker: PersistentWorker, emulator: TerminalEmulator) -> None:
+        self.emulator = emulator
+        self.add_watch = worker.add_watch
+        self.send = worker.send
+        self.set_size = worker.set_size
+
+
 class PersistentWorker:
     """A single program which remains live across reconnects. Cancel run() to stop."""
 
     def __init__(
-        self, worker_id: str, socket: Path, command: list[str], *, server: str | None = None, token: str | None = None
+        self,
+        worker_id: str,
+        socket: Path,
+        command: list[str],
+        *,
+        server: str | None = None,
+        token: str | None = None,
+        cols: int = 80,
+        rows: int = 24,
+        cwd: str | Path | None = None,
+        env: Mapping[str, str] | None = None,
+        remote_filter: Callable[[str], str] | None = None,
     ) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", worker_id):
             raise ValueError("invalid worker id")
@@ -74,10 +120,26 @@ class PersistentWorker:
             raise ValueError("invalid worker token")
         _check(socket)
         self._path = socket
+        _size(cols, rows)
+        self._cwd = os.fspath(cwd) if cwd is not None else None
+        if self._cwd is not None and (not self._cwd.startswith("/") or "\0" in self._cwd):
+            raise ValueError("expected absolute working directory")
+        self._env = dict(env or {})
+        for key, value in self._env.items():
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or "\0" in value:
+                raise ValueError("invalid worker environment")
+        self._stop = asyncio.Event()
+        self._done = asyncio.Event()
+        self._remote_filter = remote_filter
         self._command = command.copy()
         self._pty: SpawnedPty | None = None
         self._started = False
-        self.emulator = TerminalEmulator(cols=80, rows=24, receive_encoding="utf-8")
+        self.emulator = TerminalEmulator(cols=cols, rows=rows, receive_encoding="utf-8")
+        self._session = (
+            _RemoteSession(self, TerminalEmulator(cols=cols, rows=rows, receive_encoding="utf-8"))
+            if remote_filter is not None
+            else None
+        )
         self._watch: Callable[[dict[str, Any], bytes], None] | None = None
         self._bridge = (
             TermBridge(self, worker_id, server, encoding="utf-8", bearer_token=token, announce_hijack=True)
@@ -88,8 +150,23 @@ class PersistentWorker:
         self._writes = asyncio.Lock()
 
     @property
-    def session(self) -> PersistentWorker:
-        return self
+    def session(self) -> PersistentWorker | _RemoteSession:
+        return self._session or self
+
+    @property
+    def attached(self) -> bool:
+        """Whether an interactive local client is currently present."""
+        return self._active is not None and not self._active.is_closing()
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return the local screen independently of any attached client."""
+        return self.emulator.get_snapshot()
+
+    async def shutdown(self) -> None:
+        """Stop the PTY and wait for the worker's socket cleanup."""
+        if self._started:
+            self._stop.set()
+            await self._done.wait()
 
     async def set_hijacked(self, enabled: bool) -> None:
         """The hub gates remote input. This PTY has no automation to pause."""
@@ -105,18 +182,25 @@ class PersistentWorker:
             if self._pty:
                 await self._pty.write(data)
 
-    async def send(self, data: str) -> None:
-        raw = data.encode("utf-8")
+    async def send(self, data: str | bytes) -> None:
+        raw = data.encode("utf-8") if isinstance(data, str) else data
+        if self._pty is None:
+            raise RuntimeError("worker is not running")
         if len(raw) > 65536:
             raise ValueError("input too large")
         await self._write(raw)
 
     async def set_size(self, cols: int, rows: int) -> None:
-        if type(cols) is not int or type(rows) is not int or not (1 <= cols <= 512 and 1 <= rows <= 256):
-            raise ValueError("invalid terminal size")
-        if self._pty:
-            self._pty.resize(cols, rows)
-            self.emulator.resize(cols, rows)
+        await self.resize(cols, rows)
+
+    async def resize(self, cols: int, rows: int) -> None:
+        _size(cols, rows)
+        if self._pty is None:
+            raise RuntimeError("worker is not running")
+        self._pty.resize(cols, rows)
+        self.emulator.resize(cols, rows)
+        if self._session:
+            self._session.emulator.resize(cols, rows)
 
     async def _local(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         if self._active is not None or not self._pty:
@@ -127,9 +211,32 @@ class PersistentWorker:
             repaint = self.emulator.ansi_screen().replace("\n", "\r\n")
             writer.write(("\x1b[2J\x1b[H" + repaint).encode())
             await writer.drain()
+            pending = b""
             while data := await reader.read(4096):
-                await self._write(data)
-        except OSError:
+                pending += data
+                start = 0
+                while (i := pending.find(b"\x1d", start)) >= 0:
+                    if i > start:
+                        await self._write(pending[start:i])
+                    start = i
+                    if len(pending) - i < 2:
+                        break
+                    if pending[i + 1] == 0x1D:
+                        await self._write(b"\x1d")
+                        start += 2
+                    elif pending[i + 1] == 0x52:
+                        if len(pending) - i < 6:
+                            break
+                        await self.resize(*struct.unpack_from("!HH", pending, i + 2))
+                        start += 6
+                    else:
+                        return
+                else:
+                    if start < len(pending):
+                        await self._write(pending[start:])
+                    start = len(pending)
+                pending = pending[start:]
+        except (OSError, ValueError, RuntimeError):
             pass
         finally:
             self._active = None
@@ -147,8 +254,13 @@ class PersistentWorker:
             if not data:
                 return
             self.emulator.process(data)
-            if self._watch and (text := decoder.decode(data)):
-                self._watch({}, text.encode())
+            if text := decoder.decode(data):
+                raw = _filtered(self._remote_filter, text) if self._remote_filter is not None else text.encode()
+                if raw:
+                    if self._session:
+                        self._session.emulator.process(raw)
+                    if self._watch:
+                        self._watch(self.session.emulator.get_snapshot(), raw)
             local = self._active
             if local and not local.is_closing():
                 if local.transport.get_write_buffer_size() >= 524288:
@@ -158,14 +270,20 @@ class PersistentWorker:
 
     async def run(self) -> None:
         """Serve one PTY until EOF or cancellation. Recover only a marked worker socket left after a crash."""
-        import socket
-
-        from provide.uterm.tunnel.pty_capture import spawn_pty
-
         if self._started:
             raise RuntimeError("worker already started")
         _check(self._path)
         self._started = True
+        try:
+            await self._serve()
+        finally:
+            self._done.set()
+
+    async def _serve(self) -> None:
+        import socket
+
+        from provide.uterm.tunnel.pty_capture import spawn_pty
+
         recover(self._path)
         marker = owner_path(self._path)
         with socket.socket(socket.AF_UNIX) as listener:
@@ -174,13 +292,28 @@ class PersistentWorker:
             try:
                 self._path.chmod(0o600)
                 marker.hardlink_to(self._path)
-                self._pty = spawn_pty(self._command)
-                self._pty.resize(80, 24)
+                self._pty = spawn_pty(
+                    self._command,
+                    size=(self.emulator.cols, self.emulator.rows),
+                    cwd=self._cwd,
+                    env={**os.environ, **self._env} if self._env else None,
+                )
                 if self._bridge:
                     self._bridge.attach_session()
                     await self._bridge.start()
                 async with await asyncio.start_unix_server(self._local, sock=listener, backlog=4):
-                    await self._output(self._pty)
+                    output = asyncio.create_task(self._output(self._pty))
+                    stopped = asyncio.create_task(self._stop.wait())
+                    try:
+                        done, _ = await asyncio.wait((output, stopped), return_when=asyncio.FIRST_COMPLETED)
+                        if output in done:
+                            output.result()
+                    finally:
+                        output.cancel()
+                        stopped.cancel()
+                        if self._active:
+                            self._active.transport.abort()
+                        await asyncio.gather(output, stopped, return_exceptions=True)
             finally:
                 if self._active:
                     self._active.close()

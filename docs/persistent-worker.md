@@ -39,7 +39,37 @@ symlink. The worker creates a mode 0600 socket and refuses to replace an
 live socket or unrelated file. See [restart after a crash](#restart-after-a-crash)
 for stale sockets. Treat access to that account as full access to the program.
 
+Use `--cwd /absolute/path` to select the child directory and repeat
+`--env NAME=value` to override individual inherited variables. Use shell-style
+variable names and supply each name once. Command arguments may be visible
+to other processes. Keep secrets out of command arguments.
+
+The worker defaults to 80 columns by 24 rows. Set `--cols` and `--rows`
+at launch to choose the initial size. An interactive attachment follows
+the terminal size. Use `uterm attach --socket PATH --cols 100 --rows 30`
+to send an explicit size instead. Width is 1–512 and height is 1–256.
+The host, hub and local client share a single grid. The last resize wins.
+
 ## Add a hub
+
+Declare the worker on the server to use session lookup and control leases.
+Give it the same ID as the worker. This example belongs in the server's
+TOML configuration alongside the usual authentication settings.
+
+```toml
+[[sessions]]
+session_id = "example"
+connector_type = "external"
+```
+
+External IDs start with an ASCII letter or digit and use up to 64 ASCII
+letters, digits, underscores or hyphens. Omit connector settings. The hub
+does not launch this program. It reports a connected worker as running and
+a disconnected worker as stopped. Start, stop and restart on the hub leave
+the program alone. Use the host to manage its lifetime. The session starts
+with remote input restricted to a control lease.
+
+Start the worker on the machine that owns the program.
 
 ```sh
 uterm worker --id example --socket "$HOME/.uterm-demo/session" \
@@ -54,7 +84,7 @@ a control lease. Keep the token in a protected regular file with 1–8192
 printable ASCII characters, no spaces and at most one final LF or CRLF.
 Use TLS outside loopback. Leave out both options to stay local.
 
-The initial grid is 80 columns by 24 rows. The worker handles snapshot
+The worker handles snapshot
 requests from its own emulator. It can repaint a newly attached terminal
 even after a hub disconnect. Local keystrokes go straight to the PTY.
 The program's output, including any echoed input, can reach remote viewers.
@@ -74,8 +104,32 @@ There is no dependency on another port's executable.
 | TypeScript (Node) | `startWorker(options)` from `provide-uterm-ts/worker`, then await `done` | `attachWorker(path)` |
 | C# | `Provide.Uterm.Worker.PersistentWorker.RunAsync` | `PersistentWorker.AttachAsync` |
 
-Read the initial ANSI repaint, then stream live output. Write raw input
-bytes and close the local connection to detach. The CLI handles Ctrl+]
+For in-process control, retain the worker object in Python and C#, the
+result of `await startWorker(options)` in Node, the result of
+`worker.Start(ctx, cfg)` in Go, or `options.start().await?` in Rust.
+
+| SDK | Local screen | Input | Interactive viewer | Grid | Stop | Remote output hook |
+|---|---|---|---|---|---|---|
+| Rust | `snapshot()` | `send(text).await` | `attached()` | `resize(cols, rows).await` | `shutdown()`, then `wait().await` | `remote_filter` |
+| Go | `Snapshot()` | `Send(ctx, data)` | `Attached()` | `Resize(cols, rows)` | `Shutdown(ctx)` | `RemoteOutput` |
+| Python | `snapshot()` | `await send(data)` | `attached` | `await resize(cols, rows)` | `await shutdown()` | `remote_filter` |
+| TypeScript | `snapshot()` | `send(data)` | `attached` | `resize(cols, rows)` | `await shutdown()` | `remoteOutput` |
+| C# | `Snapshot()` | `await SendAsync(data)` | `Attached` | `Resize(cols, rows)` | `await ShutdownAsync()` | `remoteFilter` |
+
+The host can read the local screen and send input without taking the
+interactive attachment. One person can attach while the host stays active.
+Coordinate simultaneous input in your application.
+
+An optional SDK output filter transforms decoded chunks before they leave
+the worker. The worker builds hub snapshots from the transformed stream.
+The local terminal and host still see the original output. A stateless
+replacement can miss text split across reads. Use a stateful filter that
+holds partial matches when that matters.
+
+Read the initial ANSI repaint, then stream live output. On input, double
+each literal byte `0x1d`. To resize, send `0x1d 0x52` followed by the
+column count and row count as two unsigned 16-bit big-endian integers.
+Close the local connection to detach. The CLI handles Ctrl+]
 locally. SDK callers choose their own detach shortcut. See
 [local prompts](local-overlay.md) for a one-key overlay and
 [browser embedding](../packages/provide-uterm-frontend/EMBED.md) for a
@@ -101,6 +155,16 @@ reconnection and cleanup. Each worker also checks token files with no line
 ending, one LF or one CRLF, and rejects bare CR or multiple line endings.
 The hub here is a fixture. Hosted server interoperability has its own
 [live matrix](../conformance/live/README.md).
+
+Run [the real server test](../tests/interop/external.py) with the same
+`--cli` arguments, omitting `--matrix`. It starts each server on loopback
+with temporary credentials and checks every worker against it. Use
+`--server rust` to select just the Rust hub.
+
+Run [the local terminal test](../tests/interop/attach_tty.py) with those
+same `--cli` arguments. It uses a second pseudo-terminal as the viewer.
+It changes that terminal's window size, checks the dimensions inside the
+program, sends a keystroke and detaches with Ctrl+].
 
 ## Restart after a crash
 

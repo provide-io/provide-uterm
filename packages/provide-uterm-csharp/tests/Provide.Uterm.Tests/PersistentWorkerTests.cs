@@ -223,9 +223,12 @@ public sealed class PersistentWorkerTests
                     await SendAsync(new() { ["type"] = "snapshot_req", ["req_id"] = "r1" });
                     var snapshot = await NextAsync("snapshot");
                     Assert.Equal("r1", snapshot["req_id"]);
+                    var cursor = Assert.IsType<Dictionary<string, object?>>(snapshot["cursor"]);
+                    Assert.InRange(Assert.IsType<long>(cursor["x"]), 0L, 96L);
+                    Assert.InRange(Assert.IsType<long>(cursor["y"]), 0L, 31L);
                     Assert.Equal(96L, snapshot["cols"]);
                     Assert.Equal(32L, snapshot["rows"]);
-                    if (snapshot["screen"] is string screen && screen.Contains("size=32 96", StringComparison.Ordinal)) break;
+                    if (snapshot["screen"] is string screen && screen.Contains("masked=32 96", StringComparison.Ordinal)) break;
                     await Task.Delay(25, ct);
                 }
                 done.TrySetResult();
@@ -236,7 +239,7 @@ public sealed class PersistentWorkerTests
         var home = MakeDirectory();
         var path = Path.Combine(home, "s");
         var worker = new PersistentWorker("test", path, ["/bin/sh", "-c", "read a; printf 'size='; stty size; read b"],
-            $"http://127.0.0.1:{hub.Port}", "demo");
+            $"http://127.0.0.1:{hub.Port}", "demo", remoteFilter: text => text.Replace("size=", "masked=", StringComparison.Ordinal));
         var running = worker.RunAsync(ct);
         try
         {
@@ -253,6 +256,59 @@ public sealed class PersistentWorkerTests
             await running;
             Directory.Delete(home, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Host_controls_do_not_take_an_attachment()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = MakeDirectory();
+        var path = Path.Combine(home, "s");
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = end.Token;
+        var env = new Dictionary<string, string> { ["WORKER_CHECK"] = "configured" };
+        var worker = new PersistentWorker("test", path, ["/bin/sh", "-c",
+            "printf '%s:' \"$WORKER_CHECK\"; stty size; pwd; read a; stty size; read b; stty size; read c"],
+            cols: 95, rows: 33, cwd: home, env: env, remoteFilter: _ => throw new InvalidOperationException());
+        env.Clear();
+        var running = worker.RunAsync(ct);
+        try
+        {
+            async Task Shown(string text)
+            {
+                while (!worker.Snapshot().Screen.Contains(text, StringComparison.Ordinal))
+                {
+                    if (running.IsCompleted) { await running; throw new IOException("worker stopped early"); }
+                    await Task.Delay(10, ct);
+                }
+            }
+
+            await Shown("configured:33 95");
+            await Shown(Path.GetFileName(home));
+            Assert.False(worker.Attached);
+            worker.Resize(92, 25);
+            await worker.SendAsync("host\n", ct);
+            await Shown("25 92");
+            await using var local = await PersistentWorker.AttachAsync(path, ct);
+            await Until(local, "25 92", ct);
+            Assert.True(worker.Attached);
+            var frame = PersistentWorker.ResizeFrame(96, 32);
+            await local.WriteAsync(frame.AsMemory(0, 2), ct);
+            await local.WriteAsync(frame.AsMemory(2), ct);
+            await local.WriteAsync("local\n"u8.ToArray(), ct);
+            await Shown("32 96");
+            Assert.Equal(96, worker.Snapshot().Cols);
+            await local.WriteAsync(new byte[] { 0x1d, 0x11 }, ct);
+            while (worker.Attached) await Task.Delay(10, ct);
+        }
+        finally
+        {
+            await worker.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await running;
+            Directory.Delete(home, recursive: true);
+        }
+        await worker.ShutdownAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => worker.SendAsync("closed"));
     }
 
     private static string MakeDirectory()

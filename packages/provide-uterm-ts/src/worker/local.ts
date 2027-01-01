@@ -10,6 +10,7 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { dirname, isAbsolute } from "node:path";
 import { QUEUE_CAP } from "../pty/node-backend.ts";
 import { ownerPath, recover, removeSame } from "./ownership.ts";
+import { LocalInput } from "./wire.ts";
 
 export function validateSocketPath(path: string): void {
   if (process.getuid === undefined) throw new Error("local workers require Unix");
@@ -32,7 +33,7 @@ function requirePrivateParent(path: string): void {
   }
 }
 
-/** A raw duplex stream. End it to detach. A second client gets immediate EOF. */
+/** Read raw output, write encodeLocalInput or encodeLocalResize and end to detach. */
 export async function attachWorker(path: string): Promise<Socket> {
   requirePrivateParent(path);
   const file = lstatSync(path);
@@ -55,7 +56,7 @@ export async function listenLocal(path: string, repaint: () => string) {
   if (lstatSync(path, { throwIfNoEntry: false }) || lstatSync(alias, { throwIfNoEntry: false }))
     throw new Error("worker socket path already exists");
   let active: Socket | undefined;
-  let input: ((data: Buffer) => void) | undefined;
+  let input: { send: (bytes: Buffer) => void; resize: (cols: number, rows: number) => void } | undefined;
   const server = createServer({ pauseOnConnect: true }, (socket) => {
     socket.on("error", () => socket.destroy());
     if (active && !active.destroyed) {
@@ -66,7 +67,17 @@ export async function listenLocal(path: string, repaint: () => string) {
     socket.on("close", () => {
       if (active === socket) active = undefined;
     });
-    socket.on("data", (bytes: Buffer) => input?.(bytes));
+    const decoder = new LocalInput(
+      (bytes) => input?.send(bytes),
+      (cols, rows) => input?.resize(cols, rows),
+    );
+    socket.on("data", (bytes: Buffer) => {
+      try {
+        decoder.feed(bytes);
+      } catch {
+        socket.destroy();
+      }
+    });
     write(Buffer.from(`\x1b[2J\x1b[H${repaint().replaceAll("\n", "\r\n")}`));
     if (input) socket.resume();
   });
@@ -92,8 +103,11 @@ export async function listenLocal(path: string, repaint: () => string) {
     active.write(bytes);
   }
   return {
-    start(send: (data: Buffer) => void) {
-      input = send;
+    get attached() {
+      return active?.writable === true;
+    },
+    start(send: (data: Buffer) => void, resize: (cols: number, rows: number) => void) {
+      input = { send, resize };
       active?.resume();
     },
     write,

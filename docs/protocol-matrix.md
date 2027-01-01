@@ -47,13 +47,20 @@ login routes, the VNC relay or multi-session fan-out.
 | Capability | Rust | Python | Go | C# | TypeScript |
 |---|---|---|---|---|---|
 | [Persistent PTY and local attachment](persistent-worker.md) | Unix | Unix | Unix | Unix | Node on Unix |
+| [External session status and control leases](persistent-worker.md#add-a-hub) | Hosted | Hosted | Hosted | Hosted | Node |
+| [Host control alongside local attachment](persistent-worker.md#embed-a-worker) | SDK | SDK | SDK | SDK | SDK |
+| Initial grid, local resize, environment and working directory | CLI and SDK | CLI and SDK | CLI and SDK | CLI and SDK | CLI and SDK |
+| Output filter before transmission | SDK | SDK | SDK | SDK | SDK |
 | [One-key overlay](local-overlay.md) | SDK | SDK | SDK | SDK | SDK |
 | [Output policy](output-policy.md) | Hosted | Hosted | Hosted | Hosted | Node |
 
 The [browser elements](../packages/provide-uterm-frontend/EMBED.md) are one
 shared frontend for all five servers. The [worker pairing test](../tests/interop/worker.py)
 uses a loopback hub fixture. It checks native worker and attachment binaries
-independently of the hosted server matrix.
+independently of the hosted server matrix. The [external session test](../tests/interop/external.py)
+starts real loopback servers and checks the worker through the session and
+control APIs. The [restart test](../tests/interop/worker_lifecycle.py) checks
+which port can recover an abandoned worker socket.
 
 ## Differences that affect deployment
 

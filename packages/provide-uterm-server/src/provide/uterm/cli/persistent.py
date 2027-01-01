@@ -59,18 +59,44 @@ def _worker(args: argparse.Namespace) -> None:
                 data = file.read(8195)
             token = (data[:-2] if data.endswith(b"\r\n") else data.removesuffix(b"\n")).decode("ascii")
         command = args.cmd
-        program = PersistentWorker(args.id, Path(args.socket), command, server=args.server, token=token)
+        env: dict[str, str] = {}
+        for assignment in args.env or ():
+            key, separator, value = assignment.partition("=")
+            if not separator or key in env:
+                raise ValueError("expected distinct --env NAME=value assignments")
+            env[key] = value
+        program = PersistentWorker(
+            args.id,
+            Path(args.socket),
+            command,
+            server=args.server,
+            token=token,
+            cols=args.cols,
+            rows=args.rows,
+            cwd=args.cwd,
+            env=env,
+        )
         asyncio.run(_serve(program))
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
 
 
-async def _local(path: Path) -> None:
-    from provide.uterm.persistent_worker import attach
+async def _local(path: Path, cols: int | None = None, rows: int | None = None) -> None:
+    from provide.uterm.persistent_worker import attach, resize_frame
     from provide.uterm.tunnel.pty_capture import TtyProxy
 
+    if (cols is None) != (rows is None):
+        raise ValueError("--cols and --rows must be specified together")
+    initial = resize_frame(cols, rows) if cols is not None and rows is not None else None
+    loop = asyncio.get_running_loop()
+    previous = None
     reader, writer = await attach(path)
     tty = TtyProxy()
+
+    def resized() -> None:
+        width, height = tty.term_size()
+        if not writer.is_closing() and writer.transport.get_write_buffer_size() < 65536:
+            writer.write(resize_frame(max(1, min(512, width)), max(1, min(256, height))))
 
     async def output() -> None:
         while data := await reader.read(8192):
@@ -115,6 +141,14 @@ async def _local(path: Path) -> None:
         if not first:
             raise ConnectionError("worker is busy or unavailable")
         await tty.write_local(first)
+        if initial:
+            writer.write(initial)
+        if tty.active:
+            previous = signal.getsignal(signal.SIGWINCH)
+            loop.add_signal_handler(signal.SIGWINCH, resized)
+            if not initial:
+                resized()
+        await writer.drain()
         keyboard = asyncio.create_task(keys())
         display = asyncio.create_task(output())
         tasks = [keyboard, display]
@@ -128,6 +162,9 @@ async def _local(path: Path) -> None:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
     finally:
+        if previous is not None:
+            loop.remove_signal_handler(signal.SIGWINCH)
+            signal.signal(signal.SIGWINCH, previous)
         writer.close()
         tty.close()
     if disconnected:
@@ -136,7 +173,7 @@ async def _local(path: Path) -> None:
 
 def _attach(args: argparse.Namespace) -> None:
     try:
-        asyncio.run(_local(Path(args.socket)))
+        asyncio.run(_local(Path(args.socket), args.cols, args.rows))
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
 
@@ -147,8 +184,14 @@ def add_worker_commands(sub: Any) -> None:
     worker.add_argument("--socket", required=True, help="local Unix socket in a private directory")
     worker.add_argument("--server", help="optional hub origin")
     worker.add_argument("--token-file", help="worker bearer token file")
+    worker.add_argument("--cols", type=int, default=80, help="initial PTY columns (1..512)")
+    worker.add_argument("--rows", type=int, default=24, help="initial PTY rows (1..256)")
+    worker.add_argument("--cwd", help="absolute child working directory")
+    worker.add_argument("--env", action="append", metavar="NAME=value", help="override a child environment variable")
     worker.add_argument("cmd", nargs="+", metavar="CMD", help="executable and its arguments")
     worker.set_defaults(func=_worker)
     local = sub.add_parser("attach", help="attach to a local terminal worker")
     local.add_argument("--socket", required=True, help="local Unix socket (Ctrl+] detaches)")
+    local.add_argument("--cols", type=int, help="initial PTY columns (requires --rows)")
+    local.add_argument("--rows", type=int, help="initial PTY rows (requires --cols)")
     local.set_defaults(func=_attach)

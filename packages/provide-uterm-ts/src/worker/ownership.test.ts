@@ -53,3 +53,26 @@ it("requires a refused private worker socket and absent owner, and preserves a r
   await local.close();
   expect(readFileSync(path, "utf8")).toBe("mine");
 });
+
+it.skipIf(process.platform === "win32")(
+  "bounds shutdown when a viewer keeps its write side open",
+  async ({ onTestFinished }) => {
+    const dir = mkdtempSync(join(tmpdir(), "halt-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, "s");
+    const local = await listenLocal(path, () => "ready");
+    local.start(
+      () => {},
+      () => {},
+    );
+    const { createConnection } = await import("node:net");
+    const viewer = createConnection({ path, allowHalfOpen: true });
+    await once(viewer, "data");
+    try {
+      await local.close();
+      expect(local.attached).toBe(false);
+    } finally {
+      viewer.destroy();
+    }
+  },
+);

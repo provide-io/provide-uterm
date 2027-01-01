@@ -26,10 +26,14 @@ func TestWorkerCLI(t *testing.T) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "local")
-	if code := Execute([]string{"worker", "--id", "x", "--socket", path, "--", "/usr/bin/true"}, io.Discard, io.Discard); code != 0 {
+	if code := Execute([]string{"worker", "--id", "x", "--socket", path, "--cols", "82", "--rows", "28", "--env", "VALUE=abc,def", "--cwd", dir, "--", "/usr/bin/true"}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("worker exit %d", code)
 	}
 	for _, args := range [][]string{
+		{"worker", "--id", "x", "--socket", path, "--env", "bad", "--", "true"},
+		{"worker", "--id", "x", "--socket", path, "--env", "A=B", "--env", "A=C", "--", "true"},
+		{"worker", "--id", "x", "--socket", path, "--cols", "0", "--", "true"},
+		{"attach", "--socket", path, "--cols", "55"},
 		{"worker"}, {"attach"}, {"attach", "--socket", path, "unexpected"}, {"attach", "--socket", path},
 		{"worker", "--id", "x", "--socket", path, "/bin/sh"},
 		{"worker", "--id", "x", "--socket", path, "--"},

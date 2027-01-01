@@ -19,11 +19,11 @@ public sealed partial class PersistentWorker
 
     private byte[] Snapshot(object? requestId)
     {
-        var screen = _terminal.GetSnapshot();
+        var screen = _remoteScreen.GetSnapshot();
         var message = new Dictionary<string, object?>
         {
             ["type"] = "snapshot", ["screen"] = screen.Screen,
-            ["cursor"] = new Dictionary<string, int> { ["x"] = screen.Cursor.X, ["y"] = screen.Cursor.Y },
+            ["cursor"] = new Dictionary<string, object?> { ["x"] = screen.Cursor.X, ["y"] = screen.Cursor.Y },
             ["cols"] = screen.Cols, ["rows"] = screen.Rows, ["screen_hash"] = screen.ScreenHash,
             ["cursor_at_end"] = screen.CursorAtEnd, ["has_trailing_space"] = screen.HasTrailingSpace,
             ["ts"] = Shell.ShellFrames.NowTs(),
@@ -82,11 +82,7 @@ public sealed partial class PersistentWorker
                         && size.Control.GetValueOrDefault("cols") is long cols and >= 1 and <= 512
                         && size.Control.GetValueOrDefault("rows") is long rows and >= 1 and <= 256)
                     {
-                        lock (_sync)
-                        {
-                            program.Resize((int)cols, (int)rows);
-                            _terminal.Resize((int)cols, (int)rows);
-                        }
+                        Resize((int)cols, (int)rows);
                     }
                 }
             }

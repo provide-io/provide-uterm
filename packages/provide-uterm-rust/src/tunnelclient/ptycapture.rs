@@ -159,6 +159,19 @@ impl SpawnedPty {
     ///
     /// [`PtyError`] for an invalid command or one that cannot be started.
     pub fn spawn(command: &[String]) -> Result<Self, PtyError> {
+        Self::spawn_at(
+            command,
+            None,
+            &std::collections::BTreeMap::new(),
+            DEFAULT_TERM_SIZE,
+        )
+    }
+    pub(crate) fn spawn_at(
+        command: &[String],
+        cwd: Option<&std::path::Path>,
+        env: &std::collections::BTreeMap<String, String>,
+        (cols, rows): (u16, u16),
+    ) -> Result<Self, PtyError> {
         if command.len() > MAX_ARGS
             || command.iter().any(|a| a.contains('\0'))
             || command.first().is_some_and(String::is_empty)
@@ -179,8 +192,14 @@ impl SpawnedPty {
         let mut builder = CommandBuilder::new(&program);
         builder.args(args);
         // portable-pty would otherwise start in the home directory.
-        builder.cwd(std::env::current_dir()?);
-        let (cols, rows) = DEFAULT_TERM_SIZE;
+        if let Some(dir) = cwd {
+            builder.cwd(dir);
+        } else {
+            builder.cwd(std::env::current_dir()?);
+        }
+        for (k, v) in env {
+            builder.env(k, v);
+        }
         let pair = native_pty_system()
             .openpty(size(cols, rows))
             .map_err(|e| spawn_error(&e))?;

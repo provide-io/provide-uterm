@@ -58,18 +58,12 @@ func TestWorkerHandshakeCancellation(t *testing.T) {
 	defer cleanup()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	if err = ln.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { _, err := Attach(ctx, path); done <- err }()
-	peer, err := ln.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Drive cancellation from the first read, when the dial has definitely
+	// finished and the cancellation callback is installed. Accept alone
+	// does not guarantee that DialContext has returned on every OS.
+	conn, peer := net.Pipe()
 	defer func() { _ = peer.Close() }()
-	cancel()
-	if err = <-done; !errors.Is(err, context.Canceled) {
+	if _, err = handshake(ctx, cancelOnRead{conn, cancel}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if _, err = Attach(ctx, path); !errors.Is(err, context.Canceled) {
@@ -244,3 +238,10 @@ func TestWorkerRecoveryFailures(t *testing.T) {
 		t.Fatal("removed socket without a claim")
 	}
 }
+
+type cancelOnRead struct {
+	net.Conn
+	cancel context.CancelFunc
+}
+
+func (c cancelOnRead) Read(dst []byte) (int, error) { c.cancel(); return c.Conn.Read(dst) }

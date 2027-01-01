@@ -108,6 +108,8 @@ class Hub:
             frame = chunk.control
             assert frame["type"] == "snapshot"
             assert (frame["cols"], frame["rows"]) == size
+            cursor = frame["cursor"]
+            assert isinstance(cursor, dict) and all(type(cursor.get(k)) is int for k in ("x", "y"))
             screen = frame["screen"]
             assert "stale text" not in screen and "\x1b" not in screen
             assert screen.splitlines()[0].rstrip() == "READY"
@@ -142,6 +144,11 @@ async def direct_input(socket: Path, key: bytes, expected: str) -> None:
         await writer.drain()
         if expected:
             await reader.readuntil(expected.encode())
+            # Wait for the worker to acknowledge detach before opening a new client.
+            # wait_closed alone only waits for this end of the socket.
+            writer.write_eof()
+            while await reader.read(4096):
+                pass
     finally:
         writer.close()
         await writer.wait_closed()

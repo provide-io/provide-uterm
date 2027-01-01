@@ -120,6 +120,7 @@ describe.skipIf(process.platform === "win32")("native worker", () => {
     { argv: [""] },
     { socketPath: "relative" },
     { socketPath: `/${"é".repeat(50)}` },
+    { server: 1 as unknown as string },
     { server: "file:///srv" },
     { server: "http:///missing-host" },
     { server: "ws://host:0" },
@@ -147,6 +148,7 @@ describe.skipIf(process.platform === "win32")("native worker", () => {
       socketPath,
       server: `http://127.0.0.1:${port}`,
       token: "local-test",
+      remoteOutput: (text) => text.replaceAll("from-hub", "masked"),
     });
     try {
       const [ws, request] = await connected;
@@ -164,11 +166,14 @@ describe.skipIf(process.platform === "win32")("native worker", () => {
       await expect.poll(() => frames[0]).toMatchObject({ type: "worker_hello", input_mode: "hijack" });
       ws.send(encodeControlFrame({ type: "control", action: "pause" }));
       ws.send("from-hub\r");
-      await expect.poll(() => output).toContain("from-hub");
+      await expect.poll(() => output).toContain("masked");
+      expect(output).not.toContain("from-hub");
+      ws.send(encodeControlFrame({ type: "resize", cols: 102, rows: 28 }));
+      ws.send(encodeControlFrame({ type: "control", action: "step" }));
       ws.send(encodeControlFrame({ type: "snapshot_req", req_id: "live" }));
       await expect
         .poll(() => frames.find((f) => f.req_id === "live"))
-        .toMatchObject({ type: "snapshot", cols: 80, rows: 24, screen: expect.stringContaining("from-hub") });
+        .toMatchObject({ type: "snapshot", cols: 102, rows: 28, screen: expect.stringContaining("masked") });
       ws.close(4409);
       await once(ws, "close");
       const local = await attachWorker(socketPath);
@@ -182,3 +187,46 @@ describe.skipIf(process.platform === "win32")("native worker", () => {
     }
   });
 });
+
+it.skipIf(process.platform === "win32")(
+  "lets the host inspect, send, and resize while a local viewer is attached",
+  async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), "h-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const socketPath = join(root, "s");
+    const worker = await startWorker({
+      ...active,
+      socketPath,
+      argv: ["/bin/sh", "-c", 'printf "ready-%s-%s" "$VALUE" "$PWD"; read word; printf "got-%s" "$word"; read next'],
+      cols: 93,
+      rows: 30,
+      cwd: root,
+      env: { VALUE: "host" },
+    });
+    try {
+      expect(worker.attached).toBe(false);
+      expect(() => worker.send(Buffer.alloc((1 << 20) + 1))).toThrow(/large/);
+      await expect.poll(() => worker.snapshot().screen).toContain("ready-host-");
+      expect(worker.snapshot()).toMatchObject({ cols: 93, rows: 30 });
+      const socket = await attachWorker(socketPath);
+      await readTo(socket, "ready-host-");
+      expect(worker.attached).toBe(true);
+      worker.resize(120, 40);
+      worker.send("input\r");
+      await readTo(socket, "got-input");
+      expect(worker.snapshot()).toMatchObject({ cols: 120, rows: 40 });
+      socket.write(Buffer.from([29, 82, 0, 90, 0, 28]));
+      await expect.poll(() => worker.snapshot().cols).toBe(90);
+      socket.write(Buffer.from([29, 0]));
+      socket.resume();
+      await once(socket, "close");
+      await expect.poll(() => worker.attached).toBe(false);
+      worker.send(Buffer.from("done\r"));
+      await worker.done;
+      expect(() => worker.send("after")).toThrow(/closed/);
+      expect(() => worker.resize(40, 30)).toThrow(/closed/);
+    } finally {
+      await worker.shutdown();
+    }
+  },
+);

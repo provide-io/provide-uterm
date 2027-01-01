@@ -39,7 +39,7 @@ fn taken(one: &Arg) -> Value {
         |long| format!("--{long}"),
     );
     let takes = match one.get_action() {
-        ArgAction::Append => "rest",
+        ArgAction::Append if one.is_positional() => "rest",
         action if action.takes_values() => "value",
         _ => "nothing",
     };

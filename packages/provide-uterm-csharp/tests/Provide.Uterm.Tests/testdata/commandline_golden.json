@@ -787,6 +787,38 @@
           "choices": null
         },
         {
+          "name": "--cols",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "80",
+          "choices": null
+        },
+        {
+          "name": "--rows",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "24",
+          "choices": null
+        },
+        {
+          "name": "--cwd",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--env",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
           "name": "CMD",
           "short": null,
           "takes": "rest",
@@ -804,6 +836,22 @@
           "short": null,
           "takes": "value",
           "required": true,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--cols",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--rows",
+          "short": null,
+          "takes": "value",
+          "required": false,
           "default": null,
           "choices": null
         }

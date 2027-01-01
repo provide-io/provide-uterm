@@ -15,6 +15,9 @@ internal static class WorkerCommands
 {
     private static readonly Argument SocketPath = new("--socket", "private Unix socket path", "PATH", IsRequired: true);
 
+    private static readonly Argument Cols = new("--cols", "initial columns", "N", Kind: ArgumentKind.Whole, Least: 1, Most: 512);
+    private static readonly Argument Rows = new("--rows", "initial rows", "N", Kind: ArgumentKind.Whole, Least: 1, Most: 256);
+
     internal static readonly Command Worker = new(
         "worker", "run a persistent terminal worker", "Run a program on a persistent terminal with optional hub access.",
         [
@@ -22,12 +25,16 @@ internal static class WorkerCommands
             SocketPath,
             new("--server", "hub URL", "URL"),
             new("--token-file", "worker bearer token file", "FILE"),
+            Cols with { Default = "80" },
+            Rows with { Default = "24" },
+            new("--cwd", "absolute child working directory", "PATH"),
+            new("--env", "override a child environment variable", "NAME=value", Repeatable: true),
             new("CMD", "command and arguments", Kind: ArgumentKind.Rest, IsRequired: true),
         ], RunAsync);
 
     internal static readonly Command Attach = new(
         "attach", "attach to a local terminal worker", "Attach directly to a worker. Press Ctrl+] to detach.",
-        [SocketPath], AttachAsync);
+        [SocketPath, Cols, Rows], AttachAsync);
 
     private static string ReadToken(string path)
     {
@@ -52,8 +59,16 @@ internal static class WorkerCommands
     {
         if (given.Rest.Count == 0) throw new UsageException("worker requires a command");
         if (given.Has("--token-file") && !given.Has("--server")) throw new UsageException("--token-file requires --server");
+        var env = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var assignment in given.Repeated.GetValueOrDefault("--env") ?? [])
+        {
+            var split = assignment.IndexOf('=');
+            if (split < 1 || !env.TryAdd(assignment[..split], assignment[(split + 1)..]))
+                throw new UsageException("expected distinct --env NAME=value assignments");
+        }
         var worker = new PersistentWorker(given.Needed("--id"), given.Needed("--socket"), given.Rest, given.Text("--server"),
-            given.Text("--token-file") is { } file ? ReadToken(file) : null);
+            given.Text("--token-file") is { } file ? ReadToken(file) : null,
+            (int)given.Whole("--cols"), (int)given.Whole("--rows"), given.Text("--cwd"), env);
         using var stop = new CancellationTokenSource();
         void Stop(PosixSignalContext signal)
         {
@@ -68,6 +83,7 @@ internal static class WorkerCommands
 
     private static async Task<int> AttachAsync(Given given, TextWriter output, TextWriter error)
     {
+        if (given.Has("--cols") != given.Has("--rows")) throw new UsageException("--cols and --rows must be specified together");
         using var stream = await PersistentWorker.AttachAsync(given.Needed("--socket")).ConfigureAwait(false);
         using var terminal = LocalUnixTerminal.IsTerminal(0) ? new LocalUnixTerminal() : null;
         terminal?.Start();
@@ -75,6 +91,52 @@ internal static class WorkerCommands
         var display = Console.OpenStandardOutput();
 
         async Task TypeAsync(CancellationToken token)
+        {
+            if (given.Has("--cols"))
+                await stream.WriteAsync(PersistentWorker.ResizeFrame((int)given.Whole("--cols"), (int)given.Whole("--rows")), token).ConfigureAwait(false);
+            if (terminal is null || OperatingSystem.IsWindows())
+            {
+                await KeysAsync(token).ConfigureAwait(false);
+                return;
+            }
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+            using var watch = PosixSignalRegistration.Create(PosixSignal.SIGWINCH, _ => changes.Writer.TryWrite(true));
+            if (!given.Has("--cols")) await SizeAsync(stop.Token).ConfigureAwait(false);
+            var typing = KeysAsync(stop.Token);
+            try
+            {
+                while (!typing.IsCompleted)
+                {
+                    var resize = changes.Reader.ReadAsync(stop.Token).AsTask();
+                    if (await Task.WhenAny(resize, typing).ConfigureAwait(false) == typing) break;
+                    await resize.ConfigureAwait(false);
+                    await SizeAsync(stop.Token).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+                await typing.ConfigureAwait(false);
+            }
+        }
+
+        using var writes = new SemaphoreSlim(1);
+        async Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+        {
+            await writes.WaitAsync(token).ConfigureAwait(false);
+            try { await stream.WriteAsync(data, token).ConfigureAwait(false); }
+            finally { writes.Release(); }
+        }
+
+        async Task SizeAsync(CancellationToken token)
+        {
+            var (cols, rows) = terminal!.Size();
+            await WriteAsync(PersistentWorker.ResizeFrame(Math.Clamp(cols, 1, 512), Math.Clamp(rows, 1, 256)), token).ConfigureAwait(false);
+        }
+
+        async Task KeysAsync(CancellationToken token)
         {
             var buffer = new byte[4096];
             while (true)
@@ -84,7 +146,7 @@ internal static class WorkerCommands
                     : await terminal.ReadAsync(buffer, token).ConfigureAwait(false);
                 if (read == 0) return;
                 var detach = buffer.AsSpan(0, read).IndexOf((byte)0x1d);
-                await stream.WriteAsync(buffer.AsMemory(0, detach < 0 ? read : detach), token).ConfigureAwait(false);
+                await WriteAsync(buffer.AsMemory(0, detach < 0 ? read : detach), token).ConfigureAwait(false);
                 if (detach >= 0) return;
             }
         }

@@ -7,27 +7,50 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import type { Socket } from "node:net";
 import { parseArgs } from "node:util";
-import { attachWorker, startWorker, validateSocketPath, validateWorker } from "../worker/index.ts";
+import {
+  attachWorker,
+  encodeLocalResize,
+  startWorker,
+  validateSize,
+  validateSocketPath,
+  validateWorker,
+} from "../worker/index.ts";
 import { type Command, type Console, parsed, UsageError } from "./command.ts";
 import { stopSignal, whenStopped } from "./tunnel-common.ts";
 
-const socketOptions = { socket: { type: "string" } } as const;
+const socketOptions = { socket: { type: "string" }, cols: { type: "string" }, rows: { type: "string" } } as const;
 const workerOptions = {
   ...socketOptions,
+  cols: { type: "string", default: "80" },
+  rows: { type: "string", default: "24" },
+  cwd: { type: "string" },
+  env: { type: "string", multiple: true },
   id: { type: "string" },
   server: { type: "string" },
   "token-file": { type: "string" },
 } as const;
 
-function flags(args: readonly string[], options: Command["options"]): Record<string, string | undefined> {
+function flags(args: readonly string[], options: Command["options"]) {
   try {
     const { tokens } = parseArgs({ args: [...args], options, tokens: true });
-    const values: Record<string, string> = Object.create(null);
+    const values: Record<string, string | undefined> = Object.create(null);
+    const env: Record<string, string> = Object.create(null);
     for (const arg of tokens) {
       if (arg.kind !== "option" || !arg.value || Object.hasOwn(values, arg.name)) throw new Error();
-      values[arg.name] = arg.value;
+      if (arg.name === "env") {
+        const split = arg.value.indexOf("=");
+        const key = arg.value.slice(0, split);
+        if (split < 1 || Object.hasOwn(env, key)) throw new Error();
+        env[key] = arg.value.slice(split + 1);
+      } else values[arg.name] = arg.value;
     }
-    return values;
+    const { cols, rows } = values;
+    const size = (n: string) => (/^\d+$/.test(n) ? Number(n) : NaN);
+    if (options === socketOptions && (cols === undefined) !== (rows === undefined)) throw new Error();
+    const width = size(cols ?? "80");
+    const height = size(rows ?? "24");
+    validateSize(width, height);
+    return { values, env, cols: width, rows: height };
   } catch {
     // Do not repeat an invalid argument that may contain a bearer token.
     throw new UsageError("expected distinct worker options with values");
@@ -48,16 +71,21 @@ export function readBearer(path: string): string {
 }
 
 export const WORKER: Command = {
-  usage: "usage: uterm-ts worker --id NAME --socket PATH [--server URL] [--token-file FILE] -- CMD [ARGS...]",
+  usage:
+    "usage: uterm-ts worker --id NAME --socket PATH [--server URL] [--token-file FILE] [--cols COLS] [--rows ROWS] [--cwd DIR] [--env NAME=value] -- CMD [ARGS...]",
   options: workerOptions,
   async run(argv, { until }) {
     const split = argv.indexOf("--");
     if (split < 0) throw new UsageError("expected -- before the command");
-    const values = flags(argv.slice(0, split), workerOptions);
+    const { values, cols, rows, env } = flags(argv.slice(0, split), workerOptions);
     const file = values["token-file"];
     if (file && !values.server) throw new UsageError("--token-file requires --server");
     const options = {
       argv: argv.slice(split + 1),
+      cols,
+      rows,
+      env,
+      cwd: values.cwd,
       id: values.id ?? "",
       socketPath: values.socket ?? "",
       server: values.server,
@@ -76,7 +104,12 @@ export const WORKER: Command = {
 };
 
 /** Ctrl+] ends only this attachment, even when it arrives in a larger read. */
-export async function attachConsole(socket: Socket, { input, output }: Console, signal: AbortSignal): Promise<boolean> {
+export async function attachConsole(
+  socket: Socket,
+  { input, output }: Console,
+  signal: AbortSignal,
+  initial?: Buffer,
+): Promise<boolean> {
   const wasRaw = input.isRaw === true;
   const wasFlowing = input.readableFlowing;
   let seen = false;
@@ -93,17 +126,35 @@ export async function attachConsole(socket: Socket, { input, output }: Console, 
     if (bytes.length && !socket.write(bytes)) input.pause();
     if (stop >= 0) detach();
   };
+  let pendingSize: Buffer | undefined;
+  function sendSize(size: Buffer) {
+    if (socket.writableNeedDrain) pendingSize = size;
+    else if (!socket.write(size)) input.pause();
+  }
+  function windowChanged() {
+    if (output.columns > 0 && output.rows > 0 && !detached)
+      sendSize(encodeLocalResize(Math.min(output.columns, 512), Math.min(output.rows, 256)));
+  }
   const onData = (data: Buffer) => {
     if (!output.write(data)) socket.pause();
     if (seen) return;
     // Receipt of the first repaint means the worker accepted this viewer.
     seen = true;
+    if (initial) sendSize(initial);
+    else if (output.isTTY) windowChanged();
+    if (output.isTTY) output.on("resize", windowChanged);
     input.once("end", detach).on("error", ioError).on("data", onInput);
     if (input.readableEnded) detach();
-    else input.resume();
+    else if (!socket.writableNeedDrain) input.resume();
   };
   const resumeInput = () => {
-    if (!detached) input.resume();
+    if (detached) return;
+    if (pendingSize) {
+      const latest = pendingSize;
+      pendingSize = undefined;
+      sendSize(latest);
+    }
+    if (!socket.writableNeedDrain) input.resume();
   };
   const resumeOutput = () => socket.resume();
   const ioError = (error: Error) => socket.destroy(error);
@@ -121,7 +172,7 @@ export async function attachConsole(socket: Socket, { input, output }: Console, 
   } finally {
     forget();
     socket.off("data", onData).off("drain", resumeInput).destroy();
-    output.off("drain", resumeOutput).off("error", ioError);
+    output.off("drain", resumeOutput).off("error", ioError).off("resize", windowChanged);
     input.off("data", onInput).off("error", ioError).off("end", detach);
     if (input.isTTY) input.setRawMode(wasRaw);
     if (wasFlowing === true) input.resume();
@@ -135,14 +186,16 @@ export async function attachConsole(socket: Socket, { input, output }: Console, 
 }
 
 export const ATTACH: Command = {
-  usage: "usage: uterm-ts attach --socket PATH",
+  usage: "usage: uterm-ts attach --socket PATH [--cols COLS --rows ROWS]",
   options: socketOptions,
   async run(argv, { terminal, until, say }) {
-    const path = flags(argv, socketOptions).socket ?? "";
+    const { values, cols, rows } = flags(argv, socketOptions);
+    const path = values.socket ?? "";
+    const initial = values.cols === undefined ? undefined : encodeLocalResize(cols, rows);
     parsed(() => validateSocketPath(path));
     const console = terminal();
     const signal = stopSignal(until);
-    if (await attachConsole(await attachWorker(path), console, signal)) {
+    if (await attachConsole(await attachWorker(path), console, signal, initial)) {
       say("worker disconnected (program ended or viewer fell behind)");
     }
     return 0;

@@ -25,6 +25,14 @@ pub(super) struct WorkerArgs {
     /// worker bearer token file
     #[arg(long, requires = "server")]
     token_file: Option<PathBuf>,
+    #[arg(long, default_value_t = 80)]
+    cols: u16,
+    #[arg(long, default_value_t = 24)]
+    rows: u16,
+    #[arg(long)]
+    cwd: Option<PathBuf>,
+    #[arg(long)]
+    env: Vec<String>,
     /// executable and its arguments
     #[arg(last = true, required = true, value_name = "CMD")]
     cmd: Vec<String>,
@@ -35,6 +43,10 @@ pub(super) struct AttachArgs {
     /// local Unix socket (Ctrl+] detaches)
     #[arg(long)]
     socket: PathBuf,
+    #[arg(long, requires = "rows")]
+    cols: Option<u16>,
+    #[arg(long, requires = "cols")]
+    rows: Option<u16>,
 }
 
 pub(super) async fn worker(args: WorkerArgs, stop: CancellationToken) -> Result<(), CliError> {
@@ -57,7 +69,21 @@ pub(super) async fn worker(args: WorkerArgs, stop: CancellationToken) -> Result<
             Ok(value.to_owned())
         })
         .transpose()?;
+    let mut env = std::collections::BTreeMap::new();
+    for assignment in args.env {
+        let (key, value) = assignment
+            .split_once('=')
+            .ok_or_else(|| CliError::Usage("expected NAME=value".into()))?;
+        if env.insert(key.to_owned(), value.to_owned()).is_some() {
+            return Err(CliError::Usage("duplicate environment override".into()));
+        }
+    }
     let options = WorkerOptions {
+        cols: args.cols,
+        rows: args.rows,
+        cwd: args.cwd,
+        env,
+        remote_filter: None,
         id: args.id,
         socket: args.socket,
         command: args.cmd,
@@ -78,6 +104,10 @@ pub(super) async fn local(
     console: &Console,
     stop: CancellationToken,
 ) -> Result<(), CliError> {
+    let requested = args.cols.zip(args.rows);
+    if let Some((cols, rows)) = requested {
+        crate::persistent_worker::resize_frame(cols, rows)?;
+    }
     let mut stream = attach(&args.socket).await?.into_std()?;
     stream.set_nonblocking(false)?;
     let disconnected = tokio::task::spawn_blocking(move || {
@@ -95,7 +125,25 @@ pub(super) async fn local(
         };
         let mut seen = false;
         let mut writing = false;
+        let mut last = None;
         while !stop.is_cancelled() {
+            if seen {
+                let size = requested.or_else(|| {
+                    rustix::termios::tcgetwinsize(&input)
+                        .ok()
+                        .map(|w| (w.ws_col, w.ws_row))
+                        .filter(|&(c, r)| c > 0 && r > 0)
+                });
+                if let Some((cols, rows)) = size.filter(|_| size != last) {
+                    stream.set_write_timeout(Some(std::time::Duration::from_secs(5)))?;
+                    writing = true;
+                    stream.write_all(&crate::persistent_worker::resize_frame(
+                        cols.min(512),
+                        rows.min(256),
+                    )?)?;
+                    last = size;
+                }
+            }
             let mut fds = [
                 PollFd::new(&stream, PollFlags::IN),
                 PollFd::new(&input, PollFlags::IN),

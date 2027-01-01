@@ -11,9 +11,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/worker"
 	"io"
 	"net"
 	"os"
+	"os/signal"
 
 	"golang.org/x/sys/unix"
 	xterm "golang.org/x/term"
@@ -81,8 +83,42 @@ func detachResult(err error) error {
 
 // A finite poll keeps a detached terminal from retaining a blocked stdin reader.
 func copyLocalKeys(ctx context.Context, c io.Writer, fd int) error {
+	var resized chan os.Signal
+	_, ok := c.(worker.Attachment)
+	if ok && xterm.IsTerminal(fd) {
+		resized = make(chan os.Signal, 1)
+		signal.Notify(resized, unix.SIGWINCH)
+		defer signal.Stop(resized)
+	}
+	return forwardKeys(ctx, c, fd, resized)
+}
+
+func initialSize(client worker.Attachment, in io.Reader) error {
+	file, ok := in.(*os.File)
+	if !ok {
+		return nil
+	}
+	return applySize(client, int(file.Fd()))
+}
+
+func applySize(client worker.Attachment, fd int) error {
+	cols, rows, err := xterm.GetSize(fd)
+	if err != nil || !worker.ValidSize(cols, rows) {
+		return nil
+	}
+	return client.Resize(cols, rows)
+}
+
+func forwardKeys(ctx context.Context, c io.Writer, fd int, resized <-chan os.Signal) error {
 	var buf [4096]byte
 	for ctx.Err() == nil {
+		select {
+		case <-resized:
+			if err := applySize(c.(worker.Attachment), fd); err != nil {
+				return err
+			}
+		default:
+		}
 		ready, err := pollLocal([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 50)
 		if errors.Is(err, unix.EINTR) {
 			continue

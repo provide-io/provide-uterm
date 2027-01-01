@@ -40,6 +40,8 @@ type terminal struct {
 	step    sync.Mutex // Orders hub snapshot requests with the output that produced them.
 	mu      sync.Mutex // Protects emulator and attachment, never held for blocking I/O.
 	emu     *emulator.TerminalEmulator
+	remote  *emulator.TerminalEmulator
+	filter  func(string) string
 	stopped bool
 	local   *client
 	watch   bridge.WatchFunc
@@ -47,17 +49,32 @@ type terminal struct {
 	send    chan struct{}
 }
 
-func newTerminal(fd int) *terminal {
-	return &terminal{
-		fd:   fd,
-		emu:  emulator.NewWithEncoding(80, 24, "xterm", emulator.UTF8),
+func newTerminal(fd int) *terminal { return configuredTerminal(fd, Config{}) }
+func configuredTerminal(fd int, cfg Config) *terminal {
+	cols, rows := cfg.size()
+	t := &terminal{
+		fd:  fd,
+		emu: emulator.NewWithEncoding(cols, rows, "xterm", emulator.UTF8), filter: cfg.RemoteOutput,
 		send: make(chan struct{}, 1),
 	}
+	t.remote = t.emu
+	if t.filter != nil {
+		t.remote = emulator.NewWithEncoding(cols, rows, "xterm", emulator.UTF8)
+	}
+	return t
 }
 
 // Run starts one worker and waits for its program to exit. Cancelling ctx
 // stops the child, waits for it and closes both attachment paths.
 func Run(ctx context.Context, cfg Config) error {
+	h, err := Start(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	return h.Wait()
+}
+
+func (h *Host) run(ctx context.Context, cfg Config, ready chan<- struct{}) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
@@ -70,14 +87,20 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer cleanup()
 	cmd := exec.Command(cfg.Argv[0], cfg.Argv[1:]...) //nolint:gosec // Explicit local argv, never a hub command.
-	master, ended, err := ptychild.Start(cmd, func(slave *os.File) error { return ptychild.Size(slave, 80, 24) })
+	cmd.Dir = cfg.Cwd
+	cmd.Env = cmd.Environ()
+	for name, value := range cfg.Env {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
+	cols, rows := cfg.size()
+	master, ended, err := ptychild.Start(cmd, func(slave *os.File) error { return ptychild.Size(slave, cols, rows) })
 	if err != nil {
 		return err
 	}
-	defer func() { _ = master.Close() }()
+	defer func() { h.lifetime.Lock(); defer h.lifetime.Unlock(); _ = master.Close() }()
 	childCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	t := newTerminal(int(master.Fd()))
+	t := configuredTerminal(int(master.Fd()), cfg)
 	if err = nonblockPTY(t.fd, true); err != nil {
 		_ = cmd.Process.Kill()
 		<-ended
@@ -96,6 +119,8 @@ func Run(ctx context.Context, cfg Config) error {
 	var tasks sync.WaitGroup
 	tasks.Go(func() { t.accept(childCtx, ln, cancel, &tasks) })
 	tasks.Go(func() { t.pump(childCtx, cancel) })
+	h.terminal, h.ctx, h.cancel = t, childCtx, cancel
+	ready <- struct{}{}
 	select {
 	case err = <-ended:
 	case <-childCtx.Done():
@@ -183,6 +208,12 @@ func (t *terminal) output(raw []byte) {
 	} else {
 		text = t.decoder.Decode(raw)
 	}
+	if t.filter != nil && text != "" {
+		text = t.filter(text)
+		t.mu.Lock()
+		t.remote.Process([]byte(text))
+		t.mu.Unlock()
+	}
 	if watch != nil && text != "" {
 		watch(nil, []byte(text))
 	}
@@ -196,7 +227,7 @@ func (t *terminal) RequestStep(context.Context) error       { return nil }
 
 // SetSize serializes the PTY and emulator resize with output and snapshots.
 func (t *terminal) SetSize(_ context.Context, cols, rows int) error {
-	if cols < 1 || cols > 512 || rows < 1 || rows > 256 {
+	if !ValidSize(cols, rows) {
 		return errors.New("worker: terminal dimensions out of bounds")
 	}
 	t.step.Lock()
@@ -208,6 +239,9 @@ func (t *terminal) SetSize(_ context.Context, cols, rows int) error {
 		return err
 	}
 	t.emu.Resize(cols, rows)
+	if t.remote != t.emu {
+		t.remote.Resize(cols, rows)
+	}
 	return nil
 }
 
@@ -216,7 +250,7 @@ func (t *terminal) AddWatch(fn bridge.WatchFunc) { t.mu.Lock(); defer t.mu.Unloc
 func (t *terminal) Snapshot() map[string]any {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	s := t.emu.GetSnapshot()
+	s := t.remote.GetSnapshot()
 	return map[string]any{
 		"screen": s.Screen, "cols": s.Cols, "rows": s.Rows,
 		"cursor": s.Cursor, "screen_hash": s.ScreenHash,
@@ -300,9 +334,10 @@ func (t *terminal) serve(ctx context.Context, c *client) {
 		}
 	}()
 	var buf [4096]byte
+	var input localInput
 	for {
 		n, err := c.conn.Read(buf[:])
-		if n > 0 && t.Send(local, string(buf[:n])) != nil {
+		if n > 0 && input.feed(local, t, buf[:n]) != nil {
 			break
 		}
 		if err != nil {

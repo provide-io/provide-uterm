@@ -58,6 +58,10 @@ func takenBy(cmd *cobra.Command) []takenArgument {
 		if flag.Shorthand != "" {
 			one.Short = "-" + flag.Shorthand
 		}
+		// pflag renders the absence of repeatable values as an empty slice.
+		if flag.Value.Type() == "stringArray" && flag.DefValue == "[]" {
+			one.Default = ""
+		}
 		if flag.Value.Type() == "bool" {
 			one.Takes, one.Default = "nothing", ""
 		}

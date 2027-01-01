@@ -15,8 +15,13 @@ use serde_json::{Map, Value};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::oneshot;
+/// Map decoded output to text visible to the hub.
+pub type RemoteFilter = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
@@ -37,6 +42,16 @@ pub struct WorkerOptions {
     pub server: Option<String>,
     /// Credential for the worker connection only.
     pub token: Option<String>,
+    /// Initial width.
+    pub cols: u16,
+    /// Initial height.
+    pub rows: u16,
+    /// Absolute child directory.
+    pub cwd: Option<PathBuf>,
+    /// Child environment overrides.
+    pub env: std::collections::BTreeMap<String, String>,
+    /// Transform output before streaming and building remote snapshots.
+    pub remote_filter: Option<RemoteFilter>,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -87,10 +102,13 @@ pub async fn attach(path: &Path) -> io::Result<UnixStream> {
 
 struct Display {
     terminal: TerminalEmulator,
+    remote: Option<TerminalEmulator>,
     decoder: Utf8Decoder,
     watch: Option<Watch>,
 }
 struct Program {
+    attached: AtomicBool,
+    filter: Option<RemoteFilter>,
     display: Mutex<Display>,
     input: mpsc::Sender<Vec<u8>>,
     updates: broadcast::Sender<Arc<[u8]>>,
@@ -108,6 +126,19 @@ impl Program {
             d.terminal.process(chunk);
             let _ = self.updates.send(Arc::from(chunk));
             (d.watch.clone(), d.decoder.decode(chunk))
+        };
+        let text = if let Some(filter) = &self.filter {
+            let filtered = if text.is_empty() {
+                String::new()
+            } else {
+                filter(&text)
+            };
+            if let Some(remote) = &mut self.lock().remote {
+                remote.process(filtered.as_bytes());
+            }
+            filtered
+        } else {
+            text
         };
         if let Some(watch) = watch.filter(|_| !text.is_empty()) {
             watch(&Map::from_iter([("text".into(), text.into())]), &[]);
@@ -131,8 +162,33 @@ impl Program {
             let mut buf = [0; 4096];
             loop {
                 let n = reader.read(&mut buf).await?;
-                if n == 0 || self.input.send(buf[..n].to_vec()).await.is_err() {
+                if n == 0 {
                     return Ok(());
+                }
+                let mut rest = &buf[..n];
+                while !rest.is_empty() {
+                    let end = rest.iter().position(|&c| c == 0x1d).unwrap_or(rest.len());
+                    if end > 0 && self.input.send(rest[..end].to_vec()).await.is_err() {
+                        return Ok(());
+                    }
+                    if end == rest.len() {
+                        break;
+                    }
+                    rest = &rest[end + 1..];
+                    let mut control = AsyncReadExt::chain(&mut rest, &mut reader);
+                    match control.read_u8().await? {
+                        0x1d => {
+                            if self.input.send(vec![0x1d]).await.is_err() {
+                                return Ok(());
+                            }
+                        }
+                        b'R' => {
+                            self.set_size(control.read_u16().await?, control.read_u16().await?)
+                                .await
+                                .map_err(io::Error::other)?;
+                        }
+                        _ => return Err(invalid("invalid attachment control")),
+                    }
                 }
             }
         };
@@ -178,11 +234,18 @@ impl Session for Program {
             let mut d = self.lock();
             self.pty.resize(cols, rows)?;
             d.terminal.resize(cols.into(), rows.into())?;
+            if let Some(remote) = &mut d.remote {
+                remote.resize(cols.into(), rows.into())?;
+            }
             Ok(())
         })
     }
     fn snapshot(&self) -> Option<Map<String, Value>> {
-        let mut snap = self.lock().terminal.get_snapshot();
+        let mut d = self.lock();
+        let mut snap = match &mut d.remote {
+            Some(remote) => remote.get_snapshot(),
+            None => d.terminal.get_snapshot(),
+        };
         snap.raw_tail.clear();
         match serde_json::to_value(snap).ok()? {
             Value::Object(fields) => Some(fields),
@@ -205,6 +268,23 @@ impl Worker for Owner {
 }
 
 impl WorkerOptions {
+    /// Local 80 by 24 terminal inheriting the calling process environment and directory.
+    #[must_use]
+    pub fn new(id: impl Into<String>, socket: impl Into<PathBuf>, command: Vec<String>) -> Self {
+        Self {
+            id: id.into(),
+            socket: socket.into(),
+            command,
+            server: None,
+            token: None,
+            cols: 80,
+            rows: 24,
+            cwd: None,
+            env: std::collections::BTreeMap::new(),
+            remote_filter: None,
+        }
+    }
+
     /// Validate before opening any terminal or socket.
     ///
     /// # Errors
@@ -250,6 +330,24 @@ impl WorkerOptions {
                 return Err(invalid("invalid server URL"));
             }
         }
+        resize_frame(self.cols, self.rows)?;
+        if self
+            .cwd
+            .as_ref()
+            .is_some_and(|p| !p.is_absolute() || !p.is_dir())
+        {
+            return Err(invalid("expected absolute working directory"));
+        }
+        for (key, value) in &self.env {
+            if key.is_empty()
+                || !key.bytes().enumerate().all(|(i, c)| {
+                    c == b'_' || c.is_ascii_alphabetic() || (i > 0 && c.is_ascii_digit())
+                })
+                || value.contains(char::from(0))
+            {
+                return Err(invalid("invalid child environment"));
+            }
+        }
         check_path(&self.socket)
     }
 
@@ -259,22 +357,63 @@ impl WorkerOptions {
     /// # Errors
     /// Invalid settings, startup failure, or local listener failure.
     pub async fn run(self, stop: CancellationToken) -> Result<(), BoxError> {
+        self.serve(stop, None).await
+    }
+    /// Start the program and wait for its listener.
+    ///
+    /// # Errors
+    /// Invalid settings or startup failure.
+    pub async fn start(self) -> Result<WorkerHandle, BoxError> {
+        let stop = CancellationToken::new();
+        let guard = stop.clone().drop_guard();
+        let (tx, rx) = oneshot::channel();
+        let task = tokio::spawn(self.serve(stop.clone(), Some(tx)));
+        let Ok(program) = rx.await else {
+            task.await??;
+            return Err(invalid("worker ended at startup").into());
+        };
+        Ok(WorkerHandle {
+            program,
+            stop,
+            task,
+            _guard: guard,
+        })
+    }
+    async fn serve(
+        self,
+        stop: CancellationToken,
+        ready: Option<oneshot::Sender<Arc<Program>>>,
+    ) -> Result<(), BoxError> {
         self.validate()?;
         SocketFile::recover(&self.socket).await?;
         let listener = UnixListener::bind(&self.socket)?;
         let _file = SocketFile::track(&self.socket)?;
-        let terminal = TerminalEmulator::new(EmulatorOptions {
-            cols: 80,
-            rows: 24,
+        let size = EmulatorOptions {
+            cols: self.cols.into(),
+            rows: self.rows.into(),
             encoding: Encoding::Utf8,
             ..Default::default()
-        })?;
+        };
+        let remote = self
+            .remote_filter
+            .as_ref()
+            .map(|_| TerminalEmulator::new(size.clone()))
+            .transpose()?;
+        let terminal = TerminalEmulator::new(size)?;
         let (input, mut incoming) = mpsc::channel::<Vec<u8>>(16);
-        let pty = Arc::new(SpawnedPty::spawn(&self.command)?);
+        let pty = Arc::new(SpawnedPty::spawn_at(
+            &self.command,
+            self.cwd.as_deref(),
+            &self.env,
+            (self.cols, self.rows),
+        )?);
         let mut reader = pty.reader()?;
         let mut writer = pty.writer()?;
         let program = Arc::new(Program {
+            filter: self.remote_filter,
+            attached: AtomicBool::new(false),
             display: Mutex::new(Display {
+                remote,
                 terminal,
                 decoder: Utf8Decoder::default(),
                 watch: None,
@@ -321,6 +460,9 @@ impl WorkerOptions {
                     }
                 }
             })?;
+        if let Some(sender) = ready {
+            let _ = sender.send(program.clone());
+        }
         let mut clients = JoinSet::new();
         let result = loop {
             tokio::select! {
@@ -344,7 +486,9 @@ impl WorkerOptions {
                         if clients.is_empty() {
                             let local = program.clone();
                             clients.spawn(async move {
+                                local.attached.store(true,Ordering::Release);
                                 let _ = local.local(socket).await;
+                                local.attached.store(false,Ordering::Release);
                             });
                         }
                     }
@@ -353,6 +497,7 @@ impl WorkerOptions {
             }
         };
         clients.shutdown().await;
+        program.attached.store(false, Ordering::Release);
         if let Some(bridge) = bridge {
             bridge.finish(Duration::from_secs(1)).await;
         }
@@ -361,6 +506,72 @@ impl WorkerOptions {
     }
 }
 
+/// Encode a local resize for an attached raw socket.
+///
+/// # Errors
+/// Dimensions outside 1..=512 by 1..=256.
+pub fn resize_frame(cols: u16, rows: u16) -> io::Result<[u8; 6]> {
+    if !(1..=512).contains(&cols) || !(1..=256).contains(&rows) {
+        return Err(invalid("invalid terminal size"));
+    }
+    let [a, b] = cols.to_be_bytes();
+    let [c, d] = rows.to_be_bytes();
+    Ok([0x1d, b'R', a, b, c, d])
+}
+
+/// In-process control independent of the interactive socket. Dropping it stops the worker.
+pub struct WorkerHandle {
+    program: Arc<Program>,
+    stop: CancellationToken,
+    task: tokio::task::JoinHandle<Result<(), BoxError>>,
+    _guard: tokio_util::sync::DropGuard,
+}
+impl WorkerHandle {
+    /// Current local screen, before remote filtering.
+    #[must_use]
+    pub fn snapshot(&self) -> crate::session::Snapshot {
+        self.program.lock().terminal.get_snapshot()
+    }
+
+    /// Screen available to the hub after filtering. Excludes the raw byte tail.
+    #[must_use]
+    pub fn remote_snapshot(&self) -> Option<Map<String, Value>> {
+        self.program.snapshot()
+    }
+    /// Whether an interactive local client is connected.
+    #[must_use]
+    pub fn attached(&self) -> bool {
+        self.program.attached.load(Ordering::Acquire)
+    }
+    /// Enqueue text for the PTY.
+    ///
+    /// # Errors
+    /// Oversize input or unavailable PTY.
+    pub async fn send(&self, data: &str) -> Result<(), BoxError> {
+        if self.task.is_finished() || self.stop.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "worker stopped").into());
+        }
+        self.program.send(data).await
+    }
+    /// Resize the terminal and PTY together.
+    ///
+    /// # Errors
+    /// Invalid dimensions or unavailable PTY.
+    pub async fn resize(&self, cols: u16, rows: u16) -> Result<(), BoxError> {
+        self.program.set_size(cols, rows).await
+    }
+    /// Request shutdown.
+    pub fn shutdown(&self) {
+        self.stop.cancel();
+    }
+    /// Wait for cleanup.
+    ///
+    /// # Errors
+    /// Listener or worker task failure.
+    pub async fn wait(self) -> Result<(), BoxError> {
+        self.task.await?
+    }
+}
 #[cfg(test)]
 mod input_tests {
     use super::{mpsc, queue_input, BoxError};

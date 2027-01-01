@@ -220,7 +220,7 @@ internal static class NativeUnixPty
     /// </summary>
     /// <exception cref="ProgramStartException">There is no such program, or it cannot be run.</exception>
     internal static SafeUnixFdStream Spawn(
-        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false, bool switching = false)
+        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false, bool switching = false, string? cwd = null)
     {
         var ws = SizeOf(cols, rows);
         if (openpty(out var master, out var slave, IntPtr.Zero, IntPtr.Zero, ref ws) != 0)
@@ -283,6 +283,9 @@ internal static class NativeUnixPty
             {
                 throw new InvalidOperationException("posix_spawn_file_actions setup failed");
             }
+
+            if (cwd is not null && posix_spawn_file_actions_addchdir_np(actionsMem, cwd) != 0)
+                throw new InvalidOperationException("cannot set the PTY working directory");
 
             if (switching && (posix_spawn_file_actions_addchdir_np(actionsMem, "/") != 0 ||
                 posix_spawn_file_actions_addclosefrom_np(actionsMem, 3) != 0))

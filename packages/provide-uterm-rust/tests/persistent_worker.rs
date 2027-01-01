@@ -27,6 +27,11 @@ fn fixture() -> (TempDir, WorkerOptions) {
             command: vec!["/bin/sh".into(), "-c".into(), script.into()],
             server: None,
             token: None,
+            cols: 80,
+            rows: 24,
+            cwd: None,
+            env: std::collections::BTreeMap::new(),
+            remote_filter: None,
         },
     )
 }
@@ -176,4 +181,69 @@ async fn only_recover_a_dead_workers_socket() {
         .await
         .expect("reclaim");
     assert!(!path.exists() && !marker.exists());
+}
+
+#[tokio::test]
+async fn host_controls_while_locally_attached() {
+    tokio::time::timeout(Duration::from_secs(10),async {
+        let (dir,mut options)=fixture();
+        options.cols=97;
+        options.rows=31;
+        options.cwd=Some(dir.path().into());
+        options.env.insert("DEMO_LABEL".into(),"private".into());
+        options.remote_filter=Some(std::sync::Arc::new(|s|s.replace("private","public")));
+        options.command[2]=r#"printf '%s:' "$DEMO_LABEL"; stty size; read -r line; printf 'host:%s:' "$line"; stty size; read -r line; stty size; read -r line"#.into();
+        let path=options.socket.clone();
+        let handle=options.start().await.expect("start");
+        assert!(!handle.attached());
+        let mut client=attach(&path).await.expect("attach");
+        until(&mut client,"31 97").await;
+        assert!(handle.attached());
+        assert!(handle.snapshot().screen.contains("private"));
+        let remote=handle.remote_snapshot().expect("snapshot");
+        assert!(!format!("{remote:?}").contains("private"));
+        assert!(remote["screen"].as_str().expect("text").contains("public"));
+        handle.resize(90,28).await.expect("resize");
+        handle.send("ok\n").await.expect("type");
+        until(&mut client,"host:ok:28 90").await;
+        let frame=provide_uterm::persistent_worker::resize_frame(101,32).expect("frame");
+        for byte in frame {client.write_all(&[byte]).await.expect("resize");}
+        client.write_all(b"\n").await.expect("local");
+        until(&mut client,"32 101").await;
+        drop(client);
+        while handle.attached(){tokio::task::yield_now().await;}
+        handle.shutdown();
+        assert!(handle.send("late").await.is_err());
+        handle.wait().await.expect("wait");
+        assert!(!path.exists());
+    }).await.expect("deadline");
+}
+
+#[test]
+fn host_rejects_invalid_process_options_before_spawn() {
+    use provide_uterm::persistent_worker::resize_frame;
+    let (_dir, good) = fixture();
+    let mut options = WorkerOptions::new(good.id, good.socket, good.command);
+    assert!(options.validate().is_ok());
+    for (cols, rows) in [(0, 20), (80, 0), (513, 24), (80, 257)] {
+        options.cols = cols;
+        options.rows = rows;
+        assert!(options.validate().is_err());
+        assert!(resize_frame(cols, rows).is_err());
+    }
+    options.cols = 512;
+    options.rows = 256;
+    assert!(options.validate().is_ok());
+    options.cwd = Some("relative".into());
+    assert!(options.validate().is_err());
+    options.cwd = None;
+    for (key, value) in [
+        ("", "ok"),
+        ("2ND", "ok"),
+        ("not-valid", "ok"),
+        ("OK", "bad\0value"),
+    ] {
+        options.env = std::collections::BTreeMap::from([(key.into(), value.into())]);
+        assert!(options.validate().is_err());
+    }
 }
