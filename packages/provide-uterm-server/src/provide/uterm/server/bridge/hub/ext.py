@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -384,6 +385,35 @@ class NoOpOutputPolicyGate:
         return []
 
 
+class DefaultRulesOutputPolicyGate:
+    """Apply the same built-in rules to each reader, with no outbound call."""
+
+    async def get_redaction_rules(self, context: PolicyContext) -> list[RedactionRule]:
+        from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
+
+        return default_rules()
+
+    async def aclose(self) -> None:
+        """No HTTP client to release."""
+
+
+def output_rules(items: object) -> list[RedactionRule]:
+    """Accept only bounded portable rules from the operator service."""
+    if not isinstance(items, list) or len(items) > 32:
+        raise ValueError("invalid output rules")
+    rules = []
+    for item in items:
+        rule = RedactionRule.model_validate(item)
+        if len(rule.pattern) > 256 or not re.fullmatch(
+            r"(?:[a-zA-Z0-9 _:@/=-]|\\[dws.]|\[0-9\]|\[A-Za-z0-9\])+\+?", rule.pattern
+        ):
+            raise ValueError("invalid output pattern")
+        if not re.fullmatch(r"[ -~]{1,64}", rule.replacement):
+            raise ValueError("invalid output replacement")
+        rules.append(rule)
+    return rules
+
+
 class WebhookOutputPolicyGate(_GovernanceWebhook):
     """Output policy gate that fetches redaction patterns from an external webhook."""
 
@@ -404,8 +434,7 @@ class WebhookOutputPolicyGate(_GovernanceWebhook):
         try:
             resp = await self._post(payload)
             if self._answered(resp):
-                rules_data = resp.json().get("rules", [])
-                return [RedactionRule(**r) for r in rules_data]
+                return output_rules(resp.json()["rules"])
             # Fail CLOSED: a non-200 or unsigned webhook response must not
             # silently disable redaction. Fall back to the built-in default ruleset
             # so secrets keep getting redacted from terminal output.

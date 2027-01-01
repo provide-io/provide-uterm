@@ -146,7 +146,34 @@ func governanceProof(t *testing.T, name string, setting string, value any, how s
 	}
 }
 
+func outputText(s *provenServer) any {
+	text, err := s.hub.RedactTextForPrincipal(context.Background(), "w1", "pwd=sample", &hub.Principal{})
+	if err != nil {
+		s.Fatal(err)
+	}
+	return text
+}
+
+var outputAnswer = says{reply: document{"rules": []document{{"pattern": "sample", "replacement": "X"}}}}
+
+func outputEndpoint(t *testing.T, how says) document {
+	t.Helper()
+	return inGovernance(document{"output_policy": "webhook", "output_policy_webhook_url": newEndpoint(t, how).URL})
+}
+
 var webhookProofs = map[string]func(*testing.T) proof{
+	"governance.output_policy": func(*testing.T) proof {
+		return proof{set: inGovernance(document{"output_policy": "default"}), ask: outputText, answers: [2]any{"pwd=sample", "[PASSWORD_REDACTED]"}}
+	},
+	"governance.output_policy_webhook_url": func(t *testing.T) proof {
+		return proof{given: outputEndpoint(t, yes), set: inGovernance(document{"output_policy_webhook_url": newEndpoint(t, outputAnswer).URL}), ask: outputText, answers: [2]any{"[PASSWORD_REDACTED]", "pwd=X"}}
+	},
+	"governance.output_policy_webhook_secret": func(t *testing.T) proof {
+		return proof{given: outputEndpoint(t, outputAnswer), set: inGovernance(document{"output_policy_webhook_secret": otherKey}), ask: outputText, answers: [2]any{"pwd=X", "[PASSWORD_REDACTED]"}}
+	},
+	"governance.output_policy_webhook_timeout_s": func(t *testing.T) proof {
+		return proof{given: outputEndpoint(t, slowly(outputAnswer)), set: inGovernance(document{"output_policy_webhook_timeout_s": 0.05}), ask: outputText, answers: [2]any{"pwd=X", "[PASSWORD_REDACTED]"}}
+	},
 	"governance.policy_webhook_url": func(t *testing.T) proof {
 		return proof{
 			set: inGovernance(document{"policy_webhook_url": newEndpoint(t, no).URL}),

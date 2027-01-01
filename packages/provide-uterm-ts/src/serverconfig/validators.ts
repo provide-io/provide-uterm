@@ -306,6 +306,17 @@ export function captureSocketModeComplaint(value: unknown): string | undefined {
  * @throws {Error} On a cleartext URL to anywhere but loopback.
  */
 export function validateGovernanceConfig(input: Record<string, unknown>): void {
+  const endpoint = input.output_policy_webhook_url as string | null | undefined;
+  const secret = input.output_policy_webhook_secret as string | null | undefined;
+  const timeout = (input.output_policy_webhook_timeout_s ?? 2) as number;
+  if (input.output_policy === "webhook") {
+    if (!endpoint?.trim()) throw new Error("governance.output_policy requires output_policy_webhook_url");
+    if (secret != null && !secret.trim()) throw new Error("governance.output_policy_webhook_secret must not be blank");
+  } else if (endpoint != null || secret != null) {
+    throw new Error("governance.output_policy must be webhook to configure its endpoint");
+  }
+  if (!(timeout > 0 && timeout <= 60)) throw new Error("governance.output_policy_webhook_timeout_s must be in (0, 60]");
+  requireSecureUrl(endpoint, "governance.output_policy_webhook_url");
   for (const field of [
     "policy_webhook_url",
     "registry_webhook_url",

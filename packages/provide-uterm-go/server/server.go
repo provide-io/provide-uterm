@@ -306,6 +306,10 @@ func New(deps Deps) (*Server, error) {
 	deps.Hub.State.TenantOf = s.sessionTenant
 	s.watchOver()
 	s.computeAllowedOrigins()
+	if mode := deps.Config.Governance.OutputPolicy; mode != "" && mode != "off" && !deps.Hub.HasOutputPolicy() {
+		return nil, errors.New("governance.output_policy is set, but the hub has no output gate: " +
+			"give hub.TermHubConfig a server.NewOutputPolicyGate")
+	}
 	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
 	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {
 		return nil, errors.New("governance.policy_webhook_url is set, but the hub does not ask it: " +

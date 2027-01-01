@@ -72,7 +72,7 @@ pub use egress::{
 };
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
 pub(crate) use factory::{
-    behavioral_gate_from_config, operator_egress, policy_gate_from_config,
+    behavioral_gate_from_config, operator_egress, output_gate_from_config, policy_gate_from_config,
     telemetry_sink_from_config, webhook_egress,
 };
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES};

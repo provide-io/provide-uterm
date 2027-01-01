@@ -37,8 +37,10 @@ if TYPE_CHECKING:
     from provide.uterm.server.api_keys import ApiKeyStore
     from provide.uterm.server.bridge.hub.ext import (
         BehavioralThresholds,
+        DefaultRulesOutputPolicyGate,
         WebhookBehavioralAuditGate,
         WebhookFanOutPolicyGate,
+        WebhookOutputPolicyGate,
         WebhookPolicyGate,
         WebhookTelemetrySink,
     )
@@ -181,18 +183,34 @@ class GovernanceGates:
     behavioral_audit_gate: WebhookBehavioralAuditGate | None
     behavioral_thresholds: BehavioralThresholds
     telemetry_sink: WebhookTelemetrySink | None
+    output_policy_gate: DefaultRulesOutputPolicyGate | WebhookOutputPolicyGate | None = None
 
 
 def build_governance_gates(config: ServerConfig) -> GovernanceGates:
     """Construct the policy / behavioral-audit / telemetry webhook gates."""
     from provide.uterm.server.bridge.hub.ext import (
         BehavioralThresholds,
+        DefaultRulesOutputPolicyGate,
         WebhookBehavioralAuditGate,
         WebhookFanOutPolicyGate,
+        WebhookOutputPolicyGate,
         WebhookPolicyGate,
         WebhookTelemetrySink,
     )
 
+    gov = config.governance
+    output_policy_gate: DefaultRulesOutputPolicyGate | WebhookOutputPolicyGate | None = None
+    if gov.output_policy == "default":
+        output_policy_gate = DefaultRulesOutputPolicyGate()
+    elif gov.output_policy == "webhook":
+        if not gov.output_policy_webhook_url:
+            raise ValueError("governance.output_policy requires output_policy_webhook_url")
+        output_policy_gate = WebhookOutputPolicyGate(
+            url=gov.output_policy_webhook_url,
+            secret=gov.output_policy_webhook_secret,
+            timeout_s=gov.output_policy_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
+        )
     policy_gate = None
     fanout_policy_gate = None
     if config.governance.policy_webhook_url:
@@ -233,6 +251,7 @@ def build_governance_gates(config: ServerConfig) -> GovernanceGates:
 
     return GovernanceGates(
         policy_gate=policy_gate,
+        output_policy_gate=output_policy_gate,
         fanout_policy_gate=fanout_policy_gate,
         behavioral_audit_gate=behavioral_audit_gate,
         behavioral_thresholds=behavioral_thresholds,

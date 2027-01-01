@@ -175,6 +175,10 @@ public static class ConfigLoader
 
     private static void ApplyGovernance(GovernanceConfig g, TomlTable t)
     {
+        Take<string>(t, "output_policy", v => g.OutputPolicy = v);
+        Take<string>(t, "output_policy_webhook_url", v => g.OutputPolicyWebhookUrl = v);
+        Take<string>(t, "output_policy_webhook_secret", v => g.OutputPolicyWebhookSecret = v);
+        Take<double>(t, "output_policy_webhook_timeout_s", v => g.OutputPolicyWebhookTimeoutS = v);
         Take<string>(t, "policy_webhook_url", v => g.PolicyWebhookUrl = v);
         Take<string>(t, "policy_webhook_secret", v => g.PolicyWebhookSecret = v);
         Take<double>(t, "policy_webhook_timeout_s", v => g.PolicyWebhookTimeoutS = v);

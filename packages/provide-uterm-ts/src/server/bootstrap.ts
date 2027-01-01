@@ -53,7 +53,7 @@ import { registerHostedConnectors } from "./connect/index.ts";
 import { outboundWay } from "./feature.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import { INITIAL_METRICS } from "./operations.ts";
-import type { OutputPolicy } from "./output-policy.ts";
+import { configuredOutputPolicy, type OutputPolicy } from "./output-policy.ts";
 import { policyWebhookOf } from "./policy-webhook.ts";
 import { movedTo, urlOf } from "./public-url.ts";
 import { ControlPlaneResumeStore } from "./resume-store.ts";
@@ -118,7 +118,7 @@ export interface BootstrapOptions {
    * nobody when neither is.
    */
   inputPolicy?: InputPolicyGate | undefined;
-  /** What is hidden from whom in what a terminal shows. Nothing from anybody unless this is given. */
+  /** What is hidden from whom in what a terminal shows. Overrides governance.output_policy. */
   outputPolicy?: OutputPolicy | undefined;
   /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
   outbound?: ServerAppOptions["outbound"];
@@ -369,7 +369,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // One in memory is no use for tokens: it would copy them all for each.
     resumeStore: controlPlane.backend === "sqlite" ? new ControlPlaneResumeStore(controlPlane, clock) : undefined,
     inputPolicy: options.inputPolicy ?? (policyWebhook && new WebhookInputPolicyGate(policyWebhook)),
-    outputPolicy: options.outputPolicy,
+    outputPolicy: options.outputPolicy ?? configuredOutputPolicy(config, options.now),
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,
     maxWorkers: config.max_workers as number,

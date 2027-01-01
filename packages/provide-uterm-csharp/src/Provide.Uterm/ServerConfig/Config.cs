@@ -276,6 +276,10 @@ public sealed class WebhooksConfig
 /// <summary>Governance section — external policy/authz webhooks (Go GovernanceConfig subset).</summary>
 public sealed class GovernanceConfig
 {
+    public string OutputPolicy { get; set; } = "off";
+    public string? OutputPolicyWebhookUrl { get; set; }
+    public string? OutputPolicyWebhookSecret { get; set; }
+    public double OutputPolicyWebhookTimeoutS { get; set; } = 2.0;
     public string? PolicyWebhookUrl { get; set; }
     public string? PolicyWebhookSecret { get; set; }
     public double PolicyWebhookTimeoutS { get; set; } = 2.0;

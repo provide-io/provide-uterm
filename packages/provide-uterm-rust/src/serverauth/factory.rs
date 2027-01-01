@@ -105,6 +105,27 @@ pub(crate) fn policy_gate_from_config(
     )))
 }
 
+/// Output rules are independent of input and fan-out policy.
+pub(crate) fn output_gate_from_config(
+    config: &UtermServerConfig,
+    clock: &SharedClock,
+) -> Option<Arc<dyn crate::hub::OutputPolicyGate>> {
+    use serverconfig::OutputPolicy;
+
+    let g = &config.governance;
+    match g.output_policy {
+        OutputPolicy::Off => None,
+        OutputPolicy::Default => Some(Arc::new(crate::hub::DefaultRulesOutputPolicyGate)),
+        OutputPolicy::Webhook => Some(Arc::new(WebhookPolicyGate::new(
+            g.output_policy_webhook_url.as_deref().unwrap_or_default(),
+            g.output_policy_webhook_secret.clone(),
+            g.output_policy_webhook_timeout_s,
+            operator_egress(&config.security, clock),
+            Arc::clone(clock),
+        ))),
+    }
+}
+
 /// The audit of how browsers type, if the configuration names a service for it.
 pub(crate) fn behavioral_gate_from_config(
     config: &UtermServerConfig,

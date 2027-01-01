@@ -166,6 +166,10 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "pam.require_peer_uids": refused("the runtime does not say which user is at the other end of a socket"),
   "pam.capture_socket_mode": applied("who may connect to the sockets that captured logins write to"),
 
+  "governance.output_policy": applied("what each reader may see"),
+  "governance.output_policy_webhook_url": applied("where to ask for output rules"),
+  "governance.output_policy_webhook_secret": applied("how output decisions are signed"),
+  "governance.output_policy_webhook_timeout_s": applied("how long to wait for output rules"),
   "governance.policy_webhook_url": applied("who is asked before the holder of a lease types"),
   "governance.policy_webhook_secret": applied("what the policy webhook's answers are signed with"),
   "governance.policy_webhook_timeout_s": applied("how long the policy webhook may take"),

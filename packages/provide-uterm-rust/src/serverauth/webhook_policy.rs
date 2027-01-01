@@ -19,7 +19,7 @@ use crate::hub::{
     DEFAULT_APPROVAL_TIMEOUT_S,
 };
 use crate::pycompat::{dumps, loads, DumpsOptions};
-use crate::redaction::redact_credentials;
+use crate::redaction::{default_rules, redact_credentials, RedactionRule, DEFAULT_REPLACEMENT};
 use crate::serverconfig::Secret;
 
 const HTTP_OK: u16 = 200;
@@ -162,6 +162,61 @@ impl PolicyGate for WebhookPolicyGate {
     }
 }
 
+/// Only a portable, single-pass pattern subset crosses the network.
+fn output_rules(answer: &Map<String, Value>) -> Option<Vec<RedactionRule>> {
+    static PATTERN: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\A(?:[a-zA-Z0-9 _:@/=-]|\\[dws.]|\[0-9\]|\[A-Za-z0-9\])+\+?\z").ok()
+    });
+    let rules = answer.get("rules")?.as_array()?;
+    if rules.len() > 32 {
+        return None;
+    }
+    rules
+        .iter()
+        .map(|item| {
+            let pattern = item.get("pattern")?.as_str()?;
+            let replacement = match item.get("replacement") {
+                None => DEFAULT_REPLACEMENT,
+                Some(value) => value.as_str()?,
+            };
+            if pattern.len() > 256
+                || !PATTERN.as_ref()?.is_match(pattern)
+                || !(1..=64).contains(&replacement.len())
+                || !replacement.bytes().all(|c| (32..=126).contains(&c))
+            {
+                return None;
+            }
+            Some(RedactionRule::new(pattern, replacement))
+        })
+        .collect()
+}
+
+#[async_trait]
+impl crate::hub::OutputPolicyGate for WebhookPolicyGate {
+    async fn get_redaction_rules(
+        &self,
+        context: &PolicyContext,
+    ) -> Result<Vec<RedactionRule>, PolicyGateError> {
+        let question = json!({
+            "worker_id": context.worker_id,
+            "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
+            "role": context.role.map(Role::as_str),
+            "action": "get_redaction_rules",
+            "metadata": context.metadata,
+        });
+        Ok(self
+            .0
+            .ask(&question)
+            .await
+            .ok()
+            .as_ref()
+            .and_then(output_rules)
+            .unwrap_or_else(default_rules))
+    }
+}
+
 #[async_trait]
 impl FanOutPolicyGate for WebhookPolicyGate {
     async fn intercept_fanout(
@@ -187,6 +242,38 @@ impl FanOutPolicyGate for WebhookPolicyGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_policy_corpus() -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(serde::Deserialize)]
+        struct Corpus {
+            sample: String,
+            default: String,
+            answers: Vec<Case>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Case {
+            answer: Map<String, Value>,
+            text: Option<String>,
+        }
+        let corpus = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../provide-uterm-ts/testdata/output_policy.json"
+        ))?;
+        let cases: Corpus = serde_json::from_str(&corpus)?;
+        assert!(!cases.answers.is_empty());
+        for case in cases.answers {
+            let rules = output_rules(&case.answer).unwrap_or_else(default_rules);
+            let redactor = crate::redaction::StreamRedactor::new(&rules)?;
+            assert_eq!(
+                redactor.redact(&cases.sample),
+                case.text.as_deref().unwrap_or(&cases.default),
+                "{:?}",
+                case.answer
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn only_a_clear_yes_is_one() {

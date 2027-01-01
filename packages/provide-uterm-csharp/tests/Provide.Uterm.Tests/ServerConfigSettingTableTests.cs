@@ -96,6 +96,9 @@ public sealed class ServerConfigSettingTableTests
     /// <summary>What a setting may not be written without.</summary>
     private static string Needed(string section, string key) => (section, key) switch
     {
+        ("governance", "output_policy") => "output_policy_webhook_url = \"https://x.example\"\n",
+        ("governance", "output_policy_webhook_url") => "output_policy = \"webhook\"\n",
+        ("governance", "output_policy_webhook_secret") => "output_policy = \"webhook\"\noutput_policy_webhook_url = \"https://x.example\"\n",
         ("control_plane", "backend") => "database_url = \"file:x\"\n",
         ("audit", "chain_enabled") => "chain_file = \"/x\"\n",
         ("session_persistence", "persist_capture" or "previous_keep_days") => "state_dir = \"/x\"\n",

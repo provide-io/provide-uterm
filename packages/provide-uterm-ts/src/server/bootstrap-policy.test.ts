@@ -28,6 +28,10 @@ const requests: IncomingMessage[] = [];
 beforeAll(async () => {
   engine = createServer((request, response) => {
     requests.push(request);
+    if (request.url === "/output") {
+      response.end('{"rules":[{"pattern":"sample","replacement":"X"}]}');
+      return;
+    }
     if (request.url !== "/silent") {
       response.end('{"action": "allow"}');
     }
@@ -51,6 +55,19 @@ const policyOf = (document: Record<string, unknown>, inputPolicy?: InputPolicyGa
   bootstrapServer({ document: { auth: JWT_AUTH, ...document }, now: () => 1_700_000_000, inputPolicy }).hub.inputPolicy;
 const ask = async (document: Record<string, unknown>) =>
   (await policyOf(document)?.interceptInput("ls", CONTEXT))?.action;
+
+it("asks independently for output rules and falls back on unsigned answers when a key is configured", async () => {
+  const shown = async (settings: Record<string, unknown>) => {
+    const { hub } = bootstrapServer({ document: { auth: JWT_AUTH, governance: settings } });
+    return (await hub.textsFor("w1", ["pwd=sample"], { principal: { roles: new Set(["viewer"]) } }))[0];
+  };
+  const webhook = { output_policy: "webhook", output_policy_webhook_url: `http://127.0.0.1:${port}/output` };
+  expect(await shown({})).toBe("pwd=sample");
+  expect(await shown({ output_policy: "default" })).toBe("[PASSWORD_REDACTED]");
+  expect(await shown(webhook)).toBe("pwd=X");
+  expect(await shown({ ...webhook, output_policy_webhook_secret: crypto.randomUUID() })).toBe("[PASSWORD_REDACTED]");
+  expect(requests.map(({ url }) => url)).toEqual(["/output", "/output"]);
+});
 
 describe("the input policy of a server", () => {
   it("is nobody when the configuration names none", () => {

@@ -101,6 +101,7 @@ impl ServerCore {
             on_metric: Some(on_metric),
             policy_gate: policy_gate_from_config(config, &clock)
                 .map(|gate| gate as Arc<dyn PolicyGate>),
+            output_policy_gate: crate::serverauth::output_gate_from_config(config, &clock),
             behavioral_audit_gate: behavioral_gate_from_config(config, &clock)
                 .map(|gate| gate as Arc<dyn BehavioralAuditGate>),
             behavioral_thresholds: BehavioralThresholds {

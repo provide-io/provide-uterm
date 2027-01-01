@@ -4,6 +4,7 @@
 //
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Redaction;
 
@@ -132,11 +133,19 @@ public sealed class WebhookFanoutPolicyGate(OperatorWebhook webhook) : IFanoutPo
     }
 }
 
+/// <summary>Local rules for every reader, without a network lookup.</summary>
+public sealed class DefaultRulesOutputPolicyGate : IOutputPolicyGate
+{
+    public Task<IReadOnlyList<RedactionRule>> GetRedactionRulesAsync(
+        PolicyContext context, CancellationToken cancellationToken = default) =>
+        Task.FromResult(RedactionDefaults.DefaultRules());
+}
+
 /// <summary>
 /// Asks a webhook what to redact. Port of <c>ext.WebhookOutputPolicyGate</c>.
 /// Without an answer the built-in rules apply, so secrets keep getting redacted.
 /// </summary>
-public sealed class WebhookOutputPolicyGate(OperatorWebhook webhook) : IOutputPolicyGate
+public sealed partial class WebhookOutputPolicyGate(OperatorWebhook webhook) : IOutputPolicyGate
 {
     public async Task<IReadOnlyList<RedactionRule>> GetRedactionRulesAsync(
         PolicyContext context, CancellationToken cancellationToken = default)
@@ -147,15 +156,14 @@ public sealed class WebhookOutputPolicyGate(OperatorWebhook webhook) : IOutputPo
             ?? RedactionDefaults.DefaultRules();
     }
 
+    [GeneratedRegex(@"\A(?:[a-zA-Z0-9 _:@/=-]|\\[dws.]|\[0-9\]|\[A-Za-z0-9\])+\+?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PortablePattern();
+
     private static List<RedactionRule>? Read(JsonElement answer)
     {
         var rules = new List<RedactionRule>();
-        if (!answer.TryGetProperty("rules", out var given))
-        {
-            return rules;
-        }
-
-        if (given.ValueKind != JsonValueKind.Array)
+        if (!answer.TryGetProperty("rules", out var given)
+            || given.ValueKind != JsonValueKind.Array || given.GetArrayLength() > 32)
         {
             return null;
         }
@@ -164,7 +172,7 @@ public sealed class WebhookOutputPolicyGate(OperatorWebhook webhook) : IOutputPo
         {
             if (rule.ValueKind != JsonValueKind.Object
                 || !rule.TryGetProperty("pattern", out var value)
-                || GovernanceAnswers.Text(value) is not { } pattern)
+                || GovernanceAnswers.Text(value) is not { Length: <= 256 } pattern || !PortablePattern().IsMatch(pattern))
             {
                 return null;
             }
@@ -172,7 +180,8 @@ public sealed class WebhookOutputPolicyGate(OperatorWebhook webhook) : IOutputPo
             var read = new RedactionRule(pattern);
             if (rule.TryGetProperty("replacement", out var replacement))
             {
-                if (GovernanceAnswers.Text(replacement) is not { } text)
+                if (GovernanceAnswers.Text(replacement) is not { Length: >= 1 and <= 64 } text
+                    || text.Any(c => c is < ' ' or > '~'))
                 {
                     return null;
                 }

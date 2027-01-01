@@ -418,6 +418,7 @@ def create_server_app(
         max_workers=config.max_workers,
         event_bus=EventBus(on_metric=_inc_metric),
         policy_gate=policy_gate,
+        output_policy_gate=_gates.output_policy_gate,
         identity_provider=idp,
         delegate_roles=getattr(config.auth, "delegate_roles", True),
         behavioral_audit_gate=behavioral_audit_gate,
@@ -674,7 +675,9 @@ def create_server_app(
             # Release the pooled HTTP clients held by the governance webhook gates.
             # Delegated to a module-level helper so the branchy close loop is
             # tracked correctly on Python 3.11 (see ``_aclose_webhook_gates``).
-            await _aclose_webhook_gates(policy_gate, fanout_policy_gate, behavioral_audit_gate, telemetry_sink)
+            await _aclose_webhook_gates(
+                _gates.output_policy_gate, policy_gate, fanout_policy_gate, behavioral_audit_gate, telemetry_sink
+            )
             await registry.shutdown()
 
     @asynccontextmanager

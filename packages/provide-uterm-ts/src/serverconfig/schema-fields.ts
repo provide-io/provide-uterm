@@ -172,6 +172,10 @@ export const SECTION_FIELD_SPECS = {
     policy_webhook_url: "str?",
     policy_webhook_secret: "str?", // pragma: allowlist secret
     policy_webhook_timeout_s: "float",
+    output_policy: ["off", "default", "webhook"],
+    output_policy_webhook_url: "str?",
+    output_policy_webhook_secret: "str?", // pragma: allowlist secret
+    output_policy_webhook_timeout_s: "float",
     discovery_provider: "str",
     registry_webhook_url: "str?",
     registry_webhook_secret: "str?", // pragma: allowlist secret

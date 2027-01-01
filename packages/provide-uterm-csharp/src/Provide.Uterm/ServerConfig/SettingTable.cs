@@ -190,6 +190,10 @@ internal static class SettingTable
         }, Rule: PamRules.Require),
         ["governance"] = new("GovernanceConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
+            ["output_policy"] = Applied(Choice("off", "default", "webhook")),
+            ["output_policy_webhook_url"] = Applied(Text),
+            ["output_policy_webhook_secret"] = Applied(Text),
+            ["output_policy_webhook_timeout_s"] = Applied(Number),
             ["policy_webhook_url"] = Applied(Text),
             ["policy_webhook_secret"] = Applied(Text),
             ["policy_webhook_timeout_s"] = Applied(Number),
@@ -332,6 +336,23 @@ internal static class SettingTable
 
     private static void GovernanceUrls(TomlTable governance)
     {
+        governance.TryGetValue("output_policy_webhook_url", out var endpoint);
+        governance.TryGetValue("output_policy_webhook_secret", out var secret);
+        if (governance.TryGetValue("output_policy", out var mode) && mode is "webhook")
+        {
+            if (string.IsNullOrWhiteSpace(endpoint as string))
+                throw new ArgumentException("governance.output_policy requires output_policy_webhook_url");
+            if (secret is string key && string.IsNullOrWhiteSpace(key))
+                throw new ArgumentException("governance.output_policy_webhook_secret must not be blank");
+        }
+        else if (endpoint is not null || secret is not null)
+        {
+            throw new ArgumentException("governance.output_policy must be webhook to configure its endpoint");
+        }
+        if (governance.TryGetValue("output_policy_webhook_timeout_s", out var timeout)
+            && Convert.ToDouble(timeout, System.Globalization.CultureInfo.InvariantCulture) is not (> 0 and <= 60))
+            throw new ArgumentException("governance.output_policy_webhook_timeout_s must be in (0, 60]");
+        SecureUrl.Require(governance, "governance", "output_policy_webhook_url");
         foreach (var asked in new[] { "policy", "registry", "authz", "behavioral_audit", "telemetry" })
         {
             SecureUrl.Require(governance, "governance", asked + (asked == "behavioral_audit" ? "_url" : "_webhook_url"));

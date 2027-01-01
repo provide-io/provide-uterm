@@ -260,7 +260,7 @@ public sealed class SecurityIdentityGoldenTests
     }
 
     [Theory]
-    [InlineData("{}", "")]
+    [InlineData("{}", null)]
     [InlineData("{\"rules\":[{\"pattern\":\"a\",\"replacement\":\"b\"},{\"pattern\":\"c\"}]}", "a>b c>[REDACTED]")]
     [InlineData("{\"rules\":null}", null)]
     [InlineData("{\"rules\":[\"a\"]}", null)]
@@ -307,6 +307,29 @@ public sealed class SecurityIdentityGoldenTests
                 who + "\"action\":\"get_redaction_rules\"}",
             ],
             heard);
+    }
+
+    [Fact]
+    public async Task Output_policy_corpus()
+    {
+        var directory = Path.GetDirectoryName(ServerConfigNestedKeyTests.LocateGolden())!;
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "output_policy.json")));
+        var corpus = document.RootElement;
+        var cfg = UtermServerConfig.Default();
+        cfg.Governance.OutputPolicy = "default";
+        var gate = ServerFactory.CreateFromConfig(cfg).Server.HubForTests.OutputPolicyGate;
+        Assert.IsType<DefaultRulesOutputPolicyGate>(gate);
+        cfg.Governance.OutputPolicy = "webhook";
+        cfg.Governance.OutputPolicyWebhookUrl = "https://policy.example/output";
+        Assert.IsType<WebhookOutputPolicyGate>(ServerFactory.CreateFromConfig(cfg).Server.HubForTests.OutputPolicyGate);
+        foreach (var item in corpus.GetProperty("answers").EnumerateArray())
+        {
+            using var http = new HttpClient(new Answer(item.GetProperty("answer").GetRawText()));
+            using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+            var rules = await new WebhookOutputPolicyGate(webhook).GetRedactionRulesAsync(new PolicyContext { WorkerId = "w" });
+            var expected = item.TryGetProperty("text", out var text) ? text : corpus.GetProperty("default");
+            Assert.Equal(expected.GetString(), new StreamRedactor(rules).Redact(corpus.GetProperty("sample").GetString()!));
+        }
     }
 
     [Fact]
