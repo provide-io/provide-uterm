@@ -39,7 +39,7 @@ func (s *Screen) SelectGraphicRendition(attrs ...int) {
 		case bgAIXTerm[attr] != "":
 			work.BG = bgAIXTerm[attr]
 		case attr == 38 || attr == 48:
-			i = applyExtendedColor(&work, attr == 38, attrs, i)
+			i = s.applyExtendedColor(&work, attr == 38, attrs, i)
 		}
 	}
 
@@ -84,7 +84,7 @@ func applyTextAttr(c *Char, attr int) bool {
 // at attrs[i], returning the next unconsumed index. Out-of-range palette
 // indices and truncated parameter lists consume their parameters without
 // effect, matching pyte's IndexError swallowing.
-func applyExtendedColor(c *Char, isFG bool, attrs []int, i int) int {
+func (s *Screen) applyExtendedColor(c *Char, isFG bool, attrs []int, i int) int {
 	if i >= len(attrs) {
 		return i
 	}
@@ -97,8 +97,12 @@ func applyExtendedColor(c *Char, isFG bool, attrs []int, i int) int {
 		}
 		m := attrs[i]
 		i++
-		if m < len(fgBG256) {
-			setColor(c, isFG, fgBG256[m])
+		if m >= 0 && m < len(fgBG256) {
+			color := fgBG256[m]
+			if s.WorkerMode {
+				color = fmt.Sprintf("index:%d", m)
+			}
+			setColor(c, isFG, color)
 		}
 	case 2: // 24-bit color.
 		if i+3 > len(attrs) {

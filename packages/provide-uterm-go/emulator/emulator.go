@@ -67,6 +67,7 @@ func NewWithEncoding(cols, rows int, term string, encoding Encoding) *TerminalEm
 	}
 	s := vt.NewScreen(cols, rows)
 	stream := vt.NewStream(s)
+	stream.StrictControls = true
 	// A UTF-8 session honours DEC special graphics (ESC ( 0, SO/SI), as the
 	// reference's does: its decoded text no longer needs the stream's UTF-8
 	// mode. A CP437 session keeps the default, so a stray SO in ANSI art

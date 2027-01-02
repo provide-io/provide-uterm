@@ -251,3 +251,41 @@ all its processes exit.
 `--cli` arguments as the worker harness. Pass foreground executables directly.
 It stops only its own test workers, checks recovery after an abrupt exit,
 and verifies that normal termination leaves a replacement file intact.
+
+## Terminal queries and redraws
+
+The worker owns terminal replies even while detached. Only its local
+emulator answers the child. The filtered screen has its own parser and
+never writes to the PTY. The worker consumes requests before sending
+display bytes to either a local attachment or a hub. A viewer joining
+late receives a paint of the current state without a replay of queries.
+
+| Request | Worker response |
+| --- | --- |
+| Primary device attributes, CSI c or CSI 0 c | CSI ? 1 ; 0 c (VT100 without optional extensions) |
+| Operating status, CSI 5 n | CSI 0 n |
+| Cursor position, CSI 6 n | CSI row ; column R, one-based |
+| Private cursor position, CSI ? 6 n | CSI ? row ; column R |
+| OSC foreground or background queries | No reply. The viewer owns its colour palette. |
+| Secondary attributes, keyboard capability queries and unknown requests | No reply |
+
+Spaces in the table separate fields for readability. Applications that
+require a colour response may time out or choose their own default.
+The worker discards APC, DCS, PM and SOS bodies as they arrive. Graphics
+encoded in those strings do not appear in the text snapshot. CAN and SUB
+cancel a partial sequence. ESC starts another escape sequence.
+
+Repaints retain indexed colours so each viewer can apply its own palette.
+Focus reporting, keyboard flags and modifyOtherKeys survive a late join.
+Keyboard flags in a repaint are absolute. An interactive attachment saves
+the keyboard stack once and pops once on exit. DEC mode restoration depends
+on support for saving and restoring private modes. On terminals without a
+readable prior modifyOtherKeys setting the client returns it to level zero.
+
+Use the same CLI definitions as the worker harness with
+<code>--queries rust</code> to run the four viewer combinations against
+a Rust hub. Use <code>--replay</code> for the Vim and Neovim recordings.
+The replay check uses the frontend's xterm.js dependency. Each recording
+starts with an empty configuration and an unnamed buffer containing
+“Shared terminal”. The captures end before editor teardown and contain
+only PTY output. The fixture includes SHA-256 digests of the original bytes.

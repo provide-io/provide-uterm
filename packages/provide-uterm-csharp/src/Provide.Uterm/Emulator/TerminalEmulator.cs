@@ -29,6 +29,7 @@ public sealed class TerminalEmulator
     /// </summary>
     private readonly Decoder? _decoder;
     private readonly Vt.Screen _screen;
+    private readonly WorkerProtocol? _protocol;
     private readonly VtStream _stream;
     private bool _dirty = true;
     private Snapshot? _last;
@@ -60,7 +61,7 @@ public sealed class TerminalEmulator
     /// </remarks>
     private readonly object _gate = new();
 
-    public TerminalEmulator(int cols = 0, int rows = 0, string term = "", ReceiveEncoding encoding = ReceiveEncoding.Cp437)
+    public TerminalEmulator(int cols = 0, int rows = 0, string term = "", ReceiveEncoding encoding = ReceiveEncoding.Cp437, bool workerMode = false)
     {
         if (cols <= 0)
         {
@@ -92,6 +93,11 @@ public sealed class TerminalEmulator
         // mode. A CP437 session keeps the default, so a stray SO in ANSI art
         // stays inert.
         _stream = new VtStream(_screen) { UseUtf8 = encoding != ReceiveEncoding.Utf8 };
+        if (workerMode)
+        {
+            _screen.WorkerMode = true;
+            _protocol = new WorkerProtocol(_screen, _stream);
+        }
     }
 
     public void Process(ReadOnlySpan<byte> data)
@@ -124,9 +130,15 @@ public sealed class TerminalEmulator
         }
     }
 
-    private void ProcessLocked(string text)
+    internal string ProcessWorker(string text)
     {
-        _stream.Feed(text);
+        lock (_gate) return ProcessLocked(text);
+    }
+
+    private string ProcessLocked(string text)
+    {
+        if (_protocol is null) _stream.Feed(text);
+        else text = _protocol.Feed(text);
         if (text.Length > 0)
         {
             var combined = _rawTail + text;
@@ -147,6 +159,7 @@ public sealed class TerminalEmulator
         }
 
         _dirty = true;
+        return text;
     }
 
     public void Process(byte[] data) => Process(data.AsSpan());
@@ -262,7 +275,7 @@ public sealed class TerminalEmulator
         {
             var rows = string.Join("\n", RenderBuffer.RenderScreenLines(_screen, _cols, _rows));
             return TerminalState.ScreenStatePrefix(_screen) + rows +
-                   TerminalState.ScreenStateSuffix(_screen, !_stream.UseUtf8);
+                   TerminalState.ScreenStateSuffix(_screen, !_stream.UseUtf8) + _protocol?.Modes;
         }
     }
 
@@ -278,6 +291,12 @@ public sealed class TerminalEmulator
         lock (_gate)
         {
             _screen.Reset();
+            if (_protocol is not null)
+            {
+                _protocol.Reset();
+                _decoder?.Reset();
+                _rawTail = "";
+            }
             _dirty = true;
         }
     }

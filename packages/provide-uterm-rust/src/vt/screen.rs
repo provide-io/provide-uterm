@@ -37,6 +37,7 @@ pub(super) struct Savepoint {
 /// The buffer is sparse: unset cells render as spaces with default attributes
 /// (in reverse video while DECSCNM is set).
 pub struct Screen {
+    pub(crate) keep_index: bool,
     /// Receives the responses the terminal would write back to the attached
     /// process (DA / DSR reports).
     pub write_process_input: Option<TextSink>,
@@ -87,6 +88,7 @@ impl Screen {
     #[must_use]
     pub fn new(columns: i64, lines: i64) -> Self {
         let mut screen = Self {
+            keep_index: false,
             write_process_input: None,
             scrolled_off: None,
             columns: clamp_dimension(columns),

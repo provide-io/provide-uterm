@@ -156,6 +156,7 @@ public partial class Screen
 
     public void Reset()
     {
+        if (WorkerMode) ResetBuffers();
         _buffer = new Dictionary<int, Dictionary<int, Char>>();
         _margins = null;
         _mode.Clear();
@@ -214,6 +215,7 @@ public partial class Screen
             }
         }
 
+        if (WorkerMode) ClipInactiveBuffer(lines, columns);
         _lines = lines;
         _columns = columns;
         SetMargins();
@@ -276,6 +278,8 @@ public partial class Screen
             _mode[m] = true;
         }
 
+        if (WorkerMode && privateMode) SelectBuffer(modes);
+
         if (ml.Contains(ModeCodes.Deccolm))
         {
             _savedColumns = _columns;
@@ -325,6 +329,8 @@ public partial class Screen
         {
             _mode.Remove(m);
         }
+
+        if (WorkerMode && privateMode) SelectBuffer(modes);
 
         if (ml.Contains(ModeCodes.Deccolm))
         {

@@ -68,8 +68,8 @@ public sealed partial class PersistentWorker
         if (_env.Any(pair => !EnvName().IsMatch(pair.Key) || pair.Value is null || pair.Value.Contains('\0')))
             throw new ArgumentException("invalid worker environment");
         _cwd = cwd;
-        _terminal = new(cols, rows, encoding: ReceiveEncoding.Utf8);
-        _remoteScreen = remoteFilter is null ? _terminal : new(cols, rows, encoding: ReceiveEncoding.Utf8);
+        _terminal = new(cols, rows, encoding: ReceiveEncoding.Utf8, workerMode: true);
+        _remoteScreen = remoteFilter is null ? _terminal : new(cols, rows, encoding: ReceiveEncoding.Utf8, workerMode: true);
         _filter = remoteFilter;
         CheckPath(socketPath);
         _token = token;
@@ -293,17 +293,25 @@ public sealed partial class PersistentWorker
     {
         var buffer = new byte[4096];
         var decoder = Encoding.UTF8.GetDecoder();
+        var replies = new StringBuilder();
+        _terminal.Screen.WriteProcessInput = reply => replies.Append(reply);
         while (!ct.IsCancellationRequested)
         {
             var count = await program.ReadAsync(buffer, ct).ConfigureAwait(false);
             if (count == 0) return;
-            var text = Filter(TerminalEmulator.DecodeStream(decoder, buffer.AsSpan(0, count)));
+            var decoded = TerminalEmulator.DecodeStream(decoder, buffer.AsSpan(0, count));
+            var filtered = Filter(decoded);
             lock (_sync)
             {
-                _terminal.Process(buffer.AsSpan(0, count));
-                if (_prompt is null) _local?.Send(EscapeForClient(buffer[..count]));
-                if (_filter is not null && text.Length != 0) _remoteScreen.Process(Encoding.UTF8.GetBytes(text));
+                var local = _terminal.ProcessWorker(decoded);
+                if (_prompt is null && local.Length != 0) _local?.Send(EscapeForClient(Encoding.UTF8.GetBytes(local)));
+                var text = _filter is null ? local : _remoteScreen.ProcessWorker(filtered);
                 if (text.Length != 0) _remote?.Send(Encoding.UTF8.GetBytes(ControlChannel.ControlChannelCodec.EncodeTerminalData(text)));
+            }
+            if (replies.Length > 0)
+            {
+                await TypeAsync(program, Encoding.ASCII.GetBytes(replies.ToString()), ct).ConfigureAwait(false);
+                replies.Clear();
             }
         }
     }

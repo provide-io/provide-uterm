@@ -30,7 +30,7 @@ public static class TerminalState
     private static readonly int[] AltScreenModes = [47, 1047, 1049];
 
     /// <summary>Modes that change what a controlling viewer's keyboard and mouse send; restored only when set.</summary>
-    private static readonly int[] InputModes = [1000, 1002, 1003, 1005, 1006, 1015, 2004];
+    private static readonly int[] InputModes = [1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004];
 
     /// <summary>
     /// The SGR sequence that sets a fresh terminal's pen to <paramref name="attrs"/>:

@@ -92,3 +92,53 @@ it.skipIf(process.platform === "win32")(
     await worker.done;
   },
 );
+
+it.skipIf(process.platform === "win32")(
+  "responds once without a viewer and keeps queries off both live paths",
+  async ({ onTestFinished }) => {
+    const { options, child } = setup(onTestFinished);
+    const output = vi.fn();
+    const hub = vi.spyOn(hubs, "connectHub").mockReturnValue({ output, close: vi.fn() });
+    const remoteOutput = vi.fn((text: string) => text.replaceAll("private", "public"));
+    const worker = await startWorker({ ...options, server: "https://example.test", remoteOutput });
+    try {
+      child.emit("data", "private\x1b[2;3H\x1b[6");
+      child.emit("data", "n\x1b[c\x1b]11;?\x07\x1b[?u");
+      await expect
+        .poll(() => child.write.mock.calls.map(([bytes]) => String(bytes)).join(""))
+        .toBe("\x1b[2;3R\x1b[?1;0c");
+      expect(output.mock.calls.flat().join("")).toBe("public\x1b[2;3H");
+      const frame = hub.mock.calls[0]?.[3].getSnapshot();
+      expect(frame?.screen).toContain("public");
+      expect(frame?.ansi_repaint).not.toContain("private");
+    } finally {
+      child.emit("exit");
+      await worker.done;
+    }
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "repairs late alternate-screen viewers from only the filtered main page",
+  async ({ onTestFinished }) => {
+    const { options, child } = setup(onTestFinished);
+    const output = vi.fn();
+    const hub = vi.spyOn(hubs, "connectHub").mockReturnValue({ output, close: vi.fn() });
+    const remoteOutput = vi.fn((text: string) => text.replace("private", "public"));
+    const worker = await startWorker({ ...options, server: "https://example.test", remoteOutput });
+    try {
+      child.emit("data", "private\x1b[?1049hEDITOR");
+      expect(hub.mock.calls[0]?.[3].getSnapshot()?.ansi_repaint).not.toContain("public");
+      output.mockClear();
+      child.emit("data", "\x1b[?1049l!");
+      expect(remoteOutput).toHaveBeenLastCalledWith("\x1b[?1049l!");
+      const restored = output.mock.calls.flat().join("");
+      expect(restored).toContain("public!");
+      expect(restored).not.toContain("private");
+      expect(worker.snapshot().screen).toContain("private!");
+    } finally {
+      child.emit("exit");
+      await worker.done;
+    }
+  },
+);

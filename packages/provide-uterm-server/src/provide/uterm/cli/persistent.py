@@ -89,6 +89,7 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
         raise ValueError("--cols and --rows must be specified together")
     initial = resize_frame(cols, rows) if cols is not None and rows is not None else None
     loop = asyncio.get_running_loop()
+    saved_modes = False
     previous = None
     reader, writer = await attach(path)
     tty = TtyProxy()
@@ -150,6 +151,9 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
         first = await reader.read(8192)
         if not first:
             raise ConnectionError("worker is busy or unavailable")
+        if tty.active and sys.stdout.isatty():
+            await tty.write_local(b"\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004s\x1b[>0u")
+            saved_modes = True
         await tty.write_local(client.display(first))
         if initial:
             writer.write(initial)
@@ -177,7 +181,13 @@ async def _local(path: Path, cols: int | None = None, rows: int | None = None) -
             signal.signal(signal.SIGWINCH, previous)
         writer.close()
         client.close()
-        tty.close()
+        try:
+            if saved_modes:
+                await tty.write_local(
+                    b"\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?1;1000;1002;1003;1004;1005;1006;1015;2004l\x1b[<u\x1b[>4;0m\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004r"
+                )
+        finally:
+            tty.close()
     if disconnected:
         print("worker disconnected (program ended or viewer fell behind)", file=sys.stderr)
 

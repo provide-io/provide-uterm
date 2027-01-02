@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from provide.uterm._worker_socket import owner_path, recover, remove_same
-from provide.uterm.emulator import TerminalEmulator
+from provide.uterm._worker_terminal import WorkerTerminal
 from provide.uterm.overlay import LocalOverlay
 from provide.uterm.server.bridge.worker_link import TermBridge
 
@@ -149,7 +149,7 @@ class LocalAttachment:
 class _RemoteSession:
     """Expose only the filtered emulator to the hub's snapshot responder."""
 
-    def __init__(self, worker: PersistentWorker, emulator: TerminalEmulator) -> None:
+    def __init__(self, worker: PersistentWorker, emulator: WorkerTerminal) -> None:
         self.emulator = emulator
         self.add_watch = worker.add_watch
         self.send = worker.send
@@ -215,12 +215,8 @@ class PersistentWorker:
         self._command = command.copy()
         self._pty: SpawnedPty | None = None
         self._started = False
-        self.emulator = TerminalEmulator(cols=cols, rows=rows, receive_encoding="utf-8")
-        self._session = (
-            _RemoteSession(self, TerminalEmulator(cols=cols, rows=rows, receive_encoding="utf-8"))
-            if remote_filter is not None
-            else None
-        )
+        self.emulator = WorkerTerminal(cols, rows)
+        self._session = _RemoteSession(self, WorkerTerminal(cols, rows)) if remote_filter is not None else None
         self._watch: Callable[[dict[str, Any], bytes], None] | None = None
         self._bridge = (
             TermBridge(self, worker_id, server, encoding="utf-8", bearer_token=token, announce_hijack=True)
@@ -244,7 +240,7 @@ class PersistentWorker:
         return self.emulator.get_snapshot()
 
     @staticmethod
-    def _paint(screen: TerminalEmulator) -> str:
+    def _paint(screen: WorkerTerminal) -> str:
         return (
             "\x1b[2J\x1b[0m\x1b[?6l\x1b[r\x1b[4l\x1b[?7h\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l"
             "\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[H" + screen.ansi_screen().replace("\n", "\r\n")
@@ -411,14 +407,17 @@ class PersistentWorker:
                 raise
             if not data:
                 return
-            self.emulator.process(data)
-            if text := decoder.decode(data):
-                raw = _filtered(self._remote_filter, text) if self._remote_filter is not None else text.encode()
-                if raw:
-                    if self._session:
-                        self._session.emulator.process(raw)
-                    if self._watch:
-                        self._watch(self.session.emulator.get_snapshot(), raw)
+            text = decoder.decode(data)
+            data, replies = self.emulator.consume(text)
+            if replies:
+                async with self._writes:
+                    await pty.write(replies)
+            raw = data
+            if self._session and self._remote_filter is not None and text:
+                filtered = _filtered(self._remote_filter, text)
+                raw, _ = self._session.emulator.consume(filtered.decode())
+            if self._watch and raw:
+                self._watch(self.session.emulator.get_snapshot(), raw)
             local = self._active
             if local and not local.is_closing() and self._prompt is None:
                 if local.transport.get_write_buffer_size() >= 524288:

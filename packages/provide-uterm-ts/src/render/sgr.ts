@@ -103,6 +103,7 @@ export function colorSgr(color: string, isForeground: boolean): number[] {
   if (named !== undefined) {
     return [named];
   }
+  if (/^index:[0-9]{1,3}$/.test(color)) return [isForeground ? 38 : 48, 5, Number(color.slice(6))];
   if (isHexColor(color)) {
     const base = isForeground ? 38 : 48;
     return [

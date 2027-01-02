@@ -125,25 +125,33 @@ impl Program {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    fn output(&self, chunk: &[u8]) {
-        let (watch, text) = {
+    async fn output(&self, chunk: &[u8]) {
+        let (watch, text, replies) = {
             let mut d = self.lock();
-            d.terminal.process(chunk);
-            if d.prompt.is_none() {
-                let _ = self.updates.send(prompts::escape(chunk).into());
+            let raw = d.decoder.decode(chunk);
+            let (shown, replies) = d.terminal.worker_output(&raw);
+            if d.prompt.is_none() && !shown.is_empty() {
+                let _ = self.updates.send(prompts::escape(shown.as_bytes()).into());
             }
-            (d.watch.clone(), d.decoder.decode(chunk))
+            (
+                d.watch.clone(),
+                if self.filter.is_some() { raw } else { shown },
+                replies,
+            )
         };
+        if !replies.is_empty() {
+            let _ = self.input.send(replies.into_bytes()).await;
+        }
         let text = if let Some(filter) = &self.filter {
             let filtered = if text.is_empty() {
                 String::new()
             } else {
                 filter(&text)
             };
-            if let Some(remote) = &mut self.lock().remote {
-                remote.process(filtered.as_bytes());
-            }
-            filtered
+            self.lock()
+                .remote
+                .as_mut()
+                .map_or_else(String::new, |remote| remote.worker_output(&filtered).0)
         } else {
             text
         };
@@ -504,7 +512,7 @@ impl WorkerOptions {
                         }
                         break Ok(());
                     };
-                    program.output(&bytes);
+                    program.output(&bytes).await;
                 },
                 _ = clients.join_next(), if !clients.is_empty() => {},
                 socket = listener.accept() => match socket {

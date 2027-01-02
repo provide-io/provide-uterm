@@ -85,6 +85,11 @@ func colorSGR(color string, isFG bool) []int {
 		table = BGCodes
 		base = 48
 	}
+	if value, indexed := strings.CutPrefix(color, "index:"); indexed {
+		if index, err := strconv.ParseUint(value, 10, 8); err == nil {
+			return []int{base, 5, int(index)}
+		}
+	}
 	if code, ok := table[color]; ok {
 		return []int{code}
 	}

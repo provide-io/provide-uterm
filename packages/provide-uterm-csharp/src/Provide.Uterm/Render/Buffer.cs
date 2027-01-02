@@ -88,6 +88,9 @@ public static class RenderBuffer
             return [code];
         }
 
+        if (color.StartsWith("index:", StringComparison.Ordinal) && byte.TryParse(color.AsSpan(6), out var index))
+            return [baseCode, 5, index];
+
         if (IsHexColor(color))
         {
             var r = Convert.ToInt32(color[..2], 16);

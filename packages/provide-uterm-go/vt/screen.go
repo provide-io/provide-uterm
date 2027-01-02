@@ -17,6 +17,11 @@ import (
 // cells render as spaces with default attributes (reverse video when
 // DECSCNM is active).
 type Screen struct {
+	// WorkerMode preserves indexed colors and a primary buffer for faithful
+	// attachment repaints. Default screens retain pyte's snapshot format.
+	WorkerMode bool
+	primary    *Screen
+
 	// WriteProcessInput, when non-nil, receives responses the terminal
 	// would write back to the attached process (DA / DSR reports).
 	WriteProcessInput func(data string)
@@ -216,6 +221,7 @@ func (s *Screen) rowText(y int) string {
 // reset, tab stops every 8 columns, cursor homed with default attributes.
 // Savepoints survive a reset, exactly as in pyte.
 func (s *Screen) Reset() {
+	s.primary = nil
 	s.buffer = make(map[int]map[int]Char)
 	s.margins = nil
 	s.mode = map[int]bool{DECAWM: true, DECTCEM: true}
@@ -324,6 +330,13 @@ func (s *Screen) SetMode(private bool, modes ...int) {
 		}
 	}
 
+	if s.WorkerMode && s.primary == nil && alternate(ml) {
+		saved := *s
+		s.primary = &saved
+		s.buffer = make(map[int]map[int]Char)
+		s.savepoints = nil
+		s.CursorPosition(0, 0)
+	}
 	for _, m := range ml {
 		s.mode[m] = true
 	}
@@ -368,6 +381,19 @@ func (s *Screen) ResetMode(private bool, modes ...int) {
 		}
 	}
 
+	if s.primary != nil && alternate(ml) {
+		prev := s.primary
+		prev.Resize(s.lines, s.columns)
+		s.buffer, s.savepoints = prev.buffer, prev.savepoints
+		prev.cursor.Hidden = s.cursor.Hidden
+		s.cursor = prev.cursor
+		s.cursor.X = min(s.columns, s.cursor.X)
+		s.cursor.Y = min(s.lines-1, s.cursor.Y)
+		s.primary = nil
+		for _, mode := range []int{47, 1047, 1049} {
+			delete(s.mode, mode<<5)
+		}
+	}
 	for _, m := range ml {
 		delete(s.mode, m)
 	}
@@ -483,4 +509,8 @@ func containsInt(xs []int, v int) bool {
 		}
 	}
 	return false
+}
+
+func alternate(modes []int) bool {
+	return containsInt(modes, 47<<5) || containsInt(modes, 1047<<5) || containsInt(modes, 1049<<5)
 }

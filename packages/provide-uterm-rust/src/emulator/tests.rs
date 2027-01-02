@@ -286,3 +286,88 @@ proptest! {
         prop_assert_eq!(split.ansi_screen(), whole.ansi_screen());
     }
 }
+
+#[test]
+fn worker_emulator_corpus() {
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../spec/worker_emulator.json")).unwrap();
+    let mut failed = Vec::new();
+    for row in corpus["controls"].as_array().unwrap() {
+        let bytes = row["input"].as_str().unwrap().as_bytes();
+        for split in 0..=bytes.len() {
+            let mut term = sized(80, 3, Encoding::Utf8);
+            term.worker_output(std::str::from_utf8(&bytes[..split]).unwrap());
+            term.worker_output(std::str::from_utf8(&bytes[split..]).unwrap());
+            let snap = term.get_snapshot();
+            if snap.screen.trim_end() != row["text"].as_str().unwrap()
+                || row["x"] != snap.cursor.x
+                || row["y"] != snap.cursor.y
+            {
+                failed.push(row["name"].clone());
+                break;
+            }
+        }
+    }
+    for row in corpus["modes"].as_array().unwrap() {
+        let set = row["set"].as_str().unwrap();
+        for split in 0..=set.len() {
+            let mut term = sized(80, 3, Encoding::Utf8);
+            let (first, second) = set.split_at(split);
+            term.worker_output(first);
+            term.worker_output(second);
+            term.worker_output("T");
+            if !term
+                .ansi_screen()
+                .contains(set.replace(">1u", "=1u").trim_start_matches("\x1b["))
+            {
+                failed.push(row["name"].clone());
+                break;
+            }
+        }
+    }
+    for row in corpus["queries"].as_array().unwrap() {
+        let input = row["input"].as_str().unwrap();
+        for split in 0..=input.len() {
+            let mut term = sized(80, 3, Encoding::Utf8);
+            term.worker_output("\x1b[2;3H");
+            let (first, second) = input.split_at(split);
+            let (a, b) = term.worker_output(first);
+            let (c, d) = term.worker_output(second);
+            assert_eq!(a + c.as_str(), "");
+            assert_eq!(b + d.as_str(), row["reply"].as_str().unwrap());
+        }
+    }
+    assert_eq!(failed, Vec::<serde_json::Value>::new());
+}
+
+#[test]
+fn worker_emulator_keeps_both_buffers_and_bounded_control_state() {
+    for mode in [47, 1047, 1049] {
+        let mut term = sized(80, 5, Encoding::Utf8);
+        term.worker_output(&format!("main\x1b[?{mode}hother"));
+        assert_eq!(term.get_snapshot().screen.trim_end(), "other");
+        term.resize(64, 4).unwrap();
+        term.worker_output(&format!("\x1b[?{mode}l!"));
+        assert_eq!(term.get_snapshot().screen.trim_end(), "main!");
+        term.worker_output("\x1b_");
+        for _ in 0..256 {
+            assert_eq!(
+                term.worker_output(&"X".repeat(4096)),
+                (String::new(), String::new())
+            );
+        }
+        let (shown, reply) = term.worker_output("\x18B\x1b[6n");
+        assert_eq!(shown, "B");
+        assert_eq!(reply, "\x1b[1;7R");
+        assert_eq!(
+            term.worker_output(&format!("\x1b[{}zC", "1".repeat(2048)))
+                .0,
+            "C"
+        );
+        term.worker_output("\x1b[>1u\x1b[>2u\x1b[<u");
+        assert!(term.ansi_screen().contains("\x1b[=1u"));
+        term.worker_output("\x1b[38;5;131;48;5;10mX\x1b[38;2;175;95;95mY");
+        let paint = term.ansi_screen();
+        assert!(paint.contains("38;5;131") && paint.contains("38;2;175;95;95"));
+    }
+}

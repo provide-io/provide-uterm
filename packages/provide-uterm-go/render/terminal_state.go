@@ -32,7 +32,7 @@ var altScreenModes = []int{47, 1047, 1049}
 
 // inputModes change what a controlling viewer's keyboard and mouse send.
 // They are restored only when set.
-var inputModes = []int{1000, 1002, 1003, 1005, 1006, 1015, 2004}
+var inputModes = []int{1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004}
 
 // PenSGR returns the SGR sequence that sets a fresh terminal's pen to attrs:
 // from a reset, every flag, then both colours. Reverse stays reverse.

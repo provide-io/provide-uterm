@@ -75,7 +75,7 @@ public partial class Screen
         return true;
     }
 
-    private static int ApplyExtendedColor(ref Char c, bool isFg, int[] attrs, int i)
+    private int ApplyExtendedColor(ref Char c, bool isFg, int[] attrs, int i)
     {
         if (i >= attrs.Length)
         {
@@ -92,9 +92,9 @@ public partial class Screen
                 }
 
                 var m = attrs[i++];
-                if (m < Graphics.FgBg256.Length)
+                if (m >= 0 && m < Graphics.FgBg256.Length)
                 {
-                    SetColor(ref c, isFg, Graphics.FgBg256[m]);
+                    SetColor(ref c, isFg, WorkerMode ? $"index:{m}" : Graphics.FgBg256[m]);
                 }
 
                 break;

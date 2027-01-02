@@ -115,7 +115,7 @@ public sealed partial class PersistentWorker
     }
 
     private static string Paint(Emulator.TerminalEmulator screen) =>
-        "\x1b[2J\x1b[0m\x1b[?6l\x1b[r\x1b[4l\x1b[?7h\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l"
+        "\x1b[2J\x1b[0m\x1b[?6l\x1b[r\x1b[4l\x1b[?7h\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l"
         + "\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[H" + screen.AnsiScreen().Replace("\n", "\r\n", StringComparison.Ordinal);
 
     private byte[] Repaint() => EscapeForClient(Encoding.UTF8.GetBytes(Paint(_terminal)));

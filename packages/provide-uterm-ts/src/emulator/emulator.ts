@@ -21,6 +21,7 @@ import { pyRstrip } from "../pycompat/index.ts";
 import { renderCellRows, screenStateSuffix } from "../render/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
 import { Screen, Stream } from "../vt/index.ts";
+import { InteractiveStream } from "./interactive-stream.ts";
 import { RepaintScreen } from "./repaint-screen.ts";
 
 /**
@@ -35,6 +36,8 @@ const RAW_TAIL_MAX = 4096;
 export interface TerminalEmulatorOptions {
   /** Preserve full-screen application state for a new interactive viewer. */
   interactive?: boolean;
+  /** Only the interactive PTY owner receives terminal responses. */
+  onReply?: ((response: string) => void) | undefined;
   /** Width in columns. Defaults to 80. */
   cols?: number;
   /** Height in rows. Defaults to 25. */
@@ -91,7 +94,7 @@ export class TerminalEmulator {
   readonly receiveEncoding: string;
 
   readonly #screen: Screen;
-  readonly #stream: Stream;
+  readonly #stream: Stream | InteractiveStream;
   /**
    * The UTF-8 decoder for the whole stream, or `undefined` in a CP437
    * session. A transport hands over whatever its last read returned, which
@@ -118,32 +121,42 @@ export class TerminalEmulator {
     // drawing) only in a UTF-8 session, as the Python emulator does: a CP437
     // (BBS) session keeps the stream as it was, so a stray SO in ANSI art
     // never starts drawing lines.
-    this.#stream = new Stream(this.#screen, { decGraphics: utf8 });
+    this.#stream =
+      this.#screen instanceof RepaintScreen
+        ? new InteractiveStream(this.#screen, utf8, options.onReply)
+        : new Stream(this.#screen, { decGraphics: utf8 });
   }
 
-  /** Feed raw terminal bytes and return the decoded text, including ANSI sequences. */
+  /** Decode terminal bytes. In interactive mode return viewer-safe VT output,
+   * consuming control strings, unsupported sequences and terminal queries. */
   process(data: Uint8Array): string {
     const text = this.#utf8 === undefined ? decodeCp437(data) : this.#utf8.decode(data, { stream: true });
-    this.#draw(text);
-    return text;
+    return this.#draw(text);
   }
 
   /** Flush any unfinished UTF-8 character at EOF and return the final text. */
   finish(): string {
     const text = this.#utf8?.decode() ?? "";
-    if (text) this.#draw(text);
-    return text;
+    return text ? this.#draw(text) : "";
   }
 
-  #draw(text: string): void {
-    this.#stream.feed(text);
+  #draw(input: string): string {
+    if (this.#screen instanceof RepaintScreen) this.#screen.restoredPrimary = false;
+    const text = this.#stream.feed(input) ?? input;
     if (text !== "") {
       this.#rawTail = (this.#rawTail + text).slice(-RAW_TAIL_MAX);
     }
     this.#dirty = true;
+    return text;
   }
 
-  /** The bounded rolling tail of raw decoded output, ANSI intact. */
+  /** Late viewers have no copy of the main screen after leaving a full-screen
+   * app. Redraw it once from this viewer's own emulator after the latest read. */
+  get restoredPrimary(): boolean {
+    return this.#screen instanceof RepaintScreen && this.#screen.restoredPrimary;
+  }
+
+  /** The bounded rolling tail of decoded output returned by process. */
   getRawTail(): string {
     return this.#rawTail;
   }
@@ -243,6 +256,7 @@ export class TerminalEmulator {
 
   /** Reset the terminal to its initial state. */
   reset(): void {
+    if (this.#stream instanceof InteractiveStream) this.#stream.reset();
     this.#screen.reset();
     this.#dirty = true;
   }

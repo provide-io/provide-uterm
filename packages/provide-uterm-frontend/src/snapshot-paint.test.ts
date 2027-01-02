@@ -60,3 +60,31 @@ it.each([
   paintSnapshot((value) => writes.push(value), "plain\ntext", { x: 0, y: 1 }, repaint);
   expect(writes).toEqual([SNAPSHOT_PREAMBLE, "plain\r\ntext", "\x1b[2;1H"]);
 });
+
+it.each(["\x1b[=0u", "\x1b[=31u", "\x1b[>4;0m", "\x1b[>4;1m", "\x1b[>4;2m", "\x1b[?1004h", "\x1b[?1004l"])(
+  "restores a worker input setting %j",
+  (mode) => {
+    const writes: string[] = [];
+    paintSnapshot((text) => writes.push(text), "plain", null, mode);
+    expect(writes).toEqual([SNAPSHOT_PREAMBLE, mode]);
+  },
+);
+
+it.each([
+  "\x1b[>1u",
+  "\x1b[<u",
+  "\x1b[?u",
+  "\x1b[=32u",
+  "\x1b[=1;2u",
+  "\x1b[=01u",
+  "\x1b[>4;3m",
+  "\x1b[>4m",
+  "\x1b[>2;1m",
+  "\x1b[>c",
+  "\x1b[6n",
+  "\x1b[?1004s",
+])("rejects unsupported input controls %j", (mode) => {
+  const writes: string[] = [];
+  paintSnapshot((text) => writes.push(text), "plain", null, mode);
+  expect(writes).toEqual([SNAPSHOT_PREAMBLE, "plain"]);
+});

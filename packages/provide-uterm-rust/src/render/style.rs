@@ -91,6 +91,8 @@ fn hex_channels(value: &str) -> Option<[u8; 3]> {
 fn push_color(codes: &mut Vec<u8>, color: &str, named: Option<u8>, extended: u8) {
     if let Some(code) = named {
         codes.push(code);
+    } else if let Some(index) = color.strip_prefix('@').and_then(|n| n.parse::<u8>().ok()) {
+        codes.extend([extended, 5, index]);
     } else if let Some(channels) = hex_channels(color) {
         codes.extend([extended, 2]);
         codes.extend(channels);

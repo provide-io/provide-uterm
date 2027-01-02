@@ -118,6 +118,10 @@ pub(super) async fn local(
         }
         let mut input = stdin.lock();
         let mut output = io::stdout();
+        let interactive = output.is_terminal();
+        if interactive {
+            output.write_all(b"\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004s\x1b[>0u")?;
+        }
         let mut buf = [0; 8192];
         let tick = Timespec {
             tv_sec: 0,
@@ -193,6 +197,9 @@ pub(super) async fn local(
             Ok(false)
         })();
         output.write_all(viewer.restore().as_bytes())?;
+        if interactive {
+            output.write_all(b"\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?1;1000;1002;1003;1004;1005;1006;1015;2004l\x1b[<u\x1b[>4;0m\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004r")?;
+        }
         output.flush()?;
         result
     })

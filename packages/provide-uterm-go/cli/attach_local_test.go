@@ -194,3 +194,52 @@ func TestAttachDimensions(t *testing.T) {
 		t.Fatal("signal resize")
 	}
 }
+
+func TestAttachKeyboardState(t *testing.T) {
+	m, s, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close(); _ = s.Close() }()
+	c, peer := net.Pipe()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	defer func() { _ = c.Close(); _ = peer.Close() }()
+	go func() { _, _ = io.WriteString(peer, "\x1b[=1u\x1b[=2u"); _ = peer.Close() }()
+	if err = attachTerminal(ctx, c, s, s, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	const modes = "\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004"
+	for !bytes.Contains(data.Bytes(), []byte(modes+"r")) {
+		poll := []unix.PollFd{{Fd: int32(m.Fd()), Events: unix.POLLIN}}
+		if n, e := unix.Poll(poll, 1000); e != nil || n == 0 {
+			t.Fatalf("missing restore %q", data.String())
+		}
+		var buf [256]byte
+		n, e := m.Read(buf[:])
+		if e != nil {
+			t.Fatal(e)
+		}
+		data.Write(buf[:n])
+	}
+	if !bytes.HasPrefix(data.Bytes(), []byte(modes+"s\x1b[>0u\x1b[=1u\x1b[=2u")) ||
+		!bytes.HasSuffix(data.Bytes(), []byte("\x1b[<u"+modes+"r")) ||
+		bytes.Count(data.Bytes(), []byte("\x1b[<u")) != 1 {
+		t.Fatalf("keyboard stack %q", data.String())
+	}
+}
+
+func TestAttachFirstByteWriteError(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close(); _ = w.Close() }()
+	c, peer := net.Pipe()
+	defer func() { _ = c.Close(); _ = peer.Close() }()
+	go func() { _, _ = io.WriteString(peer, "x") }()
+	if err = attachTerminal(t.Context(), c, r, r, io.Discard); err == nil {
+		t.Fatal("read-only output accepted")
+	}
+}

@@ -312,6 +312,8 @@ def _color_sgr(color: str, *, is_fg: bool) -> list[int]:
     table = FG_CODES if is_fg else BG_CODES
     if color in table:
         return [table[color]]
+    if color.startswith("@") and len(color) <= 4 and color[1:].isdecimal() and int(color[1:]) < 256:
+        return [38 if is_fg else 48, 5, int(color[1:])]
     if _is_hex_color(color):
         r, g, b = _hex_to_rgb(color)
         base = 38 if is_fg else 48

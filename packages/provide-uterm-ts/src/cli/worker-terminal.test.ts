@@ -198,3 +198,19 @@ it("answers only on the prompt channel, pauses under pressure and closes on malf
   await expect(result).rejects.toThrow("invalid worker output");
   expect(input.listenerCount("data")).toBe(0);
 });
+
+it("balances a single keyboard save across repaints and restores the caller on detach", async () => {
+  const { socket, input, output, attach } = setup();
+  const result = attach();
+  socket.emit("data", Buffer.from("first\x1b[=1u"));
+  socket.emit("data", Buffer.from("again\x1b[=1u"));
+  input.emit("data", Buffer.from([0x1d]));
+  socket.emit("close");
+  await result;
+  const printed = output.write.mock.calls.map((call) => call.toString()).join("");
+  expect(printed.split("\x1b[>0u").length - 1).toBe(1);
+  expect(printed.split("\x1b[<u").length - 1).toBe(1);
+  expect(printed.indexOf("\x1b[>")).toBeLessThan(printed.indexOf("first"));
+  expect(printed).toContain("\x1b[?25h");
+  expect(printed).toContain("\x1b[?1;9;1000;1002;1003;1004;1005;1006;1015;1016;2004l");
+});

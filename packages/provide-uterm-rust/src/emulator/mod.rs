@@ -19,6 +19,7 @@
 
 #[cfg(test)]
 mod tests;
+mod worker;
 
 use std::fmt;
 use std::str::FromStr;
@@ -151,6 +152,7 @@ pub struct TerminalEmulator {
     /// The snapshot, until the screen changes.
     cached: Option<Snapshot>,
     raw_tail: String,
+    worker: Option<Box<worker::Protocol>>,
 }
 
 /// Without the contents of the screen, which may hold a secret.
@@ -193,6 +195,7 @@ impl TerminalEmulator {
             stream,
             cached: None,
             raw_tail: String::new(),
+            worker: None,
         })
     }
 
@@ -210,6 +213,13 @@ impl TerminalEmulator {
         if !tail.is_empty() {
             self.feed(tail);
         }
+    }
+
+    pub(crate) fn worker_output(&mut self, text: &str) -> (String, String) {
+        let mut worker = self.worker.take().unwrap_or_default();
+        let result = worker.consume(self, text);
+        self.worker = Some(worker);
+        result
     }
 
     fn feed(&mut self, text: &str) {
@@ -282,6 +292,9 @@ impl TerminalEmulator {
         out.push_str(&rows.join("\n"));
         // Charsets are state only where the stream honours them.
         out.push_str(&screen_state_suffix(&self.screen, !self.stream.use_utf8));
+        if let Some(protocol) = &self.worker {
+            protocol.repaint(&mut out);
+        }
         out
     }
 
@@ -325,6 +338,9 @@ impl TerminalEmulator {
         InvalidSize::check(cols, rows)?;
         (self.cols, self.rows) = (cols, rows);
         self.screen.resize(rows.into(), cols.into());
+        if let Some(worker) = &mut self.worker {
+            worker.resize(rows.into(), cols.into());
+        }
         self.cached = None;
         Ok(())
     }

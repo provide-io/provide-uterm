@@ -37,6 +37,8 @@ const (
 	stCharset
 	stCSI
 	stCSIDollar
+	stIgnoreCSI
+	stIgnoreString
 	stOSCCode
 	stOSCParam
 )
@@ -48,6 +50,9 @@ type Stream struct {
 	// UseUTF8 mirrors pyte.Stream.use_utf8 (default true): while set,
 	// SO/SI and ESC ( / ESC ) charset selection are ignored.
 	UseUTF8 bool
+	// StrictControls consumes entire CSI sequences through their final byte.
+	// Raw pyte streams retain the reference parser's malformed CSI behavior.
+	StrictControls bool
 
 	screen          *Screen
 	takingPlainText bool
@@ -94,7 +99,7 @@ func (st *Stream) Feed(data string) {
 	for offset < length {
 		if st.takingPlainText {
 			end := offset
-			for end < length && !isSpecial(runes[end]) {
+			for end < length && !isSpecial(runes[end]) && (!st.StrictControls || !isStringC1(runes[end])) {
 				end++
 			}
 			if end > offset {
@@ -134,8 +139,14 @@ func (st *Stream) send(r rune) bool {
 	case stCSI:
 		st.csi(r)
 	case stCSIDollar:
-		// XTerm ESC ] ... $ [a-z] sequences: skip one char and bail.
 		st.state = stGround
+	case stIgnoreCSI, stIgnoreString:
+		// No payload is retained. ESC starts another escape, including ST.
+		if r == ctrlESC {
+			st.state = stEscape
+		} else if r == ctrlCAN || r == ctrlSUB || r == ctrlSTC1 || (st.state == stIgnoreCSI && r >= 0x40 && r <= 0x7e) {
+			st.state = stGround
+		}
 	case stOSCCode:
 		st.oscBegin(r)
 	case stOSCParam:
@@ -155,6 +166,8 @@ func (st *Stream) ground(r rune) {
 			return
 		}
 		st.dispatchBasic(r)
+	case isStringC1(r):
+		st.state = stIgnoreString
 	case r == ctrlCSIC1:
 		st.enterCSI()
 	case r == ctrlOSCC1:
@@ -169,6 +182,11 @@ func (st *Stream) ground(r rune) {
 // escape handles the character following ESC.
 func (st *Stream) escape(r rune) {
 	switch r {
+	case 'P', '_', 'X', '^':
+		st.state = stGround
+		if st.StrictControls {
+			st.state = stIgnoreString
+		}
 	case '[':
 		st.enterCSI()
 	case ']':
@@ -203,8 +221,13 @@ func (st *Stream) csi(r rune) {
 		r == ctrlVT || r == ctrlFF || r == ctrlCR:
 		// Control characters allowed (and executed) inside CSI.
 		st.dispatchBasic(r)
-	case r == ' ' || r == '>':
-		// Secondary DA is not supported.
+	case st.StrictControls && r == ctrlESC:
+		st.state = stEscape
+	case !st.StrictControls && (r == ' ' || r == '>'):
+	case !st.StrictControls && r == '$':
+		st.state = stCSIDollar
+	case st.StrictControls && (r == ':' || r == '<' || r == '=' || r == '>' || (r >= 0x20 && r <= 0x2f)):
+		st.state = stIgnoreCSI
 	case r == ctrlCAN || r == ctrlSUB:
 		// CAN/SUB abort the sequence; the substitute character is drawn.
 		st.screen.Draw(string(r))
@@ -213,9 +236,6 @@ func (st *Stream) csi(r rune) {
 		if st.csiCurrent < 100000 { // Parameters saturate at 9999 anyway.
 			st.csiCurrent = st.csiCurrent*10 + int(r-'0')
 		}
-	case r == '$':
-		// XTerm-specific sequences are not supported: skip one char.
-		st.state = stCSIDollar
 	default:
 		if len(st.csiParams) < maxCSIParams {
 			st.csiParams = append(st.csiParams, min(st.csiCurrent, 9999))
@@ -223,7 +243,9 @@ func (st *Stream) csi(r rune) {
 		if r == ';' {
 			st.csiCurrent = 0
 		} else {
-			st.dispatchCSI(r, st.csiParams, st.csiPrivate)
+			if !st.StrictControls || !st.csiPrivate || strings.ContainsRune("hlcnJK", r) {
+				st.dispatchCSI(r, st.csiParams, st.csiPrivate)
+			}
 			st.state = stGround
 		}
 	}
@@ -407,3 +429,5 @@ func (st *Stream) dispatchCSI(final rune, params []int, private bool) {
 		scr.SetMargins(params...)
 	}
 }
+
+func isStringC1(r rune) bool { return r == 0x90 || r == 0x98 || r == 0x9e || r == 0x9f }
