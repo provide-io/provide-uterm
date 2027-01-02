@@ -25,7 +25,7 @@ type spawnedChild struct {
 
 // reap waits for the child to end and closes done.
 func (s *spawnedChild) reap(done chan<- struct{}) {
-	<-s.ended
+	_ = <-s.ended // Reap even when the child exited unsuccessfully.
 	close(done)
 }
 

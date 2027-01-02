@@ -37,278 +37,257 @@ export type AnyFrame =
   | PresenceSyncFrame
   | PresenceLeaveFrame
   | ControlTransferFrame;
-export type Data = string;
-export type Ts = number | null;
-export type Type = "term";
-export type Data1 = string;
-export type Ts1 = number | null;
-export type Type1 = "input";
-export type Ts2 = number | null;
-export type Type2 = "snapshot_req";
-export type AnsiRepaint = string | null;
-export type BytesRead = number | null;
-export type ChunksRead = number | null;
-export type Cols = number | null;
 export type Cursor = {
   [k: string]: number;
 } | null;
-export type CursorAtEnd = boolean | null;
-export type EventSeq = number | null;
-export type HasTrailingSpace = boolean | null;
 export type PromptDetected = {
   [k: string]: unknown;
 } | null;
-export type RawTail = string | null;
-export type ReqId = string | null;
-export type Rows = number | null;
-export type Screen = string;
-export type ScreenHash = string | null;
-export type Ts3 = number | null;
-export type Type3 = "snapshot";
-export type Action = string;
-export type LeaseS = number | null;
-export type Owner = string | null;
-export type Ts4 = number | null;
-export type Type4 = "control";
-export type Hijacked = boolean;
-export type InputMode = string | null;
-export type LeaseExpiresAt = number | null;
-export type Owner1 = string | null;
-export type Type5 = "hijack_state";
-export type Token = string | null;
-export type Ts5 = number | null;
-export type Type6 = "hijack_request";
-export type Ts6 = number | null;
-export type Type7 = "hijack_release";
-export type Ts7 = number | null;
-export type Type8 = "hijack_step";
-export type Ts8 = number | null;
-export type Type9 = "worker_connected";
-export type WorkerId = string;
-export type Ts9 = number | null;
-export type Type10 = "worker_disconnected";
-export type WorkerId1 = string;
-export type Mode = string | null;
-export type Ts10 = number | null;
-export type Type11 = "worker_hello";
-export type Ts11 = number | null;
-export type Type12 = "heartbeat";
-export type LeaseExpiresAt1 = number;
-export type Ts12 = number | null;
-export type Type13 = "heartbeat_ack";
-export type Ts13 = number | null;
-export type Type14 = "ping";
-export type Ts14 = number | null;
-export type Type15 = "pong";
-export type CanHijack = boolean | null;
 export type Capabilities = {
   [k: string]: unknown;
 } | null;
-export type HijackControl = string | null;
-export type HijackStepSupported = boolean | null;
-export type Hijacked1 = boolean | null;
-export type HijackedByMe = boolean | null;
-export type InputMode1 = string | null;
-export type McpSupported = boolean;
 export type Protocol = {
   [k: string]: number;
 } | null;
-export type ProtocolVersion = number | null;
-export type ResumeSupported = boolean | null;
-export type ResumeToken = string | null;
-export type Resumed = boolean | null;
-export type Role = string | null;
-export type Ts15 = number | null;
-export type Type16 = "hello";
-export type VncSupported = boolean;
-export type WorkerId2 = string | null;
-export type WorkerOnline = boolean | null;
-export type PlayerId = number | null;
-export type Token1 = string;
-export type Type17 = "resume";
-export type PlayerId1 = number | null;
-export type Token2 = string;
-export type Type18 = "session_token";
-export type Type19 = "resume_ok";
-export type Reason = string | null;
-export type Type20 = "resume_failed";
-export type Action1 = "cmd" | "url" | "key" | "focus";
-export type Class = string | null;
-export type Flags = string | null;
-export type Group = number | string | null;
-export type Hover = string | null;
-export type Id = string | null;
-export type LineContains = string | null;
-export type Pattern = string;
+export type Action = "cmd" | "url" | "key" | "focus";
 export type Patterns = LinkPatternEntry[];
-export type Type21 = "link_patterns";
-export type Formatted = string;
-export type Ts16 = number | null;
-export type Type22 = "analysis";
-export type ClientMax = number | null;
-export type ClientMin = number | null;
-export type Message = string;
-export type Reason1 = string | null;
-export type ServerMax = number | null;
-export type ServerMin = number | null;
-export type Type23 = "error";
-export type Ts17 = number | null;
-export type Type24 = "status";
-export type InputMode2 = string;
-export type Ts18 = number | null;
-export type Type25 = "input_mode_changed";
-export type Command = string;
-export type ExpiresAt = number;
-export type RequestId = string;
-export type Type26 = "approval_pending";
-export type Outcome = string;
-export type RequestId1 = string;
-export type Type27 = "approval_resolved";
-export type Type28 = "presence_update";
-export type UserId = string | null;
 export type Config = {
   [k: string]: unknown;
 } | null;
-export type OwnerId = string | null;
-export type Type29 = "presence_sync";
 export type Users =
   | {
       [k: string]: unknown;
     }[]
   | null;
-export type YourId = string | null;
-export type Ts19 = number | null;
-export type Type30 = "presence_leave";
-export type UserId1 = string;
-export type FromUserId = string | null;
-export type QueuedKeys = string | null;
-export type Reason2 = string | null;
-export type ToUserId = string | null;
-export type Type31 = "control_transfer";
 
 /**
  * Raw terminal output bytes from the worker to subscribers.
  */
 export interface TermFrame {
-  data: Data;
-  ts?: Ts;
-  type: Type;
+  data: string;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "term";
 }
 /**
  * Browser/operator input destined for the worker.
  */
 export interface InputFrame {
-  data: Data1;
-  ts?: Ts1;
-  type: Type1;
+  data: string;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "input";
 }
 /**
  * Browser-originated request for a fresh screen snapshot.
  */
 export interface SnapshotReqFrame {
-  ts?: Ts2;
-  type: Type2;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "snapshot_req";
 }
 /**
  * Worker-originated full-screen snapshot.
  */
 export interface SnapshotFrame {
-  ansi_repaint?: AnsiRepaint;
-  bytes_read?: BytesRead;
-  chunks_read?: ChunksRead;
-  cols?: Cols;
+  /**
+   * @default null
+   */
+  ansi_repaint?: string | null;
+  /**
+   * @default null
+   */
+  bytes_read?: number | null;
+  /**
+   * @default null
+   */
+  chunks_read?: number | null;
+  /**
+   * @default null
+   */
+  cols?: number | null;
+  /**
+   * @default null
+   */
   cursor?: Cursor;
-  cursor_at_end?: CursorAtEnd;
-  event_seq?: EventSeq;
-  has_trailing_space?: HasTrailingSpace;
+  /**
+   * @default null
+   */
+  cursor_at_end?: boolean | null;
+  /**
+   * @default null
+   */
+  event_seq?: number | null;
+  /**
+   * @default null
+   */
+  has_trailing_space?: boolean | null;
+  /**
+   * @default null
+   */
   prompt_detected?: PromptDetected;
-  raw_tail?: RawTail;
-  req_id?: ReqId;
-  rows?: Rows;
-  screen: Screen;
-  screen_hash?: ScreenHash;
-  ts?: Ts3;
-  type: Type3;
+  /**
+   * @default null
+   */
+  raw_tail?: string | null;
+  /**
+   * @default null
+   */
+  req_id?: string | null;
+  /**
+   * @default null
+   */
+  rows?: number | null;
+  screen: string;
+  /**
+   * @default null
+   */
+  screen_hash?: string | null;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "snapshot";
 }
 /**
  * Server-originated worker-control frame (pause/resume/step).
  */
 export interface ControlFrame {
-  action: Action;
-  lease_s?: LeaseS;
-  owner?: Owner;
-  ts?: Ts4;
-  type: Type4;
+  action: string;
+  /**
+   * @default null
+   */
+  lease_s?: number | null;
+  /**
+   * @default null
+   */
+  owner?: string | null;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "control";
 }
 /**
  * Broadcast lease-state update.
  */
 export interface HijackStateFrame {
-  hijacked: Hijacked;
-  input_mode?: InputMode;
-  lease_expires_at?: LeaseExpiresAt;
-  owner?: Owner1;
-  type: Type5;
+  hijacked: boolean;
+  /**
+   * @default null
+   */
+  input_mode?: string | null;
+  /**
+   * @default null
+   */
+  lease_expires_at?: number | null;
+  /**
+   * @default null
+   */
+  owner?: string | null;
+  type: "hijack_state";
 }
 /**
  * Browser-originated request to acquire the hijack lease.
  */
 export interface HijackRequestFrame {
-  token?: Token;
-  ts?: Ts5;
-  type: Type6;
+  /**
+   * @default null
+   */
+  token?: string | null;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "hijack_request";
 }
 /**
  * Browser-originated request to release the hijack lease.
  */
 export interface HijackReleaseFrame {
-  ts?: Ts6;
-  type: Type7;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "hijack_release";
 }
 /**
  * Browser-originated single-step request.
  */
 export interface HijackStepFrame {
-  ts?: Ts7;
-  type: Type8;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "hijack_step";
 }
 export interface WorkerConnectedFrame {
-  ts?: Ts8;
-  type: Type9;
-  worker_id: WorkerId;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "worker_connected";
+  worker_id: string;
 }
 export interface WorkerDisconnectedFrame {
-  ts?: Ts9;
-  type: Type10;
-  worker_id: WorkerId1;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "worker_disconnected";
+  worker_id: string;
 }
 /**
  * Worker-originated hello-frame carrying input_mode + capabilities.
  */
 export interface WorkerHelloFrame {
-  mode?: Mode;
-  ts?: Ts10;
-  type: Type11;
+  /**
+   * @default null
+   */
+  mode?: string | null;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "worker_hello";
 }
 export interface HeartbeatFrame {
-  ts?: Ts11;
-  type: Type12;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "heartbeat";
 }
 /**
  * Server reply to a browser heartbeat — refreshes the lease.
  */
 export interface HeartbeatAckFrame {
-  lease_expires_at: LeaseExpiresAt1;
-  ts?: Ts12;
-  type: Type13;
+  lease_expires_at: number;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "heartbeat_ack";
 }
 export interface PingFrame {
-  ts?: Ts13;
-  type: Type14;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "ping";
 }
 export interface PongFrame {
-  ts?: Ts14;
-  type: Type15;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "pong";
 }
 /**
  * Server-originated hello-frame to the browser describing capabilities.
@@ -318,72 +297,177 @@ export interface PongFrame {
  * once the wire format is fully stable.
  */
 export interface HelloFrame {
-  can_hijack?: CanHijack;
+  /**
+   * @default null
+   */
+  can_hijack?: boolean | null;
+  /**
+   * @default null
+   */
   capabilities?: Capabilities;
-  hijack_control?: HijackControl;
-  hijack_step_supported?: HijackStepSupported;
-  hijacked?: Hijacked1;
-  hijacked_by_me?: HijackedByMe;
-  input_mode?: InputMode1;
-  mcp_supported?: McpSupported;
+  /**
+   * @default null
+   */
+  hijack_control?: string | null;
+  /**
+   * @default null
+   */
+  hijack_step_supported?: boolean | null;
+  /**
+   * @default null
+   */
+  hijacked?: boolean | null;
+  /**
+   * @default null
+   */
+  hijacked_by_me?: boolean | null;
+  /**
+   * @default null
+   */
+  input_mode?: string | null;
+  /**
+   * @default false
+   */
+  mcp_supported?: boolean;
+  /**
+   * @default null
+   */
   protocol?: Protocol;
-  protocol_version?: ProtocolVersion;
-  resume_supported?: ResumeSupported;
-  resume_token?: ResumeToken;
-  resumed?: Resumed;
-  role?: Role;
-  ts?: Ts15;
-  type: Type16;
-  vnc_supported?: VncSupported;
-  worker_id?: WorkerId2;
-  worker_online?: WorkerOnline;
+  /**
+   * @default null
+   */
+  protocol_version?: number | null;
+  /**
+   * @default null
+   */
+  resume_supported?: boolean | null;
+  /**
+   * @default null
+   */
+  resume_token?: string | null;
+  /**
+   * @default null
+   */
+  resumed?: boolean | null;
+  /**
+   * @default null
+   */
+  role?: string | null;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "hello";
+  /**
+   * @default false
+   */
+  vnc_supported?: boolean;
+  /**
+   * @default null
+   */
+  worker_id?: string | null;
+  /**
+   * @default null
+   */
+  worker_online?: boolean | null;
 }
 export interface ResumeFrame {
-  player_id?: PlayerId;
-  token: Token1;
-  type: Type17;
+  /**
+   * @default null
+   */
+  player_id?: number | null;
+  token: string;
+  type: "resume";
 }
 export interface SessionTokenFrame {
-  player_id?: PlayerId1;
-  token: Token2;
-  type: Type18;
+  /**
+   * @default null
+   */
+  player_id?: number | null;
+  token: string;
+  type: "session_token";
 }
 export interface ResumeOkFrame {
-  type: Type19;
+  type: "resume_ok";
 }
 export interface ResumeFailedFrame {
-  reason?: Reason;
-  type: Type20;
+  /**
+   * @default null
+   */
+  reason?: string | null;
+  type: "resume_failed";
 }
 export interface LinkPatternsFrame {
   patterns: Patterns;
-  type: Type21;
+  type: "link_patterns";
 }
 export interface LinkPatternEntry {
-  action: Action1;
-  class?: Class;
-  flags?: Flags;
-  group?: Group;
-  hover?: Hover;
-  id?: Id;
-  line_contains?: LineContains;
-  pattern: Pattern;
+  action: Action;
+  /**
+   * @default null
+   */
+  class?: string | null;
+  /**
+   * @default null
+   */
+  flags?: string | null;
+  /**
+   * @default null
+   */
+  group?: number | string | null;
+  /**
+   * @default null
+   */
+  hover?: string | null;
+  /**
+   * @default null
+   */
+  id?: string | null;
+  /**
+   * @default null
+   */
+  line_contains?: string | null;
+  pattern: string;
+  /**
+   * @default null
+   */
   payload?: unknown;
 }
 export interface AnalysisFrame {
-  formatted: Formatted;
+  formatted: string;
+  /**
+   * @default null
+   */
   raw?: unknown;
-  ts?: Ts16;
-  type: Type22;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "analysis";
 }
 export interface ErrorFrame {
-  client_max?: ClientMax;
-  client_min?: ClientMin;
-  message: Message;
-  reason?: Reason1;
-  server_max?: ServerMax;
-  server_min?: ServerMin;
-  type: Type23;
+  /**
+   * @default null
+   */
+  client_max?: number | null;
+  /**
+   * @default null
+   */
+  client_min?: number | null;
+  message: string;
+  /**
+   * @default null
+   */
+  reason?: string | null;
+  /**
+   * @default null
+   */
+  server_max?: number | null;
+  /**
+   * @default null
+   */
+  server_min?: number | null;
+  type: "error";
 }
 /**
  * Worker-originated status passthrough (``coerce_worker_status_frame``).
@@ -393,25 +477,31 @@ export interface ErrorFrame {
  * guarantees.
  */
 export interface StatusFrame {
-  ts?: Ts17;
-  type: Type24;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "status";
   [k: string]: unknown;
 }
 export interface InputModeChangedFrame {
-  input_mode: InputMode2;
-  ts?: Ts18;
-  type: Type25;
+  input_mode: string;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "input_mode_changed";
 }
 export interface ApprovalPendingFrame {
-  command: Command;
-  expires_at: ExpiresAt;
-  request_id: RequestId;
-  type: Type26;
+  command: string;
+  expires_at: number;
+  request_id: string;
+  type: "approval_pending";
 }
 export interface ApprovalResolvedFrame {
-  outcome: Outcome;
-  request_id: RequestId1;
-  type: Type27;
+  outcome: string;
+  request_id: string;
+  type: "approval_resolved";
 }
 /**
  * DeckMux per-user presence update — schema is permissive because
@@ -419,33 +509,63 @@ export interface ApprovalResolvedFrame {
  * attached only when relevant.
  */
 export interface PresenceUpdateFrame {
-  type: Type28;
-  user_id?: UserId;
+  type: "presence_update";
+  /**
+   * @default null
+   */
+  user_id?: string | null;
   [k: string]: unknown;
 }
 /**
  * Full presence roster sent on browser connect.
  */
 export interface PresenceSyncFrame {
+  /**
+   * @default null
+   */
   config?: Config;
-  owner_id?: OwnerId;
-  type: Type29;
+  /**
+   * @default null
+   */
+  owner_id?: string | null;
+  type: "presence_sync";
+  /**
+   * @default null
+   */
   users?: Users;
-  your_id?: YourId;
+  /**
+   * @default null
+   */
+  your_id?: string | null;
   [k: string]: unknown;
 }
 export interface PresenceLeaveFrame {
-  ts?: Ts19;
-  type: Type30;
-  user_id: UserId1;
+  /**
+   * @default null
+   */
+  ts?: number | null;
+  type: "presence_leave";
+  user_id: string;
 }
 /**
  * DeckMux ownership-transfer notice.
  */
 export interface ControlTransferFrame {
-  from_user_id?: FromUserId;
-  queued_keys?: QueuedKeys;
-  reason?: Reason2;
-  to_user_id?: ToUserId;
-  type: Type31;
+  /**
+   * @default null
+   */
+  from_user_id?: string | null;
+  /**
+   * @default null
+   */
+  queued_keys?: string | null;
+  /**
+   * @default null
+   */
+  reason?: string | null;
+  /**
+   * @default null
+   */
+  to_user_id?: string | null;
+  type: "control_transfer";
 }

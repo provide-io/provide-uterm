@@ -75,7 +75,7 @@ impl TimeseriesManager {
         }
         let stamp = jiff::Timestamp::from_second(truncate(clock()))
             .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
-            .to_zoned(jiff::tz::TimeZone::system())
+            .to_zoned_datetime(jiff::tz::TimeZone::system())
             .strftime("%Y%m%d_%H%M%S")
             .to_string();
         let manager = Self {

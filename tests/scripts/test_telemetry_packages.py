@@ -16,7 +16,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ROOT / "packages"
 RUST = PACKAGES / "provide-uterm-rust"
-VERSION = "0.12.0"
+VERSION = "0.13.0"
+PYTHON_VERSION = "0.13.1"
 
 
 def locked(path: Path) -> list[str]:
@@ -26,13 +27,13 @@ def locked(path: Path) -> list[str]:
 
 @pytest.mark.parametrize("lock", [RUST / "Cargo.lock", RUST / "fuzz/Cargo.lock", ROOT / "uv.lock"])
 def test_telemetry_release(lock: Path) -> None:
-    assert locked(lock) == [VERSION]
+    assert locked(lock) == [PYTHON_VERSION if lock.name == "uv.lock" else VERSION]
 
 
 @pytest.mark.parametrize("manifest", [ROOT / "pyproject.toml", *sorted(PACKAGES.glob("*/pyproject.toml"))])
 def test_python_distributions_declare_telemetry(manifest: Path) -> None:
     dependencies = tomllib.loads(manifest.read_text())["project"]["dependencies"]
-    assert f"provide-telemetry>={VERSION}" in dependencies
+    assert f"provide-telemetry>={PYTHON_VERSION}" in dependencies
 
 
 def test_application_logs_use_the_sdk() -> None:

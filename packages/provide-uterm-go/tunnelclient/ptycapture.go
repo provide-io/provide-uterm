@@ -120,7 +120,7 @@ func (s *SpawnedPty) Close() error {
 	_ = s.master.Close()
 	if s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
-		<-s.ended
+		_ = <-s.ended // Reap even when the child exited unsuccessfully.
 	}
 	return nil
 }

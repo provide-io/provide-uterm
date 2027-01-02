@@ -336,7 +336,7 @@ impl serde::Serialize for PublicDefinition {
 fn isoformat(at: Timestamp) -> String {
     let seconds = at.strftime("%Y-%m-%dT%H:%M:%S");
     // Taken from the civil time, whose fraction is never negative.
-    let time = at.to_zoned(jiff::tz::TimeZone::UTC);
+    let time = at.to_zoned_datetime(jiff::tz::TimeZone::UTC);
     let micros = i32::from(time.millisecond()) * 1000 + i32::from(time.microsecond());
     if micros == 0 {
         format!("{seconds}+00:00")

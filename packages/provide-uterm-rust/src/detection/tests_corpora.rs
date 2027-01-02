@@ -123,8 +123,14 @@ fn in_local_time(text: &str, captured_at: &Value) -> String {
     let at = Timestamp::from_second(trunc_i64(captured_at.as_f64().unwrap())).unwrap();
     let mut text = text.to_owned();
     for format in ["%Y%m%d-%H%M%S", "%Y-%m-%d %H:%M:%S"] {
-        let there = at.to_zoned(TimeZone::UTC).strftime(format).to_string();
-        let here = at.to_zoned(TimeZone::system()).strftime(format).to_string();
+        let there = at
+            .to_zoned_datetime(TimeZone::UTC)
+            .strftime(format)
+            .to_string();
+        let here = at
+            .to_zoned_datetime(TimeZone::system())
+            .strftime(format)
+            .to_string();
         text = text.replace(&there, &here);
     }
     text
