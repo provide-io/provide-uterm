@@ -542,7 +542,7 @@ func TestSpawnPTYWithCredential(t *testing.T) {
 	_ = child.master.Close()
 	if child.cmd.Process != nil {
 		_ = child.cmd.Process.Kill()
-		<-child.ended
+		_ = child.ended.Wait() // A killed process normally reports an exit error.
 	}
 }
 

@@ -10,6 +10,7 @@ using Provide.Uterm.Client;
 using Provide.Uterm.CtrlMsg;
 using Provide.Uterm.Screen;
 using Provide.Uterm.Server;
+using Provide.Uterm.Tests.Conformance;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -211,6 +212,26 @@ public sealed class McpToolGoldenTests
             Assert.Equal(
                 (name, string.Join('\n', row.GetProperty("calls").EnumerateArray().Select(Wire))),
                 (name, string.Join('\n', server.Asked)));
+        }
+    }
+
+    [Fact]
+    public async Task Wire_text_and_structured_values_match_the_same_lease_result()
+    {
+        var rows = CorpusRows.Load("mcpwire_golden.json").Rows("calls")
+            .Where(row => Tools.Contains(row.S("tool"))).ToArray();
+        Assert.Equal(44, rows.Length);
+        foreach (var row in rows)
+        {
+            using var http = new HttpClient(new Answer(Status(row), row.GetProperty("data").GetRawText()));
+            using var client = new HijackClient("http://unused.test", httpClient: http);
+            var target = new McpToolsTarget(client);
+            var actual = JsonSerializer.SerializeToElement(
+                await target.CallTool(row.S("tool"), row.GetProperty("args"), CancellationToken.None));
+            var expected = row.GetProperty("result");
+            Assert.True(JsonElement.DeepEquals(expected.GetProperty("content"), actual.GetProperty("content")), Name(row));
+            Assert.True(JsonElement.DeepEquals(expected.GetProperty("structuredContent"), actual.GetProperty("structuredContent")), Name(row));
+            Assert.Equal(expected.S("resultType"), actual.S("resultType"));
         }
     }
 

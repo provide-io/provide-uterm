@@ -39,7 +39,7 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
 ## Request telemetry
 
-All five hosted servers use the published provide-telemetry 0.12.0 SDK.
+All five hosted servers use provide-telemetry 0.13. Python requires 0.13.1 or later.
 The [shared trace cases](../../spec/telemetry_trace.json) cover one version-00
 `traceparent`, nonzero lowercase hexadecimal trace and span IDs, and two
 lowercase hexadecimal flag digits. Missing, repeated or invalid headers leave

@@ -31,6 +31,9 @@ func newWorkerCmd() *cobra.Command {
 				return usageErrorf("worker needs -- CMD [ARGS...]")
 			}
 			cfg.Argv = args
+			if cmd.Flags().Changed("foreground") && cfg.Foreground == "" || cmd.Flags().Changed("background") && cfg.Background == "" {
+				return usageErrorf("expected a colour in #RRGGBB form")
+			}
 			if !worker.ValidSize(cfg.Cols, cfg.Rows) || cmd.Flags().Changed("cwd") && cfg.Cwd == "" {
 				return usageErrorf("expected a valid terminal size and working directory")
 			}
@@ -69,6 +72,8 @@ func newWorkerCmd() *cobra.Command {
 	f.StringVar(&cfg.Server, "server", "", "optional hub URL")
 	f.IntVar(&cfg.Cols, "cols", 80, "initial terminal columns")
 	f.IntVar(&cfg.Rows, "rows", 24, "initial terminal rows")
+	f.StringVar(&cfg.Foreground, "foreground", "", "answer terminal foreground queries with #RRGGBB")
+	f.StringVar(&cfg.Background, "background", "", "answer terminal background queries with #RRGGBB")
 	f.StringVar(&cfg.Cwd, "cwd", "", "absolute working directory")
 	f.StringArrayVar(&env, "env", nil, "child environment override NAME=value (repeatable)")
 	f.StringVar(&tokenFile, "token-file", "", "file containing the worker bearer token")

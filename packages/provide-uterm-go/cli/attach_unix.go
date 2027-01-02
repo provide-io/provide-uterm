@@ -49,13 +49,32 @@ func attachTerminal(ctx context.Context, c net.Conn, in io.Reader, out, diagnost
 	closeSocket := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer closeSocket()
 	// A busy worker closes before the repaint. Leave any pending input alone.
-	if _, err = io.CopyN(out, c, 1); err != nil {
+	var first [1]byte
+	if _, err = io.ReadFull(c, first[:]); err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
 		if errors.Is(err, io.EOF) {
 			return errors.New("worker is busy or unavailable")
 		}
+		return err
+	}
+	// Save the caller's keyboard stack once. All worker mode updates are
+	// absolute settings, including the first and subsequent full repaints.
+	prefix := first[:]
+	if dst, ok := out.(*os.File); ok && xterm.IsTerminal(int(dst.Fd())) {
+		const modes = "\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004"
+		prefix = append([]byte(modes+"s\x1b[>0u"), first[0])
+		defer func() {
+			// Restore safe defaults before restoring the saved modes on terminals
+			// that implement XTSAVE/XTRESTORE.
+			const reset = "\x1b[0m\x1b[?1049l\x1b[?25h\x1b[?1l\x1b[?7h\x1b[?1000l\x1b[?1002l\x1b[?1003l" +
+				"\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[>4;0m\x1b[<u"
+			_, e := io.WriteString(out, reset+modes+"r")
+			err = errors.Join(err, e)
+		}()
+	}
+	if _, err = out.Write(prefix); err != nil {
 		return err
 	}
 	output := make(chan error, 1)

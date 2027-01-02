@@ -9,8 +9,8 @@ import (
 	"context"
 	"fmt"
 
-	mcpgo "github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
+	mcpgo "github.com/mark3labs/mcp-go/v2/mcp"
+	"github.com/mark3labs/mcp-go/v2/server"
 
 	uterm "github.com/provide-io/provide-uterm/packages/provide-uterm-go"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"

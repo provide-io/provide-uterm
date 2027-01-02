@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use hmac::{Hmac, Mac as _};
+use hmac::{Hmac, KeyInit, Mac as _};
 use provide_uterm::hub::new_real_clock;
 use provide_uterm::server::{MemoryRegistry, Server, ServerBuilder, ServerCore};
 use provide_uterm::serverauth::{validate_startup, DevIdpOptions};

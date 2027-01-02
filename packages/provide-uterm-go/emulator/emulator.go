@@ -108,6 +108,9 @@ func (e *TerminalEmulator) Finish() bool {
 }
 
 func (e *TerminalEmulator) feed(text string) {
+	// Worker mode is selected after construction. Ordinary transports
+	// retain the reference parser, including its handling of unknown CSI.
+	e.stream.StrictControls = e.screen.WorkerMode
 	e.stream.Feed(text)
 	e.rawTail = screen.LastChars(e.rawTail+text, rawTailMax)
 	e.dirty = true

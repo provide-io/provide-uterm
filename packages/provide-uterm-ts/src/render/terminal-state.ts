@@ -38,10 +38,12 @@ import {
 /** SGR parameter for each pen flag, in emission order. */
 const PEN_FLAGS: ReadonlyArray<[keyof Char, number]> = [
   ["bold", 1],
+  ["dim", 2],
   ["italics", 3],
   ["underscore", 4],
   ["blink", 5],
   ["reverse", 7],
+  ["hidden", 8],
   ["strikethrough", 9],
 ];
 

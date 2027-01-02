@@ -17,7 +17,7 @@ import (
 	"sort"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/coder/websocket"
 	"github.com/spf13/cobra"
 
@@ -153,7 +153,7 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 	}
 
 	model := newWatchModel(extractTunnelID(tunnelArg), layout)
-	program := tea.NewProgram(model, tea.WithContext(ctx), tea.WithAltScreen())
+	program := tea.NewProgram(model, tea.WithContext(ctx))
 	go watchWSLoop(ctx, wsURL, header, program, limit)
 	_, err = program.Run()
 	return err

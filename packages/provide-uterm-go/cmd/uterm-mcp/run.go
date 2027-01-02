@@ -12,7 +12,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/mark3labs/mcp-go/v2/server"
 
 	umcp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/mcp"
 )

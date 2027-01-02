@@ -126,7 +126,8 @@ func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{
 	stopViewing()
 	late := time.After(relayGrace)
 	select {
-	case <-inputs:
+	case stopped := <-inputs:
+		_ = stopped // The first pump to finish already determined the close reason.
 		// What it was sent last is not to be lost: the console may finish drawing, to
 		// nobody, and closes too.
 		_ = console.CloseWrite()

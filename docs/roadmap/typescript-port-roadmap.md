@@ -394,7 +394,7 @@ learn about another implementation:
 ## Telemetry
 
 The TypeScript package, the standalone frontend and the React app use
-`@provide-io/telemetry` 0.12.0. The library exports the SDK's `getLogger`
+`@provide-io/telemetry` 0.13.0. The library exports the SDK's `getLogger`
 and keeps a small injectable `Logger` interface and `noopLogger`. Embedders
 configure the SDK directly. The public `setLogSink`, `LogSink` and
 `LogRecord` APIs have been retired. SDK JSON records use `message`,

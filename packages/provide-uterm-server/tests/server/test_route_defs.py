@@ -221,6 +221,10 @@ def test_fastapi_route_def_errors_preserve_404_405_allow_and_422_contract() -> N
     assert unknown.status_code == 404
     assert wrong_method.status_code == 405
     assert wrong_method.headers["Allow"] == "GET"
+    assert wrong_method.json() == {"detail": "Method Not Allowed"}
+    head = client.head("/api/sessions/session-1")
+    assert head.status_code == 405
+    assert head.headers["Allow"] == "GET"
     assert invalid_parameter.status_code == 422
 
 

@@ -172,16 +172,20 @@ func (f *tcpForward) serve(conn net.Conn) {
 
 // carry sends what the connection says, and then hears out the far end.
 func (f *tcpForward) carry(turn *tcpTurn) {
-	said := make(chan error, 1)
-	go func() { said <- f.say(turn) }()
+	said := make(chan struct{})
+	var sendErr error
+	go func() {
+		sendErr = f.say(turn)
+		close(said)
+	}()
 	select {
 	case <-turn.over:
 		// One that the far end has ended says no more: the channel is the next one's.
 		_ = turn.conn.SetReadDeadline(time.Now())
 		<-said
 		return
-	case err := <-said:
-		if err != nil || f.send(tunnelclient.EncodeFrame(tunnelclient.ChannelTCP, nil, tunnelclient.FlagEOF)) != nil {
+	case <-said:
+		if sendErr != nil || f.send(tunnelclient.EncodeFrame(tunnelclient.ChannelTCP, nil, tunnelclient.FlagEOF)) != nil {
 			return // the tunnel has ended
 		}
 		if turn.gone.Load() {

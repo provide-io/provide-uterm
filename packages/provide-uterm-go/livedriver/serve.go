@@ -7,6 +7,7 @@ package livedriver
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -91,8 +92,7 @@ func RunServe(ctx context.Context, opts ServeOptions, stdin io.Reader, stdout io
 
 	if err := writeHandshake(stdout, srv); err != nil {
 		cancel()
-		<-served
-		return err
+		return errors.Join(err, <-served)
 	}
 	return <-served
 }

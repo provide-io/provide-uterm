@@ -1,0 +1,392 @@
+{
+  "controls": [
+    {
+      "name": "apc",
+      "input": "A\u001b_Gi=1,s=1,v=1,a=q,t=d,f=24;AAAA\u001b\\B",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "dcs",
+      "input": "A\u001bP+q544e\u001b\\B",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "pm",
+      "input": "A\u001b^hello\u001b\\B",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "sos",
+      "input": "A\u001bXhello\u001b\\B",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "push",
+      "input": "A\u001b[>1uB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "query",
+      "input": "A\u001b[?uB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "pop",
+      "input": "A\u001b[<uB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "combined",
+      "input": "A\u001b[>1u\u001b[?u\u001b[<uB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "equal",
+      "input": "A\u001b[=1uB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "private",
+      "input": "A\u001b[<9;1zB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "intermediate",
+      "input": "A\u001b[17$zB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "can",
+      "input": "A\u001b_abc\u0018B",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "sub",
+      "input": "A\u001bPabc\u001aB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    },
+    {
+      "name": "restart",
+      "input": "A\u001b^abc\u001b[0mB",
+      "text": "AB",
+      "x": 2,
+      "y": 0
+    }
+  ],
+  "queries": [
+    {
+      "input": "\u001b[c",
+      "reply": "\u001b[?1;0c"
+    },
+    {
+      "input": "\u001b[0c",
+      "reply": "\u001b[?1;0c"
+    },
+    {
+      "input": "\u001b[5n",
+      "reply": "\u001b[0n"
+    },
+    {
+      "input": "\u001b[6n",
+      "reply": "\u001b[2;3R"
+    },
+    {
+      "input": "\u001b[?6n",
+      "reply": "\u001b[?2;3R"
+    },
+    {
+      "input": "\u001b[>c",
+      "reply": ""
+    },
+    {
+      "input": "\u001b[?u",
+      "reply": "\u001b[?0u"
+    },
+    {
+      "input": "\u001b]11;?\u0007",
+      "reply": ""
+    },
+    {
+      "input": "\u001b]10;?\u001b\\",
+      "reply": ""
+    },
+    {
+      "input": "\u001b[>0q",
+      "reply": ""
+    },
+    {
+      "input": "\u001b[?2026$p",
+      "reply": "\u001b[?2026;0$y"
+    },
+    {
+      "input": "\u001b[?1004$p",
+      "reply": "\u001b[?1004;2$y"
+    },
+    {
+      "input": "\u001b[?25$p",
+      "reply": "\u001b[?25;1$y"
+    }
+  ],
+  "modes": [
+    {
+      "name": "focus",
+      "set": "\u001b[?1004h",
+      "reset": "\u001b[?1004l"
+    },
+    {
+      "name": "keyboard",
+      "set": "\u001b[>1u",
+      "reset": "\u001b[<u"
+    },
+    {
+      "name": "modify",
+      "set": "\u001b[>4;2m",
+      "reset": "\u001b[>4;0m"
+    },
+    {
+      "name": "indexed",
+      "set": "\u001b[38;5;131m",
+      "reset": "\u001b[0m"
+    }
+  ],
+  "styles": [
+    {
+      "input": "\u001b[2mX\u001b[0m",
+      "expected": [
+        "2"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[8mX\u001b[0m",
+      "expected": [
+        "8"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[1;2;8mX\u001b[0m",
+      "expected": [
+        "1",
+        "2",
+        "8"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[1;2;8;22mX\u001b[0m",
+      "expected": [
+        "8"
+      ],
+      "absent": [
+        "1",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[2;8;28mX\u001b[0m",
+      "expected": [
+        "2"
+      ],
+      "absent": [
+        "8"
+      ]
+    },
+    {
+      "input": "\u001b[1;2;8;0mX\u001b[0m",
+      "expected": [],
+      "absent": [
+        "1",
+        "2",
+        "8"
+      ]
+    },
+    {
+      "input": "\u001b[4:0mX\u001b[0m",
+      "expected": [],
+      "absent": [
+        "4"
+      ]
+    },
+    {
+      "input": "\u001b[4:1mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:2mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:3mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:4mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:5mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4;58;5;9mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58;2;5;9;8mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58:5:9mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58:2::5:9:8mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58:2:5:9:8mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58;5;9;59mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[38:2:1:2:3mX\u001b[0m",
+      "expected": [
+        "38;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[38:2::1:2:3mX\u001b[0m",
+      "expected": [
+        "38;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[38:5:131mX\u001b[0m",
+      "expected": [
+        "38;5;131"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[48:2:1:2:3mX\u001b[0m",
+      "expected": [
+        "48;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[48:2::1:2:3mX\u001b[0m",
+      "expected": [
+        "48;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[48:5:131mX\u001b[0m",
+      "expected": [
+        "48;5;131"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b]8;;http://x.test\u001b\\X\u001b]8;;\u001b\\",
+      "expected": [],
+      "absent": []
+    }
+  ]
+}

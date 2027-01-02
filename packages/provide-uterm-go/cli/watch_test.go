@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
@@ -88,24 +88,24 @@ func TestModelKeysLayoutFilterNav(t *testing.T) {
 		m = nm.(watchModel)
 	}
 	// cycle layout horizontal→vertical.
-	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	nm, _ := m.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
 	m = nm.(watchModel)
 	if m.layoutMode != "vertical" {
 		t.Errorf("layout = %q", m.layoutMode)
 	}
 	// method filter → GET.
-	nm, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	nm, _ = m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	m = nm.(watchModel)
 	if m.methodFilter != "GET" || len(m.filtered()) != 2 {
 		t.Errorf("filter = %q, filtered=%d", m.methodFilter, len(m.filtered()))
 	}
 	// down moves cursor within filtered rows.
-	nm, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	nm, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	m = nm.(watchModel)
 	if m.cursor != 1 {
 		t.Errorf("cursor = %d", m.cursor)
 	}
-	nm, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	nm, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	m = nm.(watchModel)
 	if m.cursor != 0 {
 		t.Errorf("cursor after up = %d", m.cursor)
@@ -121,17 +121,17 @@ func TestModelModalDetail(t *testing.T) {
 		"duration_ms": 5.0, "headers": map[string]any{"X-A": "1"}, "body_b64": body, "body_size": 10.0})
 	m = nm.(watchModel)
 	// enter opens the modal; the view then renders the detail.
-	nm, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	nm, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = nm.(watchModel)
 	if !m.showDetail {
 		t.Fatal("enter should open modal detail")
 	}
-	view := m.View()
+	view := m.View().Content
 	if !strings.Contains(view, "GET /x") || !strings.Contains(view, "500 ERR") || !strings.Contains(view, "hello-body") {
 		t.Errorf("modal view missing detail:\n%s", view)
 	}
 	// esc closes it.
-	nm, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	nm, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	m = nm.(watchModel)
 	if m.showDetail {
 		t.Error("esc should close modal")
@@ -142,14 +142,14 @@ func TestModelConnState(t *testing.T) {
 	m := newWatchModel("tun", "horizontal")
 	nm, _ := m.Update(connStateMsg{connected: true})
 	m = nm.(watchModel)
-	if !m.connected || !strings.Contains(m.View(), "Connected") {
+	if !m.connected || !strings.Contains(m.View().Content, "Connected") {
 		t.Error("connected state not reflected")
 	}
 }
 
 func TestModelQuit(t *testing.T) {
 	m := newWatchModel("tun", "horizontal")
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	if cmd == nil {
 		t.Fatal("q should return a quit command")
 	}

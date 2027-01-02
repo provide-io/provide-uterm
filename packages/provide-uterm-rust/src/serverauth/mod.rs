@@ -141,6 +141,6 @@ fn random_token(bytes: usize) -> Result<String, getrandom::Error> {
     use base64::Engine as _;
 
     let mut raw = zeroize::Zeroizing::new(vec![0_u8; bytes]);
-    getrandom::getrandom(&mut raw)?;
+    getrandom::fill(&mut raw)?;
     Ok(URL_SAFE_NO_PAD.encode(raw.as_slice()))
 }

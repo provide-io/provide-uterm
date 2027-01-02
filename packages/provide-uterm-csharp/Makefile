@@ -61,7 +61,7 @@ TEST_BATCH_3B := FullyQualifiedName~Embed|FullyQualifiedName~.Emulator.|FullyQua
 TEST_BATCH_3C := FullyQualifiedName~Gateway|FullyQualifiedName~SshLogin|FullyQualifiedName~Shell|FullyQualifiedName~Tunnel|FullyQualifiedName~KnownHosts|FullyQualifiedName~SshTransport|FullyQualifiedName~SshPolicy
 # Worker tests guard native cases individually. Run portable cases on Windows
 # and collect the same worker batch under coverlet on every CI host.
-TEST_BATCH_WORKER := FullyQualifiedName~LocalOverlayTests|FullyQualifiedName~PersistentWorkerTests|FullyQualifiedName~WorkerCommandsTests
+TEST_BATCH_WORKER := FullyQualifiedName~LocalOverlayTests|FullyQualifiedName~PersistentWorkerTests|FullyQualifiedName~WorkerCommandsTests|FullyQualifiedName~WorkerEmulatorTests
 TEST_BATCH_3D := FullyQualifiedName~PtyAndUnicode|FullyQualifiedName~LastOutput|FullyQualifiedName~LiveParity
 TEST_BATCH_4 := FullyQualifiedName~Coverage|FullyQualifiedName~DeepCoverage|FullyQualifiedName~HighCoverage|FullyQualifiedName~Over90|FullyQualifiedName~HubAndCli
 

@@ -27,6 +27,8 @@ internal static class WorkerCommands
             new("--token-file", "worker bearer token file", "FILE"),
             Cols with { Default = "80" },
             Rows with { Default = "24" },
+            new("--foreground", "foreground colour reported to the child", "#RRGGBB"),
+            new("--background", "background colour reported to the child", "#RRGGBB"),
             new("--cwd", "absolute child working directory", "PATH"),
             new("--env", "override a child environment variable", "NAME=value", Repeatable: true),
             new("CMD", "command and arguments", Kind: ArgumentKind.Rest, IsRequired: true),
@@ -68,7 +70,8 @@ internal static class WorkerCommands
         }
         var worker = new PersistentWorker(given.Needed("--id"), given.Needed("--socket"), given.Rest, given.Text("--server"),
             given.Text("--token-file") is { } file ? ReadToken(file) : null,
-            (int)given.Whole("--cols"), (int)given.Whole("--rows"), given.Text("--cwd"), env);
+            (int)given.Whole("--cols"), (int)given.Whole("--rows"), given.Text("--cwd"), env,
+            foreground: given.Text("--foreground"), background: given.Text("--background"));
         using var stop = new CancellationTokenSource();
         void Stop(PosixSignalContext signal)
         {
@@ -158,11 +161,12 @@ internal static class WorkerCommands
             }
         }
 
-        return await AttachStreamsAsync(stream, display, error, TypeAsync, attachment).ConfigureAwait(false);
+        return await AttachStreamsAsync(stream, display, error, TypeAsync, attachment,
+            terminal is not null && LocalUnixTerminal.IsTerminal(1)).ConfigureAwait(false);
     }
 
     internal static async Task<int> AttachStreamsAsync(Stream stream, Stream display, TextWriter error,
-        Func<CancellationToken, Task> readKeys, LocalAttachment? attachment = null)
+        Func<CancellationToken, Task> readKeys, LocalAttachment? attachment = null, bool saveModes = false)
     {
         // Busy workers close immediately. Wait for a repaint before consuming any input.
         var first = new byte[4096];
@@ -172,23 +176,39 @@ internal static class WorkerCommands
             await error.WriteLineAsync("worker is busy or unavailable").ConfigureAwait(false);
             return 1;
         }
-        using var client = attachment ?? new LocalAttachment();
-        await display.WriteAsync(client.Display(first.AsSpan(0, length))).ConfigureAwait(false);
-        using var stop = new CancellationTokenSource();
-        async Task ShowAsync()
+        // Save once per TTY attachment. Repaints only set absolute keyboard flags.
+        if (saveModes)
+            await display.WriteAsync("\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004s\x1b[>0u"u8.ToArray()).ConfigureAwait(false);
+        try
         {
-            while (await stream.ReadAsync(first, stop.Token).ConfigureAwait(false) is var count and > 0)
-                await display.WriteAsync(client.Display(first.AsSpan(0, count)), stop.Token).ConfigureAwait(false);
-        }
+            using var client = attachment ?? new LocalAttachment();
+            await display.WriteAsync(client.Display(first.AsSpan(0, length))).ConfigureAwait(false);
+            using var stop = new CancellationTokenSource();
+            async Task ShowAsync()
+            {
+                while (await stream.ReadAsync(first, stop.Token).ConfigureAwait(false) is var count and > 0)
+                    await display.WriteAsync(client.Display(first.AsSpan(0, count)), stop.Token).ConfigureAwait(false);
+            }
 
-        var shown = ShowAsync();
-        var typed = readKeys(stop.Token);
-        var finished = await Task.WhenAny(shown, typed).ConfigureAwait(false);
-        await stop.CancelAsync().ConfigureAwait(false);
-        try { await Task.WhenAll(shown, typed).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        if (finished == shown)
-            await error.WriteLineAsync("worker disconnected (program ended or viewer fell behind)").ConfigureAwait(false);
-        return 0;
+            var shown = ShowAsync();
+            var typed = readKeys(stop.Token);
+            var finished = await Task.WhenAny(shown, typed).ConfigureAwait(false);
+            await stop.CancelAsync().ConfigureAwait(false);
+            try { await Task.WhenAll(shown, typed).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            if (finished == shown)
+                await error.WriteLineAsync("worker disconnected (program ended or viewer fell behind)").ConfigureAwait(false);
+            return 0;
+        }
+        finally
+        {
+            if (saveModes)
+            {
+                const string reset = "\x1b[0m\x1b[?1049l\x1b[?25h\x1b[?1l\x1b[?7h\x1b[?1000l\x1b[?1002l\x1b[?1003l"
+                    + "\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[>4;0m\x1b[<u"
+                    + "\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004r";
+                await display.WriteAsync(Encoding.ASCII.GetBytes(reset)).ConfigureAwait(false);
+            }
+        }
     }
 }

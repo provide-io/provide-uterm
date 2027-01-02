@@ -123,9 +123,10 @@ func TestTypingReachesASharedProgram(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(s.Context(), 2*patience)
 		defer cancel()
-		ended := make(chan error, 1)
+		ended := make(chan struct{})
 		go func() {
-			ended <- runShare(ctx, shareOptions{
+			defer close(ended)
+			_ = runShare(ctx, shareOptions{
 				Server: s.url, TokenFile: file, Cmd: []string{"/bin/sh", "-c", "stty raw -echo; sleep 0.5; printf ready; exec cat"},
 			}, io.Discard)
 		}()

@@ -29,7 +29,7 @@ try:
     _json_loads: Callable[[str], Any] = orjson.loads
 except ImportError:
     try:
-        import ujson  # type: ignore[import-untyped]  # ty:ignore[import-not-found]
+        import ujson  # type: ignore[import-not-found]  # ty:ignore[import-not-found]
 
         def _json_dumps(obj: Any) -> str:
             return cast("str", ujson.dumps(obj, ensure_ascii=False))

@@ -148,6 +148,10 @@ fn styles_and_empty_rows() {
             blink,
             italics,
             strikethrough,
+            // The shared pyte rendering corpus has eight fields. Worker-only
+            // styles have their own split-input corpus.
+            dim: false,
+            concealed: false,
         };
         assert_eq!(style_to_sgr(&style), text(case, "sgr"), "{style:?}");
     }

@@ -139,7 +139,7 @@ fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     builder.create(directory)?;
 
     let mut suffix = [0; 8];
-    getrandom::getrandom(&mut suffix)?;
+    getrandom::fill(&mut suffix)?;
     let temporary = directory.join(format!(".token-{}.tmp", hex::encode(suffix)));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);

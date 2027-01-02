@@ -38,7 +38,8 @@ func (bt *BackgroundTasks) Add(cancel context.CancelFunc, result <-chan error) {
 	// Those that have ended are of no more interest than their context.
 	bt.entries = slices.DeleteFunc(bt.entries, func(e bgEntry) bool {
 		select {
-		case <-e.result:
+		case result := <-e.result:
+			_ = result // Only tasks still pending at shutdown contribute to its error count.
 			e.cancel()
 			return true
 		default:

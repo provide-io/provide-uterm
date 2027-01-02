@@ -261,3 +261,99 @@ async def test_prompt_attach_lifecycle() -> None:
         finally:
             await worker.shutdown()
             await task
+
+
+@pytest.mark.asyncio
+async def test_worker_emulator_corpus() -> None:
+    import json
+    from unittest.mock import AsyncMock
+
+    cases = json.loads((Path(__file__).resolve().parents[3] / "spec/worker_emulator.json").read_text())
+    failures = []
+    with tempfile.TemporaryDirectory() as directory:
+        for group, rows in cases.items():
+            for row in rows:
+                raw = row.get("input", row.get("set")).encode()
+                for split in range(len(raw) + 1):
+                    worker = PersistentWorker("demo", Path(directory) / "w", ["app"], remote_filter=lambda s: s)
+                    pty = AsyncMock()
+                    parts = [raw[:split], raw[split:]]
+                    if group == "queries":
+                        parts = [b"\x1b[2;3H", *parts]
+                    elif group == "modes":
+                        parts.append(b"T")
+                    pty.read.side_effect = [*(p for p in parts if p), b""]
+                    await worker._output(pty)
+                    screens = (worker.emulator, worker.session.emulator)
+                    if group == "controls":
+                        ok = all(
+                            screen.get_snapshot()["screen"].rstrip() == row["text"]
+                            and screen.get_snapshot()["cursor"] == {"x": row["x"], "y": row["y"]}
+                            for screen in screens
+                        )
+                    elif group == "queries":
+                        ok = b"".join(call.args[0] for call in pty.write.await_args_list) == row["reply"].encode()
+                    elif group == "styles":
+                        for screen in screens:
+                            assert screen.get_snapshot()["screen"].rstrip() == "X"
+                            before = screen.ansi_screen().split("X")[0]
+                            codes = ";" + before.rsplit("\x1b[", 1)[-1].removesuffix("m") + ";"
+                            for key, wanted in (("expected", True), ("absent", False)):
+                                for code in row[key]:
+                                    assert (f";{code};" in codes) == wanted, (row, codes)
+                        ok = True
+                    else:
+                        mode = row["set"].replace(">1u", "=1u")
+                        ok = all(mode.removeprefix("\x1b[") in worker._paint(screen) for screen in screens)
+                    if not ok:
+                        failures.append(row.get("name", row.get("input")))
+                        break
+    assert not failures, repr(failures)
+
+
+@pytest.mark.parametrize("mode", [47, 1047, 1049])
+def test_worker_restores_primary_after_alternate(mode: int) -> None:
+    from provide.uterm._worker_terminal import WorkerTerminal
+
+    term = WorkerTerminal(20, 4)
+    term.consume(f"main\x1b[?{mode}hother")
+    assert term.get_snapshot()["screen"].rstrip() == "other"
+    term.resize(24, 6)
+    term.consume(f"\x1b[?{mode}l!")
+    assert term.get_snapshot()["screen"].rstrip() == "main!"
+
+
+def test_worker_bounds_strings_and_terminates_queries() -> None:
+    from provide.uterm._worker_terminal import WorkerTerminal
+
+    term = WorkerTerminal(80, 24)
+    term.consume("A\x1b_")
+    for _ in range(256):
+        assert term.consume("X" * 4096) == (b"", b"")
+    assert term.consume("\x18B\x1b[6n") == (b"B", b"\x1b[1;3R")
+    assert term.consume("\x1b[" + "1" * 2048 + "zC") == (b"C", b"")
+    assert term.get_snapshot()["screen"].rstrip() == "ABC"
+    term.consume("\x1b[>1u\x1b[>2u\x1b[<u")
+    assert "\x1b[=1u" in term.ansi_screen()
+    term.consume("\x1b[38;5;131;48;5;10mX\x1b[38;2;175;95;95mY")
+    paint = term.ansi_screen()
+    assert "38;5;131" in paint and "38;2;175;95;95" in paint
+
+
+def test_worker_capabilities_follow_settings_and_modes() -> None:
+    from provide.uterm._worker_terminal import WorkerTerminal
+
+    for invalid in ("", "#fff", "123456", "#ff00gg", "#ff0000\n"):
+        with pytest.raises(ValueError, match="RRGGBB"):
+            WorkerTerminal(80, 24, background=invalid)
+    request = "\x1b]10;?\x07\x1b]11;?\x1b\\\x1b[?u\x1b[?1004$p\x1b[?25$p"
+    for split in range(len(request) + 1):
+        terminal = WorkerTerminal(80, 24, foreground="#123456", background="#Ab00Ff")
+        terminal.consume("\x1b[>3u\x1b[?1004h\x1b[?25l")
+        a, b = terminal.consume(request[:split])
+        c, d = terminal.consume(request[split:])
+        assert a + c == b""
+        assert (
+            b + d
+            == b"\x1b]10;rgb:1212/3434/5656\x1b\\\x1b]11;rgb:abab/0000/ffff\x1b\\\x1b[?3u\x1b[?1004;1$y\x1b[?25;2$y"
+        )

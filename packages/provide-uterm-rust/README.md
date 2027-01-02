@@ -41,7 +41,7 @@ this crate.
 ## Logging and tracing
 
 The library uses `provide-telemetry` for logging and W3C trace context. If your
-application configures logging, add `provide-telemetry = "0.12"` to its
+application configures logging, add `provide-telemetry = "0.13"` to its
 dependencies and call `provide_telemetry::logger::configure_logging` once at
 startup. To direct logs to a writer owned by the application, use
 `provide_telemetry::set_log_output`. Both settings apply to the process.

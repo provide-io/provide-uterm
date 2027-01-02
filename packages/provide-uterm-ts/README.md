@@ -292,7 +292,7 @@ This guide describes the current checkout. For a released build, check its tag.
 Compare [access controls and VNC](../../docs/security-language-parity.md)
 and [live conformance](../../conformance/live/README.md) across runtimes.
 
-The runtime, Worker and browser workspaces use `@provide-io/telemetry` 0.12.0.
+The runtime, Worker and browser workspaces use `@provide-io/telemetry` 0.13.0.
 Embedding applications configure the SDK. See [telemetry behavior](../../docs/roadmap/typescript-port-roadmap.md#telemetry)
 for command-line output, diagnostics and request context.
 

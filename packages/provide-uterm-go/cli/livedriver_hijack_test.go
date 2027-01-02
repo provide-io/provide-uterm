@@ -22,7 +22,7 @@ import (
 type liveHarness struct {
 	srv     *LiveServer
 	cancel  context.CancelFunc
-	serveCh chan error
+	serveCh chan struct{}
 }
 
 // newLiveHarness stands the live-conformance server up on an ephemeral port and
@@ -44,8 +44,8 @@ func newLiveHarness(t *testing.T) *liveHarness {
 		cancel()
 		t.Fatalf("NewLiveServer: %v", err)
 	}
-	h := &liveHarness{srv: srv, cancel: cancel, serveCh: make(chan error, 1)}
-	go func() { h.serveCh <- srv.Serve(ctx) }()
+	h := &liveHarness{srv: srv, cancel: cancel, serveCh: make(chan struct{})}
+	go func() { defer close(h.serveCh); _ = srv.Serve(ctx) }()
 	t.Cleanup(h.close)
 
 	readyCtx, readyCancel := context.WithTimeout(ctx, 20*time.Second)

@@ -29,6 +29,8 @@ fn fixture() -> (TempDir, WorkerOptions) {
             token: None,
             cols: 80,
             rows: 24,
+            foreground: None,
+            background: None,
             cwd: None,
             env: std::collections::BTreeMap::new(),
             remote_filter: None,

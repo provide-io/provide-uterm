@@ -15,7 +15,7 @@ interface Call {
   args: Record<string, unknown>;
   ok: boolean;
   data: unknown;
-  result: { structuredContent: unknown; content: [{ text: string }] };
+  result: { resultType: "complete"; structuredContent: unknown; content: [{ text: string }] };
   requests: unknown[];
   error?: string;
   issues?: { loc: string; type: string; msg: string }[];
@@ -79,12 +79,17 @@ it.each([...corpus.calls, ...corpus.arguments])("$name", async (row) => {
     const [{ text }] = result.content as [{ text: string }];
     if (row.error) {
       expect(result.isError).toBe(true);
+      expect(result.resultType).toBe("complete");
       expect(text).toBe(row.error + (row.issues ?? []).map((i) => `\n${i.loc}\n  ${i.msg} [type=${i.type}]`).join(""));
     } else {
       expect(result.isError).toBe(false);
+      expect(result.resultType).toBe(row.result.resultType);
       expect(result.structuredContent).toEqual(row.result.structuredContent);
       expect(result.content).toHaveLength(1);
       expect(JSON.parse(text)).toEqual(JSON.parse(row.result.content[0].text));
+      // Python retains the .0 on integral floats. Check compact encoding
+      // separately so a pretty-printed response cannot pass on shape alone.
+      expect(text).toBe(JSON.stringify(result.structuredContent));
     }
   } finally {
     await client.close();

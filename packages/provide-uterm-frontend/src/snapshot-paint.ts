@@ -59,10 +59,17 @@ export function snapshotCursorRestore(screen: string, cursor: unknown): string {
  * valid. Refuse the whole update on a control string, query or partial CSI. */
 function safeRepaint(value: unknown): value is string {
   if (typeof value !== "string" || !value || value.length > 1_048_576) return false;
+  // Absolute keyboard settings only. Replaying a push or query has side effects.
+  const inputMode = /\[(?:=(?:[0-9]|[12][0-9]|3[01])u|>4;[012]m)/y;
   const csi = /\[(\??)([0-9;]{0,96})([ABCDFGHJKfmhlr])/y;
   for (let i = 0; i < value.length; ) {
     const code = value.charCodeAt(i++);
     if (code === 27) {
+      inputMode.lastIndex = i;
+      if (inputMode.test(value)) {
+        i = inputMode.lastIndex;
+        continue;
+      }
       csi.lastIndex = i;
       const match = csi.exec(value);
       if (!match) return false;

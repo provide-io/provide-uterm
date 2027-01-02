@@ -157,7 +157,7 @@ impl GatewaySigner {
     /// When the system has no random numbers.
     pub fn make_pass(&self, pass: &PassToMake<'_>, now: u64) -> Result<String, getrandom::Error> {
         let mut id = [0; 16];
-        getrandom::getrandom(&mut id)?;
+        getrandom::fill(&mut id)?;
         let mut claims = json!({
             "iss": pass.gateway,
             "aud": pass.audience,

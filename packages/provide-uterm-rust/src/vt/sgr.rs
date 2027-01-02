@@ -34,7 +34,7 @@ impl Screen {
             } else if let Some(color) = bg_ansi(attr).or_else(|| bg_aixterm(attr)) {
                 work.bg = Cow::Borrowed(color);
             } else if attr == 38 || attr == 48 {
-                let (color, next) = extended_color(attrs, i);
+                let (color, next) = extended_color(attrs, i, self.keep_index);
                 i = next;
                 match color {
                     Some(color) if attr == 38 => work.fg = color,
@@ -42,6 +42,15 @@ impl Screen {
                     None => {}
                 }
             } else {
+                if self.keep_index {
+                    match attr {
+                        2 => work.dim = true,
+                        22 => work.dim = false,
+                        8 => work.concealed = true,
+                        28 => work.concealed = false,
+                        _ => {}
+                    }
+                }
                 apply_text_attr(work, attr);
             }
         }
@@ -71,7 +80,7 @@ fn apply_text_attr(c: &mut Char, attr: i64) {
 /// color they select and the next unconsumed index. Out-of-range palette
 /// indices and truncated lists consume their parameters without effect,
 /// matching pyte's swallowed `IndexError`.
-fn extended_color(attrs: &[i64], i: usize) -> (Option<Cow<'static, str>>, usize) {
+fn extended_color(attrs: &[i64], i: usize, indexed: bool) -> (Option<Cow<'static, str>>, usize) {
     match attrs.get(i) {
         // 256-color palette.
         Some(5) => {
@@ -81,7 +90,13 @@ fn extended_color(attrs: &[i64], i: usize) -> (Option<Cow<'static, str>>, usize)
             let color = usize::try_from(index)
                 .ok()
                 .and_then(|index| FG_BG_256.get(index))
-                .map(|hex| Cow::Borrowed(hex.as_str()));
+                .map(|hex| {
+                    if indexed {
+                        Cow::Owned(format!("@{index}"))
+                    } else {
+                        Cow::Borrowed(hex.as_str())
+                    }
+                });
             (color, i + 2)
         }
         // 24-bit color.

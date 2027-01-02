@@ -39,10 +39,17 @@ public sealed class SharedProtocols
     {
         using var client = new HijackClient("http://127.0.0.1");
         var tools = JsonSerializer.SerializeToElement(new McpToolsTarget(client).ListTools());
-        var expected = CorpusRows.Load("mcpwire_golden.json").Rows("tools")
-            .Where(row => row.S("name").StartsWith("hijack_", StringComparison.Ordinal))
-            .Select(row => row.S("name")).ToArray();
+        var schemas = CorpusRows.Load("mcpwire_golden.json").Rows("tools")
+            .Where(row => row.S("name").StartsWith("hijack_", StringComparison.Ordinal)).ToArray();
+        var expected = schemas.Select(row => row.S("name")).ToArray();
         Assert.Equal(expected, tools.Rows("tools").Select(x => x.S("name")));
+        static string[] Arguments(JsonElement tool) =>
+            tool.GetProperty("inputSchema").GetProperty("properties").EnumerateObject().Select(p => p.Name).ToArray();
+        foreach (var (reference, actual) in schemas.Zip(tools.Rows("tools")))
+        {
+            Assert.True(JsonElement.DeepEquals(reference, actual), reference.S("name"));
+            Assert.Equal(Arguments(reference), Arguments(actual));
+        }
     }
 
     [Fact]

@@ -29,6 +29,10 @@ pub(super) struct WorkerArgs {
     cols: u16,
     #[arg(long, default_value_t = 24)]
     rows: u16,
+    #[arg(long,value_parser=rgb, value_name="#RRGGBB")]
+    foreground: Option<[u8; 3]>,
+    #[arg(long,value_parser=rgb, value_name="#RRGGBB")]
+    background: Option<[u8; 3]>,
     #[arg(long)]
     cwd: Option<PathBuf>,
     #[arg(long)]
@@ -81,6 +85,8 @@ pub(super) async fn worker(args: WorkerArgs, stop: CancellationToken) -> Result<
     let options = WorkerOptions {
         cols: args.cols,
         rows: args.rows,
+        foreground: args.foreground,
+        background: args.background,
         cwd: args.cwd,
         env,
         remote_filter: None,
@@ -118,6 +124,10 @@ pub(super) async fn local(
         }
         let mut input = stdin.lock();
         let mut output = io::stdout();
+        let interactive = output.is_terminal();
+        if interactive {
+            output.write_all(b"\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004s\x1b[>0u")?;
+        }
         let mut buf = [0; 8192];
         let tick = Timespec {
             tv_sec: 0,
@@ -193,6 +203,9 @@ pub(super) async fn local(
             Ok(false)
         })();
         output.write_all(viewer.restore().as_bytes())?;
+        if interactive {
+            output.write_all(b"\x1b[?1049l\x1b[0m\x1b[?25h\x1b[?1;1000;1002;1003;1004;1005;1006;1015;2004l\x1b[<u\x1b[>4;0m\x1b[?1;7;25;1000;1002;1003;1004;1005;1006;1015;2004r")?;
+        }
         output.flush()?;
         result
     })
@@ -202,4 +215,12 @@ pub(super) async fn local(
         console.err("worker disconnected (program ended or viewer fell behind)\n");
     }
     Ok(())
+}
+
+fn rgb(value: &str) -> Result<[u8; 3], &'static str> {
+    let mut bytes = [0; 3];
+    let invalid = "expected #RRGGBB";
+    hex::decode_to_slice(value.strip_prefix('#').ok_or(invalid)?, &mut bytes)
+        .map_err(|_| invalid)?;
+    Ok(bytes)
 }

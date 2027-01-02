@@ -168,7 +168,7 @@ fn ends_line(seconds: f64, zone: TimeZone) -> String {
     let Ok(until) = since.and_then(Timestamp::from_duration) else {
         return String::new();
     };
-    let until = until.to_zoned(zone);
+    let until = until.to_zoned_datetime(zone);
     let until = until.strftime("%Y-%m-%d %H:%M %Z");
     format!("  Whoever opens a link may stay until {until}.\n")
 }

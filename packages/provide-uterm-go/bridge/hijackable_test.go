@@ -47,8 +47,8 @@ func TestHijackableBlocksThenResumes(t *testing.T) {
 
 		synctest.Wait()
 		select {
-		case <-done:
-			t.Fatal("await should block while hijacked")
+		case err := <-done:
+			t.Fatalf("await should block while hijacked, returned %v", err)
 		default:
 		}
 
@@ -114,12 +114,14 @@ func TestHijackableStepTokens(t *testing.T) {
 		go func() { blocked <- h.AwaitIfHijacked(t.Context()) }()
 		synctest.Wait()
 		select {
-		case <-blocked:
-			t.Fatal("third pass should block")
+		case err := <-blocked:
+			t.Fatalf("third pass should block, returned %v", err)
 		default:
 		}
 		h.SetHijacked(false)
-		<-blocked
+		if err := <-blocked; err != nil {
+			t.Fatalf("third pass after release: %v", err)
+		}
 	})
 }
 

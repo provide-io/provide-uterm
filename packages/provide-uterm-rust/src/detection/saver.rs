@@ -182,7 +182,9 @@ fn local_time(seconds: f64, format: &str) -> String {
     let whole = seconds.floor();
     let nanos = i32::try_from(trunc_i64((seconds - whole) * 1e9)).unwrap_or(0);
     let at = Timestamp::new(trunc_i64(whole), nanos).unwrap_or_default();
-    at.to_zoned(TimeZone::system()).strftime(format).to_string()
+    at.to_zoned_datetime(TimeZone::system())
+        .strftime(format)
+        .to_string()
 }
 
 /// A forced save that would overwrite gets a `-dupN` suffix.

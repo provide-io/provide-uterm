@@ -47,7 +47,7 @@ fn instance_tag(pid: i64, start_ticks: StartTicks) -> String {
         return ticks.to_string();
     }
     let mut random = [0; 4];
-    if getrandom::getrandom(&mut random).is_err() {
+    if getrandom::fill(&mut random).is_err() {
         // Without randomness the id can only be told apart by its pid.
         return "r".to_owned();
     }

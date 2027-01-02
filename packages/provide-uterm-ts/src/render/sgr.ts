@@ -103,6 +103,7 @@ export function colorSgr(color: string, isForeground: boolean): number[] {
   if (named !== undefined) {
     return [named];
   }
+  if (/^index:[0-9]{1,3}$/.test(color)) return [isForeground ? 38 : 48, 5, Number(color.slice(6))];
   if (isHexColor(color)) {
     const base = isForeground ? 38 : 48;
     return [
@@ -117,11 +118,12 @@ export function colorSgr(color: string, isForeground: boolean): number[] {
 }
 
 /** SGR codes for the boolean attributes the renderer emits. */
-function attrCodes(bold: boolean, underscore: boolean, blink: boolean, italics: boolean): number[] {
+function attrCodes({ bold, dim, underscore, blink, italics }: CellStyle): number[] {
   const codes: number[] = [];
   if (bold) {
     codes.push(1);
   }
+  if (dim) codes.push(2);
   if (italics) {
     codes.push(3);
   }
@@ -139,6 +141,8 @@ export interface CellStyle {
   fg: string;
   bg: string;
   bold: boolean;
+  dim?: boolean;
+  hidden?: boolean;
   underscore: boolean;
   reverse: boolean;
   blink: boolean;
@@ -155,13 +159,14 @@ export interface CellStyle {
  * row. Reverse video is SGR 7: swapping the colours instead is no change at
  * all when both are the default, and the reversed cell vanished. A style with
  * nothing to say emits a plain reset. The attributes go in the order the pen's
- * do (1, 3, 4, 5, 7, 9).
+ * do (1, 2, 3, 4, 5, 7, 8, 9).
  */
 export function styleToSgr(style: CellStyle): string {
   const codes = [
     0,
-    ...attrCodes(style.bold, style.underscore, style.blink, style.italics),
+    ...attrCodes(style),
     ...(style.reverse ? [7] : []),
+    ...(style.hidden ? [8] : []),
     ...(style.strikethrough ? [9] : []),
     ...colorSgr(style.fg, true),
     ...colorSgr(style.bg, false),
@@ -190,6 +195,8 @@ export function cellStyle(cell: Char): CellStyle {
     fg: cell.fg === "" ? "default" : cell.fg,
     bg: cell.bg === "" ? "default" : cell.bg,
     bold: cell.bold,
+    ...(cell.dim ? { dim: true } : {}),
+    ...(cell.hidden ? { hidden: true } : {}),
     underscore: cell.underscore,
     reverse: cell.reverse,
     blink: cell.blink,
@@ -204,6 +211,8 @@ function sameStyle(a: CellStyle, b: CellStyle): boolean {
     a.fg === b.fg &&
     a.bg === b.bg &&
     a.bold === b.bold &&
+    a.dim === b.dim &&
+    a.hidden === b.hidden &&
     a.underscore === b.underscore &&
     a.reverse === b.reverse &&
     a.blink === b.blink &&

@@ -200,22 +200,18 @@ export function describeTool({ name, description, fields }: Definition): Tool {
   const required: string[] = [];
   const properties: Record<string, object> = {};
   for (const [key, [type, fallback]] of Object.entries(fields)) {
-    const title = key
-      .split("_")
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(" ");
     if (fallback === undefined) required.push(key);
     properties[key] =
       fallback === null
-        ? { anyOf: [{ type }, { type: "null" }], default: null, title }
+        ? { anyOf: [{ type }, { type: "null" }], default: null }
         : type === "array"
-          ? { items: { type: "string" }, title, type }
-          : { ...(fallback === undefined ? {} : { default: fallback }), title, type };
+          ? { items: { type: "string" }, type }
+          : { ...(fallback === undefined ? {} : { default: fallback }), type };
   }
   return {
     name,
     description,
-    inputSchema: { properties, ...(required.length ? { required } : {}), title: `${name}Arguments`, type: "object" },
-    outputSchema: { additionalProperties: true, title: `${name}DictOutput`, type: "object" },
+    inputSchema: { properties, ...(required.length ? { required } : {}), type: "object" },
+    outputSchema: { additionalProperties: true, type: "object" },
   };
 }

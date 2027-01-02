@@ -11,7 +11,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/creack/pty"
+	"github.com/creack/pty/v2"
 	"io"
 	"net"
 	"os"

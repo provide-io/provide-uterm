@@ -30,32 +30,13 @@ public static class TerminalState
     private static readonly int[] AltScreenModes = [47, 1047, 1049];
 
     /// <summary>Modes that change what a controlling viewer's keyboard and mouse send; restored only when set.</summary>
-    private static readonly int[] InputModes = [1000, 1002, 1003, 1005, 1006, 1015, 2004];
+    private static readonly int[] InputModes = [1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004];
 
     /// <summary>
     /// The SGR sequence that sets a fresh terminal's pen to <paramref name="attrs"/>:
     /// from a reset, every flag, then both colours. Reverse stays reverse.
     /// </summary>
-    public static string PenSgr(Vt.Char attrs)
-    {
-        var codes = new List<int> { 0 };
-        foreach (var (on, code) in new[]
-                 {
-                     (attrs.Bold, 1), (attrs.Italics, 3), (attrs.Underscore, 4),
-                     (attrs.Blink, 5), (attrs.Reverse, 7), (attrs.Strikethrough, 9),
-                 })
-        {
-            if (on)
-            {
-                codes.Add(code);
-            }
-        }
-
-        var style = RenderBuffer.CellStyle(attrs);
-        codes.AddRange(RenderBuffer.ColorSgr(style.FG, true));
-        codes.AddRange(RenderBuffer.ColorSgr(style.BG, false));
-        return RenderBuffer.SgrSequence(codes);
-    }
+    public static string PenSgr(Vt.Char attrs) => RenderBuffer.StyleToSgr(RenderBuffer.CellStyle(attrs));
 
     /// <summary>
     /// What must precede the painted rows: the alternate screen, if active. It

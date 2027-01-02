@@ -32,6 +32,9 @@ type Config struct {
 	Argv   []string
 	Server string
 	Token  string
+	// Foreground and Background are optional #RRGGBB values. Empty fields
+	// leave the corresponding OSC colour queries unanswered.
+	Foreground, Background string
 	// Zero dimensions select the default 80 by 24 grid.
 	Cols, Rows int
 	Cwd        string
@@ -71,6 +74,8 @@ func (c Config) size() (int, int) {
 // ValidSize reports whether a terminal size is supported by all worker ports.
 func ValidSize(cols, rows int) bool { return cols >= 1 && cols <= 512 && rows >= 1 && rows <= 256 }
 
+var validColor = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
+
 var validID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 
 // Validate checks the arguments and socket directory before starting any process.
@@ -91,6 +96,9 @@ func (c Config) Validate() error {
 	}
 	if c.Token != "" && (c.Server == "" || len(c.Token) > 8192 || strings.IndexFunc(c.Token, func(r rune) bool { return r <= 32 || r >= 127 }) >= 0) {
 		return errors.New("worker: invalid token or missing server")
+	}
+	if c.Foreground != "" && !validColor.MatchString(c.Foreground) || c.Background != "" && !validColor.MatchString(c.Background) {
+		return errors.New("worker: foreground and background must be #RRGGBB")
 	}
 	if !ValidSize(c.size()) {
 		return errors.New("worker: invalid terminal size")

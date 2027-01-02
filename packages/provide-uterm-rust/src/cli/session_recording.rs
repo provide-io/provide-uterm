@@ -274,7 +274,7 @@ impl SessionRecorder {
         let runtime = Handle::try_current().map_err(|_| RecorderError::NoRuntime)?;
         let session_id = session_id.into();
         let mut instance = [0u8; 16];
-        getrandom::getrandom(&mut instance)?;
+        getrandom::fill(&mut instance)?;
         let redactor = config
             .redact_sensitive
             .then(|| StreamRedactor::new(&default_rules()).map(Arc::new));

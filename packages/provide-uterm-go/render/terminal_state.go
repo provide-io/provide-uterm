@@ -32,7 +32,7 @@ var altScreenModes = []int{47, 1047, 1049}
 
 // inputModes change what a controlling viewer's keyboard and mouse send.
 // They are restored only when set.
-var inputModes = []int{1000, 1002, 1003, 1005, 1006, 1015, 2004}
+var inputModes = []int{1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004}
 
 // PenSGR returns the SGR sequence that sets a fresh terminal's pen to attrs:
 // from a reset, every flag, then both colours. Reverse stays reverse.
@@ -42,8 +42,8 @@ func PenSGR(attrs vt.Char) string {
 		on   bool
 		code int
 	}{
-		{attrs.Bold, 1}, {attrs.Italics, 3}, {attrs.Underscore, 4},
-		{attrs.Blink, 5}, {attrs.Reverse, 7}, {attrs.Strikethrough, 9},
+		{attrs.Bold, 1}, {attrs.Dim, 2}, {attrs.Italics, 3}, {attrs.Underscore, 4},
+		{attrs.Blink, 5}, {attrs.Reverse, 7}, {attrs.Hidden, 8}, {attrs.Strikethrough, 9},
 	} {
 		if flag.on {
 			codes = append(codes, flag.code)

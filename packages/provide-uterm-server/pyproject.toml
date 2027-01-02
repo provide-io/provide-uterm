@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 [build-system]
-requires = ["setuptools>=84.0.0", "wheel"]
+requires = ["setuptools>=84.2.1", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -12,68 +12,68 @@ description = "Server, bridge, tunnel, and gateway for provide-uterm"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
 dependencies = [
-    "provide-telemetry>=0.12.0",
+    "provide-telemetry>=0.13.1",
     "provide-uterm>=0.8.0",
     "provide-uterm-client>=0.8.0",
     # Imported directly by config.py, config_schema*.py and the bridge frame
     # builders — declared here rather than inherited from provide-uterm, since a
     # direct import belongs in the importing package's own dependencies.
-    "pydantic>=2.0",
+    "pydantic>=2.14.4",
 ]
 
 [project.optional-dependencies]
 server = [
-    "fastapi>=0.143.3", "uvicorn>=0.24", "pyjwt>=2.15.1", "websockets>=12.0", "cryptography>=44.0",
+    "fastapi>=0.170.9", "uvicorn>=0.58.0", "pyjwt>=2.15.1", "websockets>=17.4", "cryptography>=51.0.1",
     "provide-uterm-annotation>=0.8.0",
 ]
 cli = [
-    "fastapi>=0.143.3", "uvicorn>=0.24", "websockets>=12.0", "textual>=0.50", "httpx2>=2.10",
+    "fastapi>=0.170.9", "uvicorn>=0.58.0", "websockets>=17.4", "textual>=8.2.8", "httpx2>=2.18.4",
     "provide-uterm-annotation>=0.8.0",
 ]
-tunnel = ["httpx2>=2.10", "uvicorn>=0.24", "websockets>=16.0", "fastapi>=0.143.3"]
-gateway = ["asyncssh>=2.24.2", "websockets>=16.0", "httpx2>=2.10", "cryptography>=44.0"]
+tunnel = ["httpx2>=2.18.4", "uvicorn>=0.58.0", "websockets>=17.4", "fastapi>=0.170.9"]
+gateway = ["asyncssh>=2.26.0", "websockets>=17.4", "httpx2>=2.18.4", "cryptography>=51.0.1"]
 # Server startup always constructs a PatternDetector. Library users can
 # install annotation models alone without pulling in a web server.
 annotation = ["provide-uterm-annotation>=0.8.0"]
 all = [
-    "fastapi>=0.143.3", "uvicorn>=0.24", "pyjwt>=2.15.1", "websockets>=16.0",
-    "textual>=0.50", "httpx2>=2.10", "asyncssh>=2.24.2", "cryptography>=44.0",
+    "fastapi>=0.170.9", "uvicorn>=0.58.0", "pyjwt>=2.15.1", "websockets>=17.4",
+    "textual>=8.2.8", "httpx2>=2.18.4", "asyncssh>=2.26.0", "cryptography>=51.0.1",
     "provide-uterm-annotation>=0.8.0",
     # core's emulator deps — declared here so `uv sync --extra all` installs
     # them from the lock instead of a side-channel `uv pip install pyte` that
     # escapes UV_FROZEN (unpinned, hash-unverified). Kept in step with core's
     # `emulator` extra: without wcwidth and unicodedata2 the emulator does not
     # import.
-    "pyte>=0.8",
-    "wcwidth>=0.8.4",
+    "pyte>=0.8.2",
+    "wcwidth>=0.9.7",
     "unicodedata2>=18.0.0",
 ]
 dev = [
-    "pytest>=9.0",
-    "pytest-asyncio>=1.3",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     # Six test modules under tests/ use @given / RuleBasedStateMachine
     # (bridge/test_hypothesis*.py, server/test_auth_hypothesis.py,
     # tunnel/test_token_hash_hypothesis.py, tunnel/test_*_stress.py). This was
     # undeclared and only worked because CI installs the root dev group; an
     # isolated `uv sync --package provide-uterm-server --extra dev` collect-errored.
-    "hypothesis>=6.151.9",
-    "pytest-cov>=7.0",
+    "hypothesis>=6.179.0",
+    "pytest-cov>=7.1.0",
     "pytest-timeout>=2.4.0",
-    "pytest-randomly>=3.15.0",
+    "pytest-randomly>=5.1.0",
     "pytest-textual-snapshot>=1.0.0",
-    "mypy>=1.19",
-    "ruff>=0.15",
-    "fastapi>=0.143.3",
-    "uvicorn>=0.24",
+    "mypy>=2.5.0",
+    "ruff>=0.17.8",
+    "fastapi>=0.170.9",
+    "uvicorn>=0.58.0",
     "pyjwt>=2.15.1",
-    "websockets>=16.0",
-    "textual>=0.50",
-    "httpx2>=2.10",
-    "asyncssh>=2.24.2",
-    "cryptography>=44.0",
-    "Pillow>=10.0",
-    "pydantic>=2.0",
-    "pyyaml>=6.0",
+    "websockets>=17.4",
+    "textual>=8.2.8",
+    "httpx2>=2.18.4",
+    "asyncssh>=2.26.0",
+    "cryptography>=51.0.1",
+    "Pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.5",
     "provide-uterm-annotation>=0.8.0",
 ]
 

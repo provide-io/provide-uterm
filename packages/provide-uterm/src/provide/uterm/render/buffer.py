@@ -98,10 +98,10 @@ BG_CODES: dict[str, int] = {
 # ---------------------------------------------------------------------------
 
 #: A cell's rendered style:
-#: ``(fg, bg, bold, underscore, reverse, blink, italics, strikethrough)``.
-CellStyle = tuple[str, str, bool, bool, bool, bool, bool, bool]
+#: ``(fg, bg, bold, underscore, reverse, blink, italics, strikethrough, dim, concealed)``.
+CellStyle = tuple[str, str, bool, bool, bool, bool, bool, bool, bool, bool]
 
-_DEFAULT_STYLE: CellStyle = ("default", "default", False, False, False, False, False, False)
+_DEFAULT_STYLE: CellStyle = ("default", "default", False, False, False, False, False, False, False, False)
 
 
 def cell_style(cell: Any) -> CellStyle:
@@ -115,6 +115,8 @@ def cell_style(cell: Any) -> CellStyle:
         bool(getattr(cell, "blink", False)),
         bool(getattr(cell, "italics", False)),
         bool(getattr(cell, "strikethrough", False)),
+        bool(getattr(cell, "dim", False)),
+        bool(getattr(cell, "concealed", False)),
     )
 
 
@@ -312,6 +314,8 @@ def _color_sgr(color: str, *, is_fg: bool) -> list[int]:
     table = FG_CODES if is_fg else BG_CODES
     if color in table:
         return [table[color]]
+    if color.startswith("@") and len(color) <= 4 and color[1:].isdecimal() and int(color[1:]) < 256:
+        return [38 if is_fg else 48, 5, int(color[1:])]
     if _is_hex_color(color):
         r, g, b = _hex_to_rgb(color)
         base = 38 if is_fg else 48
@@ -341,6 +345,8 @@ def style_to_sgr(
     blink: bool,
     italics: bool = False,
     strikethrough: bool = False,
+    dim: bool = False,
+    concealed: bool = False,
 ) -> str:
     """Convert pyte cell style attributes to an SGR escape sequence.
 
@@ -360,6 +366,10 @@ def style_to_sgr(
     # how a reversed cell on a default pen (vitetris's selected level) vanished.
     if reverse:
         codes.append(7)
+    if dim:
+        codes.insert(2 if bold else 1, 2)
+    if concealed:
+        codes.append(8)
     if strikethrough:
         codes.append(9)
     codes.extend(_color_sgr(fg, is_fg=True))

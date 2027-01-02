@@ -24,6 +24,8 @@ const workerOptions = {
   ...socketOptions,
   cols: { type: "string", default: "80" },
   rows: { type: "string", default: "24" },
+  foreground: { type: "string" },
+  background: { type: "string" },
   cwd: { type: "string" },
   env: { type: "string", multiple: true },
   id: { type: "string" },
@@ -73,7 +75,7 @@ export function readBearer(path: string): string {
 
 export const WORKER: Command = {
   usage:
-    "usage: uterm-ts worker --id NAME --socket PATH [--server URL] [--token-file FILE] [--cols COLS] [--rows ROWS] [--cwd DIR] [--env NAME=value] -- CMD [ARGS...]",
+    "usage: uterm-ts worker --id NAME --socket PATH [--server URL] [--token-file FILE] [--cols COLS] [--rows ROWS] [--foreground #RRGGBB] [--background #RRGGBB] [--cwd DIR] [--env NAME=value] -- CMD [ARGS...]",
   options: workerOptions,
   async run(argv, { until }) {
     const split = argv.indexOf("--");
@@ -86,6 +88,8 @@ export const WORKER: Command = {
       cols,
       rows,
       env,
+      foreground: values.foreground,
+      background: values.background,
       cwd: values.cwd,
       id: values.id ?? "",
       socketPath: values.socket ?? "",
@@ -136,9 +140,15 @@ export async function attachConsole(
     if (output.columns > 0 && output.rows > 0 && !detached)
       sendSize(encodeLocalResize(Math.min(output.columns, 512), Math.min(output.rows, 256)));
   }
+  // Push once per TTY attachment. Child pushes are normalized to sets.
+  const inputModes = "1;9;1000;1002;1003;1004;1005;1006;1015;1016;2004";
+  const modes = `\x1b[?7;25;${inputModes}`;
+  let saved = false;
   const decoder = new LocalOutput(
     (data) => {
-      if (!output.write(data)) socket.pause();
+      const save = output.isTTY && !saved;
+      if (save) saved = true;
+      if (!output.write(save ? Buffer.concat([Buffer.from(`${modes}s\x1b[>0u`), data]) : data)) socket.pause();
     },
     (data) => {
       if (!socket.write(data)) input.pause();
@@ -185,6 +195,10 @@ export async function attachConsole(
     return seen && !signal.aborted && !detached;
   } finally {
     decoder.close();
+    if (saved && !output.destroyed && !output.writableEnded) {
+      // Reset to a usable shell on terminals without private-mode save/restore.
+      output.write(`\x1b[?1049l\x1b[0m\x1b[<u\x1b[>4;0m\x1b[?${inputModes}l\x1b[?7h\x1b[?25h${modes}r`);
+    }
     forget();
     socket.off("data", onData).off("drain", resumeInput).destroy();
     output.off("drain", resumeOutput).off("error", ioError).off("resize", windowChanged);

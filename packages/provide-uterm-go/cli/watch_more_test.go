@@ -7,6 +7,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/coder/websocket"
 )
 
@@ -164,9 +165,10 @@ func TestRunWatchViaCommand(t *testing.T) {
 	cancel()
 
 	select {
-	case <-done:
-		// A cancelled bubbletea context returns either nil or ErrProgramKilled;
-		// both are acceptable — the point is that the command unwinds cleanly.
+	case err := <-done:
+		if err != nil && !errors.Is(err, tea.ErrProgramKilled) && !errors.Is(err, context.Canceled) {
+			t.Fatalf("watch shutdown: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("watch command did not exit after context cancel")
 	}

@@ -61,6 +61,6 @@ pub(crate) fn routes(state: &AppState) -> RouteGroup {
 /// `prefix` and twelve random hexadecimal digits.
 fn random_id(prefix: &str) -> Result<String, getrandom::Error> {
     let mut random = [0; 6];
-    getrandom::getrandom(&mut random)?;
+    getrandom::fill(&mut random)?;
     Ok(format!("{prefix}{}", hex::encode(random)))
 }

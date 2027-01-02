@@ -6,6 +6,7 @@
 /** A caller-owned PTY that outlives local attachments and hub transports. */
 import { isAbsolute } from "node:path";
 import { type Snapshot, TerminalEmulator } from "../emulator/index.ts";
+import { validateColours, type TerminalColours } from "../emulator/interactive-stream.ts";
 import { childEnvironment } from "../pty/environment.ts";
 import { INPUT_CAP, TerminalInput } from "../pty/node-backend.ts";
 import { spawnInTerminal } from "../pty/spawn.ts";
@@ -15,7 +16,7 @@ import { listenLocal, validateSocketPath } from "./local.ts";
 
 import { validateSize } from "./wire.ts";
 
-export interface WorkerOptions {
+export interface WorkerOptions extends TerminalColours {
   id: string;
   socketPath: string;
   argv: readonly string[];
@@ -55,6 +56,7 @@ export function validateWorker(options: WorkerOptions): void {
     if (typeof arg !== "string" || arg.includes("\0") || Buffer.byteLength(arg) >= 131072)
       throw new RangeError("invalid worker argument or argument exceeds 131071 UTF-8 bytes");
   }
+  validateColours(options);
   validateSize(options.cols ?? 80, options.rows ?? 24);
   if (options.cwd !== undefined && (!isAbsolute(options.cwd) || options.cwd.includes("\0")))
     throw new RangeError("worker cwd must be an absolute path");
@@ -74,7 +76,19 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
   signal?.throwIfAborted();
   const { cols = 80, rows = 24, cwd, remoteOutput } = options;
   const env = { ...childEnvironment(process.env), ...options.env };
-  const screen = new TerminalEmulator({ cols, rows, receiveEncoding: "utf-8", interactive: true });
+  // Only the unfiltered screen owns the PTY. Batch replies with their read.
+  let replies = "";
+  const screen = new TerminalEmulator({
+    cols,
+    rows,
+    receiveEncoding: "utf-8",
+    interactive: true,
+    foreground: options.foreground,
+    background: options.background,
+    onReply: (response) => {
+      replies += response;
+    },
+  });
   const remote = remoteOutput
     ? new TerminalEmulator({ cols, rows, receiveEncoding: "utf-8", interactive: true })
     : screen;
@@ -121,7 +135,7 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
     if (Buffer.byteLength(data) > INPUT_CAP) throw new RangeError("worker input too large");
     input.add(typeof data === "string" ? Buffer.from(data) : data);
   }
-  function forward(text: string): void {
+  function forward(text: string, live = text): void {
     if (!text) return;
     if (remoteOutput) {
       let filtered: string;
@@ -131,16 +145,21 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
         return;
       }
       if (typeof filtered !== "string" || Buffer.byteLength(filtered) > INPUT_CAP) return;
-      remote.process(Buffer.from(filtered));
-      hub?.output(filtered);
-    } else hub?.output(text);
+      const output = remote.process(Buffer.from(filtered));
+      if (output) hub?.output(remote.restoredPrimary ? output + remote.ansiRepaint() : output);
+    } else hub?.output(live);
   }
   child.onData((chunk) => {
     // node-pty with encoding:null delivers Buffers despite its string declaration.
     const bytes = Buffer.from(chunk);
     const data = screen.process(bytes);
-    local.write(bytes);
-    forward(data);
+    if (replies) {
+      if (!stopping) input.add(Buffer.from(replies));
+      replies = "";
+    }
+    const live = screen.restoredPrimary ? data + screen.ansiRepaint() : data;
+    if (live) local.write(Buffer.from(live));
+    forward(data, live);
   });
   child.onExit((event) => {
     exitCode = event?.signal ? 128 + event.signal : (event?.exitCode ?? 0);
@@ -148,7 +167,9 @@ export async function startWorker(options: WorkerOptions): Promise<PersistentWor
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
     input.close();
-    forward(screen.finish());
+    const tail = screen.finish();
+    if (tail) local.write(Buffer.from(tail));
+    forward(tail);
     hub?.close();
     void local.close().then(finish);
   });

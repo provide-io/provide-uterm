@@ -145,7 +145,7 @@ impl InMemoryResumeStore {
 /// When the system has no randomness.
 pub(crate) fn new_resume_token() -> Result<String, ResumeStoreError> {
     let mut bytes = [0_u8; 32];
-    getrandom::getrandom(&mut bytes).map_err(|e| ResumeStoreError(e.to_string()))?;
+    getrandom::fill(&mut bytes).map_err(|e| ResumeStoreError(e.to_string()))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 

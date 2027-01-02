@@ -39,6 +39,7 @@ from provide.uterm import __version__
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.app.posture import compute_security_posture
 from provide.uterm.server.config_schema import OWNER_AND_GROUP_CAPTURE_SOCKET_MODE
+from provide.uterm.server.routes.route_defs import ExplicitGetRoute
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -122,7 +123,7 @@ def create_health_router(
     required (the endpoint must never be anonymous-public) so the route is
     omitted entirely when no dependency is provided.
     """
-    router = APIRouter()
+    router = APIRouter(route_class=ExplicitGetRoute)
 
     @router.get("/api/health")
     async def health(request: Request, response: Response) -> dict[str, object]:

@@ -28,6 +28,7 @@ ALLOWED_LICENSES: frozenset[str] = frozenset(
         "BSD License",
         "BSD-2-Clause",
         "BSD-3-Clause",
+        "BSD-3-Clause AND MIT",  # httpx2 ships components under both licenses listed above.
         "3-Clause BSD License",
         "ISC",
         "ISC License",

@@ -231,11 +231,24 @@ async def main() -> None:
     parser.add_argument("--matrix", action="store_true")
     parser.add_argument("--host", action="append", nargs=2, default=[], metavar=("NAME", "DRIVER"))
     parser.add_argument("--host-only", action="store_true")
+    parser.add_argument("--replay", action="store_true")
+    parser.add_argument("--queries", metavar="HUB", help="check PTY replies with four viewer combinations")
     args = parser.parse_args()
     ports = {label: shlex.split(command) for label, command in args.cli}
     if len(ports) != len(args.cli) or not all(ports.values()):
         parser.error("use distinct port names and nonempty commands")
     hosts = {label: shlex.split(command) for label, command in args.host}
+    if args.replay:
+        from worker_replay import replay
+
+        await replay(ports)
+        return
+    if args.queries:
+        from external import run
+
+        with tempfile.TemporaryDirectory(prefix="qa-") as directory:
+            await run(args.queries, ports, Path(directory), queries=True)
+        return
     if args.host_only and not hosts:
         parser.error("--host-only requires host drivers")
     if hosts:

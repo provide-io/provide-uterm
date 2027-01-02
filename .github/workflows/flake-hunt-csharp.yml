@@ -55,10 +55,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      # The C# port targets .NET 10.
+      # The library targets .NET 10 and the test project targets .NET 11.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
+            11.0.x
       # Windows images do not ship GNU make, which mode=cover drives.
       - name: Install make
         shell: powershell

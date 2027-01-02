@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty"
+	"github.com/creack/pty/v2"
 )
 
 func TestSpawnedPtyEchoAndClose(t *testing.T) {

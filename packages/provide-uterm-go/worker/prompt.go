@@ -12,11 +12,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"strings"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/overlay"
 )
 
@@ -149,10 +149,12 @@ func quoteOutput(data []byte) []byte {
 
 // Re-establish terminal defaults before emitting rows and restoring active
 // modes. A mode may have been switched off while a local prompt was visible.
-func paint(e *emulator.TerminalEmulator) string {
+func paint(e *workerScreen) string {
 	const reset = "\x1b[2J\x1b[0m\x1b[?6l\x1b[r\x1b[4l\x1b[?7h\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l" +
-		"\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[H"
-	return reset + strings.ReplaceAll(e.ANSIScreen(), "\n", "\r\n")
+		"\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[H"
+		// Enter the active buffer first. Kitty tracks keyboard flags separately
+	// for the main and alternate screens.
+	return reset + strings.ReplaceAll(e.ANSIScreen(), "\n", "\r\n") + fmt.Sprintf("\x1b[=%du\x1b[>4;%dm", e.flags, e.modify)
 }
 
 func (t *terminal) repaint() []byte { return quoteOutput([]byte(paint(t.emu))) }

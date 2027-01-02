@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StreamJsonRpc;
 using Provide.Uterm.Client;
+using Provide.Uterm.CtrlMsg;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
@@ -88,6 +90,13 @@ public sealed class McpToolsTarget
     [JsonRpcMethod("tools/list")]
     public object ListTools()
     {
+        var outputSchema = new { additionalProperties = true, type = "object" };
+        static object Optional(string type) => new
+        {
+            anyOf = new[] { new { type }, new { type = "null" } },
+            @default = JsonElement.Parse("null"),
+        };
+
         return new
         {
             tools = new object[]
@@ -95,6 +104,7 @@ public sealed class McpToolsTarget
                 new {
                     name = "hijack_begin",
                     description = "Acquire a lease-based hijack session for a running worker.",
+                    outputSchema,
                     inputSchema = new {
                         type = "object",
                         properties = new {
@@ -108,6 +118,7 @@ public sealed class McpToolsTarget
                 new {
                     name = "hijack_heartbeat",
                     description = "Extend a hijack lease.",
+                    outputSchema,
                     inputSchema = new {
                         type = "object",
                         properties = new {
@@ -120,7 +131,27 @@ public sealed class McpToolsTarget
                 },
                 new {
                     name = "hijack_read",
-                    description = "Read snapshot or events from an active hijack session.",
+                    description = "Read snapshot or events from an active hijack session.\n"
+                        + "\n"
+                        + "Parameters\n"
+                        + "----------\n"
+                        + "mode:\n"
+                        + "    ``\"snapshot\"`` for current terminal state,\n"
+                        + "    ``\"events\"`` for event log.\n"
+                        + "output:\n"
+                        + "    ``\"text\"`` — plain text, ANSI stripped (default).\n"
+                        + "    ``\"rendered\"`` — visual grid with layout metadata.\n"
+                        + "    ``\"raw\"`` — full fidelity, ANSI intact.\n"
+                        + "wait_ms:\n"
+                        + "    Snapshot polling timeout (snapshot mode only).\n"
+                        + "after_seq:\n"
+                        + "    Return events after this sequence number (events mode only).\n"
+                        + "limit:\n"
+                        + "    Max events to return (events mode only).\n"
+                        + "tail_lines:\n"
+                        + "    When set, trim the screen text to the last N lines.\n"
+                        + "    Useful for reducing context when only recent output matters.\n",
+                    outputSchema,
                     inputSchema = new {
                         type = "object",
                         properties = new {
@@ -131,23 +162,27 @@ public sealed class McpToolsTarget
                             wait_ms = new { type = "integer", @default = 1500 },
                             after_seq = new { type = "integer", @default = 0 },
                             limit = new { type = "integer", @default = 200 },
-                            tail_lines = new { type = "integer" }
+                            tail_lines = Optional("integer")
                         },
                         required = new[] { "worker_id", "hijack_id" }
                     }
                 },
                 new {
                     name = "hijack_send",
-                    description = "Send input to a hijacked worker, optionally guarded by prompt/regex. success means the keys were typed. "
-                        + "Keys that are held for approval or kept until the line is complete are not, and status and message say so.",
+                    description = "Send input to a hijacked worker, optionally guarded by prompt/regex.\n"
+                        + "\n"
+                        + "``success`` means the keys were typed. Keys that are held for approval or\n"
+                        + "kept until the line is complete are not, and ``status`` and ``message``\n"
+                        + "say so.\n",
+                    outputSchema,
                     inputSchema = new {
                         type = "object",
                         properties = new {
                             worker_id = new { type = "string" },
                             hijack_id = new { type = "string" },
                             keys = new { type = "string" },
-                            expect_prompt_id = new { type = "string" },
-                            expect_regex = new { type = "string" },
+                            expect_prompt_id = Optional("string"),
+                            expect_regex = Optional("string"),
                             timeout_ms = new { type = "integer", @default = 2000 },
                             poll_interval_ms = new { type = "integer", @default = 120 }
                         },
@@ -157,6 +192,7 @@ public sealed class McpToolsTarget
                 new {
                     name = "hijack_step",
                     description = "Single-step a hijacked worker loop.",
+                    outputSchema,
                     inputSchema = new {
                         type = "object",
                         properties = new {
@@ -169,6 +205,7 @@ public sealed class McpToolsTarget
                 new {
                     name = "hijack_release",
                     description = "Release hijack session and resume worker automation.",
+                    outputSchema,
                     inputSchema = new {
                         type = "object",
                         properties = new {
@@ -204,8 +241,51 @@ public sealed class McpToolsTarget
             result = Result(false, new() { ["error"] = ex.Message });
         }
 
-        var content = new[] { new { type = "text", text = JsonSerializer.Serialize(result) } };
-        return result["success"] is true ? new { content } : new { content, isError = true };
+        var content = new[] { new { type = "text", text = CompactText(result) } };
+        // C# callers also use the presence of isError to detect a refused operation.
+        return result["success"] is true
+            ? new { content, structuredContent = result, resultType = "complete" }
+            : new { content, structuredContent = result, resultType = "complete", isError = true };
+    }
+
+    // Preserve insertion order even inside snapshots. Use the shared Python
+    // scalar writer for escapes and for whole-valued floats such as 1000.0.
+    private static string CompactText(Dictionary<string, object?> result)
+    {
+        var text = new StringBuilder();
+        void Write(object? value)
+        {
+            switch (value)
+            {
+                case Dictionary<string, object?> map:
+                    text.Append('{');
+                    var first = true;
+                    foreach (var (key, item) in map)
+                    {
+                        if (!first) text.Append(',');
+                        first = false;
+                        text.Append(CanonicalJson.Serialize(key, ensureAscii: false)).Append(':');
+                        Write(item);
+                    }
+                    text.Append('}');
+                    break;
+                case List<object?> list:
+                    text.Append('[');
+                    for (var i = 0; i < list.Count; i++)
+                    {
+                        if (i != 0) text.Append(',');
+                        Write(list[i]);
+                    }
+                    text.Append(']');
+                    break;
+                default:
+                    text.Append(CanonicalJson.Serialize(value, ensureAscii: false));
+                    break;
+            }
+        }
+
+        Write(result);
+        return text.ToString();
     }
 
     private static readonly Dictionary<string, string> NotTyped = new()

@@ -51,6 +51,10 @@ pub struct Style {
     pub bg: Cow<'static, str>,
     /// Bold.
     pub bold: bool,
+    /// Faint intensity.
+    pub dim: bool,
+    /// Concealed glyphs.
+    pub concealed: bool,
     /// Underscore.
     pub underscore: bool,
     /// Reverse video.
@@ -70,6 +74,8 @@ impl Default for Style {
             fg: Cow::Borrowed("default"),
             bg: Cow::Borrowed("default"),
             bold: false,
+            dim: false,
+            concealed: false,
             underscore: false,
             reverse: false,
             blink: false,
@@ -91,6 +97,8 @@ fn hex_channels(value: &str) -> Option<[u8; 3]> {
 fn push_color(codes: &mut Vec<u8>, color: &str, named: Option<u8>, extended: u8) {
     if let Some(code) = named {
         codes.push(code);
+    } else if let Some(index) = color.strip_prefix('@').and_then(|n| n.parse::<u8>().ok()) {
+        codes.extend([extended, 5, index]);
     } else if let Some(channels) = hex_channels(color) {
         codes.extend([extended, 2]);
         codes.extend(channels);
@@ -107,10 +115,12 @@ pub fn style_to_sgr(style: &Style) -> String {
     let mut codes = vec![0];
     let flags = [
         (style.bold, 1),
+        (style.dim, 2),
         (style.italics, 3),
         (style.underscore, 4),
         (style.blink, 5),
         (style.reverse, 7),
+        (style.concealed, 8),
         (style.strikethrough, 9),
     ];
     codes.extend(flags.iter().filter(|(on, _)| *on).map(|(_, code)| *code));
@@ -134,6 +144,8 @@ pub fn cell_style(cell: &Char) -> Style {
         fg: color(&cell.fg),
         bg: color(&cell.bg),
         bold: cell.bold,
+        dim: cell.dim,
+        concealed: cell.concealed,
         underscore: cell.underscore,
         reverse: cell.reverse,
         blink: cell.blink,

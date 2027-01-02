@@ -443,7 +443,22 @@ async def test_nothing_but_a_known_key_logs_in(tmp_path: Path) -> None:
             (new_key("ssh-dss"), "DSA"),
             (new_key("ssh-ed448"), "taken"),
         ]:
-            [banner] = await _refused(at, bad, signature_algs="*")
+            banners = await _refused(at, bad, signature_algs="*")
+            if why == "RSA":
+                # RSA-SHA2 reaches the gateway, which rejects the short key.
+                [banner] = banners
+            else:
+                # AsyncSSH 2.26 rejects excluded algorithms before the
+                # gateway callback. Check both the early refusal and the
+                # gateway's own rejection and banner independently.
+                assert banners == []
+                gateway = ssh_server.GatewayConnection(mock.Mock(), Doorway())
+                connection = mock.Mock()
+                connection.get_extra_info.return_value = (LOOPBACK, 1234)
+                gateway.connection_made(connection)
+                assert not await gateway.validate_public_key("lobby", bad)
+                connection.send_auth_banner.assert_called_once()
+                [banner] = connection.send_auth_banner.call_args.args
             assert "cannot be used here: " in banner
             assert why in banner
 
@@ -493,19 +508,18 @@ async def test_the_public_half_of_a_key_proves_nothing(tmp_path: Path) -> None:
 
 
 async def test_a_signature_with_sha_1_is_no_signature(tmp_path: Path) -> None:
-    """asyncssh takes one from any RSA key, whatever it has told the client."""
+    """Only an allowed signature from the enrolled RSA key can log in."""
     key = new_key("ssh-rsa", key_size=3072)
     async with live(tmp_path) as at:
         await at.add_key(key)
         with mock.patch.object(asyncssh.connection.SSHClientConnection, "_choose_signature_alg", _sha_1):
             assert await _refused(at, key) == []
-        with (
-            mock.patch.object(ssh_server, "_SIGNATURES", (*ssh_server._SIGNATURES, "ssh-rsa")),
-            mock.patch.object(asyncssh.connection.SSHClientConnection, "_choose_signature_alg", _sha_1),
-        ):
-            # So it was the signature that was refused.
-            async with at.connect(key):
-                pass
+        # AsyncSSH 2.26 also checks the negotiated algorithm before
+        # calling the gateway. Use the same key with the allowed signature
+        # as the positive control, keeping the live policy fixed.
+        assert "ssh-rsa" not in ssh_server._SIGNATURES
+        async with at.connect(key, signature_algs=["rsa-sha2-512"]):
+            pass
 
 
 def _sha_1(_conn: Any, keypair: Any) -> bool:

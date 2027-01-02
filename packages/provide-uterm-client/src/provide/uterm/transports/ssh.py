@@ -187,7 +187,7 @@ def _make_ssh_server_factory(
     max_connections_per_ip: int,
     password_validator: PasswordValidator | None = None,
     public_key_validator: PublicKeyValidator | None = None,
-) -> type[TerminalSSHServer]:
+) -> Callable[[], TerminalSSHServer]:
     """Return a zero-arg factory class that passes per-server state to each instance."""
 
     class _BoundServer(TerminalSSHServer):

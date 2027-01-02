@@ -11,7 +11,7 @@ import (
 	"errors"
 	"strings"
 
-	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	mcpgo "github.com/mark3labs/mcp-go/v2/mcp"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"
 )
@@ -89,7 +89,6 @@ func resultFromAny(v any, err error) map[string]any {
 func toolResult(m map[string]any) (*mcpgo.CallToolResult, error) {
 	var said bytes.Buffer
 	written := json.NewEncoder(&said)
-	written.SetIndent("", "  ")
 	written.SetEscapeHTML(false) // a model that reads the text is to see a screen as it is
 	_ = written.Encode(m)        // it came as JSON
 	return mcpgo.NewToolResultStructured(m, strings.TrimSuffix(said.String(), "\n")), nil

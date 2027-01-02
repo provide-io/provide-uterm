@@ -211,7 +211,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
+            11.0.x
       # Build, conformance vectors, full test suite, coverlet floor, ship binaries.
       - run: make -C packages/provide-uterm-csharp quality-gate
       # Keep the cobertura reports. The C# line count drifts a few lines between
@@ -249,7 +251,9 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
+            11.0.x
       # coverage_gate.py + mutation_gate.py need Python (tomllib).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -839,7 +843,9 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
@@ -883,6 +889,59 @@ jobs:
   # server language, over real sockets on ephemeral ports. The offline corpora
   # in the other jobs prove each port *decides* the same things; only this
   # proves they can talk to each other.
+  worker-interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: "packages/provide-uterm-go/go.mod"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - run: uv sync --frozen --group dev
+      - run: npm ci
+      - run: npm run build:frontend
+      - run: cargo build --locked --bin uterm
+        working-directory: packages/provide-uterm-rust
+      - run: go build -o bin/uterm ./cmd/uterm
+        working-directory: packages/provide-uterm-go
+      - run: dotnet build packages/provide-uterm-csharp/cmd/Uterm -c Release
+      - name: Check five workers on real terminals and a loopback hub
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .venv/bin/activate
+          export TMPDIR="$(mktemp -d)"
+          export HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_CACHE_HOME="$TMPDIR/cache"
+          export UTERM_DEV_TOKEN_PATH="$TMPDIR/dev_token"
+          mkdir -p "$HOME"
+          commands=(
+            --cli rust "$PWD/packages/provide-uterm-rust/target/debug/uterm"
+            --cli python "$PWD/.venv/bin/uterm"
+            --cli go "$PWD/packages/provide-uterm-go/bin/uterm"
+            --cli typescript "node $PWD/packages/provide-uterm-ts/bin/uterm-ts.mjs"
+            --cli csharp "dotnet $PWD/packages/provide-uterm-csharp/cmd/Uterm/bin/Release/net10.0/uterm.dll"
+          )
+          python tests/interop/attach_tty.py "${commands[@]}"
+          python tests/interop/worker.py "${commands[@]}" --replay
+          python tests/interop/worker.py "${commands[@]}" --queries rust
+
   live-matrix:
     runs-on: ubuntu-latest
     strategy:
@@ -906,7 +965,9 @@ jobs:
           go-version-file: "packages/provide-uterm-go/go.mod"
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - run: uv sync --frozen --group dev
       - run: npm ci
       # Every live cell boots a real server, which refuses to start without

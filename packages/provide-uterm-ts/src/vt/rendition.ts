@@ -21,12 +21,23 @@ import {
  *
  * A bare `ESC [ m` arrives as a single zero, which is a reset.
  */
-export function applyRendition(pen: { attrs: Char }, codes: readonly number[]): void {
+export function applyRendition(pen: { attrs: Char }, codes: readonly number[], indexed = false): void {
   for (let i = 0; i < codes.length; i += 1) {
     const code = codes[i] as number;
     if (code === 0) {
       pen.attrs = defaultChar();
       continue;
+    }
+    // Interactive workers extend the pyte-compatible cell model.
+    if (indexed) {
+      if (code === 2 || code === 22) pen.attrs.dim = code === 2;
+      if (code === 8 || code === 28) pen.attrs.hidden = code === 8;
+      // A colour operand is never an independent style. Underline
+      // colour is currently consumed without persisting its palette.
+      if (code === 58) {
+        i += codes[i + 1] === 5 ? 2 : codes[i + 1] === 2 ? 4 : 1;
+        continue;
+      }
     }
     const attribute = TEXT_ATTRIBUTES[code];
     if (attribute !== undefined) {
@@ -44,7 +55,7 @@ export function applyRendition(pen: { attrs: Char }, codes: readonly number[]): 
       continue;
     }
     if (code === 38 || code === 48) {
-      i = applyExtendedColor(pen, codes, i, code === 38 ? "fg" : "bg");
+      i = applyExtendedColor(pen, codes, i, code === 38 ? "fg" : "bg", indexed);
     }
   }
 }
@@ -56,7 +67,13 @@ export function applyRendition(pen: { attrs: Char }, codes: readonly number[]): 
  * (`2;R;G;B`), and returns the index of the last parameter consumed so the
  * caller resumes after it.
  */
-function applyExtendedColor(pen: { attrs: Char }, codes: readonly number[], index: number, field: "fg" | "bg"): number {
+function applyExtendedColor(
+  pen: { attrs: Char },
+  codes: readonly number[],
+  index: number,
+  field: "fg" | "bg",
+  indexed: boolean,
+): number {
   const mode = codes[index + 1];
   if (mode === 5) {
     // Indexed form. A run with no index left consumes the rest, so a
@@ -66,7 +83,7 @@ function applyExtendedColor(pen: { attrs: Char }, codes: readonly number[], inde
     }
     const entry = FG_BG_256[codes[index + 2] as number];
     if (entry !== undefined) {
-      pen.attrs[field] = entry;
+      pen.attrs[field] = indexed ? `index:${codes[index + 2]}` : entry;
     }
     return index + 2;
   }

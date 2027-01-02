@@ -46,6 +46,10 @@ pub struct WorkerOptions {
     pub cols: u16,
     /// Initial height.
     pub rows: u16,
+    /// Optional RGB foreground for OSC 10 queries.
+    pub foreground: Option<[u8; 3]>,
+    /// Optional RGB background for OSC 11 queries.
+    pub background: Option<[u8; 3]>,
     /// Absolute child directory.
     pub cwd: Option<PathBuf>,
     /// Child environment overrides.
@@ -125,25 +129,33 @@ impl Program {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    fn output(&self, chunk: &[u8]) {
-        let (watch, text) = {
+    async fn output(&self, chunk: &[u8]) {
+        let (watch, text, replies) = {
             let mut d = self.lock();
-            d.terminal.process(chunk);
-            if d.prompt.is_none() {
-                let _ = self.updates.send(prompts::escape(chunk).into());
+            let raw = d.decoder.decode(chunk);
+            let (shown, replies) = d.terminal.worker_output(&raw);
+            if d.prompt.is_none() && !shown.is_empty() {
+                let _ = self.updates.send(prompts::escape(shown.as_bytes()).into());
             }
-            (d.watch.clone(), d.decoder.decode(chunk))
+            (
+                d.watch.clone(),
+                if self.filter.is_some() { raw } else { shown },
+                replies,
+            )
         };
+        if !replies.is_empty() {
+            let _ = self.input.send(replies.into_bytes()).await;
+        }
         let text = if let Some(filter) = &self.filter {
             let filtered = if text.is_empty() {
                 String::new()
             } else {
                 filter(&text)
             };
-            if let Some(remote) = &mut self.lock().remote {
-                remote.process(filtered.as_bytes());
-            }
-            filtered
+            self.lock()
+                .remote
+                .as_mut()
+                .map_or_else(String::new, |remote| remote.worker_output(&filtered).0)
         } else {
             text
         };
@@ -303,6 +315,8 @@ impl WorkerOptions {
             token: None,
             cols: 80,
             rows: 24,
+            foreground: None,
+            background: None,
             cwd: None,
             env: std::collections::BTreeMap::new(),
             remote_filter: None,
@@ -423,7 +437,8 @@ impl WorkerOptions {
             .as_ref()
             .map(|_| TerminalEmulator::new(size.clone()))
             .transpose()?;
-        let terminal = TerminalEmulator::new(size)?;
+        let mut terminal = TerminalEmulator::new(size)?;
+        terminal.worker_colors(self.foreground, self.background);
         let (input, mut incoming) = mpsc::channel::<Vec<u8>>(16);
         let pty = Arc::new(SpawnedPty::spawn_at(
             &self.command,
@@ -504,7 +519,7 @@ impl WorkerOptions {
                         }
                         break Ok(());
                     };
-                    program.output(&bytes);
+                    program.output(&bytes).await;
                 },
                 _ = clients.join_next(), if !clients.is_empty() => {},
                 socket = listener.accept() => match socket {

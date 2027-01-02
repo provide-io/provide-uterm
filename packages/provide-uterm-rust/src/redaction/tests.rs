@@ -117,8 +117,12 @@ fn stream_replacement_selection() {
 
 #[test]
 fn engine_giving_up_redacts_the_rest() {
-    let hostile = PyPattern::with_limit(r"(?:a|a)*(?=c)", 10).expect("pattern");
+    // The optimizer can now prove this input has no match without using
+    // the backtracking budget. Exercise the actual error path explicitly.
+    let pattern = r"(?:a|a)*(?=c)";
+    let hostile = PyPattern::compile(pattern, 10, false).expect("pattern");
     let text = format!("keep {}", "a".repeat(40));
+    assert!(hostile.find_from(&text, 0).is_err());
     assert_eq!(hostile.replace_all(&text, "[X]"), "[X]");
     assert_eq!(hostile.find(&text), None);
 }

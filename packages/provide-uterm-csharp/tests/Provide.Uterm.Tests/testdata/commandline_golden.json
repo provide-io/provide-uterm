@@ -803,6 +803,22 @@
           "choices": null
         },
         {
+          "name": "--foreground",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
+          "name": "--background",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": null,
+          "choices": null
+        },
+        {
           "name": "--cwd",
           "short": null,
           "takes": "value",

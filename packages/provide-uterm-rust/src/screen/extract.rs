@@ -97,13 +97,13 @@ pub struct NumberedItem {
     pub description: String,
 }
 
-fn group<'t>(captures: &Captures<'t>, index: usize) -> &'t str {
+fn group<'t>(captures: &Captures<'t, str>, index: usize) -> &'t str {
     captures.get(index).map_or("", |m| m.as_str())
 }
 
 /// The (first, stripped second) groups of a two-group match, if the second is
 /// non-empty.
-fn pair(captures: &Captures<'_>) -> Option<(String, String)> {
+fn pair(captures: &Captures<'_, str>) -> Option<(String, String)> {
     let description = py_strip(group(captures, 2));
     (!description.is_empty()).then(|| (group(captures, 1).to_owned(), description.to_owned()))
 }

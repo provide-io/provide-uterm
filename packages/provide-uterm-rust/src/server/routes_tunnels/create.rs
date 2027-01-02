@@ -53,7 +53,7 @@ fn display_name(payload: &Map<String, Value>, fallback: &str) -> String {
 
 fn new_id(prefix: &str) -> Result<String, ApiError> {
     let mut random = [0; 6];
-    getrandom::getrandom(&mut random)
+    getrandom::fill(&mut random)
         .map_err(|error| ApiError::internal("random_id", &error, SERVER_FAILED))?;
     Ok(format!("{prefix}-{}", hex::encode(random)))
 }

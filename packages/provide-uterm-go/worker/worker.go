@@ -21,7 +21,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
@@ -39,8 +38,8 @@ type terminal struct {
 	fd       int
 	step     sync.Mutex // Orders hub snapshot requests with the output that produced them.
 	mu       sync.Mutex // Protects emulator and attachment, never held for blocking I/O.
-	emu      *emulator.TerminalEmulator
-	remote   *emulator.TerminalEmulator
+	emu      *workerScreen
+	remote   *workerScreen
 	filter   func(string) string
 	stopped  bool
 	local    *client
@@ -57,12 +56,13 @@ func configuredTerminal(fd int, cfg Config) *terminal {
 	cols, rows := cfg.size()
 	t := &terminal{
 		fd:  fd,
-		emu: emulator.NewWithEncoding(cols, rows, "xterm", emulator.UTF8), filter: cfg.RemoteOutput,
+		emu: newWorkerScreen(cols, rows), filter: cfg.RemoteOutput,
 		send: make(chan struct{}, 1), changes: make(chan bool, 32),
 	}
+	t.emu.foreground, t.emu.background = cfg.Foreground, cfg.Background
 	t.remote = t.emu
 	if t.filter != nil {
-		t.remote = emulator.NewWithEncoding(cols, rows, "xterm", emulator.UTF8)
+		t.remote = newWorkerScreen(cols, rows)
 	}
 	return t
 }
@@ -106,7 +106,7 @@ func (h *Host) run(ctx context.Context, cfg Config, ready chan<- struct{}) error
 	t := configuredTerminal(int(master.Fd()), cfg)
 	if err = nonblockPTY(t.fd, true); err != nil {
 		_ = cmd.Process.Kill()
-		<-ended
+		_ = ended.Wait()
 		return err
 	}
 	var link *bridge.TermBridge
@@ -128,7 +128,7 @@ func (h *Host) run(ctx context.Context, cfg Config, ready chan<- struct{}) error
 	case err = <-ended:
 	case <-childCtx.Done():
 		_ = cmd.Process.Kill()
-		<-ended
+		_ = ended.Wait()
 		err = context.Cause(childCtx)
 	}
 	h.code = cmd.ProcessState.ExitCode()
@@ -191,17 +191,6 @@ func waitFD(fd int, event int16) error {
 func (t *terminal) output(raw []byte) {
 	t.step.Lock()
 	defer t.step.Unlock()
-	t.mu.Lock()
-	if raw == nil {
-		t.emu.Finish()
-	} else {
-		t.emu.Process(raw)
-		if c := t.local; c != nil && t.prompt == nil {
-			c.enqueue(quoteOutput(raw))
-		}
-	}
-	watch := t.watch
-	t.mu.Unlock()
 	// Keep split UTF-8 characters intact when the hub connects mid-read.
 	var text string
 	if raw == nil {
@@ -209,10 +198,23 @@ func (t *terminal) output(raw []byte) {
 	} else {
 		text = t.decoder.Decode(raw)
 	}
+	t.mu.Lock()
+	text, replies := t.emu.consume(text)
+	if c := t.local; c != nil && t.prompt == nil && text != "" {
+		c.enqueue(quoteOutput([]byte(text)))
+	}
+	watch := t.watch
+	t.mu.Unlock()
+	if replies != "" {
+		// Never let a non-reading child hold the PTY pump indefinitely.
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		_ = t.Send(ctx, replies)
+		cancel()
+	}
 	if t.filter != nil && text != "" {
 		text = t.filter(text)
 		t.mu.Lock()
-		t.remote.Process([]byte(text))
+		text, _ = t.remote.consume(text)
 		t.mu.Unlock()
 	}
 	if watch != nil && text != "" {

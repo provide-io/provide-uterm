@@ -63,7 +63,10 @@ func newFront(t *testing.T, change func(*Gateway)) *front {
 	t.Cleanup(func() {
 		stop()
 		select {
-		case <-f.ended:
+		case err := <-f.ended:
+			if err != nil {
+				t.Errorf("gateway shutdown: %v", err)
+			}
 		case <-time.After(20 * time.Second):
 			t.Error("the gateway does not end")
 		}
@@ -487,8 +490,9 @@ func TestWhoTypesFasterThanTheServerTakesItIsSlowedDown(t *testing.T) {
 		written <- err
 	}()
 	select {
-	case <-written:
-		t.Error("all of it was taken")
+	case err := <-written:
+		close(more)
+		t.Fatalf("write returned before the reader was released: %v", err)
 	case <-time.After(200 * time.Millisecond):
 	}
 	close(more)
