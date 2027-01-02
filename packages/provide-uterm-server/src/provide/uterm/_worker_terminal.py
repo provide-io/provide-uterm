@@ -7,26 +7,39 @@
 from __future__ import annotations
 
 import re
-from typing import NamedTuple
 
-from provide.uterm.emulator import BoundedStream, TerminalEmulator, _TolerantScreen
+from pyte.screens import Char
+
+from provide.uterm._vt_limits import BoundedStream
+from provide.uterm.emulator import TerminalEmulator, _TolerantScreen
 
 _ESC = "\x1b"
 _CSI = _ESC + "["
 
 
-class _Cell(NamedTuple):
-    data: str
-    fg: str
-    bg: str
-    bold: bool
-    italics: bool
-    underscore: bool
-    strikethrough: bool
-    reverse: bool
-    blink: bool
-    dim: bool = False
-    concealed: bool = False
+# Char._replace preserves its subclass on writes, combining marks and copies.
+# Keep the native tuple shape so pyte can still move cells and reset the pen.
+class _Faint(Char):
+    __slots__ = ()
+    dim = True
+
+
+class _Concealed(Char):
+    __slots__ = ()
+    concealed = True
+
+
+class _FaintConcealed(_Faint):
+    __slots__ = ()
+    concealed = True
+
+
+_CELL_TYPES: dict[tuple[bool, bool], type[Char]] = {
+    (False, False): Char,
+    (True, False): _Faint,
+    (False, True): _Concealed,
+    (True, True): _FaintConcealed,
+}
 
 
 def _sgr(args: str) -> str | None:
@@ -75,19 +88,21 @@ class _IndexedScreen(_TolerantScreen):
                 if kind == 5:
                     index = next(parts, -1)
                     if 0 <= index <= 255:
-                        key = "fg" if code == 38 else "bg"
-                        self.cursor.attrs = self.cursor.attrs._replace(**{key: f"@{index}"})
+                        cell = self.cursor.attrs
+                        self.cursor.attrs = (
+                            cell._replace(fg=f"@{index}") if code == 38 else cell._replace(bg=f"@{index}")
+                        )
                 elif kind == 2:
                     rgb = [next(parts, -1) for _ in range(3)]
                     if all(0 <= c <= 255 for c in rgb):
                         super().select_graphic_rendition(code, kind, *rgb)
             elif code in (2, 8, 22, 28):
-                cell = _Cell(**self.cursor.attrs._asdict())
-                if code in (2, 22):
-                    cell = cell._replace(dim=code == 2, bold=code != 22 and cell.bold)
-                else:
-                    cell = cell._replace(concealed=code == 8)
-                self.cursor.attrs = cell
+                cell = self.cursor.attrs
+                dim = code == 2 if code in (2, 22) else isinstance(cell, _Faint)
+                concealed = code == 8 if code in (8, 28) else isinstance(cell, (_Concealed, _FaintConcealed))
+                if code == 22:
+                    cell = cell._replace(bold=False)
+                self.cursor.attrs = _CELL_TYPES[dim, concealed](*cell)
             else:
                 super().select_graphic_rendition(code)
 

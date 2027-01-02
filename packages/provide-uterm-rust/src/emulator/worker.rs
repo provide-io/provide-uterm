@@ -353,7 +353,7 @@ fn normalized_sgr(args: &str) -> Option<String> {
             ["4", "1" | "2" | "3" | "4" | "5"] => result.push("4"),
             [op @ ("38" | "48"), "5", idx] => result.extend([*op, "5", *idx]),
             [op @ ("38" | "48"), "2", r, g, b] | [op @ ("38" | "48"), "2", "", r, g, b] => {
-                result.extend([*op, "2", *r, *g, *b])
+                result.extend([*op, "2", *r, *g, *b]);
             }
             [op @ ("38" | "48")] => {
                 let kind = parts.next()?;

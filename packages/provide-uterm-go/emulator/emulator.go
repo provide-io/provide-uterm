@@ -67,7 +67,6 @@ func NewWithEncoding(cols, rows int, term string, encoding Encoding) *TerminalEm
 	}
 	s := vt.NewScreen(cols, rows)
 	stream := vt.NewStream(s)
-	stream.StrictControls = true
 	// A UTF-8 session honours DEC special graphics (ESC ( 0, SO/SI), as the
 	// reference's does: its decoded text no longer needs the stream's UTF-8
 	// mode. A CP437 session keeps the default, so a stray SO in ANSI art
@@ -109,6 +108,9 @@ func (e *TerminalEmulator) Finish() bool {
 }
 
 func (e *TerminalEmulator) feed(text string) {
+	// Worker mode is selected after construction. Ordinary transports
+	// retain the reference parser, including its handling of unknown CSI.
+	e.stream.StrictControls = e.screen.WorkerMode
 	e.stream.Feed(text)
 	e.rawTail = screen.LastChars(e.rawTail+text, rawTailMax)
 	e.dirty = true

@@ -75,3 +75,18 @@ func TestFinishDisplaysTruncatedUTF8Once(t *testing.T) {
 		t.Fatal("finishing twice changed the output")
 	}
 }
+
+// The ordinary transport matches the pyte stream corpus. A worker must
+// instead discard an entire DCS, including when split between reads.
+func TestWorkerControlsAreScopedToTheWorker(t *testing.T) {
+	for worker, want := range map[bool]string{false: "AdataB", true: "AB"} {
+		e := NewWithEncoding(8, 1, "", UTF8)
+		e.Screen().WorkerMode = worker
+		for _, b := range []byte("A\x1bPdata\x1b\\B") {
+			e.Process([]byte{b})
+		}
+		if got := strings.TrimSpace(e.GetSnapshot().Screen); got != want {
+			t.Errorf("worker mode %t: got %q, want %q", worker, got, want)
+		}
+	}
+}
