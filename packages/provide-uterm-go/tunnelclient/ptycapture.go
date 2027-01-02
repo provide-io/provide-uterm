@@ -44,7 +44,7 @@ type PTYSource interface {
 type SpawnedPty struct {
 	master *os.File
 	cmd    *exec.Cmd
-	ended  <-chan error
+	ended  ptychild.Exit
 
 	mu     sync.Mutex
 	closed bool
@@ -120,7 +120,7 @@ func (s *SpawnedPty) Close() error {
 	_ = s.master.Close()
 	if s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
-		_ = <-s.ended // Reap even when the child exited unsuccessfully.
+		_ = s.ended.Wait() // Reap even when the child exited unsuccessfully.
 	}
 	return nil
 }

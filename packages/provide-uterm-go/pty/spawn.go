@@ -20,12 +20,12 @@ import (
 type spawnedChild struct {
 	master *os.File
 	cmd    *exec.Cmd
-	ended  <-chan error
+	ended  ptychild.Exit
 }
 
 // reap waits for the child to end and closes done.
 func (s *spawnedChild) reap(done chan<- struct{}) {
-	_ = <-s.ended // Reap even when the child exited unsuccessfully.
+	_ = s.ended.Wait() // Reap even when the child exited unsuccessfully.
 	close(done)
 }
 

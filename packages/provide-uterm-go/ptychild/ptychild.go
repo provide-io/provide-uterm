@@ -29,6 +29,13 @@ func cells(n int) uint16 {
 	return uint16(min(max(n, 0), math.MaxUint16))
 }
 
+// Exit is the single result of reaping a child. Receive it once, either
+// directly in a select or by calling Wait.
+type Exit <-chan error
+
+// Wait blocks until the child is reaped and returns its exit error.
+func (e Exit) Wait() error { return <-e }
+
 // Start starts c as the leader of a session on a new terminal, and returns the
 // caller's end of that. Reading it fails when the program has ended and nobody
 // else has the terminal open.
@@ -40,7 +47,7 @@ func cells(n int) uint16 {
 // Start owns the wait. The result channel receives the exit error once, even
 // if the caller is still draining the terminal. On Linux and macOS the
 // original process group is stopped when the leader exits.
-func Start(c *exec.Cmd, prepare func(terminal *os.File) error) (*os.File, <-chan error, error) {
+func Start(c *exec.Cmd, prepare func(terminal *os.File) error) (*os.File, Exit, error) {
 	master, slave, err := open()
 	if err != nil {
 		return nil, nil, err
@@ -73,5 +80,5 @@ func Start(c *exec.Cmd, prepare func(terminal *os.File) error) (*os.File, <-chan
 		done <- c.Wait()
 		close(done)
 	}()
-	return master, done, nil
+	return master, Exit(done), nil
 }

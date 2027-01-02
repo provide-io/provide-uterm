@@ -106,7 +106,7 @@ func (h *Host) run(ctx context.Context, cfg Config, ready chan<- struct{}) error
 	t := configuredTerminal(int(master.Fd()), cfg)
 	if err = nonblockPTY(t.fd, true); err != nil {
 		_ = cmd.Process.Kill()
-		<-ended
+		_ = ended.Wait()
 		return err
 	}
 	var link *bridge.TermBridge
@@ -128,7 +128,7 @@ func (h *Host) run(ctx context.Context, cfg Config, ready chan<- struct{}) error
 	case err = <-ended:
 	case <-childCtx.Done():
 		_ = cmd.Process.Kill()
-		<-ended
+		_ = ended.Wait()
 		err = context.Cause(childCtx)
 	}
 	h.code = cmd.ProcessState.ExitCode()

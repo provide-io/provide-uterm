@@ -43,14 +43,19 @@ impl PyPattern {
     /// # Errors
     /// [`RedactionError::Pattern`] when it does not compile.
     pub fn new(pattern: &str) -> Result<Self, RedactionError> {
-        Self::with_limit(pattern, BACKTRACK_LIMIT)
+        Self::compile(pattern, BACKTRACK_LIMIT, true)
     }
 
-    pub(super) fn with_limit(pattern: &str, limit: usize) -> Result<Self, RedactionError> {
+    pub(super) fn compile(
+        pattern: &str,
+        limit: usize,
+        optimize: bool,
+    ) -> Result<Self, RedactionError> {
         if pattern.len() > MAX_PATTERN_BYTES {
             return Err(RedactionError::PatternTooLong);
         }
         let regex = RegexBuilder::new(&translate(pattern))
+            .optimize(optimize)
             .backtrack_limit(limit)
             .build()
             .map_err(Box::new)?;
