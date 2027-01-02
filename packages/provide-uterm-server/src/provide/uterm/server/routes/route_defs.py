@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     RoleAuthorizer = Callable[[Request, tuple[str, ...]], bool | Awaitable[bool]]
 
 
-class _ExplicitGetRoute(APIRoute):
+class ExplicitGetRoute(APIRoute):
     """Keep FastAPI's implicit HEAD fallback out of the shared GET contract."""
 
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -83,7 +83,7 @@ def bind_api_routes(
             route.template,
             capability_handlers[route.capability],
             methods=[route.method.value],
-            route_class_override=_ExplicitGetRoute if route.method == HttpMethod.GET else None,
+            route_class_override=ExplicitGetRoute if route.method == HttpMethod.GET else None,
             name=route.operation,
             operation_id=route.operation,
             dependencies=[Depends(_route_guard(route, role_authorizer))],

@@ -14,7 +14,7 @@ import { callSessionTool } from "./session-tools.ts";
 import { toolClient } from "./tool-client.ts";
 
 function failure(text: string): CallToolResult {
-  return { isError: true, content: [{ type: "text", text }] };
+  return { resultType: "complete", isError: true, content: [{ type: "text", text }] };
 }
 
 /** Connect the returned server to an SDK transport. The HTTP transport
@@ -37,6 +37,7 @@ export function createMcpServer(transport: HijackTransport, principal?: McpPrinc
     );
     const structuredContent = outcome.allowed ? outcome.result : { ...outcome.denial };
     return {
+      resultType: "complete",
       structuredContent,
       content: [{ type: "text" as const, text: JSON.stringify(structuredContent) }],
       isError: false,

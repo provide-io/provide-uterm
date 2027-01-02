@@ -260,10 +260,9 @@ fn initialize_failure(error: &ServerInitializeError) -> Result<(), McpError> {
 fn definition(spec: &ToolSpec) -> Tool {
     let output = json!({
         "additionalProperties": true,
-        "title": format!("{}DictOutput", spec.name),
         "type": "object",
     });
-    let schema = Arc::new(input_schema(spec.name, spec.params));
+    let schema = Arc::new(input_schema(spec.params));
     let tool = Tool::new(spec.name, spec.description, schema);
     match output {
         Value::Object(output) => tool.with_raw_output_schema(Arc::new(output)),
@@ -274,7 +273,7 @@ fn definition(spec: &ToolSpec) -> Tool {
 /// The object as text, for the model, and as structured content.
 fn render(object: Map<String, Value>) -> CallToolResult {
     let value = Value::Object(object);
-    let mut result = CallToolResult::success(vec![ContentBlock::text(format!("{value:#}"))]);
+    let mut result = CallToolResult::success(vec![ContentBlock::text(value.to_string())]);
     result.structured_content = Some(value);
     result
 }

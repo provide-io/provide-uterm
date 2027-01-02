@@ -183,6 +183,10 @@ func TestWireCorpus(t *testing.T) {
 			continue
 		}
 		sharedcorpus.Same(t, c.Name, result.StructuredContent, c.Result["structuredContent"])
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, []byte(said)); err != nil || compact.String() != said {
+			t.Errorf("%s: expected compact JSON text, got %q", c.Name, said)
+		}
 		sharedcorpus.Same(t, c.Name+": in words", json.RawMessage(said), json.RawMessage(c.Result["content"].([]any)[0].(map[string]any)["text"].(string)))
 		if result.IsError || len(result.Content) != 1 {
 			t.Errorf("%s: %+v", c.Name, result)

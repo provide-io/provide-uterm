@@ -167,7 +167,10 @@ func TestRunShareTokenFileSetsAuth(t *testing.T) {
 		}, &out)
 	}()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runShare: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("runShare hung")
 	}

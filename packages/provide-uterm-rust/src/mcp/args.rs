@@ -52,45 +52,27 @@ pub(super) struct Param {
     pub(super) presence: Presence,
 }
 
-/// `worker_id` as pydantic titles it: `Worker Id`.
-fn title(name: &str) -> String {
-    let words = name.split('_').map(|word| {
-        let mut chars = word.chars();
-        chars
-            .next()
-            .map(|first| first.to_ascii_uppercase())
-            .into_iter()
-            .chain(chars)
-            .collect::<String>()
-    });
-    words.collect::<Vec<_>>().join(" ")
-}
-
 impl Param {
     fn schema(&self) -> Value {
-        let title = title(self.name);
         let kind = match self.kind {
             Kind::Text => "string",
             Kind::Integer(..) | Kind::Clamped(..) => "integer",
             Kind::Number(..) => "number",
-            Kind::TextList => {
-                return json!({"items": {"type": "string"}, "title": title, "type": "array"})
-            }
+            Kind::TextList => return json!({"items": {"type": "string"}, "type": "array"}),
         };
         let default = match self.presence {
-            Presence::Required => return json!({"title": title, "type": kind}),
+            Presence::Required => return json!({"type": kind}),
             Presence::Nullable => {
                 return json!({
                     "anyOf": [{"type": kind}, {"type": "null"}],
                     "default": null,
-                    "title": title,
                 })
             }
             Presence::Text(text) => json!(text),
             Presence::Integer(number) => json!(number),
             Presence::Number(number) => json!(number),
         };
-        json!({"default": default, "title": title, "type": kind})
+        json!({"default": default, "type": kind})
     }
 
     /// The value used when the parameter is left out.
@@ -137,10 +119,14 @@ impl Param {
         for (index, item) in items.into_iter().enumerate() {
             match text(item) {
                 Ok(text) => texts.push(text),
-                Err(fault) => issues.push(ArgumentIssue {
-                    location: format!("{}.{index}", self.name),
-                    fault,
-                }),
+                Err(fault) => {
+                    issues.push(ArgumentIssue {
+                        location: format!("{}.{index}", self.name),
+                        fault,
+                    });
+                    // MCP 2.4 stops at the first invalid element of each list.
+                    break;
+                }
             }
         }
         Arg::TextList(texts)
@@ -148,7 +134,7 @@ impl Param {
 }
 
 /// The JSON schema of a tool's arguments.
-pub(super) fn input_schema(tool: &str, params: &[Param]) -> Map<String, Value> {
+pub(super) fn input_schema(params: &[Param]) -> Map<String, Value> {
     let properties: Map<String, Value> = params
         .iter()
         .map(|param| (param.name.to_owned(), param.schema()))
@@ -162,7 +148,6 @@ pub(super) fn input_schema(tool: &str, params: &[Param]) -> Map<String, Value> {
     if !required.is_empty() {
         schema.insert("required".to_owned(), json!(required));
     }
-    schema.insert("title".to_owned(), json!(format!("{tool}Arguments")));
     schema.insert("type".to_owned(), json!("object"));
     schema
 }

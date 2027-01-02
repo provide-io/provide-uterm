@@ -51,9 +51,9 @@ function field([kind, fallback]: Field, raw: unknown, report: Report): unknown {
     return typeof value === "string" ? value : report("string_type", "Input should be a valid string");
   if (kind === "array") {
     if (!Array.isArray(value)) return report("list_type", "Input should be a valid list");
-    value.forEach((item, i) => {
-      if (typeof item !== "string") report("string_type", "Input should be a valid string", i);
-    });
+    // Report the first malformed list item, then validate the remaining fields.
+    const index = value.findIndex((item) => typeof item !== "string");
+    if (index !== -1) return report("string_type", "Input should be a valid string", index);
     return value;
   }
   return numeric(kind, value, report);

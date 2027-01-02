@@ -51,11 +51,7 @@ func optional(name string, k kind, fallback any) param {
 }
 
 func (p param) schema() map[string]any {
-	words := strings.Split(p.name, "_")
-	for i, word := range words {
-		words[i] = strings.ToUpper(word[:1]) + word[1:]
-	}
-	schema := map[string]any{"title": strings.Join(words, " "), "type": p.kind}
+	schema := map[string]any{"type": p.kind}
 	switch {
 	case p.kind == textList:
 		schema["items"] = map[string]any{"type": text}
@@ -83,8 +79,8 @@ func publish(name, description string, params []param) mcpgo.Tool {
 	if len(needed) > 0 {
 		input += `,"required":[` + strings.Join(needed, ",") + `]`
 	}
-	tool := mcpgo.NewToolWithRawSchema(name, description, json.RawMessage(input+`,"title":"`+name+`Arguments","type":"object"}`))
-	tool.RawOutputSchema = json.RawMessage(`{"additionalProperties":true,"title":"` + name + `DictOutput","type":"object"}`)
+	tool := mcpgo.NewToolWithRawSchema(name, description, json.RawMessage(input+`,"type":"object"}`))
+	tool.RawOutputSchema = json.RawMessage(`{"additionalProperties":true,"type":"object"}`)
 	return tool
 }
 
@@ -188,16 +184,16 @@ func (p param) readList(value any) (any, []fault) {
 	if !isList {
 		return nil, []fault{{p.name, "Input should be a valid list", "list_type"}}
 	}
-	texts, faults := make([]string, len(items)), []fault(nil)
+	texts := make([]string, len(items))
 	for i, item := range items {
 		one, what, code := readText(item)
 		if code != "" {
-			faults = append(faults, fault{fmt.Sprintf("%s.%d", p.name, i), what, code})
-			continue
+			// MCP reports the first bad list item while still checking other arguments.
+			return nil, []fault{{fmt.Sprintf("%s.%d", p.name, i), what, code}}
 		}
 		texts[i] = one.(string)
 	}
-	return texts, faults
+	return texts, nil
 }
 
 func readText(value any) (read any, what, code string) {

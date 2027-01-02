@@ -469,7 +469,8 @@ func (s *Server) buildLitevirtSession(
 		_ = cc.Close()
 		// Drain the loop goroutine.
 		select {
-		case <-done:
+		case loopErr := <-done:
+			err = errors.Join(err, loopErr)
 		case <-time.After(litevirtDrainTimeout):
 		}
 		s.logger.Info("gui_attach_handshake_failed", "target", target.TargetID, "error", errors.Join(err, ctx.Err()))
