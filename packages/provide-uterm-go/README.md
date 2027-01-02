@@ -163,10 +163,12 @@ wire format is not at stake:
   nhooyr/websocket, context-first).
 - `golang.org/x/crypto/ssh` — SSH client.
 - `modernc.org/sqlite` — pure-Go SQLite for the control plane (no cgo).
-- `github.com/creack/pty` — platform PTY connector (`pty` package) + the
+- `github.com/creack/pty/v2` — platform PTY connector (`pty` package) + the
   `tunnelclient` share/inspect PTY capture path.
-- `github.com/mark3labs/mcp-go` — MCP server framework backing `uterm-mcp`
+- `github.com/mark3labs/mcp-go/v2` — MCP server framework backing `uterm-mcp`
   (`mcp` package).
+- `charm.land/bubbletea/v2` and `charm.land/lipgloss/v2` render the interactive
+  `watch` view without querying the terminal at CLI startup.
 
 The `vt` package is a fresh Go implementation of pyte's observable behavior
 (pyte is LGPL; only programmatically generated factual tables and behavior

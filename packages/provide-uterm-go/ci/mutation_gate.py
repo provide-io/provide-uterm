@@ -126,7 +126,7 @@ PERIMETER: tuple[str | ScopedPackage, ...] = (
 
 # Pinned like golangci-lint/govulncheck in the Makefile: invoked via `go run`
 # so the version is reproducible without a go.mod tool dependency.
-GREMLINS = "github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0"
+GREMLINS = "github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2"
 
 # gremlins derives each mutant's test timeout from the (tiny) baseline test
 # time; a low coefficient spuriously times out mutants whose recompile exceeds
@@ -433,8 +433,7 @@ def run_gremlins(
             "run",
             GREMLINS,
             "unleash",
-            # v0.6.0 reads the environment override as a string, fails
-            # the integer assertion and falls back to runtime.NumCPU().
+            # Pass the worker bound explicitly for serial and parallel suites.
             "--workers",
             str(worker_limit(package, dict(os.environ))),
             "--timeout-coefficient",

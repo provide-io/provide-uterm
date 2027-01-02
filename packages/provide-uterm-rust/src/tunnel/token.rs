@@ -23,7 +23,7 @@ pub const MAX_TOKEN_BYTES: usize = 4096;
 /// [`TunnelError::Random`] when the OS source fails.
 pub fn generate_token() -> Result<String, TunnelError> {
     let mut bytes = [0u8; TOKEN_BYTES];
-    getrandom::getrandom(&mut bytes)?;
+    getrandom::fill(&mut bytes)?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 

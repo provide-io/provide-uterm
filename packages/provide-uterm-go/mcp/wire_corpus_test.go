@@ -17,8 +17,8 @@ import (
 	"sync"
 	"testing"
 
-	mcpclient "github.com/mark3labs/mcp-go/client"
-	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	mcpclient "github.com/mark3labs/mcp-go/v2/client"
+	mcpgo "github.com/mark3labs/mcp-go/v2/mcp"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )

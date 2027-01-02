@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty"
+	"github.com/creack/pty/v2"
 )
 
 func socket(t *testing.T) string {

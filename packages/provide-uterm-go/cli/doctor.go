@@ -16,7 +16,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/creack/pty"
+	"github.com/creack/pty/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"

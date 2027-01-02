@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use base64::prelude::{Engine as _, BASE64_URL_SAFE_NO_PAD};
-use hmac::{Hmac, Mac as _};
+use hmac::{Hmac, KeyInit, Mac as _};
 use provide_uterm::capturestate::{CaptureRecord, RecordKind};
 use provide_uterm::controlchannel::Decoder;
 use provide_uterm::hub::new_real_clock;

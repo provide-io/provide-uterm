@@ -12,7 +12,7 @@ import (
 	"os/exec"
 	"syscall"
 
-	"github.com/creack/pty"
+	"github.com/creack/pty/v2"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 )
 

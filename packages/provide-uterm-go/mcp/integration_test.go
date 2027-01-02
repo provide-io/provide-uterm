@@ -13,8 +13,8 @@ import (
 	"sort"
 	"testing"
 
-	mcpgo "github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/mcptest"
+	mcpgo "github.com/mark3labs/mcp-go/v2/mcp"
+	"github.com/mark3labs/mcp-go/v2/mcptest"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"
 )

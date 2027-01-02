@@ -207,7 +207,7 @@ fn purge_expired(entries: &mut IndexMap<String, TicketEntry>, now: f64) {
 
 fn generate_ticket() -> Result<String, getrandom::Error> {
     let mut raw = Zeroizing::new([0_u8; TICKET_RANDOM_BYTES]);
-    getrandom::getrandom(raw.as_mut())?;
+    getrandom::fill(raw.as_mut())?;
     Ok(URL_SAFE_NO_PAD.encode(raw.as_slice()))
 }
 

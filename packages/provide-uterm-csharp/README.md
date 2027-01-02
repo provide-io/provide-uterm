@@ -8,8 +8,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 [Documentation by task](../../docs/README.md) · [Protocol support](../../docs/protocol-matrix.md) · [Release history](../../CHANGELOG.md)
 
 C# port of the uterm terminal session platform, wire-compatible with
-the Python reference and aligned with the Go port's package map. Target
-framework: **.NET 10**.
+the Python reference and aligned with the Go port's package map. The library
+and command-line tools target **.NET 10**. For development, install the .NET 10
+and .NET 11 SDKs side by side. Only the test project targets .NET 11 because
+its loopback SSH fixture uses FxSsh 1.5.0.
 
 ## Terminal images
 

@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/creack/pty"
+	"github.com/creack/pty/v2"
 	"golang.org/x/sys/unix"
 	xterm "golang.org/x/term"
 )

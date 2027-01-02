@@ -13,7 +13,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/creack/pty"
+	"github.com/creack/pty/v2"
 	"golang.org/x/term"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"

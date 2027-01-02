@@ -7,7 +7,7 @@
 GO ?= go
 # Use the same tool in local and hosted gates. An explicit override still
 # supports developers with a preinstalled binary or an offline tool cache.
-GOLANGCI_LINT ?= $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+GOLANGCI_LINT ?= $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 # golangci-lint's cache defaults to one user-level directory shared by every
 # checkout on the machine, and its entries are keyed on package content rather
@@ -92,7 +92,7 @@ cover:
 	@awk -v minimum="$(COVER_THRESHOLD)" -f ci/coverage.awk coverage.out
 
 vuln:
-	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
 # Builds all 3 shipped binaries into a throwaway dir so a cmd/ build break
 # fails this step by name instead of hiding inside quality-gate's coverage run.

@@ -118,7 +118,7 @@ async fn ask(
         return Err("not_configured".to_owned());
     };
     let mut random = [0; 16];
-    getrandom::getrandom(&mut random).map_err(|_| "no_randomness")?;
+    getrandom::fill(&mut random).map_err(|_| "no_randomness")?;
     let nonce = URL_SAFE_NO_PAD.encode(random);
     let question = json!({
         "version": 1,

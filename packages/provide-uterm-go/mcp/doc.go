@@ -19,7 +19,7 @@
 // client.HijackClient, and every handler is gated by the authorization
 // chokepoint (see policy.go / auth.go).
 //
-// Tool registration uses github.com/mark3labs/mcp-go — the de-facto standard Go
+// Tool registration uses github.com/mark3labs/mcp-go/v2 — the de-facto standard Go
 // MCP SDK — which owns the JSON-RPC framing, tool schema advertisement, and the
 // stdio/SSE transports. CreateServer wires the tools onto a *server.MCPServer;
 // the cmd/uterm-mcp binary runs it over stdio, matching the Python CLI.

@@ -11,7 +11,7 @@ import (
 	"errors"
 	"strings"
 
-	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	mcpgo "github.com/mark3labs/mcp-go/v2/mcp"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"
 )

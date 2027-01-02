@@ -4,7 +4,7 @@
 //! Classic VNC authentication: the password, as a DES key, encrypts the
 //! server's challenge.
 
-use des::cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit};
+use des::cipher::{BlockCipherEncrypt, KeyInit};
 use des::Des;
 use zeroize::Zeroizing;
 
@@ -35,9 +35,9 @@ impl VncPassword {
 
     /// The answer to a server's challenge.
     pub(super) fn respond(&self, mut challenge: [u8; 16]) -> [u8; 16] {
-        let cipher = Des::new(GenericArray::from_slice(&*self.key));
+        let cipher = Des::new((&*self.key).into());
         for block in challenge.as_chunks_mut::<8>().0 {
-            cipher.encrypt_block(GenericArray::from_mut_slice(block));
+            cipher.encrypt_block(block.into());
         }
         challenge
     }
