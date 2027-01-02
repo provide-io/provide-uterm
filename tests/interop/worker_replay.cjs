@@ -38,8 +38,15 @@ async function main() {
   const cases = JSON.parse(fs.readFileSync(0, "utf8"));
   for (const row of cases) {
     const reference = await render(row.input);
-    assert.equal(reference.screen[0], "Shared terminal".padEnd(80));
-    assert.equal(reference.buffer, "alternate");
+    if (row.name === "claude") {
+      assert.equal(reference.screen[0].trimEnd(), "Welcome to Claude Code v2.1.358");
+      assert.equal(reference.screen[2].trim(), "Let's get started.");
+      assert.equal(reference.buffer, "normal");
+      assert.ok(reference.colors.some(cell => cell[7]), "expected dim text");
+    } else {
+      assert.equal(reference.screen[0], "Shared terminal".padEnd(80));
+      assert.equal(reference.buffer, "alternate");
+    }
     for (const [path, bytes] of Object.entries(row.streams)) {
       const result = await render(bytes);
       try {

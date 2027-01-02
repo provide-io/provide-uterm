@@ -304,8 +304,13 @@ readable prior modifyOtherKeys setting the client returns it to level zero.
 
 Use the same CLI definitions as the worker harness with
 <code>--queries rust</code> to run the four viewer combinations against
-a Rust hub twice, with colours set and unset. Use <code>--replay</code> for the Vim and Neovim recordings.
-The replay check uses the frontend's xterm.js dependency. Each recording
+a Rust hub twice, with colours set and unset. Use <code>--replay</code> for Vim, Neovim and Claude Code.
+The replay check uses the frontend's xterm.js dependency. Each editor recording
 starts with an empty configuration and an unnamed buffer containing
 “Shared terminal”. The captures end before editor teardown and contain
-only PTY output. The fixture includes SHA-256 digests of the original bytes.
+only PTY output. The Claude Code 2.1.358 recording stops at the first theme
+picker. It used an empty home and config directory with no project, login
+or prompt. The reviewed output includes dim line numbers on the normal
+screen. The oracle compares the early stream, late local repaint and hub
+`ansi_repaint` with the original bytes rendered in xterm.js.
+The fixture includes SHA-256 digests of the original bytes.

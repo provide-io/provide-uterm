@@ -24,7 +24,7 @@ import os, sys, tty
 tty.setraw(0)
 os.write(1, b"READY")
 while os.read(0,1) != b'G': pass
-os.write(1, sys.argv[1].encode() + b"\x1b[0;0;0;0m")
+os.write(1, b"\x1b[H\x1b[2J" + sys.argv[1].encode() + b"\x1b[0;0;0;0m")
 while True:
     key=os.read(0,1)
     if key == b'Q':break
@@ -32,7 +32,7 @@ while True:
 """
 
 
-async def capture(cli: list[str], base: Path, data: str) -> dict[str, str]:
+async def capture(cli: list[str], base: Path, data: str, name: str) -> dict[str, str]:
     from worker import BEARER, WORKER_ID, Hub
 
     socket = base / "s"
@@ -85,6 +85,9 @@ async def capture(cli: list[str], base: Path, data: str) -> dict[str, str]:
             # Synchronize on the last snapshot rather than a drain timeout.
             marker = b"\x1b[0;0;0;0m"
             live = (await early.readuntil(marker)).removesuffix(marker)
+            title, cursor = ("Shared terminal", {"x": 0, "y": 0})
+            if name == "claude":
+                title, cursor = ("Welcome to Claude Code", {"x": 1, "y": 7})
             for attempt in range(50):
                 ident = f"paint{attempt}"
                 await hub.ws.send(encode_control_frame({"type": "snapshot_req", "req_id": ident}))
@@ -93,7 +96,7 @@ async def capture(cli: list[str], base: Path, data: str) -> dict[str, str]:
                     if isinstance(chunk, ControlChunk) and chunk.control.get("req_id") == ident:
                         snap = chunk.control
                         break
-                if "Shared terminal" in snap["screen"] and snap["cursor"] == {"x": 0, "y": 0}:
+                if title in snap["screen"] and snap["cursor"] == cursor:
                     break
                 await asyncio.sleep(0.02)
             else:
@@ -118,7 +121,7 @@ async def replay(ports: dict[str, list[str]]) -> None:
         for name, cli in ports.items():
             with tempfile.TemporaryDirectory(prefix="rp-") as directory:
                 async with asyncio.timeout(25):
-                    result = await capture(cli, Path(directory), row["input"])
+                    result = await capture(cli, Path(directory), row["input"], row["name"])
                 row["streams"].update({f"{name}-{view}": value for view, value in result.items()})
                 print("Captured", name, row["name"], flush=True)
     check = await asyncio.create_subprocess_exec(

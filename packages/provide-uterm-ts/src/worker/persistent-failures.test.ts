@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IPty } from "node-pty";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, it, vi } from "vitest";
 import * as pty from "../pty/spawn.ts";
 import * as hubs from "./hub.ts";
 import { startWorker } from "./persistent.ts";
@@ -207,6 +207,8 @@ it.skipIf(process.platform === "win32")(
     expect(child.write).not.toHaveBeenCalled();
     expect(output.mock.calls).toEqual([["last"], ["\ufffd"]]);
     expect(worker.snapshot().screen.trim()).toBe("privatelast\ufffd");
-    expect(hub.mock.calls[0]?.[3].getSnapshot()?.screen.trim()).toBe("last\ufffd");
+    const remoteScreen = hub.mock.calls[0]?.[3].getSnapshot()?.screen;
+    assert(typeof remoteScreen === "string");
+    expect(remoteScreen.trim()).toBe("last\ufffd");
   },
 );
