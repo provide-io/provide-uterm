@@ -182,3 +182,31 @@ it.skipIf(process.platform === "win32")(
     }
   },
 );
+
+it.skipIf(process.platform === "win32")(
+  "drains final output without replying to a closing PTY or forwarding a suppressed chunk",
+  async ({ onTestFinished }) => {
+    const { options, child } = setup(onTestFinished);
+    const output = vi.fn();
+    const hub = vi.spyOn(hubs, "connectHub").mockReturnValue({ output, close: vi.fn() });
+    const worker = await startWorker({
+      ...options,
+      server: "https://example.test",
+      remoteOutput: (text) => text.replace("private", ""),
+    });
+    child.emit("data", "private");
+    const done = worker.shutdown();
+    try {
+      child.emit("data", "\x1b[?ulast");
+      // An incomplete UTF-8 sequence is visible as a replacement character only at EOF.
+      child.emit("data", Buffer.from([0xe2, 0x82]));
+    } finally {
+      child.emit("exit");
+      await done;
+    }
+    expect(child.write).not.toHaveBeenCalled();
+    expect(output.mock.calls).toEqual([["last"], ["\ufffd"]]);
+    expect(worker.snapshot().screen.trim()).toBe("privatelast\ufffd");
+    expect(hub.mock.calls[0]?.[3].getSnapshot()?.screen.trim()).toBe("last\ufffd");
+  },
+);
