@@ -66,6 +66,8 @@ def pen_sgr(attrs: Any) -> str:
     reverse as reverse: swapping the colours instead is no change at all when
     both are the default.
     """
+    if getattr(attrs, "dim", False) or getattr(attrs, "concealed", False):
+        return style_to_sgr(*cell_style(attrs))
     codes = [0]
     codes.extend(code for name, code in _PEN_FLAGS if getattr(attrs, name))
     codes.extend(_color_sgr(attrs.fg or "default", is_fg=True))

@@ -29,6 +29,10 @@ pub(super) struct WorkerArgs {
     cols: u16,
     #[arg(long, default_value_t = 24)]
     rows: u16,
+    #[arg(long,value_parser=rgb, value_name="#RRGGBB")]
+    foreground: Option<[u8; 3]>,
+    #[arg(long,value_parser=rgb, value_name="#RRGGBB")]
+    background: Option<[u8; 3]>,
     #[arg(long)]
     cwd: Option<PathBuf>,
     #[arg(long)]
@@ -81,6 +85,8 @@ pub(super) async fn worker(args: WorkerArgs, stop: CancellationToken) -> Result<
     let options = WorkerOptions {
         cols: args.cols,
         rows: args.rows,
+        foreground: args.foreground,
+        background: args.background,
         cwd: args.cwd,
         env,
         remote_filter: None,
@@ -209,4 +215,12 @@ pub(super) async fn local(
         console.err("worker disconnected (program ended or viewer fell behind)\n");
     }
     Ok(())
+}
+
+fn rgb(value: &str) -> Result<[u8; 3], &'static str> {
+    let mut bytes = [0; 3];
+    let invalid = "expected #RRGGBB";
+    hex::decode_to_slice(value.strip_prefix('#').ok_or(invalid)?, &mut bytes)
+        .map_err(|_| invalid)?;
+    Ok(bytes)
 }

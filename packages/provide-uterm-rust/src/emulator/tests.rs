@@ -371,3 +371,47 @@ fn worker_emulator_keeps_both_buffers_and_bounded_control_state() {
         assert!(paint.contains("38;5;131") && paint.contains("38;2;175;95;95"));
     }
 }
+
+#[test]
+fn worker_emulator_styles() {
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../spec/worker_emulator.json")).unwrap();
+    for row in corpus["styles"].as_array().unwrap() {
+        let input = row["input"].as_str().unwrap();
+        for split in 0..=input.len() {
+            let mut term = sized(80, 3, Encoding::Utf8);
+            let (first, second) = input.split_at(split);
+            term.worker_output(first);
+            term.worker_output(second);
+            assert_eq!(term.get_snapshot().screen.trim_end(), "X");
+            let paint = term.ansi_screen();
+            let before = paint.split_once('X').unwrap().0;
+            let sgr = before.rsplit_once("\x1b[").unwrap().1.trim_end_matches('m');
+            let codes = format!(";{sgr};");
+            for (key, wanted) in [("expected", true), ("absent", false)] {
+                for code in row[key].as_array().unwrap() {
+                    assert_eq!(
+                        codes.contains(&format!(";{};", code.as_str().unwrap())),
+                        wanted,
+                        "{row} {paint:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn worker_emulator_reports_observed_state() {
+    let request = "\x1b]10;?\x07\x1b]11;?\x1b\\\x1b[?u\x1b[?1004$p\x1b[?25$p";
+    for split in 0..=request.len() {
+        let mut term = sized(80, 3, Encoding::Utf8);
+        term.worker_colors(Some([18, 52, 86]), Some([171, 0, 255]));
+        term.worker_output("\x1b[>3u\x1b[?1004h\x1b[?25l");
+        let (a, b) = request.split_at(split);
+        let (live, reply) = term.worker_output(a);
+        let (more, rest) = term.worker_output(b);
+        assert_eq!(live + &more, "");
+        assert_eq!(reply+&rest,"\x1b]10;rgb:1212/3434/5656\x1b\\\x1b]11;rgb:abab/0000/ffff\x1b\\\x1b[?3u\x1b[?1004;1$y\x1b[?25;2$y");
+    }
+}

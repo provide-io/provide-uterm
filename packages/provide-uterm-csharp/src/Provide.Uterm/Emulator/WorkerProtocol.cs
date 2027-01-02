@@ -14,7 +14,7 @@ namespace Provide.Uterm.Emulator;
 /// A persistent worker is the terminal of record. Consume requests here so neither
 /// a local attach nor a hub viewer answers the same request a second time.
 /// </summary>
-internal sealed class WorkerProtocol(Vt.Screen screen, VtStream stream)
+internal sealed class WorkerProtocol(Vt.Screen screen, VtStream stream, string? foreground, string? background)
 {
     private enum State { Text, Escape, Intermediate, String, Osc, OscEscape, Csi }
     private State _state;
@@ -23,6 +23,8 @@ internal sealed class WorkerProtocol(Vt.Screen screen, VtStream stream)
     private bool _overflow;
     private int? _flags;
     private int? _modify;
+    private readonly string? _foreground = ColorReply(10, foreground);
+    private readonly string? _background = ColorReply(11, background);
     private const int MaxCsi = 256;
     private const int MaxOsc = 8192;
 
@@ -149,11 +151,28 @@ internal sealed class WorkerProtocol(Vt.Screen screen, VtStream stream)
         return output.ToString();
     }
 
+    private static string? ColorReply(int slot, string? color)
+    {
+        if (color is null) return null;
+        if (color.Length != 7 || color[0] != '#' || color.AsSpan(1).ContainsAnyExcept("0123456789abcdefABCDEF"))
+            throw new ArgumentException("worker colour must have the form #RRGGBB");
+        var value = color.ToLowerInvariant();
+        string Channel(int offset) => string.Concat(value.AsSpan(offset, 2), value.AsSpan(offset, 2));
+        return $"\x1b]{slot};rgb:{Channel(1)}/{Channel(3)}/{Channel(5)}\x1b\\";
+    }
+
     private void Osc(StringBuilder output)
     {
         if (_overflow || _body.Length == 0 || !char.IsAsciiDigit(_body[0])) return;
         var body = _body.ToString();
-        if (body.Contains(";?", StringComparison.Ordinal) || body.Any(char.IsControl)) return;
+        if (body is "10;?" or "11;?")
+        {
+            if ((body == "10;?" ? _foreground : _background) is { } reply)
+                screen.WriteProcessInput?.Invoke(reply);
+            return;
+        }
+        if (body.AsSpan().TrimStart('0').StartsWith("8;", StringComparison.Ordinal) || body.Contains(";?", StringComparison.Ordinal)
+            || body.Any(char.IsControl)) return;
         var sequence = $"\x1b]{body}\x1b\\";
         stream.Feed(sequence);
         output.Append(sequence);
@@ -176,6 +195,18 @@ internal sealed class WorkerProtocol(Vt.Screen screen, VtStream stream)
                     screen.WriteProcessInput?.Invoke($"\x1b[{(body == "?6" ? "?" : "")}{y};{x}R");
                 }
                 return;
+            case 'p' when body.StartsWith('?') && body.EndsWith('$'):
+                if (int.TryParse(body.AsSpan(1, body.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var mode))
+                {
+                    var known = mode is 1 or 5 or 6 or 7 or 25 or 47 or 1000 or 1002 or 1003 or 1004
+                        or 1005 or 1006 or 1015 or 1047 or 1049 or 2004;
+                    var status = !known ? 0 : screen.HasMode(mode << 5) ? 1 : 2;
+                    screen.WriteProcessInput?.Invoke($"\x1b[?{mode};{status}$y");
+                }
+                return;
+            case 'u' when body == "?":
+                screen.WriteProcessInput?.Invoke($"\x1b[?{_flags ?? 0}u");
+                return;
             case 'u':
                 Keyboard(body, output);
                 return;
@@ -187,11 +218,41 @@ internal sealed class WorkerProtocol(Vt.Screen screen, VtStream stream)
                 }
                 return;
         }
+        if (final == 'm' && body.Contains(':'))
+        {
+            if (NormalizeSgr(body) is not { } normalized) return;
+            body = normalized;
+        }
         var start = body.StartsWith('?') && final is 'h' or 'l' or 'J' or 'K' ? 1 : 0;
         for (var i = start; i < body.Length; i++)
             if (!char.IsAsciiDigit(body[i]) && body[i] != ';') return;
         if ("@ABCeDaEFGHfJKLMPXdghlmr".Contains(final))
             plain.Append("\x1b[").Append(body).Append(final);
+    }
+
+    // Colon subparameters belong to a single SGR attribute. Only translate
+    // complete operands so a channel value cannot accidentally set a style.
+    private static string? NormalizeSgr(string body)
+    {
+        var fields = body.Split(';');
+        for (var i = 0; i < fields.Length; i++)
+        {
+            if (!fields[i].Contains(':')) continue;
+            var parts = fields[i].Split(':');
+            if (parts is ["4", "0"]) fields[i] = "24";
+            else if (parts is ["4", "1" or "2" or "3" or "4" or "5"]) fields[i] = "4";
+            else if (parts[0] is "38" or "48" or "58")
+            {
+                if (parts is [_, "2", "" or "0", _, _, _])
+                    parts = [parts[0], "2", parts[3], parts[4], parts[5]];
+                if (parts is not ([_, "5", _] or [_, "2", _, _, _])) return null;
+                if (parts.Skip(2).Any(value => !byte.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
+                    return null;
+                fields[i] = string.Join(';', parts);
+            }
+            else return null;
+        }
+        return string.Join(';', fields);
     }
 
     private void Keyboard(string body, StringBuilder output)

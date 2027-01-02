@@ -257,11 +257,11 @@ directory="{base}/recordings"
             if queries:
                 from worker_queries import exercise
 
-                for connected in (False, True):
-                    directory = base / f"q{i}-{int(connected)}"
+                for connected, configured in ((False, False), (False, True), (True, False), (True, True)):
+                    directory = base / f"q{i}-{int(connected)}-{int(configured)}"
                     directory.mkdir(mode=0o700)
-                    await exercise(cli, directory, client if connected else None, f"outside{i}")
-                print(f"PASS queries {name} 4/4", flush=True)
+                    await exercise(cli, directory, client if connected else None, f"outside{i}", configured=configured)
+                print(f"PASS queries {name} 8/8", flush=True)
                 continue
             print(f"Testing {name} worker / {server} hub", flush=True)
             async with asyncio.timeout(35):

@@ -41,7 +41,8 @@ public sealed partial class PersistentWorker
 
     public PersistentWorker(string workerId, string socketPath, IReadOnlyList<string> command,
         string? server = null, string? token = null, int cols = 80, int rows = 24,
-        string? cwd = null, IReadOnlyDictionary<string, string>? env = null, Func<string, string>? remoteFilter = null)
+        string? cwd = null, IReadOnlyDictionary<string, string>? env = null, Func<string, string>? remoteFilter = null,
+        string? foreground = null, string? background = null)
     {
         if (!Id().IsMatch(workerId)) throw new ArgumentException("invalid worker id");
         if (command.Count is 0 or > 4096 || string.IsNullOrEmpty(command[0])
@@ -68,7 +69,8 @@ public sealed partial class PersistentWorker
         if (_env.Any(pair => !EnvName().IsMatch(pair.Key) || pair.Value is null || pair.Value.Contains('\0')))
             throw new ArgumentException("invalid worker environment");
         _cwd = cwd;
-        _terminal = new(cols, rows, encoding: ReceiveEncoding.Utf8, workerMode: true);
+        _terminal = new(cols, rows, encoding: ReceiveEncoding.Utf8, workerMode: true,
+            foreground: foreground, background: background);
         _remoteScreen = remoteFilter is null ? _terminal : new(cols, rows, encoding: ReceiveEncoding.Utf8, workerMode: true);
         _filter = remoteFilter;
         CheckPath(socketPath);

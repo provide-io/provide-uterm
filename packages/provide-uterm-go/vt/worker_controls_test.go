@@ -42,3 +42,14 @@ func TestWorkerPrimaryBufferResize(t *testing.T) {
 		t.Fatal("primary not restored after resize")
 	}
 }
+
+func TestWorkerUnderlineColorConsumption(t *testing.T) {
+	s := NewScreen(5, 1)
+	s.WorkerMode = true
+	for _, attrs := range [][]int{{58, 5, 8}, {58, 2, 8, 5, 9}, {58, 9}, {58}, {58, 2, 1}} {
+		s.SelectGraphicRendition(attrs...)
+		if s.Cursor().Attrs != defaultCharPlain {
+			t.Fatalf("unexpected style after %v", attrs)
+		}
+	}
+}

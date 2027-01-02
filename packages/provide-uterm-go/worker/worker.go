@@ -59,6 +59,7 @@ func configuredTerminal(fd int, cfg Config) *terminal {
 		emu: newWorkerScreen(cols, rows), filter: cfg.RemoteOutput,
 		send: make(chan struct{}, 1), changes: make(chan bool, 32),
 	}
+	t.emu.foreground, t.emu.background = cfg.Foreground, cfg.Background
 	t.remote = t.emu
 	if t.filter != nil {
 		t.remote = newWorkerScreen(cols, rows)

@@ -8,7 +8,7 @@ package vt
 import "fmt"
 
 // SelectGraphicRendition sets display attributes on the cursor (SGR).
-// Recognized codes match pyte exactly: reset (0), bold/italics/underscore/
+// In addition to worker-only dim and conceal, this handles reset (0), bold/italics/underscore/
 // blink/reverse/strikethrough and their resets, 16-color ANSI plus aixterm
 // bright colors, and extended 256-color (38;5;N / 48;5;N) and truecolor
 // (38;2;R;G;B / 48;2;R;G;B) selections. Unknown codes are ignored.
@@ -32,12 +32,27 @@ func (s *Screen) SelectGraphicRendition(attrs ...int) {
 			work.FG = fgANSI[attr]
 		case bgANSI[attr] != "":
 			work.BG = bgANSI[attr]
+		case s.WorkerMode && attr == 2:
+			work.Dim = true
+		case s.WorkerMode && (attr == 8 || attr == 28):
+			work.Hidden = attr == 8
 		case applyTextAttr(&work, attr):
 			// Text style flag applied.
 		case fgAIXTerm[attr] != "":
 			work.FG = fgAIXTerm[attr]
 		case bgAIXTerm[attr] != "":
 			work.BG = bgAIXTerm[attr]
+		case s.WorkerMode && attr == 58 && i < len(attrs):
+			// Consume the entire underline colour atomically. No operands
+			// may be interpreted as unrelated style changes.
+			switch attrs[i] {
+			case 5:
+				i += 2
+			case 2:
+				i += 4
+			default:
+				i++
+			}
 		case attr == 38 || attr == 48:
 			i = s.applyExtendedColor(&work, attr == 38, attrs, i)
 		}
@@ -64,6 +79,7 @@ func applyTextAttr(c *Char, attr int) bool {
 		c.Strikethrough = true
 	case 22:
 		c.Bold = false
+		c.Dim = false
 	case 23:
 		c.Italics = false
 	case 24:

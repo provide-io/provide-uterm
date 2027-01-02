@@ -21,7 +21,7 @@ import { pyRstrip } from "../pycompat/index.ts";
 import { renderCellRows, screenStateSuffix } from "../render/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
 import { Screen, Stream } from "../vt/index.ts";
-import { InteractiveStream } from "./interactive-stream.ts";
+import { InteractiveStream, type TerminalColours } from "./interactive-stream.ts";
 import { RepaintScreen } from "./repaint-screen.ts";
 
 /**
@@ -33,7 +33,7 @@ import { RepaintScreen } from "./repaint-screen.ts";
 const RAW_TAIL_MAX = 4096;
 
 /** Construction options for {@link TerminalEmulator}. */
-export interface TerminalEmulatorOptions {
+export interface TerminalEmulatorOptions extends TerminalColours {
   /** Preserve full-screen application state for a new interactive viewer. */
   interactive?: boolean;
   /** Only the interactive PTY owner receives terminal responses. */
@@ -123,7 +123,7 @@ export class TerminalEmulator {
     // never starts drawing lines.
     this.#stream =
       this.#screen instanceof RepaintScreen
-        ? new InteractiveStream(this.#screen, utf8, options.onReply)
+        ? new InteractiveStream(this.#screen, utf8, options.onReply, options)
         : new Stream(this.#screen, { decGraphics: utf8 });
   }
 

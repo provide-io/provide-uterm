@@ -215,6 +215,10 @@ impl TerminalEmulator {
         }
     }
 
+    pub(crate) fn worker_colors(&mut self, fg: Option<[u8; 3]>, bg: Option<[u8; 3]>) {
+        self.worker.get_or_insert_with(Default::default).colors = [fg, bg];
+    }
+
     pub(crate) fn worker_output(&mut self, text: &str) -> (String, String) {
         let mut worker = self.worker.take().unwrap_or_default();
         let result = worker.consume(self, text);

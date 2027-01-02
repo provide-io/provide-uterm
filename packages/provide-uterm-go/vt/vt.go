@@ -28,13 +28,14 @@ package vt
 // trailing combining characters merged by NFC normalization.
 //
 // FG and BG are color names ("default", "red", ... , "brightred", ...) or
-// 6+ hex digit strings for 256/true color. Dim exists for API completeness
-// but is never set by SGR handling because pyte has no dim attribute.
+// 6+ hex digit strings for 256/true color. The worker also preserves dim
+// and hidden as display styles without removing the underlying text.
 type Char struct {
 	Data          string
 	FG, BG        string
 	Bold          bool
 	Dim           bool
+	Hidden        bool
 	Italics       bool
 	Underscore    bool
 	Strikethrough bool

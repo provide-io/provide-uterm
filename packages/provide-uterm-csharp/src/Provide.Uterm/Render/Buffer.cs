@@ -37,6 +37,8 @@ public static class RenderBuffer
         public string FG { get; set; }
         public string BG { get; set; }
         public bool Bold { get; set; }
+        public bool Dim { get; set; }
+        public bool Conceal { get; set; }
         public bool Underscore { get; set; }
         public bool Reverse { get; set; }
         public bool Blink { get; set; }
@@ -44,12 +46,12 @@ public static class RenderBuffer
         public bool Strikethrough { get; set; }
 
         public readonly bool Equals(Style other) =>
-            FG == other.FG && BG == other.BG && Bold == other.Bold &&
+            FG == other.FG && BG == other.BG && Bold == other.Bold && Dim == other.Dim && Conceal == other.Conceal &&
             Underscore == other.Underscore && Reverse == other.Reverse && Blink == other.Blink &&
             Italics == other.Italics && Strikethrough == other.Strikethrough;
 
         public override readonly bool Equals(object? obj) => obj is Style s && Equals(s);
-        public override readonly int GetHashCode() => HashCode.Combine(FG, BG, Bold, Underscore, Reverse, Blink, Italics, Strikethrough);
+        public override readonly int GetHashCode() => HashCode.Combine(FG, BG, Bold, Underscore, Reverse, Blink, HashCode.Combine(Italics, Strikethrough, Dim, Conceal));
         public static bool operator ==(Style a, Style b) => a.Equals(b);
         public static bool operator !=(Style a, Style b) => !a.Equals(b);
     }
@@ -111,7 +113,7 @@ public static class RenderBuffer
     /// dropped an attribute kept it, and a background bled along the row).
     /// Reverse video is SGR 7: swapping the colours instead is no change at all
     /// when both are the default, and the reversed cell vanished. The attributes
-    /// go in the order the pen's do (1, 3, 4, 5, 7, 9).
+    /// go in the order the pen's do (1, 2, 3, 4, 5, 7, 8, 9).
     /// </remarks>
     public static string StyleToSgr(Style s)
     {
@@ -121,6 +123,7 @@ public static class RenderBuffer
             codes.Add(1);
         }
 
+        if (s.Dim) codes.Add(2);
         if (s.Italics)
         {
             codes.Add(3);
@@ -141,6 +144,7 @@ public static class RenderBuffer
             codes.Add(7);
         }
 
+        if (s.Conceal) codes.Add(8);
         if (s.Strikethrough)
         {
             codes.Add(9);
@@ -167,6 +171,8 @@ public static class RenderBuffer
             FG = fg,
             BG = bg,
             Bold = cell.Bold,
+            Dim = cell.Dim,
+            Conceal = cell.Conceal,
             Underscore = cell.Underscore,
             Reverse = cell.Reverse,
             Blink = cell.Blink,

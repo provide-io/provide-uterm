@@ -73,6 +73,8 @@ def _worker(args: argparse.Namespace) -> None:
             token=token,
             cols=args.cols,
             rows=args.rows,
+            foreground=args.foreground,
+            background=args.background,
             cwd=args.cwd,
             env=env,
         )
@@ -205,6 +207,8 @@ def add_worker_commands(sub: Any) -> None:
     worker.add_argument("--socket", required=True, help="local Unix socket in a private directory")
     worker.add_argument("--server", help="optional hub origin")
     worker.add_argument("--token-file", help="worker bearer token file")
+    worker.add_argument("--foreground", metavar="#RRGGBB")
+    worker.add_argument("--background", metavar="#RRGGBB")
     worker.add_argument("--cols", type=int, default=80, help="initial PTY columns (1..512)")
     worker.add_argument("--rows", type=int, default=24, help="initial PTY rows (1..256)")
     worker.add_argument("--cwd", help="absolute child working directory")

@@ -126,7 +126,7 @@
     },
     {
       "input": "\u001b[?u",
-      "reply": ""
+      "reply": "\u001b[?0u"
     },
     {
       "input": "\u001b]11;?\u0007",
@@ -135,6 +135,22 @@
     {
       "input": "\u001b]10;?\u001b\\",
       "reply": ""
+    },
+    {
+      "input": "\u001b[>0q",
+      "reply": ""
+    },
+    {
+      "input": "\u001b[?2026$p",
+      "reply": "\u001b[?2026;0$y"
+    },
+    {
+      "input": "\u001b[?1004$p",
+      "reply": "\u001b[?1004;2$y"
+    },
+    {
+      "input": "\u001b[?25$p",
+      "reply": "\u001b[?25;1$y"
     }
   ],
   "modes": [
@@ -157,6 +173,220 @@
       "name": "indexed",
       "set": "\u001b[38;5;131m",
       "reset": "\u001b[0m"
+    }
+  ],
+  "styles": [
+    {
+      "input": "\u001b[2mX\u001b[0m",
+      "expected": [
+        "2"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[8mX\u001b[0m",
+      "expected": [
+        "8"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[1;2;8mX\u001b[0m",
+      "expected": [
+        "1",
+        "2",
+        "8"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[1;2;8;22mX\u001b[0m",
+      "expected": [
+        "8"
+      ],
+      "absent": [
+        "1",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[2;8;28mX\u001b[0m",
+      "expected": [
+        "2"
+      ],
+      "absent": [
+        "8"
+      ]
+    },
+    {
+      "input": "\u001b[1;2;8;0mX\u001b[0m",
+      "expected": [],
+      "absent": [
+        "1",
+        "2",
+        "8"
+      ]
+    },
+    {
+      "input": "\u001b[4:0mX\u001b[0m",
+      "expected": [],
+      "absent": [
+        "4"
+      ]
+    },
+    {
+      "input": "\u001b[4:1mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:2mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:3mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:4mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4:5mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[4;58;5;9mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58;2;5;9;8mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58:5:9mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58:2::5:9:8mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58:2:5:9:8mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[4;58;5;9;59mX\u001b[0m",
+      "expected": [
+        "4"
+      ],
+      "absent": [
+        "5",
+        "9",
+        "8",
+        "2"
+      ]
+    },
+    {
+      "input": "\u001b[38:2:1:2:3mX\u001b[0m",
+      "expected": [
+        "38;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[38:2::1:2:3mX\u001b[0m",
+      "expected": [
+        "38;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[38:5:131mX\u001b[0m",
+      "expected": [
+        "38;5;131"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[48:2:1:2:3mX\u001b[0m",
+      "expected": [
+        "48;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[48:2::1:2:3mX\u001b[0m",
+      "expected": [
+        "48;2;1;2;3"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b[48:5:131mX\u001b[0m",
+      "expected": [
+        "48;5;131"
+      ],
+      "absent": []
+    },
+    {
+      "input": "\u001b]8;;http://x.test\u001b\\X\u001b]8;;\u001b\\",
+      "expected": [],
+      "absent": []
     }
   ]
 }

@@ -9,21 +9,62 @@ import type { RepaintScreen } from "./repaint-screen.ts";
 const ESC = "\x1b";
 const CSI = "\x1b[";
 const MAX_CSI = 1024;
-type State = "text" | "escape" | "charset" | "csi" | "discard" | "string" | "osc";
+
+export interface TerminalColours {
+  /** OSC 10 response, as #RRGGBB. No response if omitted. */
+  foreground?: string | undefined;
+  /** OSC 11 response, as #RRGGBB. No response if omitted. */
+  background?: string | undefined;
+}
+
+export function validateColours({ foreground, background }: TerminalColours) {
+  for (const colour of [foreground, background]) {
+    if (colour !== undefined && (typeof colour !== "string" || !/^#[a-f0-9]{6}$/i.test(colour))) {
+      throw new RangeError("expected terminal colour #RRGGBB");
+    }
+  }
+}
+
+// Translate only well-defined SGR subparameters. Preserve ordinary
+// parameters, and never flatten unknown colon groups into pen attributes.
+function rendition(body: string): string {
+  return body
+    .split(";")
+    .flatMap((part) => {
+      if (!part.includes(":")) return [part];
+      const underline = /^4:([0-5])$/.exec(part);
+      if (underline) return [underline[1] === "0" ? "24" : "4"];
+      const match = /^(38|48|58):(5:\d{1,3}|2::?\d{1,3}:\d{1,3}:\d{1,3})$/.exec(part);
+      if (!match) return [];
+      const params = part.split(":").filter(Boolean);
+      return params.slice(2).every((n) => Number(n) <= 255) ? [params.join(";")] : [];
+    })
+    .join(";");
+}
+
+type State = "text" | "escape" | "charset" | "csi" | "discard" | "string" | "osc" | "osc-escape";
 
 /**
  * Frame VT control sequences before handing them to the screen or the
  * attached terminals. The worker is the one terminal that answers the PTY.
- * No string payload is buffered and an incomplete CSI has a fixed bound.
+ * Only the four OSC request characters and one overflow marker are retained and an incomplete CSI has a fixed bound.
  */
 export class InteractiveStream {
   readonly #screen: RepaintScreen;
   readonly #vt: Stream;
   readonly #reply: ((response: string) => void) | undefined;
+  readonly #colours: TerminalColours;
   #state: State = "text";
   #pending = "";
 
-  constructor(screen: RepaintScreen, decGraphics: boolean, reply?: (response: string) => void) {
+  constructor(
+    screen: RepaintScreen,
+    decGraphics: boolean,
+    reply: ((response: string) => void) | undefined,
+    { foreground, background }: TerminalColours,
+  ) {
+    this.#colours = { foreground, background };
+    validateColours(this.#colours);
     this.#screen = screen;
     this.#vt = new Stream(screen, { decGraphics });
     this.#reply = reply;
@@ -45,22 +86,41 @@ export class InteractiveStream {
       text = "";
     };
     for (const ch of input) {
+      if (this.#state === "osc-escape") {
+        if (ch === "\\") {
+          this.#finishOsc();
+          continue;
+        }
+        // ESC begins a fresh sequence if it was not followed by ST.
+        this.reset();
+        this.#state = "escape";
+      }
+      if (ch === ESC && this.#state === "osc") {
+        this.#state = "osc-escape";
+        continue;
+      }
       if (ch === ESC || ch === "\x18" || ch === "\x1a") {
         this.reset();
         if (ch === ESC) this.#state = "escape";
         continue;
       }
-      if (ch === "\x9c" || (ch === "\x07" && this.#state === "osc")) {
+      if (this.#state === "osc") {
+        if (ch === "\x9c" || ch === "\x07") this.#finishOsc();
+        else if (this.#pending.length < 5) this.#pending += ch;
+        continue;
+      }
+      if (ch === "\x9c") {
         this.reset();
         continue;
       }
-      if (this.#state === "osc" || this.#state === "string") continue;
+      if (this.#state === "string") continue;
       if (ch === "\x9b") {
         this.#state = "csi";
         this.#pending = "";
         continue;
       }
       if (ch === "\x9d") {
+        this.reset();
         this.#state = "osc";
         continue;
       }
@@ -104,6 +164,22 @@ export class InteractiveStream {
     return output;
   }
 
+  #finishOsc() {
+    const request = this.#pending;
+    this.reset();
+    const colour =
+      request === "10;?" ? this.#colours.foreground : request === "11;?" ? this.#colours.background : undefined;
+    if (colour !== undefined) {
+      const channels = [1, 3, 5].map((i) =>
+        colour
+          .slice(i, i + 2)
+          .toLowerCase()
+          .repeat(2),
+      );
+      this.#reply?.(ESC + "]" + request.slice(0, 3) + "rgb:" + channels.join("/") + ESC + "\\");
+    }
+  }
+
   #sequence(body: string, final: string): string {
     const value = body + final;
     if (value === "c" || value === "0c") this.#reply?.(`${CSI}?1;0c`);
@@ -114,6 +190,16 @@ export class InteractiveStream {
       this.#reply?.(
         `${CSI}${body.startsWith("?") ? "?" : ""}${cursor.y - offset + 1};${Math.min(cursor.x + 1, cols)}R`,
       );
+    } else if (value === "?u") {
+      this.#reply?.(CSI + "?" + this.#screen.flags + "u");
+    } else if (final === "p" && /^\?[0-9]{1,5}\$$/.test(body)) {
+      const mode = Number(body.slice(1, -1));
+      this.#reply?.(CSI + "?" + mode + ";" + this.#screen.modeStatus(mode) + "$y");
+    } else if (final === "m" && body.includes(":") && /^[0-9;:]+$/.test(body)) {
+      const normalized = rendition(body);
+      if (!normalized) return "";
+      this.#vt.feed(CSI + normalized + "m");
+      return CSI + normalized + "m";
     } else if (final === "u") {
       return this.#screen.keyboard(body);
     } else if (final === "m" && body.startsWith(">")) {

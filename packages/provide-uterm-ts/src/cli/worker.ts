@@ -24,6 +24,8 @@ const workerOptions = {
   ...socketOptions,
   cols: { type: "string", default: "80" },
   rows: { type: "string", default: "24" },
+  foreground: { type: "string" },
+  background: { type: "string" },
   cwd: { type: "string" },
   env: { type: "string", multiple: true },
   id: { type: "string" },
@@ -73,7 +75,7 @@ export function readBearer(path: string): string {
 
 export const WORKER: Command = {
   usage:
-    "usage: uterm-ts worker --id NAME --socket PATH [--server URL] [--token-file FILE] [--cols COLS] [--rows ROWS] [--cwd DIR] [--env NAME=value] -- CMD [ARGS...]",
+    "usage: uterm-ts worker --id NAME --socket PATH [--server URL] [--token-file FILE] [--cols COLS] [--rows ROWS] [--foreground #RRGGBB] [--background #RRGGBB] [--cwd DIR] [--env NAME=value] -- CMD [ARGS...]",
   options: workerOptions,
   async run(argv, { until }) {
     const split = argv.indexOf("--");
@@ -86,6 +88,8 @@ export const WORKER: Command = {
       cols,
       rows,
       env,
+      foreground: values.foreground,
+      background: values.background,
       cwd: values.cwd,
       id: values.id ?? "",
       socketPath: values.socket ?? "",

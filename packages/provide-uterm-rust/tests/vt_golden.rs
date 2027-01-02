@@ -107,6 +107,7 @@ fn corpus_cell(c: &Value) -> Char {
         bg: text("bg").into(),
         bold: flag("bold"),
         dim: false,
+        concealed: false,
         italics: flag("italics"),
         underscore: flag("underscore"),
         strikethrough: flag("strikethrough"),

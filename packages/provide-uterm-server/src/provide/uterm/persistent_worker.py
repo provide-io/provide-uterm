@@ -169,6 +169,8 @@ class PersistentWorker:
         token: str | None = None,
         cols: int = 80,
         rows: int = 24,
+        foreground: str | None = None,
+        background: str | None = None,
         cwd: str | Path | None = None,
         env: Mapping[str, str] | None = None,
         remote_filter: Callable[[str], str] | None = None,
@@ -215,7 +217,7 @@ class PersistentWorker:
         self._command = command.copy()
         self._pty: SpawnedPty | None = None
         self._started = False
-        self.emulator = WorkerTerminal(cols, rows)
+        self.emulator = WorkerTerminal(cols, rows, foreground=foreground, background=background)
         self._session = _RemoteSession(self, WorkerTerminal(cols, rows)) if remote_filter is not None else None
         self._watch: Callable[[dict[str, Any], bytes], None] | None = None
         self._bridge = (

@@ -10,6 +10,7 @@ import { loadSpec } from "../testing/golden.ts";
 const spec = loadSpec<{
   controls: { name: string; input: string; text: string; x: number; y: number }[];
   queries: { input: string; reply: string }[];
+  styles: { input: string; expected: string[]; absent: string[] }[];
   modes: { name: string; set: string; reset: string }[];
 }>("worker_emulator.json");
 
@@ -123,4 +124,91 @@ it("bounds the keyboard stack and rejects unknown flags", () => {
   expect(write("\x1b[<31u\x1b[<2u")).toBe("\x1b[=1u\x1b[=0u");
   expect(write("\x1b[>32u\x1b[=32u\x1b[>4;9m")).toBe("");
   expect(write("\x1b[>4m")).toBe("\x1b[>4;0m");
+});
+
+it.each(spec.styles)("repaints style $input at every split", ({ input, expected, absent }) => {
+  const bytes = Buffer.from(input);
+  for (let split = 0; split <= bytes.length; split++) {
+    const vt = interactive();
+    vt.process(bytes.subarray(0, split));
+    vt.process(bytes.subarray(split));
+    expect(vt.getSnapshot().screen.trim()).toBe("X");
+    const paint = vt.ansiRepaint();
+    expect(paint).not.toContain("\x1b]8;");
+    expect(paint).toContain(`\x1b[${["0", ...expected].join(";")}mX`);
+    const codes = /\[([0-9;]+)mX/.exec(paint)?.[1];
+    expect(codes).toBeDefined();
+    for (const code of absent) expect(codes?.split(";")).not.toContain(code);
+  }
+});
+
+it("answers current keyboard flags and DEC modes without forwarding queries", () => {
+  const replies: string[] = [];
+  const vt = interactive((response) => replies.push(response));
+  vt.process(Buffer.from("\x1b[>3u\x1b[?1004h\x1b[?25l"));
+  expect(vt.process(Buffer.from("\x1b[?u\x1b[?1004$p\x1b[?25$p"))).toBe("");
+  expect(replies).toEqual(["\x1b[?3u", "\x1b[?1004;1$y", "\x1b[?25;2$y"]);
+});
+
+it("answers only configured colour requests across every split", () => {
+  const bytes = Buffer.from("\x1b]10;?\x07\x1b]11;?\x1b\\");
+  for (let split = 0; split <= bytes.length; split++) {
+    const replies: string[] = [];
+    const opts = {
+      interactive: true,
+      foreground: "#1234AB",
+      background: "#0f0102",
+      onReply: (text: string) => replies.push(text),
+    };
+    const vt = new TerminalEmulator(opts);
+    expect(vt.process(bytes.subarray(0, split)) + vt.process(bytes.subarray(split))).toBe("");
+    expect(replies).toEqual(["\x1b]10;rgb:1212/3434/abab\x1b\\", "\x1b]11;rgb:0f0f/0101/0202\x1b\\"]);
+  }
+});
+
+it("restores a dim and concealed pen across a page switch, including partial resets", () => {
+  const vt = interactive();
+  const write = (text: string) => vt.process(Buffer.from(text));
+  write("\x1b[1;2;8mA\x1b[?1049hOTHER\x1b[?1049lB\x1b[22mC\x1b[28mD");
+  expect(vt.ansiRepaint()).toContain("\x1b[0;1;2;8mAB\x1b[0;8mC\x1b[0mD");
+});
+
+it("tracks only supported private modes", () => {
+  const replies: string[] = [];
+  const vt = interactive((response) => replies.push(response));
+  for (const mode of [1, 5, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1047, 1049, 2004]) {
+    const prefix = `\x1b[?${mode}`;
+    vt.process(Buffer.from(`${prefix}h${prefix}$p${prefix}l${prefix}$p`));
+    expect(replies.splice(0)).toEqual([`${prefix};1$y`, `${prefix};2$y`]);
+  }
+});
+
+it("drops invalid colour and OSC queries, resumes after cancellation and honors ST", () => {
+  const replies: string[] = [];
+  const vt = new TerminalEmulator({
+    interactive: true,
+    receiveEncoding: "utf-8",
+    background: "#0acDEF",
+    onReply: (reply) => replies.push(reply),
+  });
+  const write = (text: string) => vt.process(Buffer.from(text));
+  expect(write("\x1b]11;?\x18\x1b]11;?\x1b[0m\x1b]11;?x\x07\x1b]10;?\x07")).toBe("\x1b[0m");
+  expect(replies).toEqual([]);
+  expect(write("\x9d11;?\x9c")).toBe("");
+  expect(replies).toEqual(["\x1b]11;rgb:0a0a/cdcd/efef\x1b\\"]);
+});
+
+it("never promotes unsupported colour subparameters to unrelated attributes", () => {
+  const vt = interactive();
+  const write = (text: string) => vt.process(Buffer.from(text));
+  expect(write("\x1b[38:2::1:2:256m\x1b[4:6m\x1b[5:9m")).toBe("");
+  write("\x1b[2;38:5:7;48:2::10:11:12;4:3mX\x1b[0;58;3;8mY");
+  expect(vt.ansiRepaint()).toContain("\x1b[0;2;4;38;5;7;48;2;10;11;12mX\x1b[0;8mY");
+});
+
+it("queries the keyboard after a stack pop and after a reset", () => {
+  const replies: string[] = [];
+  const vt = interactive((response) => replies.push(response));
+  vt.process(Buffer.from("\x1b[>3u\x1b[>5u\x1b[?u\x1b[<u\x1b[?u\x1bc\x1b[?u"));
+  expect(replies).toEqual(["\x1b[?5u", "\x1b[?3u", "\x1b[?0u"]);
 });

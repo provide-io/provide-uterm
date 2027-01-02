@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -241,5 +242,36 @@ func TestAttachFirstByteWriteError(t *testing.T) {
 	go func() { _, _ = io.WriteString(peer, "x") }()
 	if err = attachTerminal(t.Context(), c, r, r, io.Discard); err == nil {
 		t.Fatal("read-only output accepted")
+	}
+}
+
+// Exercise package initialization, before cobra has seen the attach command.
+// A pipe cannot reproduce a library querying the foreground terminal.
+func TestAttachNoStartupQueries(t *testing.T) {
+	const child = "UTERM_TEST_ATTACH_PTY"
+	if os.Getenv(child) == "1" {
+		_, err := os.Stdout.WriteString("started\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "-test.run=^"+t.Name()+"$") //nolint:gosec // run this test with a controlling terminal
+	cmd.Env = append(os.Environ(), child+"=1", "TERM=xterm-256color", "NO_COLOR=", "CI=")
+	master, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = master.Close() }()
+	var out bytes.Buffer
+	_, _ = io.Copy(&out, master) // slave close reports EIO on Linux
+	if err := cmd.Wait(); err != nil || !bytes.Contains(out.Bytes(), []byte("started")) || bytes.Contains(out.Bytes(), []byte("\x1b]11;?")) || bytes.Contains(out.Bytes(), []byte("\x1b[6n")) {
+		t.Fatalf("startup on a silent terminal returned %v, output %q", err, out.String())
 	}
 }

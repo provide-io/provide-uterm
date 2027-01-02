@@ -12,6 +12,7 @@ enum State {
     Text,
     Escape,
     String(bool),
+    OscEscape,
     Csi(String),
     Discard,
 }
@@ -23,6 +24,8 @@ pub(super) struct Protocol {
     keys: Keys,
     modify: u8,
     focus: bool,
+    pub(super) colors: [Option<[u8; 3]>; 2],
+    osc: String,
 }
 
 #[derive(Default)]
@@ -80,6 +83,21 @@ impl Protocol {
         }
     }
 
+    fn finish_osc(&self, replies: &mut String) {
+        let slot = match self.osc.as_str() {
+            "10;?" => 0,
+            "11;?" => 1,
+            _ => return,
+        };
+        if let Some([r, g, b]) = self.colors[slot] {
+            let _ = write!(
+                replies,
+                "\x1b]{};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x1b\\",
+                slot + 10
+            );
+        }
+    }
+
     fn report(term: &TerminalEmulator, query: &str, replies: &mut String) {
         match query {
             "c" | "0c" => replies.push_str("\x1b[?1;0c"),
@@ -126,6 +144,47 @@ impl Protocol {
             } {
                 self.modify = level;
                 let _ = write!(out, "\x1b[>4;{level}m");
+            }
+            return;
+        }
+        if seq == "?u" {
+            let _ = write!(answers, "\x1b[?{}u", self.keys.flags);
+            return;
+        }
+        if let Some(num) = seq
+            .strip_prefix('?')
+            .and_then(|s| s.strip_suffix("$p"))
+            .and_then(|s| s.parse::<u16>().ok())
+        {
+            let status = match num {
+                1004 => {
+                    if self.focus {
+                        1
+                    } else {
+                        2
+                    }
+                }
+                1 | 5 | 6 | 7 | 25 | 47 | 1000 | 1002 | 1003 | 1005 | 1006 | 1015 | 1047 | 1049
+                | 2004 => {
+                    if term.screen.has_mode(i64::from(num) << 5) {
+                        1
+                    } else {
+                        2
+                    }
+                }
+                _ => 0,
+            };
+            let _ = write!(answers, "\x1b[?{num};{status}$y");
+            return;
+        }
+        if op == "m"
+            && args
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b';' | b':'))
+        {
+            if let Some(normalized) = normalized_sgr(args) {
+                term.feed(&format!("\x1b[{normalized}m"));
+                let _ = write!(out, "\x1b[{args}m");
             }
             return;
         }
@@ -202,6 +261,18 @@ impl Protocol {
         let mut answers = String::new();
         let mut plain = String::new();
         for c in text.chars() {
+            if matches!(self.state, State::OscEscape) {
+                self.state = State::Escape;
+                if c == '\\' {
+                    self.finish_osc(&mut answers);
+                    self.state = State::Text;
+                    continue;
+                }
+            }
+            if matches!(self.state, State::String(true)) && c == '\x1b' {
+                self.state = State::OscEscape;
+                continue;
+            }
             if matches!(c, '\x18' | '\x1a' | '\x1b') {
                 if !plain.is_empty() {
                     term.feed(&plain);
@@ -222,11 +293,17 @@ impl Protocol {
                 }
                 State::Escape => match c {
                     '[' => State::Csi(String::new()),
-                    '_' | 'P' | '^' | 'X' | ']' => State::String(c == ']'),
+                    '_' | 'P' | '^' | 'X' | ']' => {
+                        self.osc.clear();
+                        State::String(c == ']')
+                    }
                     '\\' | 'Z' => State::Text,
                     _ => {
                         if c == 'c' {
-                            *self = Self::default();
+                            *self = Self {
+                                colors: self.colors,
+                                ..Self::default()
+                            };
                         }
                         plain.push('\x1b');
                         plain.push(c);
@@ -235,8 +312,12 @@ impl Protocol {
                 },
                 State::String(osc) => {
                     if osc && c == '\x07' {
+                        self.finish_osc(&mut answers);
                         State::Text
                     } else {
+                        if osc && self.osc.len() < 5 {
+                            self.osc.push(c);
+                        }
                         State::String(osc)
                     }
                 }
@@ -259,4 +340,47 @@ impl Protocol {
         }
         (out, answers)
     }
+}
+
+// Parse subparameters atomically so palette and RGB operands never become flags.
+fn normalized_sgr(args: &str) -> Option<String> {
+    let mut result = Vec::new();
+    let mut parts = args.split(';');
+    while let Some(group) = parts.next() {
+        let sub: Vec<_> = group.split(':').collect();
+        match sub.as_slice() {
+            ["4", "0"] => result.push("24"),
+            ["4", "1" | "2" | "3" | "4" | "5"] => result.push("4"),
+            [op @ ("38" | "48"), "5", idx] => result.extend([*op, "5", *idx]),
+            [op @ ("38" | "48"), "2", r, g, b] | [op @ ("38" | "48"), "2", "", r, g, b] => {
+                result.extend([*op, "2", *r, *g, *b])
+            }
+            [op @ ("38" | "48")] => {
+                let kind = parts.next()?;
+                let count = match kind {
+                    "2" => 3,
+                    "5" => 1,
+                    _ => return None,
+                };
+                result.extend([*op, kind]);
+                for _ in 0..count {
+                    result.push(parts.next()?);
+                }
+            }
+            ["58"] => {
+                let count = match parts.next()? {
+                    "5" => 1,
+                    "2" => 3,
+                    _ => return None,
+                };
+                for _ in 0..count {
+                    parts.next()?;
+                }
+            }
+            ["59"] => {}
+            [value] => result.push(*value),
+            _ => {}
+        }
+    }
+    (!result.is_empty()).then(|| result.join(";"))
 }

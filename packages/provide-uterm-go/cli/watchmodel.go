@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 )
@@ -78,7 +78,7 @@ func (m watchModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch t := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = t.Width, t.Height
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(t)
 	case connStateMsg:
 		m.connected, m.endedBecause = t.connected, t.why
@@ -90,7 +90,7 @@ func (m watchModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // handleKey processes a keypress. Bindings mirror the Textual app: q quit,
 // l layout, f method filter, plus arrow/enter/esc navigation.
-func (m watchModel) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m watchModel) handleKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch k.String() {
 	case "q", "ctrl+c":
 		m.quitting = true

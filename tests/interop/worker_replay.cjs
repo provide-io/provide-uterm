@@ -20,7 +20,9 @@ async function render(data) {
       for (let x = 0; x < 80; ++x) {
         const cell = row.getCell(x);
         if (!cell.getChars().trim() && cell.isBgDefault()) continue;
-        colors.push([x,y,cell.getFgColorMode(),cell.getFgColor(),cell.getBgColorMode(),cell.getBgColor(),cell.isBold()]);
+        colors.push([x,y,cell.getFgColorMode(),cell.getFgColor(),cell.getBgColorMode(),cell.getBgColor(),cell.isBold(),
+          cell.isDim(),cell.isInvisible(),cell.isItalic(),cell.isUnderline(),cell.isBlink(),
+          cell.isInverse(),cell.isStrikethrough()]);
       }
     }
     const modes = term.modes;

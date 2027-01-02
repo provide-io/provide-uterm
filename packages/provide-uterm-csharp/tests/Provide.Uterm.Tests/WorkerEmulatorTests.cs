@@ -187,6 +187,78 @@ public sealed class WorkerEmulatorTests
     }
 
     [Theory]
+    [InlineData("123456")]
+    [InlineData("#12345")]
+    [InlineData("#1234567")]
+    [InlineData("#zaabcd")]
+    [InlineData("#00000\n")]
+    [InlineData("")]
+    public void Invalid_worker_colours_are_refused(string color)
+    {
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("test", "test", ["app"], foreground: color));
+        Assert.Throws<ArgumentException>(() => new PersistentWorker("test", "test", ["app"], background: color));
+    }
+
+    [Fact]
+    public void Configured_worker_reports_palette_once_and_never_forwards_queries()
+    {
+        const string input = "\x1b]10;?\a\x1b]11;?\x1b\\";
+        for (var split = 0; split <= input.Length; split++)
+        {
+            var terminal = new TerminalEmulator(workerMode: true, foreground: "#Aa0102", background: "#ffeE12");
+            var replies = new StringBuilder();
+            terminal.Screen.WriteProcessInput = data => replies.Append(data);
+            Assert.Empty(terminal.ProcessWorker(input[..split]));
+            Assert.Empty(terminal.ProcessWorker(input[split..]));
+            Assert.Equal("\x1b]10;rgb:aaaa/0101/0202\x1b\\\x1b]11;rgb:ffff/eeee/1212\x1b\\", replies.ToString());
+        }
+    }
+
+    [Fact]
+    public void Incomplete_colour_operands_never_become_style_flags()
+    {
+        var terminal = Create();
+        foreach (var code in new[] { "38:2:1:2", "4:9", "38:2::9:9:256", "58:5:999", "58:5:", "37:8" })
+            Assert.Empty(terminal.ProcessWorker($"\x1b[{code}m"));
+        terminal.ProcessWorker("\x1b[58;2;5;9mX");
+        Assert.DoesNotContain("\x1b[0;5", terminal.AnsiScreen());
+        Assert.DoesNotContain("\x1b[0;9", terminal.AnsiScreen());
+        var link = Corpus().GetProperty("styles").EnumerateArray().Select(row => row.GetProperty("input").GetString()!)
+            .Single(value => value.StartsWith("\x1b]8;", StringComparison.Ordinal));
+        Assert.Equal("X", terminal.ProcessWorker(link));
+    }
+
+    [Fact]
+    public void Worker_pen_keeps_hidden_and_dim_until_their_own_reset()
+    {
+        var terminal = Create();
+        terminal.ProcessWorker("\x1b[1;2;8mA\x1b[22mB\x1b[28mC\x1b[2;8m");
+        Assert.Equal("ABC", terminal.GetSnapshot().Screen.TrimEnd());
+        Assert.Contains("\x1b[0;1;2;8mA\x1b[0;8mB\x1b[0mC", terminal.AnsiScreen());
+        Assert.Contains("\x1b[0;2;8m", terminal.AnsiScreen());
+    }
+
+    [Fact]
+    public void Mode_queries_reflect_keyboard_stack_and_worker_modes_only()
+    {
+        var terminal = Create();
+        var replies = new StringBuilder();
+        terminal.Screen.WriteProcessInput = data => replies.Append(data);
+        terminal.ProcessWorker("\x1b[>3u\x1b[?u\x1b[>4u\x1b[?u\x1b[<u\x1b[?u");
+        Assert.Equal("\x1b[?3u\x1b[?4u\x1b[?3u", replies.ToString());
+        replies.Clear();
+        foreach (var mode in new[] { 1, 5, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1047, 1049, 2004 })
+        {
+            var prefix = $"\x1b[?{mode}";
+            terminal.ProcessWorker(prefix + "h" + prefix + "$p" + prefix + "l" + prefix + "$p");
+            Assert.Equal(prefix + ";1$y" + prefix + ";2$y", replies.ToString());
+            replies.Clear();
+        }
+        terminal.ProcessWorker("\x1b[?2026h\x1b[?2026$p\x1b[?abc$p");
+        Assert.Equal("\x1b[?2026;0$y", replies.ToString());
+    }
+
+    [Theory]
     [MemberData(nameof(Cases))]
     public void Every_boundary(string family, string name, int index)
     {
@@ -207,6 +279,15 @@ public sealed class WorkerEmulatorTests
                     Assert.Equal(row.GetProperty("text").GetString(), snapshot.Screen.TrimEnd());
                     Assert.Equal(row.GetProperty("x").GetInt32(), snapshot.Cursor.X);
                     Assert.Equal(row.GetProperty("y").GetInt32(), snapshot.Cursor.Y);
+                    break;
+                case "styles":
+                    Assert.Equal("X", snapshot.Screen.TrimEnd());
+                    var before = terminal.AnsiScreen().Split('X')[0];
+                    var style = before.EndsWith('m') ? before[(before.LastIndexOf('[') + 1)..^1] : "";
+                    foreach (var value in row.GetProperty("expected").EnumerateArray())
+                        Assert.Contains($";{value.GetString()};", $";{style};");
+                    foreach (var value in row.GetProperty("absent").EnumerateArray())
+                        Assert.DoesNotContain($";{value.GetString()};", $";{style};");
                     break;
                 case "queries":
                     Assert.Equal(row.GetProperty("reply").GetString(), replies.ToString());

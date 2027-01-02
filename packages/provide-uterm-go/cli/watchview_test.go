@@ -29,7 +29,11 @@ func TestWatchViewGolden(t *testing.T) {
 		{reqID: "2", method: "POST", url: "/api/data"},
 	}
 
-	got := m.View()
+	view := m.View()
+	if !view.AltScreen {
+		t.Fatal("watch lost its alternate screen")
+	}
+	got := view.Content
 	want := strings.Join([]string{
 		"uterm watch — tunXYZ",
 		"  Method  URL                                      Status Dur      Size    ",
@@ -54,7 +58,7 @@ func TestWatchViewGolden(t *testing.T) {
 func TestWatchViewEmpty(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.Ascii)
 	m := newWatchModel("t", "horizontal")
-	v := m.View()
+	v := m.View().Content
 	if !strings.Contains(v, "(no requests)") || !strings.Contains(v, "Disconnected") {
 		t.Errorf("empty view:\n%s", v)
 	}
@@ -63,7 +67,7 @@ func TestWatchViewEmpty(t *testing.T) {
 func TestWatchViewQuitting(t *testing.T) {
 	m := newWatchModel("t", "horizontal")
 	m.quitting = true
-	if m.View() != "" {
+	if m.View().Content != "" {
 		t.Error("quitting view should be empty")
 	}
 }
@@ -94,7 +98,7 @@ func TestWatchViewBeside(t *testing.T) {
 	m.handleFrame(map[string]any{"type": "http_req", "id": "1", "method": "GET", "url": "/" + strings.Repeat("long", 20)})
 	for _, width := range []int{120, 80, 20} {
 		m.width, m.height = width, 8
-		lines := strings.Split(m.View(), "\n")
+		lines := strings.Split(m.View().Content, "\n")
 		if len(lines) > m.height {
 			t.Errorf("%d lines in a window of %d", len(lines), m.height)
 		}
@@ -113,11 +117,11 @@ func TestWatchViewModal(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.Ascii)
 	m := newWatchModel("t", "modal")
 	m.handleFrame(map[string]any{"type": "http_req", "id": "1", "method": "GET", "url": "/x"})
-	if v := m.View(); !strings.Contains(v, "> GET     /x") || strings.Contains(v, "GET /x") {
+	if v := m.View().Content; !strings.Contains(v, "> GET     /x") || strings.Contains(v, "GET /x") {
 		t.Errorf("closed:\n%s", v)
 	}
 	m.showDetail = true
-	if v := m.View(); !strings.Contains(v, "GET /x") {
+	if v := m.View().Content; !strings.Contains(v, "GET /x") {
 		t.Errorf("open:\n%s", v)
 	}
 }

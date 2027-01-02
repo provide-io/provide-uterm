@@ -46,6 +46,10 @@ pub struct WorkerOptions {
     pub cols: u16,
     /// Initial height.
     pub rows: u16,
+    /// Optional RGB foreground for OSC 10 queries.
+    pub foreground: Option<[u8; 3]>,
+    /// Optional RGB background for OSC 11 queries.
+    pub background: Option<[u8; 3]>,
     /// Absolute child directory.
     pub cwd: Option<PathBuf>,
     /// Child environment overrides.
@@ -311,6 +315,8 @@ impl WorkerOptions {
             token: None,
             cols: 80,
             rows: 24,
+            foreground: None,
+            background: None,
             cwd: None,
             env: std::collections::BTreeMap::new(),
             remote_filter: None,
@@ -431,7 +437,8 @@ impl WorkerOptions {
             .as_ref()
             .map(|_| TerminalEmulator::new(size.clone()))
             .transpose()?;
-        let terminal = TerminalEmulator::new(size)?;
+        let mut terminal = TerminalEmulator::new(size)?;
+        terminal.worker_colors(self.foreground, self.background);
         let (input, mut incoming) = mpsc::channel::<Vec<u8>>(16);
         let pty = Arc::new(SpawnedPty::spawn_at(
             &self.command,

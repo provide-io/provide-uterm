@@ -17,6 +17,8 @@ export interface Char {
   fg: string;
   bg: string;
   bold: boolean;
+  dim?: boolean;
+  hidden?: boolean;
   italics: boolean;
   underscore: boolean;
   reverse: boolean;
@@ -46,6 +48,8 @@ export function isDefaultChar(char: Char): boolean {
     char.fg === "default" &&
     char.bg === "default" &&
     !char.bold &&
+    !char.dim &&
+    !char.hidden &&
     !char.italics &&
     !char.underscore &&
     !char.reverse &&

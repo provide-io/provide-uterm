@@ -8,7 +8,8 @@ import { Screen, Stream } from "../vt/index.ts";
 import { applyRendition } from "../vt/rendition.ts";
 
 const ALT = new Set([47, 1047, 1049]);
-const REPLAY = new Set([1, 9, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 2004]);
+const QUERY_MODES = new Set([1, 5, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004]);
+const REPLAY = new Set([...QUERY_MODES, 9, 1016]);
 const HOME = "\x1b[0m\x1b[?6l\x1b[r\x1b[4l\x1b[?7h\x1b[2J\x1b[H";
 
 /** A worker preserves the original page across full-screen programs and
@@ -45,6 +46,19 @@ export class RepaintScreen extends Screen {
       this.#flags = set[2] === "2" ? flags | value : set[2] === "3" ? flags & ~value : value;
     } else return "";
     return this.#keyboardMode();
+  }
+  get flags() {
+    return this.#flags ?? 0;
+  }
+
+  /** DECRQM 1 = set, 2 = reset, 0 = unknown. */
+  modeStatus(mode: number) {
+    if (mode === 6) return this.originMode ? 1 : 2;
+    if (mode === 7) return this.autowrap ? 1 : 2;
+    if (mode === 25) return this.cursor.hidden ? 2 : 1;
+    if (ALT.has(mode)) return this.#alternate.has(mode) ? 1 : 2;
+    if (QUERY_MODES.has(mode)) return this.#private.has(mode) ? 1 : 2;
+    return 0;
   }
   #keyboardMode() {
     return this.#flags === undefined ? "" : `\x1b[=${this.#flags}u`;

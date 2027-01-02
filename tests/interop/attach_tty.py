@@ -19,7 +19,7 @@ from pathlib import Path
 from worker import PROGRAM, launch
 
 
-async def read_until(fd: int, expected: bytes) -> None:
+async def read_until(fd: int, expected: bytes) -> bytes:
     output = bytearray()
     while expected not in output:
         try:
@@ -29,6 +29,7 @@ async def read_until(fd: int, expected: bytes) -> None:
             continue
         assert block and len(output) < 65536
         output.extend(block)
+    return bytes(output)
 
 
 async def check_size(fd: int, expected: bytes) -> None:
@@ -50,9 +51,22 @@ async def attach(cli: list[str], path: Path) -> None:
         os.set_blocking(master, False)
         termios.tcsetwinsize(slave, (31, 109))
         original = termios.tcgetattr(slave)
-        viewer = await asyncio.create_subprocess_exec(*cli, "attach", "--socket", str(path), stdin=slave, stdout=slave)
+        viewer = await asyncio.create_subprocess_exec(
+            *cli,
+            "attach",
+            "--socket",
+            str(path),
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env={**os.environ, "TERM": "xterm-256color"},
+        )
         try:
-            await read_until(master, b"READY")
+            # No emulator responds to terminal probes on this PTY.
+            async with asyncio.timeout(3):
+                first = await read_until(master, b"READY")
+            for query in (b"\x1b]10;?", b"\x1b]11;?", b"\x1b[6n", b"\x1b[c", b"\x1b[?u"):
+                assert query not in first, query
             await check_size(master, b"GRID 109x31")
             termios.tcsetwinsize(slave, (29, 103))
             viewer.send_signal(signal.SIGWINCH)

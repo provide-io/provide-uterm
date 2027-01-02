@@ -293,6 +293,15 @@ async def test_worker_emulator_corpus() -> None:
                         )
                     elif group == "queries":
                         ok = b"".join(call.args[0] for call in pty.write.await_args_list) == row["reply"].encode()
+                    elif group == "styles":
+                        for screen in screens:
+                            assert screen.get_snapshot()["screen"].rstrip() == "X"
+                            before = screen.ansi_screen().split("X")[0]
+                            codes = ";" + before.rsplit("\x1b[", 1)[-1].removesuffix("m") + ";"
+                            for key, wanted in (("expected", True), ("absent", False)):
+                                for code in row[key]:
+                                    assert (f";{code};" in codes) == wanted, (row, codes)
+                        ok = True
                     else:
                         mode = row["set"].replace(">1u", "=1u")
                         ok = all(mode.removeprefix("\x1b[") in worker._paint(screen) for screen in screens)
@@ -329,3 +338,22 @@ def test_worker_bounds_strings_and_terminates_queries() -> None:
     term.consume("\x1b[38;5;131;48;5;10mX\x1b[38;2;175;95;95mY")
     paint = term.ansi_screen()
     assert "38;5;131" in paint and "38;2;175;95;95" in paint
+
+
+def test_worker_capabilities_follow_settings_and_modes() -> None:
+    from provide.uterm._worker_terminal import WorkerTerminal
+
+    for invalid in ("", "#fff", "123456", "#ff00gg", "#ff0000\n"):
+        with pytest.raises(ValueError, match="RRGGBB"):
+            WorkerTerminal(80, 24, background=invalid)
+    request = "\x1b]10;?\x07\x1b]11;?\x1b\\\x1b[?u\x1b[?1004$p\x1b[?25$p"
+    for split in range(len(request) + 1):
+        terminal = WorkerTerminal(80, 24, foreground="#123456", background="#Ab00Ff")
+        terminal.consume("\x1b[>3u\x1b[?1004h\x1b[?25l")
+        a, b = terminal.consume(request[:split])
+        c, d = terminal.consume(request[split:])
+        assert a + c == b""
+        assert (
+            b + d
+            == b"\x1b]10;rgb:1212/3434/5656\x1b\\\x1b]11;rgb:abab/0000/ffff\x1b\\\x1b[?3u\x1b[?1004;1$y\x1b[?25;2$y"
+        )

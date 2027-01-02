@@ -47,6 +47,16 @@ public sealed class WorkerCommandsTests
         Assert.Contains("--token-file requires --server", token.Error);
     }
 
+    [Theory]
+    [InlineData("--foreground")]
+    [InlineData("--background")]
+    public async Task Worker_rejects_non_rgb_palette_settings_before_spawn(string option)
+    {
+        var (status, error) = await Run("worker", "--id", "w", "--socket", "unused", option, "blue", "--", "unused");
+        Assert.Equal(1, status);
+        Assert.Contains("#RRGGBB", error);
+    }
+
     [Fact]
     public async Task Worker_reads_only_one_printable_token_before_validating_the_child_directory()
     {
@@ -163,7 +173,10 @@ public sealed class WorkerCommandsTests
             {
                 string[] size = explicitSize ? ["--cols", "101", "--rows", "31"] : [];
                 var attach = Run(["attach", "--socket", path, .. size]);
-                await terminal.UntilShownAsync("READY");
+                // OwnTerminal only records bytes and never answers capability queries.
+                await terminal.UntilShownAsync("READY").WaitAsync(TimeSpan.FromSeconds(3), ct);
+                Assert.DoesNotContain("\x1b]11;?", terminal.Shown);
+                Assert.DoesNotContain("\x1b[6n", terminal.Shown);
                 while (worker.Snapshot() is var screen && (screen.Cols != cols || screen.Rows != rows))
                     await Task.Delay(5, ct);
 

@@ -104,6 +104,7 @@ func colorSGR(color string, isFG bool) []int {
 type Style struct {
 	FG, BG        string
 	Bold          bool
+	Dim, Hidden   bool
 	Underscore    bool
 	Reverse       bool
 	Blink         bool
@@ -122,11 +123,14 @@ var DefaultStyle = Style{FG: "default", BG: "default"}
 // an attribute kept it, and a background bled along the row). Reverse video
 // is SGR 7: swapping the colours instead is no change at all when both are the
 // default, and the reversed cell vanished. The attributes go in the order the
-// pen's do (1, 3, 4, 5, 7, 9).
+// pen's do (1, 2, 3, 4, 5, 7, 8, 9).
 func StyleToSGR(s Style) string {
 	codes := []int{0}
 	if s.Bold {
 		codes = append(codes, 1)
+	}
+	if s.Dim {
+		codes = append(codes, 2)
 	}
 	if s.Italics {
 		codes = append(codes, 3)
@@ -139,6 +143,9 @@ func StyleToSGR(s Style) string {
 	}
 	if s.Reverse {
 		codes = append(codes, 7)
+	}
+	if s.Hidden {
+		codes = append(codes, 8)
 	}
 	if s.Strikethrough {
 		codes = append(codes, 9)
@@ -170,7 +177,7 @@ func CellStyle(cell vt.Char) Style {
 		bg = "default"
 	}
 	return Style{
-		FG: fg, BG: bg, Bold: cell.Bold, Underscore: cell.Underscore, Reverse: cell.Reverse, Blink: cell.Blink,
+		FG: fg, BG: bg, Bold: cell.Bold, Dim: cell.Dim, Hidden: cell.Hidden, Underscore: cell.Underscore, Reverse: cell.Reverse, Blink: cell.Blink,
 		Italics: cell.Italics, Strikethrough: cell.Strikethrough,
 	}
 }

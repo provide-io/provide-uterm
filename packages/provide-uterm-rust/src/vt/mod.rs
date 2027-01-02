@@ -73,9 +73,10 @@ pub struct Char {
     pub bg: Cow<'static, str>,
     /// Bold.
     pub bold: bool,
-    /// Never set by SGR handling, because pyte has no dim attribute; present
-    /// for API completeness.
+    /// Worker faint intensity.
     pub dim: bool,
+    /// SGR 8 conceals glyphs without removing their text.
+    pub concealed: bool,
     /// Italics.
     pub italics: bool,
     /// Underscore.
@@ -97,6 +98,7 @@ impl Default for Char {
             bg: Cow::Borrowed("default"),
             bold: false,
             dim: false,
+            concealed: false,
             italics: false,
             underscore: false,
             strikethrough: false,

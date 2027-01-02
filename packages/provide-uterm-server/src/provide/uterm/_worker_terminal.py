@@ -6,42 +6,105 @@
 
 from __future__ import annotations
 
+import re
+from typing import NamedTuple
+
 from provide.uterm.emulator import BoundedStream, TerminalEmulator, _TolerantScreen
 
 _ESC = "\x1b"
 _CSI = _ESC + "["
 
 
+class _Cell(NamedTuple):
+    data: str
+    fg: str
+    bg: str
+    bold: bool
+    italics: bool
+    underscore: bool
+    strikethrough: bool
+    reverse: bool
+    blink: bool
+    dim: bool = False
+    concealed: bool = False
+
+
+def _sgr(args: str) -> str | None:
+    parts = iter(args.split(";"))
+    out = []
+    for group in parts:
+        match group.split(":"):
+            case ["4", "0"]:
+                out.append("24")
+            case ["4", "1" | "2" | "3" | "4" | "5"]:
+                out.append("4")
+            case ["38" | "48" as op, "5", index]:
+                out.extend([op, "5", index])
+            case ["38" | "48" as op, "2", r, g, b] | ["38" | "48" as op, "2", "", r, g, b]:
+                out.extend([op, "2", r, g, b])
+            case ["38" | "48" as op]:
+                kind = next(parts, "")
+                n = {"5": 1, "2": 3}.get(kind)
+                if not n:
+                    return None
+                out.extend([op, kind])
+                for _ in range(n):
+                    value = next(parts, None)
+                    if value is None:
+                        return None
+                    out.append(value)
+            case ["58"]:
+                n = {"5": 1, "2": 3}.get(next(parts, ""))
+                if not n:
+                    return None
+                for _ in range(n):
+                    next(parts, None)
+            case [value] if value != "59":
+                out.append(value)
+    return ";".join(out) if out else None
+
+
 class _IndexedScreen(_TolerantScreen):
-    """Keep the palette address separate from a literal RGB triple."""
+    """Extend pyte's cell only for worker output."""
 
     def select_graphic_rendition(self, *attrs: int) -> None:
-        start = i = 0
-        while i + 1 < len(attrs):
-            if attrs[i] not in (38, 48):
-                i += 1
-                continue
-            if attrs[i + 1] == 2:
-                i += 5
-                continue
-            if attrs[i + 1] != 5 or i + 2 >= len(attrs):
-                i += 2
-                continue
-            if start < i:
-                super().select_graphic_rendition(*attrs[start:i])
-            if 0 <= attrs[i + 2] <= 255:
-                key = "fg" if attrs[i] == 38 else "bg"
-                self.cursor.attrs = self.cursor.attrs._replace(**{key: f"@{attrs[i + 2]}"})
-            start = i = i + 3
-        if start < len(attrs) or not attrs:
-            super().select_graphic_rendition(*attrs[start:])
+        parts = iter(attrs or (0,))
+        for code in parts:
+            if code in (38, 48):
+                kind = next(parts, None)
+                if kind == 5:
+                    index = next(parts, -1)
+                    if 0 <= index <= 255:
+                        key = "fg" if code == 38 else "bg"
+                        self.cursor.attrs = self.cursor.attrs._replace(**{key: f"@{index}"})
+                elif kind == 2:
+                    rgb = [next(parts, -1) for _ in range(3)]
+                    if all(0 <= c <= 255 for c in rgb):
+                        super().select_graphic_rendition(code, kind, *rgb)
+            elif code in (2, 8, 22, 28):
+                cell = _Cell(**self.cursor.attrs._asdict())
+                if code in (2, 22):
+                    cell = cell._replace(dim=code == 2, bold=code != 22 and cell.bold)
+                else:
+                    cell = cell._replace(concealed=code == 8)
+                self.cursor.attrs = cell
+            else:
+                super().select_graphic_rendition(code)
 
 
 class WorkerTerminal(TerminalEmulator):
     """Parse on both views, but deliver only the local view's replies."""
 
-    def __init__(self, cols: int, rows: int) -> None:
+    def __init__(self, cols: int, rows: int, *, foreground: str | None = None, background: str | None = None) -> None:
         super().__init__(cols, rows, receive_encoding="utf-8")
+        self._colors = {}
+        for op, color in (("10", foreground), ("11", background)):
+            if color is None:
+                continue
+            if not isinstance(color, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+                raise ValueError("expected #RRGGBB")
+            rgb = "/".join(color[i : i + 2].lower() * 2 for i in (1, 3, 5))
+            self._colors[f"{op};?"] = f"{_ESC}]{op};rgb:{rgb}{_ESC}\\"
         self._primary: tuple[_TolerantScreen, BoundedStream] | None = None
         self._new_screen()
         self._state = ""
@@ -92,7 +155,21 @@ class WorkerTerminal(TerminalEmulator):
                     self._primary = None
 
     def _csi(self, args: str, op: str, replies: list[str]) -> str:
-        if op == "c" and args in ("", "0"):
+        if op == "u" and args == "?":
+            replies.append(f"{_CSI}?{self._keys}u")
+        elif op == "p" and re.fullmatch(r"\?[0-9]{1,5}\$", args):
+            mode = int(args[1:-1])
+            status = 0
+            if mode in (1, 5, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1047, 1049, 2004):
+                enabled = self._focus if mode == 1004 else (mode << 5) in self._screen.mode
+                status = 1 if enabled else 2
+            replies.append(f"{_CSI}?{mode};{status}$y")
+        elif op == "m" and all(ch in "0123456789:;" for ch in args):
+            normalized = _sgr(args)
+            if normalized is not None:
+                super().process((_CSI + normalized + "m").encode())
+                return _CSI + args + "m"
+        elif op == "c" and args in ("", "0"):
             replies.append(_CSI + "?1;0c")
         elif op == "n" and args == "5":
             replies.append(_CSI + "0n")
@@ -132,7 +209,14 @@ class WorkerTerminal(TerminalEmulator):
                 plain.clear()
 
         for ch in text:
-            if ch in "\x18\x1a\x1b":
+            if self._state == "osc_escape":
+                self._state = "escape"
+                if ch == "\\":
+                    replies.append(self._colors.get(self._params, ""))
+                self._params = ""
+            if self._state == "]" and ch == _ESC:
+                self._state = "osc_escape"
+            elif ch in "\x18\x1a\x1b":
                 flush()
                 self._state = "escape" if ch == _ESC else ""
                 self._params = ""
@@ -162,6 +246,9 @@ class WorkerTerminal(TerminalEmulator):
                 else:
                     self._state = "discard"
             elif self._state == "]" and ch == "\x07":
-                self._state = ""
+                replies.append(self._colors.get(self._params, ""))
+                self._state = self._params = ""
+            elif self._state == "]" and len(self._params) < 5:
+                self._params += ch
         flush()
         return "".join(output).encode(), "".join(replies).encode()

@@ -61,7 +61,8 @@ public sealed class TerminalEmulator
     /// </remarks>
     private readonly object _gate = new();
 
-    public TerminalEmulator(int cols = 0, int rows = 0, string term = "", ReceiveEncoding encoding = ReceiveEncoding.Cp437, bool workerMode = false)
+    public TerminalEmulator(int cols = 0, int rows = 0, string term = "", ReceiveEncoding encoding = ReceiveEncoding.Cp437, bool workerMode = false,
+        string? foreground = null, string? background = null)
     {
         if (cols <= 0)
         {
@@ -96,7 +97,7 @@ public sealed class TerminalEmulator
         if (workerMode)
         {
             _screen.WorkerMode = true;
-            _protocol = new WorkerProtocol(_screen, _stream);
+            _protocol = new WorkerProtocol(_screen, _stream, foreground, background);
         }
     }
 

@@ -42,6 +42,15 @@ impl Screen {
                     None => {}
                 }
             } else {
+                if self.keep_index {
+                    match attr {
+                        2 => work.dim = true,
+                        22 => work.dim = false,
+                        8 => work.concealed = true,
+                        28 => work.concealed = false,
+                        _ => {}
+                    }
+                }
                 apply_text_attr(work, attr);
             }
         }

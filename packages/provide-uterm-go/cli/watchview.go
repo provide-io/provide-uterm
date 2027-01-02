@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
@@ -50,7 +51,13 @@ func sizeLabel(ex *exchange) string {
 }
 
 // View implements tea.Model.
-func (m watchModel) View() string {
+func (m watchModel) View() tea.View {
+	view := tea.NewView(m.content())
+	view.AltScreen = true
+	return view
+}
+
+func (m watchModel) content() string {
 	if m.quitting {
 		return ""
 	}

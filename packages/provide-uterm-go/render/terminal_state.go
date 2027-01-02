@@ -42,8 +42,8 @@ func PenSGR(attrs vt.Char) string {
 		on   bool
 		code int
 	}{
-		{attrs.Bold, 1}, {attrs.Italics, 3}, {attrs.Underscore, 4},
-		{attrs.Blink, 5}, {attrs.Reverse, 7}, {attrs.Strikethrough, 9},
+		{attrs.Bold, 1}, {attrs.Dim, 2}, {attrs.Italics, 3}, {attrs.Underscore, 4},
+		{attrs.Blink, 5}, {attrs.Reverse, 7}, {attrs.Hidden, 8}, {attrs.Strikethrough, 9},
 	} {
 		if flag.on {
 			codes = append(codes, flag.code)

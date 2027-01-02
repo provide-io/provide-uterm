@@ -266,16 +266,36 @@ late receives a paint of the current state without a replay of queries.
 | Operating status, CSI 5 n | CSI 0 n |
 | Cursor position, CSI 6 n | CSI row ; column R, one-based |
 | Private cursor position, CSI ? 6 n | CSI ? row ; column R |
-| OSC foreground or background queries | No reply. The viewer owns its colour palette. |
-| Secondary attributes, keyboard capability queries and unknown requests | No reply |
+| OSC 10 or 11 followed by ; ? and BEL or ST | Configured foreground or background as OSC 10 or 11 followed by ; rgb:rrrr/gggg/bbbb ST. Silent when unset. |
+| Keyboard flags, CSI ? u | CSI ? flags u |
+| Private mode, CSI ? n $ p | CSI ? n ; status $ y. Status 1 means set, 2 reset and 0 unrecognised. |
+| Terminal version, CSI > 0 q, secondary attributes and other unknown requests | No reply |
 
 Spaces in the table separate fields for readability. Applications that
 require a colour response may time out or choose their own default.
+Set each colour independently at startup, for example
+`uterm worker --id demo --socket "$socket" --foreground '#eeeeee' --background '#192233' -- /bin/sh`.
+The worker expands each byte to a 16-bit channel by repeating the byte.
+These settings describe the host palette to applications. They do not
+recolour a viewer. The worker tracks private modes 1, 5, 6, 7, 25, 47,
+1000, 1002–1006, 1015, 1047, 1049 and 2004. Mode 2026 is unrecognised.
+
 The worker discards APC, DCS, PM and SOS bodies as they arrive. Graphics
 encoded in those strings do not appear in the text snapshot. CAN and SUB
 cancel a partial sequence. ESC starts another escape sequence.
 
 Repaints retain indexed colours so each viewer can apply its own palette.
+Repaints also preserve faint and concealed text. SGR 22 clears bold and
+faint together. SGR 28 clears concealment. The plain `screen` field keeps
+the original characters, including concealed text. Anyone with access to
+that field can read it. Use output filtering for sensitive data.
+
+Underline styles 1 through 5 repaint as a single underline. Style 0
+removes it. Workers consume underline colours and resets without storing
+the colour. They retain the text of OSC 8 links and omit link targets.
+Foreground and background accept indexed and RGB forms with either
+semicolon or colon parameters.
+
 Focus reporting, keyboard flags and modifyOtherKeys survive a late join.
 Keyboard flags in a repaint are absolute. An interactive attachment saves
 the keyboard stack once and pops once on exit. DEC mode restoration depends
@@ -284,7 +304,7 @@ readable prior modifyOtherKeys setting the client returns it to level zero.
 
 Use the same CLI definitions as the worker harness with
 <code>--queries rust</code> to run the four viewer combinations against
-a Rust hub. Use <code>--replay</code> for the Vim and Neovim recordings.
+a Rust hub twice, with colours set and unset. Use <code>--replay</code> for the Vim and Neovim recordings.
 The replay check uses the frontend's xterm.js dependency. Each recording
 starts with an empty configuration and an unnamed buffer containing
 “Shared terminal”. The captures end before editor teardown and contain

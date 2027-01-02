@@ -106,7 +106,7 @@ it.skipIf(process.platform === "win32")(
       child.emit("data", "n\x1b[c\x1b]11;?\x07\x1b[?u");
       await expect
         .poll(() => child.write.mock.calls.map(([bytes]) => String(bytes)).join(""))
-        .toBe("\x1b[2;3R\x1b[?1;0c");
+        .toBe("\x1b[2;3R\x1b[?1;0c\x1b[?0u");
       expect(output.mock.calls.flat().join("")).toBe("public\x1b[2;3H");
       const frame = hub.mock.calls[0]?.[3].getSnapshot();
       expect(frame?.screen).toContain("public");
@@ -136,6 +136,46 @@ it.skipIf(process.platform === "win32")(
       expect(restored).toContain("public!");
       expect(restored).not.toContain("private");
       expect(worker.snapshot().screen).toContain("private!");
+    } finally {
+      child.emit("exit");
+      await worker.done;
+    }
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "rejects bad colours before launching the worker",
+  async ({ onTestFinished }) => {
+    const { options, spawn } = setup(onTestFinished);
+    for (const colour of ["", "#fff", "#123456\x1b", "112233", "#123456\n", "#gg0000"]) {
+      await expect(startWorker({ ...options, foreground: colour })).rejects.toThrow(/colour/);
+      await expect(startWorker({ ...options, background: colour })).rejects.toThrow(/colour/);
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "keeps styles on filtered repaints and answers colour requests once",
+  async ({ onTestFinished }) => {
+    const { options, child } = setup(onTestFinished);
+    const output = vi.fn();
+    const hub = vi.spyOn(hubs, "connectHub").mockReturnValue({ output, close: vi.fn() });
+    const worker = await startWorker({
+      ...options,
+      server: "https://example.test",
+      remoteOutput: (value) => value.replace("private", "public"),
+      foreground: "#0203FE",
+      background: "#00aaFF",
+    });
+    try {
+      child.emit("data", "\x1b[2;8mprivate\x1b[0m\x1b]11;?\x07\x1b]10;?\x1b\\");
+      await expect
+        .poll(() => child.write.mock.calls.map(([bytes]) => String(bytes)).join(""))
+        .toBe("\x1b]11;rgb:0000/aaaa/ffff\x1b\\\x1b]10;rgb:0202/0303/fefe\x1b\\");
+      expect(output.mock.calls.flat().join("")).toBe("\x1b[2;8mpublic\x1b[0m");
+      expect(hub.mock.calls[0]?.[3].getSnapshot()?.ansi_repaint).toContain("\x1b[0;2;8mpublic");
+      expect(worker.snapshot().screen.trim()).toBe("private");
     } finally {
       child.emit("exit");
       await worker.done;

@@ -28,6 +28,17 @@ export function applyRendition(pen: { attrs: Char }, codes: readonly number[], i
       pen.attrs = defaultChar();
       continue;
     }
+    // Interactive workers extend the pyte-compatible cell model.
+    if (indexed) {
+      if (code === 2 || code === 22) pen.attrs.dim = code === 2;
+      if (code === 8 || code === 28) pen.attrs.hidden = code === 8;
+      // A colour operand is never an independent style. Underline
+      // colour is currently consumed without persisting its palette.
+      if (code === 58) {
+        i += codes[i + 1] === 5 ? 2 : codes[i + 1] === 2 ? 4 : 1;
+        continue;
+      }
+    }
     const attribute = TEXT_ATTRIBUTES[code];
     if (attribute !== undefined) {
       (pen.attrs[attribute.field] as boolean) = attribute.value;

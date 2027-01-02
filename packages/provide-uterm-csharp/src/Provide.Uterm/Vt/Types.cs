@@ -13,6 +13,7 @@ public struct Char : IEquatable<Char>
     public string BG { get; set; }
     public bool Bold { get; set; }
     public bool Dim { get; set; }
+    public bool Conceal { get; set; }
     public bool Italics { get; set; }
     public bool Underscore { get; set; }
     public bool Strikethrough { get; set; }
@@ -28,12 +29,12 @@ public struct Char : IEquatable<Char>
 
     public readonly bool Equals(Char other) =>
         Data == other.Data && FG == other.FG && BG == other.BG &&
-        Bold == other.Bold && Dim == other.Dim && Italics == other.Italics &&
+        Bold == other.Bold && Dim == other.Dim && Conceal == other.Conceal && Italics == other.Italics &&
         Underscore == other.Underscore && Strikethrough == other.Strikethrough &&
         Reverse == other.Reverse && Blink == other.Blink;
 
     public override readonly bool Equals(object? obj) => obj is Char c && Equals(c);
-    public override readonly int GetHashCode() => HashCode.Combine(Data, FG, BG, Bold, Underscore, Reverse, Blink);
+    public override readonly int GetHashCode() => HashCode.Combine(Data, FG, BG, Bold, Underscore, Reverse, Blink, HashCode.Combine(Dim, Conceal, Italics, Strikethrough));
     public static bool operator ==(Char a, Char b) => a.Equals(b);
     public static bool operator !=(Char a, Char b) => !a.Equals(b);
 }

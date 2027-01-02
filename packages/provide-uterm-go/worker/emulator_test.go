@@ -25,6 +25,10 @@ func TestWorkerEmulator(t *testing.T) {
 			Name, Input, Text string
 			X, Y              int
 		}
+		Styles []struct {
+			Input            string
+			Expected, Absent []string
+		}
 		Queries []struct{ Input, Reply string }
 		Modes   []struct{ Name, Set, Reset string }
 	}
@@ -44,6 +48,25 @@ func TestWorkerEmulator(t *testing.T) {
 				local, remote := tr.emu.GetSnapshot(), tr.remote.GetSnapshot()
 				if got := strings.TrimSpace(local.Screen); got != c.Text || local.Cursor.X != c.X || local.Cursor.Y != c.Y || strings.TrimSpace(remote.Screen) != strings.ToLower(c.Text) || local.Cursor != remote.Cursor {
 					t.Fatalf("split %d local=%q cursor=%v remote=%q cursor=%v", split, got, local.Cursor, strings.TrimSpace(remote.Screen), remote.Cursor)
+				}
+			}
+		})
+	}
+	for i, c := range corpus.Styles {
+		t.Run(fmt.Sprintf("style/%d", i), func(t *testing.T) {
+			sgr := "\x1b[0"
+			for _, expected := range c.Expected {
+				sgr += ";" + expected
+			}
+			sgr += "mX"
+			for split := 0; split <= len(c.Input); split++ {
+				tr := configuredTerminal(-1, Config{RemoteOutput: func(s string) string { return s }})
+				tr.output([]byte(c.Input[:split]))
+				tr.output([]byte(c.Input[split:]))
+				for _, paint := range []string{string(tr.repaint()), tr.Snapshot()["ansi_repaint"].(string)} {
+					if !strings.Contains(paint, sgr) || strings.TrimSpace(tr.emu.GetSnapshot().Screen) != "X" {
+						t.Fatalf("split %d of %q: missing %q, got %.200q", split, c.Input, sgr, paint)
+					}
 				}
 			}
 		})
@@ -115,7 +138,7 @@ func TestPersistentStreamBoundaries(t *testing.T) {
 	}
 	long := strings.Repeat("1", 1<<16)
 	visible, response = s.consume("\x1b]" + long + "\a\x1b[" + long + "m\x1b_" + long + "\x1b\\\x1b[?1$p\x1b[18t\x1b[>q\x1b[?4m\x1b[>4;3m")
-	if visible != "" || response != "" || s.pending.Len() > 4096 {
+	if visible != "" || response != "\x1b[?1;2$y" || s.pending.Len() > 4096 {
 		t.Fatal("unsupported requests or oversized data leaked")
 	}
 	_, response = s.consume("\x1b[3;9r\x1b[?6h\x1b[2;3H\x1b[6n")
@@ -160,5 +183,63 @@ func TestDetachedQueryOrigin(t *testing.T) {
 	}
 	if got := strings.TrimSpace(tr.Snapshot()["screen"].(string)); got != "hidden" {
 		t.Fatalf("filtered state %q", got)
+	}
+}
+
+func TestWorkerPrivateModeReport(t *testing.T) {
+	screen := newWorkerScreen(80, 24)
+	for _, mode := range []int{1, 5, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1047, 1049, 2004} {
+		for _, change := range []struct {
+			suffix   string
+			reported int
+		}{{"h", 1}, {"l", 2}} {
+			prefix := fmt.Sprintf("\x1b[?%d", mode)
+			visible, got := screen.consume(prefix + change.suffix + prefix + "$p")
+			if visible != prefix+change.suffix || got != fmt.Sprintf("%s;%d$y", prefix, change.reported) {
+				t.Errorf("mode %d%s: got output %q reply %q", mode, change.suffix, visible, got)
+			}
+		}
+	}
+	_, got := screen.consume("\x1b[?99999999999999$p\x1b[>3u\x1b[?u\x1b[<u\x1b[?u")
+	if got != "\x1b[?3u\x1b[?0u" {
+		t.Fatalf("query did not use current keyboard flags: %q", got)
+	}
+}
+
+func TestWorkerColors(t *testing.T) {
+	cfg := Config{ID: "prompt", Argv: []string{"sh"}, Foreground: "#A0b1c2", Background: "#0102ff"}
+	for _, invalid := range []string{"#abc1234", "ffffff", "#gg0000", "#ffffff\n"} {
+		c := cfg
+		c.Background = invalid
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "#RRGGBB") {
+			t.Errorf("accepted invalid colour %q: %v", invalid, err)
+		}
+	}
+	for _, term := range []string{"\a", "\x1b\\"} {
+		input := "\x1b]10;?" + term + "\x1b]11;?" + term
+		for split := 0; split <= len(input); split++ {
+			tr := configuredTerminal(-1, cfg)
+			local, first := tr.emu.consume(input[:split])
+			end, last := tr.emu.consume(input[split:])
+			if local+end != "" || first+last != "\x1b]10;rgb:a0a0/b1b1/c2c2\x1b\\\x1b]11;rgb:0101/0202/ffff\x1b\\" {
+				t.Fatalf("split %d, local %q, reply %q", split, local+end, first+last)
+			}
+		}
+	}
+}
+
+func TestWorkerStylePen(t *testing.T) {
+	s := newWorkerScreen(40, 4)
+	s.consume("\x1b[2;8;4:3;38:2::255:0:2;48:5:8mX")
+	if got := paint(s); strings.Count(got, "\x1b[0;2;4;8;38;2;255;0;2;48;5;8m") < 2 {
+		t.Fatalf("missing cell or current pen: %q", got)
+	}
+	s.consume("\x1b[4:0;22;28mY\x1b[0mZ")
+	if c := s.Screen().At(0, 1); c.Dim || c.Hidden || c.Underscore || c.FG != "ff0002" || c.BG != "index:8" {
+		t.Fatalf("independent reset: %+v", c)
+	}
+	visible, _ := s.consume("\x1b[58:2::1:2:3m\x1b[38:2:1:2:999m\x1b[4:9m\x1b]8;;https://example.invalid/\aX\x1b]8;;\a")
+	if visible != "X" {
+		t.Fatalf("unsupported styles: %q", visible)
 	}
 }

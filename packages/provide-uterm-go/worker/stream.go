@@ -29,11 +29,12 @@ const (
 // complete display controls, never the requests, even on split reads.
 type workerScreen struct {
 	*emulator.TerminalEmulator
-	state         int
-	pending       strings.Builder
-	overflow      bool
-	flags, modify int
-	stack         []int
+	state                  int
+	pending                strings.Builder
+	overflow               bool
+	flags, modify          int
+	foreground, background string
+	stack                  []int
 }
 
 func newWorkerScreen(cols, rows int) *workerScreen {
@@ -55,7 +56,7 @@ func (s *workerScreen) consume(text string) (string, string) {
 	for _, r := range text {
 		if s.state == oscEscape {
 			if r == '\\' {
-				s.finishOSC(&visible)
+				s.finishOSC(&visible, &replies)
 				continue
 			}
 			s.state = escape
@@ -108,7 +109,7 @@ func (s *workerScreen) consume(text string) (string, string) {
 			}
 		case osc:
 			if r == '\a' || r == '\u009c' {
-				s.finishOSC(&visible)
+				s.finishOSC(&visible, &replies)
 			} else {
 				s.appendRune(r)
 			}
@@ -116,7 +117,7 @@ func (s *workerScreen) consume(text string) (string, string) {
 			if r >= 0x40 && r <= 0x7e {
 				s.state = ground
 				if !s.overflow {
-					if r == 'n' {
+					if r == 'n' || r == 'p' {
 						flush()
 					}
 					s.csi(s.pending.String(), r, &visible, &replies)
@@ -144,10 +145,21 @@ func (s *workerScreen) appendRune(r rune) {
 	s.pending.WriteRune(r)
 }
 
-func (s *workerScreen) finishOSC(out *strings.Builder) {
+func (s *workerScreen) finishOSC(out, replies *strings.Builder) {
 	s.state = ground
 	body := s.pending.String()
-	if !s.overflow && !strings.Contains(body, ";?") {
+	if s.overflow {
+		return
+	}
+	switch body {
+	case "10;?":
+		reportColor(replies, 10, s.foreground)
+	case "11;?":
+		reportColor(replies, 11, s.background)
+	default:
+		if strings.HasPrefix(body, "8;") || strings.Contains(body, ";?") {
+			return
+		}
 		out.WriteString("\x1b]" + body + "\x1b\\")
 	}
 }
@@ -173,19 +185,30 @@ func (s *workerScreen) csi(body string, final rune, out, replies *strings.Builde
 			fmt.Fprintf(replies, "\x1b[%s%d;%dR", strings.TrimSuffix(body, "6"), row, min(screen.Columns(), cursor.X+1))
 		}
 		return
-	case 't', 'p', 'x', 'q':
-		// Window reports, mode queries, DECREQTPARM and XTVERSION.
+	case 'p':
+		s.reportMode(body, replies)
+		return
+	case 't', 'x', 'q':
+		// Window reports, DECREQTPARM and XTVERSION.
 		if final != 'q' || !strings.HasSuffix(body, " ") {
 			return
 		}
 	case 'u':
 		if body != "" && strings.ContainsRune("<=>?", rune(body[0])) {
-			if body[0] != '?' && s.keyboard(body) {
+			if body == "?" {
+				fmt.Fprintf(replies, "\x1b[?%du", s.flags)
+			} else if body[0] != '?' && s.keyboard(body) {
 				fmt.Fprintf(out, "\x1b[=%du", s.flags)
 			}
 			return
 		}
 	case 'm':
+		if strings.Contains(body, ":") {
+			body = simpleSGR(body)
+			if body == "" {
+				return
+			}
+		}
 		if strings.HasPrefix(body, "?") {
 			return
 		}
@@ -244,4 +267,68 @@ func (s *workerScreen) keyboard(body string) bool {
 		}
 	}
 	return true
+}
+
+// simpleSGR converts the colon subparameters that our screen can paint
+// to ordinary SGR parameters, ignoring unsupported groups as a unit.
+func simpleSGR(body string) string {
+	var params []string
+	for group := range strings.SplitSeq(body, ";") {
+		fields := strings.Split(group, ":")
+		switch {
+		case len(fields) == 1:
+			params = append(params, group)
+		case fields[0] == "4" && len(fields) == 2:
+			switch fields[1] {
+			case "0":
+				params = append(params, "24")
+			case "1", "2", "3", "4", "5":
+				params = append(params, "4")
+			}
+		case fields[0] == "38" || fields[0] == "48":
+			if len(fields) == 6 && fields[2] == "" && fields[1] == "2" {
+				fields = append(fields[:2], fields[3:]...)
+			}
+			if (len(fields) == 3 && fields[1] == "5" || len(fields) == 5 && fields[1] == "2") && validChannels(fields[2:]) {
+				params = append(params, fields...)
+			}
+		}
+	}
+	return strings.Join(params, ";")
+}
+
+func validChannels(values []string) bool {
+	for _, v := range values {
+		if _, err := strconv.ParseUint(v, 10, 8); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func reportColor(replies *strings.Builder, op int, color string) {
+	if color == "" {
+		return
+	}
+	v := strings.ToLower(color)
+	fmt.Fprintf(replies, "\x1b]%d;rgb:%s%s/%s%s/%s%s\x1b\\", op, v[1:3], v[1:3], v[3:5], v[3:5], v[5:], v[5:])
+}
+
+func (s *workerScreen) reportMode(body string, replies *strings.Builder) {
+	if !strings.HasPrefix(body, "?") || !strings.HasSuffix(body, "$") {
+		return
+	}
+	mode, err := strconv.ParseUint(body[1:len(body)-1], 10, 32)
+	if err != nil {
+		return
+	}
+	status := 0
+	switch mode {
+	case 1, 5, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1047, 1049, 2004:
+		status = 2
+		if s.Screen().HasMode(int(mode) << 5) {
+			status = 1
+		}
+	}
+	fmt.Fprintf(replies, "\x1b[?%d;%d$y", mode, status)
 }

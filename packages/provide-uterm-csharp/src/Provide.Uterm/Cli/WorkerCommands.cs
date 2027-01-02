@@ -27,6 +27,8 @@ internal static class WorkerCommands
             new("--token-file", "worker bearer token file", "FILE"),
             Cols with { Default = "80" },
             Rows with { Default = "24" },
+            new("--foreground", "foreground colour reported to the child", "#RRGGBB"),
+            new("--background", "background colour reported to the child", "#RRGGBB"),
             new("--cwd", "absolute child working directory", "PATH"),
             new("--env", "override a child environment variable", "NAME=value", Repeatable: true),
             new("CMD", "command and arguments", Kind: ArgumentKind.Rest, IsRequired: true),
@@ -68,7 +70,8 @@ internal static class WorkerCommands
         }
         var worker = new PersistentWorker(given.Needed("--id"), given.Needed("--socket"), given.Rest, given.Text("--server"),
             given.Text("--token-file") is { } file ? ReadToken(file) : null,
-            (int)given.Whole("--cols"), (int)given.Whole("--rows"), given.Text("--cwd"), env);
+            (int)given.Whole("--cols"), (int)given.Whole("--rows"), given.Text("--cwd"), env,
+            foreground: given.Text("--foreground"), background: given.Text("--background"));
         using var stop = new CancellationTokenSource();
         void Stop(PosixSignalContext signal)
         {
