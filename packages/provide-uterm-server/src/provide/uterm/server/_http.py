@@ -105,19 +105,6 @@ class _ProxyDialler(httpcore2.AsyncNetworkBackend):
         raise refused
 
 
-class _ProxyPool(httpcore2.AsyncHTTPProxy):
-    """httpcore's proxy client, naming an IPv6 target the way a request must."""
-
-    async def handle_async_request(self, request: httpcore2.Request) -> httpcore2.Response:
-        """Bracket an IPv6 host, which httpcore writes bare into the request line."""
-        host = request.url.host
-        if b":" in host:
-            request.url.host = b"[" + host + b"]"
-            # The certificate names the address, without brackets.
-            request.extensions = {**request.extensions, "sni_hostname": host.decode("ascii")}
-        return await super().handle_async_request(request)
-
-
 class _ProxyTransport(httpx2.AsyncHTTPTransport):
     """Reaches every target through one proxy.
 
@@ -129,7 +116,8 @@ class _ProxyTransport(httpx2.AsyncHTTPTransport):
         super().__init__()
         parsed = httpx2.Proxy(proxy)
         self.dialler = _ProxyDialler(httpcore2.AnyIOBackend())
-        self._pool = _ProxyPool(
+        # httpcore2 brackets IPv6 authorities on the wire and keeps the TLS name bare.
+        self._pool = httpcore2.AsyncHTTPProxy(
             proxy_url=httpcore2.URL(str(parsed.url)),
             proxy_auth=parsed.raw_auth,
             proxy_ssl_context=httpx2.create_ssl_context() if parsed.url.scheme == "https" else None,

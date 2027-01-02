@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 
 from provide.uterm.api_routes import API_ROUTE_REGISTRY, API_ROUTES, HttpMethod, RouteDef
 
@@ -40,8 +41,19 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping
 
     from fastapi import APIRouter
+    from starlette.types import Receive, Scope, Send
 
     RoleAuthorizer = Callable[[Request, tuple[str, ...]], bool | Awaitable[bool]]
+
+
+class _ExplicitGetRoute(APIRoute):
+    """Keep FastAPI's implicit HEAD fallback out of the shared GET contract."""
+
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Reject undeclared verbs without running the GET endpoint."""
+        if scope["method"] != "GET":
+            raise HTTPException(status_code=405, headers={"Allow": "GET"})
+        await super().handle(scope, receive, send)
 
 
 def bind_api_routes(
@@ -71,6 +83,7 @@ def bind_api_routes(
             route.template,
             capability_handlers[route.capability],
             methods=[route.method.value],
+            route_class_override=_ExplicitGetRoute if route.method == HttpMethod.GET else None,
             name=route.operation,
             operation_id=route.operation,
             dependencies=[Depends(_route_guard(route, role_authorizer))],

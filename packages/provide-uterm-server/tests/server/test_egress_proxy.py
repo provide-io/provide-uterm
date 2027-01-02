@@ -73,10 +73,15 @@ async def test_an_ipv6_target_is_bracketed_for_the_proxy() -> None:
     target = Target()
     proxy = Proxy(target, refuse=True)
     async with listening(target, proxy):
-        for url in ("https://[2606:2800:220:1::1]/in", "http://[2606:2800:220:1::1]:8080/in"):
+        for url in (
+            "https://[2606:2800:220:1::1]/in",
+            "https://[2606:2800:220:1::1]:8443/in",
+            "http://[2606:2800:220:1::1]:8080/in",
+        ):
             await _deliver(url, f"http://127.0.0.1:{proxy.port}")
     assert [request.split(" HTTP/")[0] for request in proxy.requests] == [
         "CONNECT [2606:2800:220:1::1]:443",
+        "CONNECT [2606:2800:220:1::1]:8443",
         "POST http://[2606:2800:220:1::1]:8080/in",
     ]
 

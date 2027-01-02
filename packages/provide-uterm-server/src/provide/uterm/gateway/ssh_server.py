@@ -50,8 +50,8 @@ MAX_ENVIRONMENT_BYTES = 1024
 #: How much typing is kept for a server that does not take it yet.
 _MAX_TYPED_BYTES = 64 * 1024
 
-#: Never ``ssh-rsa``, which is RSA with SHA-1. asyncssh takes any signature that
-#: the kind of key can make, whatever it has told the client.
+#: Never ``ssh-rsa``, which is RSA with SHA-1. AsyncSSH checks this list
+#: before the gateway validates an offered public key.
 _SIGNATURES = (
     "ssh-ed25519",
     "sk-ssh-ed25519@openssh.com",
